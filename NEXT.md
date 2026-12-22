@@ -51,6 +51,10 @@
 3. **未执行 20+ 回合跨章节长程耐力跑（Soak Test）**：本轮真模型验证覆盖 16 轮精选关键场景，尚无 20+ 轮超长连续对话记忆与状态膨胀实测。
 4. **未覆盖非 Gemini 模型与流式输出（`stream=true`）服务商**：当前真模型实测使用非流式 Gemini 预设，Claude / OpenAI / DeepSeek 与流式实时渲染场景待后续按需实测。
 
+### 5. 2026-12-22 紧急补救与测试酒馆零越权铁律固化
+- **测试环境配置无损还原**：已将隔离测试酒馆 `st-test-env` `settings.json` 中的 `oai_settings` 整体无损恢复至测试前备份快照 `settings_default-user_20261222-171348.json`，完整复原用户既定配置（`custom_model="gemini-4-argon-low"`、`preset_settings_openai="咩咩预设 - ver 6.1.2(小猫之神x我即浪潮) - Single"`、`stream_openai=true`、`function_calling=true`、`openai_max_tokens=65535`、`top_p_openai=1`、`top_k_openai=0`），现有认证/密钥与其余顶层字段原样保留。
+- **Shift-Left 制度永久入规**：已在 `AGENTS.md` 新增强制性条款 **「测试酒馆配置零越权红线（Shift-Left 强制铁律）」**，明确禁止擅自改动测试酒馆模型/预设/流式/工具调用/采样参数，遇异常必须立即 Fail-Fast 停步请示，且任何经书面批准的临时调整必须事前留存快照并在停机前完成 `oai_settings` 100% 还原比对（未通过直接触发 **Dimension 5 FAIL / P0 VETO**）。
+
 ## Stage 3 下一步计划
 1. **接入第 3、第 4 张正式作品世界卡带**：基于 `../../other/work-libraries/` 中的 `arknights-endfield`（明日方舟：终末地）与 `mushoku-tensei`（无职转生），按现有分片流程与角色标准格式 v1 扩展世界池，并继续执行常驻独立严厉验收官制度。
 2. **随版本顺带收口 `v0.2.2` P2 打磨项与主力环境联调**：视需要替换定制精绘封面 `src/card/cover.png`，并在个人主力酒馆与真机移动端开展长程游玩验收。
