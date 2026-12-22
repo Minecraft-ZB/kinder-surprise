@@ -1,0 +1,263 @@
+<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-swipe-ignore="true">
+  <div class="ks-status-portrait-stage" data-field="portraitStage" aria-hidden="true">
+    <img class="ks-status-portrait-image ks-portrait-layer-prev" data-field="portraitPrev" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+    <img class="ks-status-portrait-image ks-portrait-layer" data-field="portrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+    <span class="ks-status-portrait-scrim"></span>
+  </div>
+  <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
+    <span>UI</span>
+    <span data-field="uiToggleLabel">显示界面</span>
+  </button>
+  <div class="ks-status-topbar">
+    <div class="ks-status-location-wrap">
+      <span class="ks-status-world-tag" data-field="worldName">奇趣试验场</span>
+      <span class="ks-status-pin" aria-hidden="true">●</span>
+      <strong class="ks-status-location" data-field="location">未记录地点</strong>
+      <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="location" title="编辑当前地点" aria-label="编辑当前地点">✎</button>
+    </div>
+    <div class="ks-status-world-meta">
+      <span class="ks-status-time-wrap">
+        <span class="ks-status-time" data-field="time">时间未知</span>
+        <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="time" title="编辑当前时间" aria-label="编辑当前时间">✎</button>
+      </span>
+      <span class="ks-status-mode" data-field="mode">主线</span>
+      <div class="ks-status-quick-actions" role="toolbar" aria-label="快捷控制台工具栏">
+        <button type="button" class="ks-status-quick-button ks-status-plot-btn" data-ks-status-action="open-plot" title="打开剧情控制台" aria-label="打开剧情控制台">剧情</button>
+        <button type="button" class="ks-status-quick-button ks-status-wb-btn" data-ks-status-action="open-worldbook" title="打开世界书控制台" aria-label="打开世界书控制台">世界书</button>
+        <button type="button" class="ks-status-quick-button ks-status-opt-btn" data-ks-status-action="open-options-drawer" title="打开快捷行动选项" aria-label="打开快捷行动选项">
+          <span>选项</span>
+          <span class="ks-status-opt-badge" data-field="actionOptionsCount">0</span>
+        </button>
+        <button type="button" class="ks-status-quick-button ks-status-dock-btn" data-ks-status-action="open-phone" title="打开奇趣终端（小手机）" aria-label="打开奇趣终端（小手机）">
+          <span>终端</span>
+          <span class="ks-status-dock-badge" data-field="phoneUnreadBadge" hidden>0</span>
+        </button>
+        <button type="button" class="ks-status-quick-button ks-status-visual-entry" data-ks-status-action="open-visuals" title="自定义头像、立绘与状态栏背景" aria-label="自定义头像、立绘与状态栏背景">视觉</button>
+        <button type="button" class="ks-status-quick-button ks-status-ui-toggle" data-ks-status-action="toggle-ui" aria-pressed="false" title="隐藏状态栏界面，仅欣赏立绘" aria-label="隐藏状态栏界面，仅欣赏立绘">
+          <span>UI</span>
+          <span data-field="uiToggleLabel">隐藏界面</span>
+        </button>
+        <button type="button" class="ks-status-quick-button ks-status-collapse-btn" data-ks-status-action="toggle-collapse" aria-expanded="true" title="折叠或展开状态栏" aria-label="折叠或展开状态栏">
+          <span class="ks-status-collapse-label">折叠</span>
+          <span class="ks-status-collapse-chevron" aria-hidden="true">▴</span>
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="ks-status-scroll">
+    <div class="ks-status-panes">
+      <section class="ks-status-pane" data-ks-pane="overview" role="tabpanel">
+        <div class="ks-status-status-content" data-field="overviewContent">
+          <section class="ks-status-section">
+            <h4>主角概览</h4>
+            <div class="ks-status-detail-grid">
+              <div class="ks-status-detail"><span>姓名</span><strong data-field="playerName">尚未创建身份</strong></div>
+              <div class="ks-status-detail"><span>性别与代词</span><strong data-field="playerGender">未记录</strong></div>
+              <div class="ks-status-detail"><span>年龄或外观年龄</span><strong data-field="playerAge">未记录</strong></div>
+              <div class="ks-status-detail"><span>种族或出身</span><strong data-field="playerRaceOrigin">未记录</strong></div>
+              <div class="ks-status-detail"><span>身份来历</span><strong data-field="playerIdentityOrigin">未记录</strong></div>
+              <div class="ks-status-detail"><span>所在地点</span><strong data-field="playerLocation">未记录</strong></div>
+              <div class="ks-status-detail ks-status-detail--wide">
+                <span>当前目标 <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑当前目标" aria-label="编辑当前目标">✎</button></span>
+                <strong data-field="playerGoal">未设置</strong>
+              </div>
+              <div class="ks-status-detail ks-status-detail--wide"><span>身份档案</span><strong data-field="playerSummary">未记录</strong></div>
+            </div>
+          </section>
+          <section class="ks-status-section">
+            <div class="ks-status-sec-head">
+              <h4>资金与多币种</h4>
+              <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="money" title="调整持有资金" aria-label="调整持有资金">✎</button>
+            </div>
+            <div class="ks-status-currencies" data-field="currencies"></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>随身持有速览</h4>
+            <div class="ks-status-list" data-field="playerHoldings"></div>
+          </section>
+        </div>
+      </section>
+      <section class="ks-status-pane" data-ks-pane="roles" role="tabpanel" hidden>
+        <div class="ks-status-relation-rail">
+          <div class="ks-status-rail-items" data-field="relationRail" data-swipe-ignore="true"></div>
+        </div>
+        <div class="ks-status-status-content" data-field="roleContent">
+          <div class="ks-status-current">
+            <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame">
+              <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+              <span data-field="monogram">?</span>
+            </div>
+            <div class="ks-status-identity-col">
+              <div class="ks-status-name-row">
+                <strong class="ks-status-name" data-field="name">尚未邂逅角色</strong>
+                <span class="ks-status-codename" data-field="roleCodename"></span>
+                <span class="ks-status-role" data-field="characterRoles">角色</span>
+              </div>
+              <div class="ks-status-subtitle" data-field="characterSubtitle">在对话中结识伙伴后将在此展示档案</div>
+              <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
+            </div>
+            <div class="ks-status-affection">
+              <div class="ks-status-affection-head">
+                <span>好感度</span>
+                <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
+              </div>
+              <strong data-field="characterAffection">--</strong>
+              <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
+              <div class="ks-status-meters">
+                <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
+                <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
+              </div>
+            </div>
+          </div>
+          <div class="ks-status-badges">
+            <div class="ks-status-badge" data-field="presence">当前在场</div>
+            <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
+          </div>
+          <section class="ks-status-section">
+            <h4>心里话</h4>
+            <blockquote class="ks-status-quote" data-field="innerThought">本轮心里话尚未更新</blockquote>
+          </section>
+          <section class="ks-status-section">
+            <div class="ks-status-sec-head">
+              <h4>当前态度</h4>
+              <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="attitude" title="编辑当前态度" aria-label="编辑当前态度">✎</button>
+            </div>
+            <div class="ks-status-attitude" data-field="characterAttitude">未记录</div>
+          </section>
+          <section class="ks-status-section">
+            <h4>战力与羁绊</h4>
+            <div class="ks-status-detail-grid">
+              <div class="ks-status-detail"><span>当前战斗力</span><strong data-field="combatPower">T6 无战力级</strong></div>
+              <div class="ks-status-detail"><span>羁绊契合度</span><strong data-field="affinity">不适用</strong></div>
+              <div class="ks-status-detail"><span>专属装配</span><strong data-field="exclusiveGear">无</strong></div>
+              <div class="ks-status-detail"><span>特殊印记</span><strong data-field="specialMark">无</strong></div>
+            </div>
+          </section>
+          <section class="ks-status-section">
+            <h4>扩展特征</h4>
+            <div class="ks-status-chips" data-field="roleExtensions" hidden></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>外貌与衣着</h4>
+            <div class="ks-status-detail-grid">
+              <div class="ks-status-detail ks-status-detail--wide"><span>外貌</span><strong data-field="roleAppearance">未记录</strong></div>
+              <div class="ks-status-detail ks-status-detail--wide"><span>服装</span><strong data-field="roleOutfit">未记录</strong></div>
+              <div class="ks-status-detail"><span>上装</span><strong data-field="outfitTop">未记录</strong></div>
+              <div class="ks-status-detail"><span>下装</span><strong data-field="outfitBottom">未记录</strong></div>
+              <div class="ks-status-detail"><span>饰品</span><strong data-field="outfitAccessory">未记录</strong></div>
+              <div class="ks-status-detail"><span>其他</span><strong data-field="outfitOther">未记录</strong></div>
+            </div>
+          </section>
+          <section class="ks-status-section">
+            <h4>装备与随身物品</h4>
+            <div class="ks-status-list" data-field="roleGearList"></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>能力与特长</h4>
+            <div class="ks-status-list" data-field="roleAbilities"></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>人际关系线索</h4>
+            <div class="ks-status-list" data-field="roleRelationships"></div>
+          </section>
+        </div>
+      </section>
+      <section class="ks-status-pane" data-ks-pane="inventory" role="tabpanel" hidden>
+        <div class="ks-status-status-content" data-field="inventoryContent">
+          <section class="ks-status-section">
+            <div class="ks-status-sec-head">
+              <h4>钱包与多币种</h4>
+              <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="money" title="调整持有资金" aria-label="调整持有资金">✎</button>
+            </div>
+            <div class="ks-status-currencies" data-field="currencies"></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>装备、背包与资产</h4>
+            <div class="ks-status-list" data-field="inventoryItems"></div>
+          </section>
+        </div>
+      </section>
+      <section class="ks-status-pane" data-ks-pane="plot" role="tabpanel" hidden>
+        <div class="ks-status-status-content" data-field="plotContent">
+          <section class="ks-status-section">
+            <h4>当前世界与章节</h4>
+            <div class="ks-status-kv-list">
+              <div class="ks-status-kv"><span>作品版本</span><strong data-field="version">未记录</strong></div>
+              <div class="ks-status-kv"><span>当前章节</span><strong data-field="chapter">未记录</strong></div>
+              <div class="ks-status-kv"><span>当前地点</span><strong data-field="storyLocation">未记录</strong></div>
+              <div class="ks-status-kv"><span>当前时间</span><strong data-field="storyTime">未记录</strong></div>
+              <div class="ks-status-kv"><span>游玩模式</span><strong data-field="storyMode">主线</strong></div>
+            </div>
+          </section>
+          <section class="ks-status-section">
+            <h4>剧情推进</h4>
+            <div class="ks-status-kv-list">
+              <div class="ks-status-kv"><span>长期目标</span><div class="ks-status-inline-edit"><strong data-field="goal">未设置</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑长期目标" aria-label="编辑长期目标">✎</button></div></div>
+              <div class="ks-status-kv"><span>当前事件</span><strong data-field="event">暂无进行中事件</strong></div>
+              <div class="ks-status-kv"><span>上一事件</span><strong data-field="lastEvent">无</strong></div>
+            </div>
+          </section>
+          <section class="ks-status-section">
+            <h4>剧情触发器</h4>
+            <div class="ks-status-list" data-field="storyTriggers"></div>
+          </section>
+          <section class="ks-status-section">
+            <h4>世界线变化</h4>
+            <div class="ks-status-list" data-field="worldlineChanges"></div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </div>
+  <nav class="ks-status-footer" style="--ks-status-tab-count:4" role="tablist" aria-label="状态栏分区">
+    <button type="button" class="ks-status-tab is-active" data-ks-tab="overview" role="tab" aria-selected="true"><span class="ks-status-tab-icon" aria-hidden="true">◈</span><span>概览</span></button>
+    <button type="button" class="ks-status-tab" data-ks-tab="roles" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◉</span><span>角色</span></button>
+    <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">🎒</span><span>持有</span></button>
+    <button type="button" class="ks-status-tab" data-ks-tab="plot" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">▤</span><span>剧情</span></button>
+  </nav>
+</div>
+<style>
+.ks-status-root{position:relative;width:100%;max-width:100%;margin:10px 0;border:1px solid rgba(56,189,248,.28);border-radius:14px;background:linear-gradient(160deg,rgba(15,23,42,.95),rgba(11,17,32,.98));color:#e2e8f0;font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box;overflow-x:hidden}
+.ks-status-root *,.ks-status-root *::before,.ks-status-root *::after{box-sizing:border-box}
+.ks-status-root [hidden]{display:none!important}
+.ks-status-portrait-stage{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:inherit}
+.ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top;opacity:.22}
+.ks-status-portrait-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,17,32,.72),rgba(11,17,32,.92))}
+.ks-status-topbar,.ks-status-scroll,.ks-status-footer{position:relative;z-index:1}
+.ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}
+.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-inline-edit,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.ks-status-sec-head{justify-content:space-between;margin-bottom:6px}
+.ks-status-sec-head h4{margin:0}
+.ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}
+.ks-status-codename:empty{display:none}
+.ks-status-location{overflow-wrap:anywhere;word-break:break-word}
+.ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
+.ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
+.ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}
+.ks-status-identity-col{flex:1 1 180px;min-width:0}
+.ks-status-avatar-frame{flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700}
+.ks-status-avatar-image{width:100%;height:100%;object-fit:cover}
+.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);min-width:130px}
+.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56)}
+.ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}
+.ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}
+.ks-status-attitude{font-size:12.5px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word}
+.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}
+.ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}
+.ks-status-detail span{display:block;font-size:11px;color:#94a3b8}
+.ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}
+.ks-status-detail--wide{grid-column:1/-1}
+.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.ks-status-rail-items{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;max-width:100%}
+.ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}
+.ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}
+.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:2;margin:10px}
+.ks-status-root[data-ui-visible="false"]{min-height:240px}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-image{opacity:1}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-scrim{opacity:.12}
+.ks-status-root[data-ui-visible="false"] .ks-status-topbar,.ks-status-root[data-ui-visible="false"] .ks-status-scroll,.ks-status-root[data-ui-visible="false"] .ks-status-footer{display:none}
+.ks-status-root[data-ui-visible="false"] .ks-status-ui-restore{display:inline-flex}
+.ks-status-root[data-collapsed="true"] .ks-status-scroll,.ks-status-root[data-collapsed="true"] .ks-status-footer{display:none}
+.ks-status-tab.is-active,.ks-status-tab[aria-selected="true"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}
+@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+</style>

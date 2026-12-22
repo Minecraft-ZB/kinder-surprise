@@ -1,0 +1,1536 @@
+/**
+ * KinderSurprise（健达奇趣蛋）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
+ * 六道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
+ *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符）
+ *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 零私密路径/密钥）
+ *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
+ *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 禁止无二级词的单字主键 / 禁止副本兜底函数）
+ *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱）
+ *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assembleCardFromSrc, buildCard, buildWorldbook, DEFAULT_PATHS, ROOT_DIR } from './build.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+
+const TEXT_EXTENSIONS = new Set([
+  '.js', '.mjs', '.cjs', '.json', '.md', '.txt', '.html', '.htm', '.css', '.svg', '.yaml', '.yml',
+]);
+
+const SINGLE_SOURCE_MVU_URL = 'https://testingcf.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';
+
+const XENOBLADE_LEFTOVERS = [
+  { label: 'xbw-', pattern: /xbw-/i },
+  { label: '__XBW_', pattern: /__XBW_/i },
+  { label: 'xenoblade-world:', pattern: /xenoblade-world:/i },
+  { label: 'pic.91qubaobao.com', pattern: /pic\.91qubaobao\.com/i },
+  { label: 'wikia.nocookie', pattern: /wikia\.nocookie/i },
+  { label: '诺彭金币', pattern: /诺彭金币/ },
+  { label: '核心水晶', pattern: /核心水晶/ },
+  { label: '御刃者契合度', pattern: /御刃者契合度/ },
+  { label: 'aegis_whisper', pattern: /aegis_whisper/i },
+  { label: 'monado_vision', pattern: /monado_vision/i },
+];
+
+const PRIVACY_AND_SECRET_RULES = [
+  { label: '本地用户路径 (C:\\Users\\...)', pattern: /[A-Za-z]:\\Users\\/i },
+  { label: '本地用户路径 (C:/Users/...)', pattern: /[A-Za-z]:\/Users\//i },
+  { label: '本地工程绝对路径 (G:\\AntiGravity\\...)', pattern: /G:\\AntiGravity\\/i },
+  { label: '本地工程绝对路径 (G:/AntiGravity/...)', pattern: /G:\/AntiGravity\//i },
+  { label: 'GitHub PAT 密钥 (ghp_)', pattern: /\bghp_[A-Za-z0-9_]{6,}/ },
+  { label: 'GitHub OAuth 密钥 (gho_)', pattern: /\bgho_[A-Za-z0-9_]{6,}/ },
+  { label: 'API Secret Key (sk-)', pattern: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{8,}/ },
+  { label: 'Google API Key (AIza)', pattern: /\bAIza[0-9A-Za-z_-]{6,}/ },
+];
+
+const FORBIDDEN_CODE_RULES = [
+  { label: 'innerHTML', pattern: /(?:\.\s*innerHTML\b|\[\s*['"]innerHTML['"]\s*\])/ },
+  { label: 'outerHTML', pattern: /(?:\.\s*outerHTML\b|\[\s*['"]outerHTML['"]\s*\])/ },
+  { label: 'insertAdjacentHTML', pattern: /\binsertAdjacentHTML\s*\(/ },
+  { label: 'document.write', pattern: /\bdocument\s*\.\s*write(?:ln)?\s*\(/ },
+  { label: 'eval()', pattern: /(?<![.\w$])eval\s*\(/ },
+  { label: 'new Function()', pattern: /\bnew\s+Function\s*\(/ },
+  { label: "postMessage(..., '*')", pattern: /\bpostMessage\s*\([^;\n)]*,\s*['"]\*['"]\s*\)/ },
+  { label: 'ensureCardRegexAllowed', pattern: /\bensureCardRegexAllowed\b/ },
+  { label: 'character_allowed_regex', pattern: /\bcharacter_allowed_regex\b/ },
+];
+
+const CSS_POLLUTION_RULES = [
+  { label: '裸选择器 .loading-details', pattern: /(?<![A-Za-z0-9_-])\.loading-details(?![A-Za-z0-9_-])/ },
+  { label: '裸选择器 .thinking-description', pattern: /(?<![A-Za-z0-9_-])\.thinking-description(?![A-Za-z0-9_-])/ },
+  { label: '裸选择器 .shimmer-effect', pattern: /(?<![A-Za-z0-9_-])\.shimmer-effect(?![A-Za-z0-9_-])/ },
+  { label: '裸动画 @keyframes shimmer', pattern: /@keyframes\s+shimmer\b/ },
+];
+
+const HTML_BARE_CLASS_RE = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const BARE_FORBIDDEN_CLASS_TOKENS = new Set(['loading-details', 'thinking-description', 'shimmer-effect']);
+
+function relToRoot(absPath) {
+  return path.relative(ROOT_DIR, absPath).replace(/\\/g, '/');
+}
+
+const ROOT_TRACKABLE_DOTFILES = new Set(['.gitignore', '.gitattributes', '.env.example', 'LICENSE']);
+
+function collectRootTrackableFiles(rootDir) {
+  if (!fs.existsSync(rootDir)) return [];
+  const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  const out = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const name = entry.name;
+    if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example') || name.endsWith('.log')) {
+      continue;
+    }
+    const ext = path.extname(name).toLowerCase();
+    if (TEXT_EXTENSIONS.has(ext) || ROOT_TRACKABLE_DOTFILES.has(name)) {
+      out.push(path.join(rootDir, name));
+    }
+  }
+  return out;
+}
+
+function collectTextFiles(dirPath, out = []) {
+  if (!fs.existsSync(dirPath)) return out;
+  const stat = fs.statSync(dirPath);
+  if (stat.isFile()) {
+    const ext = path.extname(dirPath).toLowerCase();
+    if (TEXT_EXTENSIONS.has(ext)) out.push(dirPath);
+    return out;
+  }
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      collectTextFiles(full, out);
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (TEXT_EXTENSIONS.has(ext)) {
+        out.push(full);
+      }
+    }
+  }
+  return out;
+}
+
+function findLineNumber(text, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/**
+ * 保留换行符与字符串/正则字面量，精准剥离 JS 单行与块级注释，避免误报注释中的说明文字。
+ */
+function stripJsComments(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+  let lastNonWsToken = '';
+
+  const canStartRegex = (tok) =>
+    tok === '' ||
+    '([,{;:=!&|?+-*%^~<>'.includes(tok) ||
+    tok === 'return' ||
+    tok === 'case' ||
+    tok === 'typeof' ||
+    tok === 'void' ||
+    tok === 'delete' ||
+    tok === 'in' ||
+    tok === 'of' ||
+    tok === 'instanceof' ||
+    tok === 'throw' ||
+    tok === 'new' ||
+    tok === '=>';
+
+  while (i < len) {
+    const ch = source[i];
+    const next = i + 1 < len ? source[i + 1] : '';
+
+    // Single or double quoted string
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < len) {
+        const c = source[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < len) {
+          out += source[i];
+          i++;
+        } else if (c === quote) {
+          break;
+        }
+      }
+      lastNonWsToken = 'STR';
+      continue;
+    }
+
+    // Template literal (preserve contents intact for security checks)
+    if (ch === '`') {
+      out += ch;
+      i++;
+      while (i < len) {
+        const c = source[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < len) {
+          out += source[i];
+          i++;
+        } else if (c === '`') {
+          break;
+        }
+      }
+      lastNonWsToken = 'TPL';
+      continue;
+    }
+
+    // Line comment
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < len && source[i] !== '\n') {
+        i++;
+      }
+      continue;
+    }
+
+    // Block comment (preserve newlines for accurate line numbers)
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < len) {
+        if (source[i] === '*' && i + 1 < len && source[i + 1] === '/') {
+          i += 2;
+          break;
+        }
+        if (source[i] === '\n') out += '\n';
+        i++;
+      }
+      continue;
+    }
+
+    // Regex literal
+    if (ch === '/' && canStartRegex(lastNonWsToken)) {
+      out += ch;
+      i++;
+      let inClass = false;
+      while (i < len) {
+        const c = source[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < len) {
+          out += source[i];
+          i++;
+        } else if (c === '[') {
+          inClass = true;
+        } else if (c === ']') {
+          inClass = false;
+        } else if (c === '/' && !inClass) {
+          break;
+        } else if (c === '\n') {
+          break;
+        }
+      }
+      lastNonWsToken = 'REGEX';
+      continue;
+    }
+
+    // Identifiers / keywords
+    if (/[A-Za-z_$]/.test(ch)) {
+      let ident = ch;
+      i++;
+      while (i < len && /[A-Za-z0-9_$]/.test(source[i])) {
+        ident += source[i];
+        i++;
+      }
+      out += ident;
+      lastNonWsToken = ident;
+      continue;
+    }
+
+    // Arrow =>
+    if (ch === '=' && next === '>') {
+      out += '=>';
+      i += 2;
+      lastNonWsToken = '=>';
+      continue;
+    }
+
+    out += ch;
+    if (!/\s/.test(ch)) {
+      lastNonWsToken = ch;
+    }
+    i++;
+  }
+
+  return out;
+}
+
+function stripHtmlAndCssComments(source) {
+  return source
+    .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+}
+
+function runNodeCheck(filePath) {
+  try {
+    execFileSync(process.execPath, ['--check', filePath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { ok: true, error: null };
+  } catch (err) {
+    const stderr = (err.stderr || err.message || '').toString().trim();
+    return { ok: false, error: stderr };
+  }
+}
+
+function isLikelyEsm(jsCode) {
+  const stripped = stripJsComments(jsCode);
+  return /^\s*(?:import\s+(?:['"]|[\w*{])|export\s+(?:default\b|const\b|let\b|var\b|function\b|async\s+function\b|class\b|\{))/m.test(
+    stripped
+  );
+}
+
+/**
+ * 解析 SillyTavern 正则字符串（`/pattern/flags` 或裸模式字符串）。
+ */
+export function compileStRegex(findRegex) {
+  if (typeof findRegex !== 'string' || findRegex.length === 0) {
+    throw new Error('findRegex 必须为非空字符串');
+  }
+  if (findRegex.startsWith('/')) {
+    const lastSlash = findRegex.lastIndexOf('/');
+    if (lastSlash > 0) {
+      const pattern = findRegex.slice(1, lastSlash);
+      const flags = findRegex.slice(lastSlash + 1);
+      if (/^[dgimsuvy]*$/.test(flags)) {
+        return {
+          regex: new RegExp(pattern, flags),
+          pattern,
+          flags,
+        };
+      }
+    }
+  }
+  return {
+    regex: new RegExp(findRegex, 'g'),
+    pattern: findRegex,
+    flags: 'g',
+  };
+}
+
+/**
+ * 静态检测危险嵌套量词 / 前瞻内嵌套量词（ReDoS 静态审计）。
+ */
+function auditRegexStaticRedos(pattern) {
+  const issues = [];
+
+  // Strip escaped chars and character classes [...] so inner chars don't confuse group scanning
+  let clean = '';
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === '\\') {
+      if (!inClass) clean += '\\' + (pattern[i + 1] ?? '');
+      i++;
+      continue;
+    }
+    if (ch === '[' && !inClass) {
+      inClass = true;
+      clean += '[]';
+      continue;
+    }
+    if (ch === ']' && inClass) {
+      inClass = false;
+      continue;
+    }
+    if (!inClass) clean += ch;
+  }
+
+  // 1) Direct stacked unbounded quantifiers like ++, **, +*, *+ (excluding lazy ??)
+  if (/(?<!\\)[+*]\s*[+*]/.test(clean)) {
+    issues.push('存在直接堆叠的无界量词（如 ++ / ** / *+）');
+  }
+
+  // 2) Scan parenthesized groups: flag groups containing unbounded quantifiers followed by an outer unbounded quantifier,
+  //    EXCEPT clearly disjoint quoted-attribute alternations like (?:"..."|'...'|[^'">])*
+  const stack = [];
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      const isLookaround = clean.slice(i, i + 3) === '(?=' || clean.slice(i, i + 3) === '(?!';
+      stack.push({ start: i, isLookaround });
+    } else if (ch === ')' && stack.length > 0) {
+      const grp = stack.pop();
+      const body = clean.slice(grp.start + 1, i);
+      const after = clean.slice(i + 1);
+      const outerQuant = /^([+*]|\{\d+,\s*\})/.exec(after);
+      const innerHasWildcardQuant = /(?:(?<!\\)\.[+*]|\\s[+*]|\[\][+*])/.test(body);
+
+      if (grp.isLookaround && /\([^()]*[+*][^()]*\)[+*]/.test(body)) {
+        issues.push(`前瞻断言内部存在嵌套无界量词: ${clean.slice(grp.start, Math.min(clean.length, i + 8)).slice(0, 80)}`);
+      } else if (outerQuant && innerHasWildcardQuant) {
+        // Allow strictly disjoint quoted-attribute / single-char alternation groups: (?:"[]*"|'[]*'|[])*
+        const isDisjointAttrGroup = /^\?:(?:"\[\]\*"\|'\[\]\*'|\[\]\|?)+$/.test(body);
+        if (!isDisjointAttrGroup) {
+          issues.push(`重复分组内部含无界量词（潜在 ReDoS）: ${clean.slice(grp.start, Math.min(clean.length, i + 4)).slice(0, 80)}`);
+        }
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * 轻量级零依赖 EJS 编译器与沙箱求值器（支持 <% %>, <%_ _%>, <%- %>, <%= %>, <%# %>, <%%, -%>, @@generate_before）。
+ */
+function stripPromptTemplateDirectives(raw) {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let start = 0;
+  while (start < lines.length && /^\s*@@[A-Za-z0-9_-]+(?:\s.*)?$/.test(lines[start])) {
+    start++;
+  }
+  return lines.slice(start).join('\n');
+}
+
+function inspectEjsMacroTraps(templateText) {
+  const traps = [];
+  const tagRe = /<%(%|#|-|=|_)?([\s\S]*?)([-_])?%>/g;
+  let m;
+  while ((m = tagRe.exec(templateText)) !== null) {
+    if (m[1] === '%') continue; // literal <%%
+    const body = m[2] || '';
+    const macroIdx = body.search(/\{\{|\}\}/);
+    if (macroIdx !== -1) {
+      const absIdx = m.index + macroIdx;
+      traps.push({
+        line: findLineNumber(templateText, absIdx),
+        snippet: body.slice(Math.max(0, macroIdx - 12), macroIdx + 24).replace(/\n/g, '\\n'),
+      });
+    }
+  }
+  return traps;
+}
+
+function compileEjsTemplate(rawTemplate) {
+  const source = stripPromptTemplateDirectives(rawTemplate);
+  const tagRe = /(<%%)|<%([#\-=_])?([\s\S]*?)([-_])?%>/g;
+  const tokens = [];
+  let cursor = 0;
+  let match;
+
+  while ((match = tagRe.exec(source)) !== null) {
+    if (match.index > cursor) {
+      tokens.push({ type: 'text', value: source.slice(cursor, match.index) });
+    }
+    if (match[1] === '<%%') {
+      tokens.push({ type: 'text', value: '<%' });
+    } else {
+      tokens.push({
+        type: 'tag',
+        prefix: match[2] || '',
+        body: match[3] || '',
+        suffix: match[4] || '',
+      });
+    }
+    cursor = tagRe.lastIndex;
+  }
+  if (cursor < source.length) {
+    tokens.push({ type: 'text', value: source.slice(cursor) });
+  }
+
+  // Apply EJS whitespace slurping (<%_ trims preceding line whitespace, _%> trims following whitespace, -%> trims one newline)
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.type !== 'tag') continue;
+    if (tok.prefix === '_' && i > 0 && tokens[i - 1].type === 'text') {
+      tokens[i - 1].value = tokens[i - 1].value.replace(/[ \t]*$/, '');
+    }
+    if (tok.suffix === '_' && i + 1 < tokens.length && tokens[i + 1].type === 'text') {
+      tokens[i + 1].value = tokens[i + 1].value.replace(/^[ \t]*\r?\n/, '').replace(/^[ \t]*/, '');
+    } else if (tok.suffix === '-' && i + 1 < tokens.length && tokens[i + 1].type === 'text') {
+      tokens[i + 1].value = tokens[i + 1].value.replace(/^\r?\n/, '');
+    }
+  }
+
+  let js = 'let __out = "";\nconst __append = (v) => { if (v !== undefined && v !== null) __out += String(v); };\n';
+  js += 'const __escapeHtml = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\'/g, "&#39;");\n';
+
+  for (const tok of tokens) {
+    if (tok.type === 'text') {
+      if (tok.value.length > 0) {
+        js += `;__append(${JSON.stringify(tok.value)});\n`;
+      }
+      continue;
+    }
+    if (tok.prefix === '#') {
+      continue;
+    }
+    if (tok.prefix === '-') {
+      const expr = tok.body.trim().replace(/;+\s*$/, '');
+      js += `;__append(${expr});\n`;
+    } else if (tok.prefix === '=') {
+      const expr = tok.body.trim().replace(/;+\s*$/, '');
+      js += `;__append(__escapeHtml(${expr}));\n`;
+    } else {
+      js += `${tok.body}\n`;
+    }
+  }
+
+  js += 'return __out;\n';
+  return js;
+}
+
+function createIdleDemoHubStatData() {
+  return {
+    元数据: {
+      schema版本: 1,
+      框架: 'kinder-surprise',
+      卡版本: '0.1.0',
+      身份锁定: true,
+      最后更新: '0001-01-01 08:00',
+      跨界嘉宾配置: {},
+    },
+    身份: {
+      姓名: '星旅者',
+      性别与代词: '中性/ta',
+      年龄或外观年龄: '20',
+      种族或出身: '跨界旅人',
+      性格: '沉稳好奇',
+      外观与衣着: '深蓝旅装与星穹胸针',
+      当前目标: '熟悉星穹中转站并与伙伴汇合',
+      所在地点: '奇趣试验场-星穹中转站-迎宾广场',
+      身份来历: '原作世界本地人',
+      开局设定摘要: '初抵奇趣试验场星穹中转站。',
+    },
+    世界: {
+      作品ID: 'demo-hub',
+      大版本: '奇趣试验场',
+      小版本: '奇趣试验场 / v0.1',
+      章节号: 1,
+      章节名: '第一章 初抵中转站',
+      地点: {
+        id: 'DEMO-LOC-001',
+        显示名: '奇趣试验场-星穹中转站-迎宾广场',
+      },
+      时间点: '0001-01-01 08:00',
+      模式: '主线',
+    },
+    剧情状态: {
+      当前进展: '初抵迎宾广场',
+      终止条件: '完成星穹中转站初次报到',
+      章节可推进: false,
+      章节推进依据: '',
+      待处理事件: {},
+      已完成角色事件: {},
+    },
+    角色状态: {
+      'DEMO-CHAR-LUNA-001': {
+        显示名: '露娜',
+        代号: '星轨领航员',
+        性别: '女',
+        身份标签: '领航员',
+        阵营: '星穹航务署',
+        战力基准: 'T4 常规战斗级·中阶',
+        _战斗力: 45,
+        羁绊契合度: '不适用',
+        专属装配: '',
+        扩展特征: { 星轨适配率: '92%（高阶共振）' },
+        多形态支持: false,
+        突破阶: 0,
+        保护锁: false,
+        当前在场: true,
+        好感度: 20,
+        _关系阶段: '友好',
+        信任度: 30,
+        _信任阶段: '初步信任',
+        情欲度: 0,
+        _情欲阶段: '平静',
+        当前态度: '称呼：你；语气：温和友善；行为：引导参观；边界：保持礼貌；变化原因：初见接待',
+        心里话: '希望新来的旅人能顺利适应中转站。',
+        生死状态: '存活',
+        所在地点: '奇趣试验场-星穹中转站-迎宾广场',
+        当前关系标签: {},
+        即时状态: {},
+        已知信息: {},
+      },
+      'DEMO-CHAR-KAI-001': {
+        显示名: '凯尔',
+        代号: '奇趣工坊长',
+        性别: '男',
+        身份标签: '工坊长',
+        阵营: '奇趣工坊',
+        战力基准: 'T3 战场王牌级·初阶',
+        _战斗力: 60,
+        羁绊契合度: '不适用',
+        专属装配: '',
+        扩展特征: { 星核共鸣等级: 'A级' },
+        多形态支持: true,
+        当前形态: '常服形态',
+        可用形态: ['常服形态', '星装形态'],
+        突破阶: 0,
+        保护锁: false,
+        当前在场: false,
+        好感度: 15,
+        _关系阶段: '友好',
+        信任度: 25,
+        _信任阶段: '初步信任',
+        情欲度: 0,
+        _情欲阶段: '平静',
+        当前态度: '称呼：你；语气：爽朗随和；行为：专注调试装备；边界：尊重隐私；变化原因：尚未深入合作',
+        生死状态: '存活',
+        所在地点: '奇趣试验场-奇趣工坊',
+        当前关系标签: {},
+        即时状态: {},
+        已知信息: { 初遇缘由: '中转站工坊挂名技师' },
+      },
+    },
+    持有: {
+      金钱: 1500,
+      多币种: {
+        star_coin: 0,
+        prism_shard: 0,
+        wish_ticket: 10,
+      },
+      装备: {},
+      背包: {},
+      素材: {},
+      资产: {},
+      _收支账本: [],
+      _终端托管: {},
+    },
+    能力: {
+      能力条目: {},
+    },
+    世界线: {
+      原著主角处理模式: '存在且不顶替',
+      是否是原著主角: false,
+      扮演原著主角ID: '',
+    },
+    控制: {
+      详细角色上限: 3,
+      自由模式: false,
+      散落地点: {},
+      自由探索模式: false,
+      后日谈模式: false,
+      世界书条目覆盖: {},
+      手动固定详细角色: {},
+      跨作品启用: true,
+      特殊角色情欲保护: true,
+    },
+  };
+}
+
+function getByDotPath(root, dotPath) {
+  const parts = String(dotPath || '').split('.').filter(Boolean);
+  let cur = root;
+  for (const part of parts) {
+    if (cur === null || cur === undefined || typeof cur !== 'object') return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function normalizePairingIndexEntries(pairingResult) {
+  if (!pairingResult) return [];
+  if (pairingResult instanceof Map) return [...pairingResult.entries()];
+  if (Array.isArray(pairingResult)) {
+    return pairingResult.map((item, idx) => [item?.id || item?.charId || String(idx), item]);
+  }
+  if (typeof pairingResult === 'object') {
+    if (pairingResult.byId && typeof pairingResult.byId === 'object') {
+      return pairingResult.byId instanceof Map
+        ? [...pairingResult.byId.entries()]
+        : Object.entries(pairingResult.byId);
+    }
+    return Object.entries(pairingResult);
+  }
+  return [];
+}
+
+/**
+ * 执行全部 6 道离线质量与安全硬门禁。
+ */
+export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild = false } = {}) {
+  const gates = [];
+
+  if (withBuild) {
+    await buildCard({ srcDir });
+  }
+
+  // ==================== Gate A: Manifest & Structure Gate ====================
+  let assembled = null;
+  {
+    const errors = [];
+    let summary = '';
+    try {
+      assembled = await assembleCardFromSrc(srcDir);
+      const { card, stats } = assembled;
+
+      if (card.spec !== 'chara_card_v3') {
+        errors.push(`card.spec 应为 "chara_card_v3"，实际为 ${JSON.stringify(card.spec)}`);
+      }
+      if (card.spec_version !== '3.0') {
+        errors.push(`card.spec_version 应为 "3.0"，实际为 ${JSON.stringify(card.spec_version)}`);
+      }
+      if (card?.data?.name !== 'KinderSurprise') {
+        errors.push(`data.name 应为 "KinderSurprise"，实际为 ${JSON.stringify(card?.data?.name)}`);
+      }
+      if (!card?.data?.character_version || typeof card.data.character_version !== 'string') {
+        errors.push('缺少有效的 data.character_version');
+      }
+
+      const extWorld = card?.data?.extensions?.world;
+      const wbName = card?.data?.character_book?.name;
+      if (extWorld !== 'KinderSurprise' || wbName !== 'KinderSurprise' || extWorld !== wbName) {
+        errors.push(`世界书绑定不匹配：extensions.world=${JSON.stringify(extWorld)}, character_book.name=${JSON.stringify(wbName)}（均须为 "KinderSurprise"）`);
+      }
+
+      const regexCount = card?.data?.extensions?.regex_scripts?.length ?? 0;
+      const scriptCount = card?.data?.extensions?.tavern_helper?.scripts?.length ?? 0;
+      const wbCount = card?.data?.character_book?.entries?.length ?? 0;
+
+      if (regexCount !== 12) {
+        errors.push(`正则脚本数应严格为 12，实际为 ${regexCount}`);
+      }
+      if (scriptCount !== 5) {
+        errors.push(`Tavern Helper 助手脚本数应严格为 5，实际为 ${scriptCount}`);
+      }
+      if (wbCount <= 0) {
+        errors.push('世界书条目数不能为空（实际为 0）');
+      }
+
+      const firstMes = String(card?.data?.first_mes || '');
+      if (!firstMes.includes('ks-opening-shell')) {
+        errors.push('first_mes 缺少 #ks-opening-shell 挂载壳');
+      }
+      if (!firstMes.includes('<!-- /ks-opening-shell -->')) {
+        errors.push('first_mes 缺少 <!-- /ks-opening-shell --> 闭合锚点注释');
+      }
+      if (!firstMes.includes('<StatusPlaceHolderImpl/>')) {
+        errors.push('first_mes 缺少 <StatusPlaceHolderImpl/> 占位符');
+      }
+
+      for (const sc of card?.data?.extensions?.tavern_helper?.scripts ?? []) {
+        const unresolved = String(sc.content || '').match(/\/\*\s*__KS_INJECT_[A-Z0-9_]+__\s*\*\//);
+        if (unresolved) {
+          errors.push(`脚本 "${sc.name}" 残留未替换的构建注入占位符: ${unresolved[0]}`);
+        }
+      }
+
+      summary = `CCv3 v${card?.data?.character_version || '?'} | 世界书 ${stats.worldbookEntries} 条 | 正则 ${stats.regexScripts} 条 | 脚本 ${stats.tavernHelperScripts} 条`;
+    } catch (err) {
+      errors.push(`组装角色卡失败: ${err.message}`);
+      summary = '组装异常';
+    }
+
+    gates.push({
+      id: 'Gate A',
+      name: '清单与结构门禁',
+      passed: errors.length === 0,
+      summary,
+      errors,
+    });
+  }
+
+  // ==================== Gate B: JS Syntax & Security Gate (0 High) ====================
+  {
+    const errors = [];
+    let checkedScripts = 0;
+    let scannedSrcFiles = 0;
+    let scannedPrivacyFiles = 0;
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-validate-'));
+    try {
+      const thScripts = assembled?.card?.data?.extensions?.tavern_helper?.scripts ?? [];
+
+      // B1: Compile all 5 assembled scripts (ESM via node --check on .mjs temp file, classic via vm.Script)
+      for (let i = 0; i < thScripts.length; i++) {
+        const sc = thScripts[i];
+        const code = String(sc.content || '');
+        const label = `assembled[${i}]:${sc.name}`;
+        checkedScripts++;
+
+        if (isLikelyEsm(code)) {
+          const tmpFile = path.join(tmpDir, `script_${i}.mjs`);
+          fs.writeFileSync(tmpFile, code, 'utf8');
+          const res = runNodeCheck(tmpFile);
+          if (!res.ok) {
+            errors.push(`[语法] ESM 脚本 ${label} 编译失败: ${res.error}`);
+          }
+        } else {
+          try {
+            new vm.Script(code, { filename: `${sc.name || `script_${i}`}.js` });
+          } catch (err) {
+            errors.push(`[语法] 脚本 ${label} vm.Script 编译失败: ${err.message}`);
+          }
+        }
+
+        // B2: Security checks on assembled script code (comment-stripped)
+        const stripped = stripJsComments(code);
+        for (const rule of FORBIDDEN_CODE_RULES) {
+          const m = rule.pattern.exec(stripped);
+          if (m) {
+            const line = findLineNumber(stripped, m.index);
+            errors.push(`[安全-High] 汇编脚本 ${label}:${line} 命中禁用模式 ${rule.label}`);
+          }
+        }
+      }
+
+      // Check shared ESM modules & registry modules syntax
+      const extraJsFiles = [
+        ...collectTextFiles(path.join(srcDir, 'registry')),
+        ...collectTextFiles(path.join(srcDir, 'scripts', 'shared')),
+      ].filter((f) => f.endsWith('.js') || f.endsWith('.mjs'));
+
+      for (let i = 0; i < extraJsFiles.length; i++) {
+        const abs = extraJsFiles[i];
+        const code = fs.readFileSync(abs, 'utf8');
+        const tmpFile = path.join(tmpDir, `module_${i}.mjs`);
+        fs.writeFileSync(tmpFile, code, 'utf8');
+        const res = runNodeCheck(tmpFile);
+        if (!res.ok) {
+          errors.push(`[语法] 模块 ${relToRoot(abs)} 语法检查失败: ${res.error}`);
+        }
+        const stripped = stripJsComments(code);
+        for (const rule of FORBIDDEN_CODE_RULES) {
+          const m = rule.pattern.exec(stripped);
+          if (m) {
+            const line = findLineNumber(stripped, m.index);
+            errors.push(`[安全-High] 模块 ${relToRoot(abs)}:${line} 命中禁用模式 ${rule.label}`);
+          }
+        }
+      }
+
+      // Also scan UI HTML files for forbidden DOM / eval APIs
+      const uiHtmlFiles = collectTextFiles(path.join(srcDir, 'ui')).filter((f) => f.endsWith('.html'));
+      for (const abs of uiHtmlFiles) {
+        const stripped = stripHtmlAndCssComments(fs.readFileSync(abs, 'utf8'));
+        for (const rule of FORBIDDEN_CODE_RULES) {
+          const m = rule.pattern.exec(stripped);
+          if (m) {
+            const line = findLineNumber(stripped, m.index);
+            errors.push(`[安全-High] 模板 ${relToRoot(abs)}:${line} 命中禁用模式 ${rule.label}`);
+          }
+        }
+      }
+
+      // B3: Single-source MVU loader iron rule
+      const mvuLoaderPath = path.join(srcDir, 'scripts', '00_mvu_loader.js');
+      if (!fs.existsSync(mvuLoaderPath)) {
+        errors.push('[MVU单源] 缺少 src/scripts/00_mvu_loader.js');
+      } else {
+        const rawLoader = fs.readFileSync(mvuLoaderPath, 'utf8').trim();
+        const expectedSingle = `import '${SINGLE_SOURCE_MVU_URL}';`;
+        const expectedDouble = `import "${SINGLE_SOURCE_MVU_URL}";`;
+        if (rawLoader !== expectedSingle && rawLoader !== expectedDouble) {
+          errors.push(
+            `[MVU单源] src/scripts/00_mvu_loader.js 违反单源铁律！必须严格仅为 import '${SINGLE_SOURCE_MVU_URL}';`
+          );
+        }
+      }
+      const assembledMvu = thScripts.find((s) => String(s.name || '').toUpperCase() === 'MVU');
+      if (assembledMvu) {
+        const assembledRaw = String(assembledMvu.content || '').trim();
+        if (
+          assembledRaw !== `import '${SINGLE_SOURCE_MVU_URL}';` &&
+          assembledRaw !== `import "${SINGLE_SOURCE_MVU_URL}";`
+        ) {
+          errors.push('[MVU单源] 组装后的 MVU 脚本违反单源 MagVarUpdate 铁律');
+        }
+      }
+
+      // B4: Zero Xenoblade leftovers across ALL src/ text files (raw content)
+      const allSrcFiles = collectTextFiles(srcDir);
+      scannedSrcFiles = allSrcFiles.length;
+      for (const abs of allSrcFiles) {
+        const content = fs.readFileSync(abs, 'utf8');
+        for (const rule of XENOBLADE_LEFTOVERS) {
+          const m = rule.pattern.exec(content);
+          if (m) {
+            const line = findLineNumber(content, m.index);
+            errors.push(`[残留] ${relToRoot(abs)}:${line} 检测到异度蓝本残留 "${rule.label}"`);
+          }
+        }
+      }
+
+      // B5: Zero local privacy paths or secrets across src/, docs/, and all root trackable text/config files (README.md, AGENTS.md, NEXT.md, package.json, etc.)
+      const privacyFileSet = new Set([
+        ...allSrcFiles,
+        ...collectTextFiles(path.join(ROOT_DIR, 'docs')),
+        ...collectRootTrackableFiles(ROOT_DIR),
+      ]);
+      const privacyFiles = [...privacyFileSet].sort((a, b) => a.localeCompare(b));
+      scannedPrivacyFiles = privacyFiles.length;
+      for (const abs of privacyFiles) {
+        const content = fs.readFileSync(abs, 'utf8');
+        for (const rule of PRIVACY_AND_SECRET_RULES) {
+          const m = rule.pattern.exec(content);
+          if (m) {
+            const line = findLineNumber(content, m.index);
+            errors.push(`[隐私/密钥] ${relToRoot(abs)}:${line} 命中 ${rule.label}`);
+          }
+        }
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    gates.push({
+      id: 'Gate B',
+      name: 'JS 语法与安全门禁',
+      passed: errors.length === 0,
+      summary: `编译 ${checkedScripts} 脚本 | 扫描 src ${scannedSrcFiles} 文件 / 隐私范围 ${scannedPrivacyFiles} 文件 | High=${errors.length}`,
+      errors,
+    });
+  }
+
+  // ==================== Gate C: CSS Prefix Pollution Gate ====================
+  {
+    const errors = [];
+    const uiFiles = [
+      ...collectTextFiles(path.join(srcDir, 'ui', 'regex')),
+      ...collectTextFiles(path.join(srcDir, 'ui', 'templates')),
+    ];
+    const scriptFiles = collectTextFiles(path.join(srcDir, 'scripts'));
+    let scannedCount = 0;
+
+    for (const abs of uiFiles) {
+      scannedCount++;
+      const raw = fs.readFileSync(abs, 'utf8');
+      const stripped = stripHtmlAndCssComments(raw);
+      for (const rule of CSS_POLLUTION_RULES) {
+        const m = rule.pattern.exec(stripped);
+        if (m) {
+          const line = findLineNumber(stripped, m.index);
+          errors.push(`[CSS污染] ${relToRoot(abs)}:${line} 命中 ${rule.label}`);
+        }
+      }
+      HTML_BARE_CLASS_RE.lastIndex = 0;
+      let cm;
+      while ((cm = HTML_BARE_CLASS_RE.exec(stripped)) !== null) {
+        const classVal = cm[1] ?? cm[2] ?? '';
+        const tokens = classVal.split(/\s+/).filter(Boolean);
+        for (const tok of tokens) {
+          if (BARE_FORBIDDEN_CLASS_TOKENS.has(tok)) {
+            const line = findLineNumber(stripped, cm.index);
+            errors.push(`[CSS污染] ${relToRoot(abs)}:${line} HTML class 包含未加 ks- 前缀的裸类名 "${tok}"`);
+          }
+        }
+      }
+    }
+
+    for (const abs of scriptFiles) {
+      scannedCount++;
+      const raw = fs.readFileSync(abs, 'utf8');
+      const stripped = stripJsComments(raw);
+      for (const rule of CSS_POLLUTION_RULES) {
+        const m = rule.pattern.exec(stripped);
+        if (m) {
+          const line = findLineNumber(stripped, m.index);
+          errors.push(`[CSS污染] ${relToRoot(abs)}:${line} 脚本样式命中 ${rule.label}`);
+        }
+      }
+    }
+
+    // Also inspect inline replaceString entries in assembled regex_scripts
+    for (const rx of assembled?.card?.data?.extensions?.regex_scripts ?? []) {
+      const stripped = stripHtmlAndCssComments(String(rx.replaceString || ''));
+      for (const rule of CSS_POLLUTION_RULES) {
+        const m = rule.pattern.exec(stripped);
+        if (m) {
+          errors.push(`[CSS污染] 正则 "${rx.scriptName}" 替换模板命中 ${rule.label}`);
+        }
+      }
+    }
+
+    gates.push({
+      id: 'Gate C',
+      name: 'CSS 前缀污染门禁',
+      passed: errors.length === 0,
+      summary: `检查 ${scannedCount} 份 UI/脚本文件（禁止裸 loading/thinking/shimmer 污染）`,
+      errors,
+    });
+  }
+
+  // Resolve worldbook entries independently even if full card assembly failed (e.g. missing script),
+  // so Gate D and Gate E always run and never vacuously pass on 0 entries.
+  let wbEntries = assembled?.card?.data?.character_book?.entries ?? [];
+  let wbLoadError = null;
+  if (wbEntries.length === 0) {
+    try {
+      const wb = buildWorldbook(srcDir);
+      wbEntries = Array.isArray(wb?.entries) ? wb.entries : [];
+    } catch (err) {
+      wbLoadError = err.message;
+    }
+  }
+
+  // ==================== Gate D: Worldbook Character Format v1 & Keyword Protection Gate ====================
+  {
+    const errors = [];
+    let charEntryCount = 0;
+    let pairedGroupCount = 0;
+    let track1Count = 0;
+    let track2Count = 0;
+
+    if (wbLoadError) {
+      errors.push(`[世界书加载失败] ${wbLoadError}`);
+    } else if (wbEntries.length === 0) {
+      errors.push('[世界书为空] 世界书条目数为 0，无法通过角色格式与关键词门禁');
+    }
+
+    try {
+      const parserPath = path.join(srcDir, 'scripts', 'shared', 'character-parser.js');
+      const parserMod = await import(pathToFileURL(parserPath).href);
+      const { parseCharacterFormatV1, buildCharacterPairingIndex, KS_CHAR_ID_PATTERN } = parserMod;
+
+      if (typeof parseCharacterFormatV1 !== 'function') {
+        throw new Error('src/scripts/shared/character-parser.js 缺少导出函数 parseCharacterFormatV1');
+      }
+      if (typeof buildCharacterPairingIndex !== 'function') {
+        throw new Error('src/scripts/shared/character-parser.js 缺少导出函数 buildCharacterPairingIndex');
+      }
+      const charIdRe = KS_CHAR_ID_PATTERN instanceof RegExp
+        ? KS_CHAR_ID_PATTERN
+        : /^[A-Z][A-Z0-9_-]{1,15}-CHAR-[A-Z0-9_-]{2,48}$/;
+
+      const characterEntries = [];
+      const parsedRecords = [];
+
+      for (const entry of wbEntries) {
+        const content = String(entry.content || '');
+        const comment = String(entry.comment || '');
+        const isPublicHelper = entry.id === 10 || comment.includes('公共函数');
+
+        // D1: Single-char primary keyword blocker across ALL worldbook entries
+        const primaryKeys = Array.isArray(entry.keys)
+          ? entry.keys
+          : (Array.isArray(entry.key) ? entry.key : []);
+        const secondaryKeys = Array.isArray(entry.secondary_keys)
+          ? entry.secondary_keys.filter((k) => String(k ?? '').trim().length > 0)
+          : [];
+        const isSelective = entry.selective === true;
+
+        for (const rawKey of primaryKeys) {
+          const trimmed = String(rawKey ?? '').trim();
+          const codepointLen = [...trimmed].length;
+          if (codepointLen === 1 && !(isSelective && secondaryKeys.length > 0)) {
+            errors.push(
+              `[防误触发] 世界书条目 id=${entry.id} (${comment}) 存在无二级词保护的单字主键 "${trimmed}"（须设为 selective=true 且提供非空 secondary_keys）`
+            );
+          }
+        }
+
+        // D2: No copy-pasted xbwReadStatData / ksReadStatData fallback implementations outside 公共函数
+        if (!isPublicHelper) {
+          if (/\bxbw(?:ReadStatData|VisibleState|FormatYaml|IsDesireLocked)\b/.test(content)) {
+            errors.push(`[单源函数] 非公共函数条目 id=${entry.id} (${comment}) 含异度函数名 xbwReadStatData/xbw*`);
+          }
+          const hasCopyPastedFallback =
+            /typeof\s+ks(?:ReadStatData|VisibleState|FormatYaml|IsDesireLocked)\s*===\s*['"]function['"]\s*\?\s*ks[A-Za-z]+\s*:\s*\(\s*\([^)]*\)\s*=>\s*\{[\s\S]{40,}/.test(content) ||
+            /slot\?\.stat_data|variables\?\.stat_data|getvar\s*\(\s*['"]stat_data['"]|getMessageVar\s*\(\s*['"]stat_data['"]/.test(content) ||
+            /chatMetadata\s*\?\?\s*[^\n]*chat_metadata/.test(content) ||
+            /\bdefine\s*\(\s*['"]ks(?:ReadStatData|VisibleState|FormatYaml|IsDesireLocked)['"]/.test(content);
+          if (hasCopyPastedFallback) {
+            errors.push(`[单源函数] 非公共函数条目 id=${entry.id} (${comment}) 存在复制粘贴的 ksReadStatData 兜底实现（须统一调用 0010 公共函数）`);
+          }
+        }
+
+        // D3: Identify and validate Character Format v1 entries
+        const looksLikeChar =
+          /\[角色(?:-[详略])?\]/.test(comment) ||
+          /<角色档案_[详略]>/.test(content) ||
+          /^\s*人物ID\s*[:：]/m.test(content);
+        const parsed = parseCharacterFormatV1(content, entry);
+
+        if (looksLikeChar || parsed?.isCharacterEntry) {
+          charEntryCount++;
+          characterEntries.push(entry);
+          parsedRecords.push({ entry, parsed });
+
+          if (!parsed?.isCharacterEntry) {
+            errors.push(`[角色格式] 条目 id=${entry.id} (${comment}) 未被识别为合法角色档案`);
+            continue;
+          }
+
+          const meta = parsed.meta || {};
+          if (!meta.id || !charIdRe.test(String(meta.id))) {
+            errors.push(`[角色格式] 条目 id=${entry.id} (${comment}) 元信息.人物ID 非法: ${JSON.stringify(meta.id)}`);
+          }
+          if (!meta.workId || typeof meta.workId !== 'string') {
+            errors.push(`[角色格式] 条目 id=${entry.id} (${comment}) 缺少元信息.作品ID`);
+          }
+          if (!meta.displayName || typeof meta.displayName !== 'string') {
+            errors.push(`[角色格式] 条目 id=${entry.id} (${comment}) 缺少元信息.显示名`);
+          }
+          if (meta.archiveVersion !== '详细' && meta.archiveVersion !== '缩略') {
+            errors.push(`[角色格式] 条目 id=${entry.id} (${comment}) 元信息.档案版本须为 详细/缩略，实际: ${JSON.stringify(meta.archiveVersion)}`);
+          }
+
+          if (parsed.archiveKind === 'detail') {
+            const app = parsed.appearanceSummary || {};
+            const hasAppearance = Boolean(app.外貌 && String(app.外貌).trim());
+            const hasOutfit = Boolean(
+              (app.服装 && String(app.服装).trim()) ||
+              (app.上装 && String(app.上装).trim()) ||
+              (app.下装 && String(app.下装).trim()) ||
+              (app.饰品 && String(app.饰品).trim()) ||
+              (app.其他 && String(app.其他).trim())
+            );
+            if (!hasAppearance) {
+              errors.push(`[角色格式] 详细角色 id=${entry.id} (${meta.displayName}) 多行外貌解析为空`);
+            }
+            if (!hasOutfit) {
+              errors.push(`[角色格式] 详细角色 id=${entry.id} (${meta.displayName}) 多行服装解析为空`);
+            }
+
+            const loadout = parsed.initialLoadout;
+            if (!loadout || typeof loadout !== 'object') {
+              errors.push(`[角色格式] 详细角色 id=${entry.id} (${meta.displayName}) 缺少 initialLoadout`);
+            } else {
+              const hasYamlBlock = /初始装备与背包\s*[:：]/.test(content);
+              if (hasYamlBlock) {
+                if (loadout.source !== 'yaml') {
+                  errors.push(`[双轨装备] 角色 ${meta.displayName} 包含「初始装备与背包:」块，但解析 source=${loadout.source}（期望 yaml）`);
+                } else {
+                  const hasAnyData =
+                    typeof loadout.金钱 === 'number' ||
+                    Object.keys(loadout.多币种 || {}).length > 0 ||
+                    Object.keys(loadout.装备 || {}).length > 0 ||
+                    Object.keys(loadout.背包 || {}).length > 0 ||
+                    Object.keys(loadout.素材 || {}).length > 0;
+                  if (!hasAnyData) {
+                    errors.push(`[双轨装备] 角色 ${meta.displayName} 轨道1 YAML 块未解析出任何金钱/装备/背包/素材`);
+                  } else {
+                    track1Count++;
+                  }
+                }
+              } else {
+                const hasNaturalSections =
+                  (parsed.sections?.武器?.length || 0) > 0 ||
+                  (parsed.sections?.工具?.length || 0) > 0 ||
+                  (parsed.sections?.物品?.length || 0) > 0;
+                if (hasNaturalSections) {
+                  const equipCount = Object.keys(loadout.装备 || {}).length;
+                  const bagCount = Object.keys(loadout.背包 || {}).length;
+                  if (loadout.source !== 'natural' || (equipCount === 0 && bagCount === 0)) {
+                    errors.push(
+                      `[双轨装备] 角色 ${meta.displayName} 触发轨道2自然语言兜底失败（source=${loadout.source}, 装备=${equipCount}, 背包=${bagCount}）`
+                    );
+                  } else {
+                    track2Count++;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // D4: Pairing index (detail || brief)
+      let pairingRaw = buildCharacterPairingIndex(characterEntries);
+      let pairingPairs = normalizePairingIndexEntries(pairingRaw);
+      if (pairingPairs.length === 0 && parsedRecords.length > 0) {
+        pairingRaw = buildCharacterPairingIndex(parsedRecords.map((r) => r.parsed));
+        pairingPairs = normalizePairingIndexEntries(pairingRaw);
+      }
+      pairedGroupCount = pairingPairs.length;
+
+      if (characterEntries.length > 0 && pairedGroupCount === 0) {
+        errors.push('[角色配对] buildCharacterPairingIndex 返回空索引');
+      }
+      for (const [charId, rec] of pairingPairs) {
+        const hasDetail = Boolean(rec?.hasDetail || rec?.detailEntry || rec?.detail);
+        const hasBrief = Boolean(rec?.hasBrief || rec?.briefEntry || rec?.brief);
+        if (!hasDetail && !hasBrief) {
+          errors.push(`[角色配对] 角色 ${charId} 既无详细版也无缩略版`);
+        }
+      }
+    } catch (err) {
+      errors.push(`[角色解析器异常] ${err.message}`);
+    }
+
+    gates.push({
+      id: 'Gate D',
+      name: '角色标准格式 v1 与关键词门禁',
+      passed: errors.length === 0,
+      summary: `角色条目 ${charEntryCount} 条 (${pairedGroupCount} 角色组) | 轨道1=${track1Count} / 轨道2=${track2Count} | 全部 ${wbEntries.length} 条关键词安全`,
+      errors,
+    });
+  }
+
+  // ==================== Gate E: Offline EJS Rendering Test ====================
+  {
+    const errors = [];
+    let ejsEntriesTested = 0;
+    let idleZeroTokenChecked = 0;
+    if (wbLoadError) {
+      errors.push(`[世界书加载失败] ${wbLoadError}`);
+    }
+
+    const statData = createIdleDemoHubStatData();
+    const ejsContext = vm.createContext({
+      console,
+      Math,
+      Date,
+      JSON,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      RegExp,
+      Set,
+      Map,
+      Error,
+      TypeError,
+      RangeError,
+      parseInt,
+      parseFloat,
+      isNaN,
+      isFinite,
+      encodeURIComponent,
+      decodeURIComponent,
+      generateType: 'normal',
+      define(name, value) {
+        ejsContext[name] = value;
+      },
+      getvar(key, opts) {
+        if (key === 'stat_data') return statData;
+        if (typeof key === 'string' && key.startsWith('stat_data.')) {
+          const val = getByDotPath(statData, key.slice('stat_data.'.length));
+          return val !== undefined ? val : opts?.defaults;
+        }
+        return opts?.defaults;
+      },
+      getMessageVar(key, opts) {
+        if (key === 'stat_data') return statData;
+        if (typeof key === 'string' && key.startsWith('stat_data.')) {
+          const val = getByDotPath(statData, key.slice('stat_data.'.length));
+          return val !== undefined ? val : opts?.defaults;
+        }
+        return opts?.defaults;
+      },
+      setvar() {
+        // read-only offline sandbox no-op
+      },
+      getwi(_bookName, entryKey) {
+        const needle = String(entryKey ?? '').trim();
+        const found = wbEntries.find(
+          (e) => String(e.comment || '').trim() === needle || String(e.id) === needle
+        );
+        return found ? String(found.content || '') : '';
+      },
+      SillyTavern: {
+        getContext() {
+          return {
+            chat: [
+              {
+                is_user: false,
+                is_system: false,
+                swipe_id: 0,
+                variables: [{ stat_data: statData }],
+              },
+            ],
+            chatMetadata: {
+              variables: { stat_data: statData },
+            },
+          };
+        },
+      },
+    });
+    ejsContext.globalThis = ejsContext;
+
+    const ejsEntries = wbEntries.filter((e) => String(e.content || '').includes('<%'));
+    const beforeEntries = ejsEntries.filter((e) => /^\s*@@generate_before\b/m.test(String(e.content || '')));
+    const normalEjsEntries = ejsEntries.filter((e) => !/^\s*@@generate_before\b/m.test(String(e.content || '')));
+    const orderedEjs = [...beforeEntries, ...normalEjsEntries];
+
+    const renderedById = new Map();
+
+    for (const entry of orderedEjs) {
+      const content = String(entry.content || '');
+      const label = `id=${entry.id} (${entry.comment})`;
+      ejsEntriesTested++;
+
+      // Check ST macro traps {{ / }} inside <% ... %> blocks
+      const traps = inspectEjsMacroTraps(content);
+      for (const trap of traps) {
+        errors.push(`[EJS宏陷阱] ${label}:${trap.line} 在 <% %> 代码块内出现连续双花括号: ${trap.snippet}`);
+      }
+
+      try {
+        const compiledBody = compileEjsTemplate(content);
+        const fnScript = new vm.Script(`(function() {\n${compiledBody}\n})()`, {
+          filename: `worldbook_${entry.id}.ejs.js`,
+        });
+        const output = String(fnScript.runInContext(ejsContext, { timeout: 2000 }) ?? '');
+        renderedById.set(entry.id, output);
+      } catch (err) {
+        errors.push(`[EJS执行失败] ${label}: ${err.message}`);
+      }
+    }
+
+    // Verify 0010 registered core helpers
+    if (typeof ejsContext.ksReadStatData !== 'function') {
+      errors.push('[EJS公共函数] 运行 0010_id10_公共函数 后未定义 ksReadStatData()');
+    }
+    if (typeof ejsContext.ksVisibleState !== 'function') {
+      errors.push('[EJS公共函数] 运行 0010_id10_公共函数 后未定义 ksVisibleState()');
+    }
+    if (typeof ejsContext.ksFormatYaml !== 'function') {
+      errors.push('[EJS公共函数] 运行 0010_id10_公共函数 后未定义 ksFormatYaml()');
+    }
+
+    // Verify 0001_id1_当前变量列表 renders valid compressed YAML with pseudo `_` keys
+    const outId1 = renderedById.get(1);
+    if (typeof outId1 !== 'string' || outId1.trim().length === 0) {
+      errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染输出为空');
+    } else {
+      const yamlBody = outId1
+        .replace(/<status_current_variables>/gi, '')
+        .replace(/<\/status_current_variables>/gi, '')
+        .trim();
+      if (!yamlBody) {
+        errors.push('[EJS-0001] 0001_id1_当前变量列表 的 YAML 正文为空');
+      } else {
+        if (!/^\s*_[A-Za-z0-9_\u4e00-\u9fa5]+\s*:/m.test(yamlBody)) {
+          errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染结果缺少伪只读 `_` 前缀键');
+        }
+        if (!yamlBody.includes('demo-hub')) {
+          errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染结果未包含当前作品ID demo-hub');
+        }
+        if (/^元数据\s*:/m.test(yamlBody) || /^控制\s*:/m.test(yamlBody)) {
+          errors.push('[EJS-0001] 0001_id1_当前变量列表 泄漏了内部顶级域（元数据/控制）');
+        }
+        if (/\[object Object\]|\bNaN\b|\bundefined\b/.test(yamlBody)) {
+          errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染出非法序列化值（[object Object]/NaN/undefined）');
+        }
+      }
+    }
+
+    // Verify 0005, 0006, 0007, 0008 render empty string (0 tokens) in idle state
+    for (const idleId of [5, 6, 7, 8]) {
+      const entry = wbEntries.find((e) => e.id === idleId);
+      if (!entry) {
+        errors.push(`[EJS空闲0Token] 缺少世界书条目 id=${idleId}`);
+        continue;
+      }
+      idleZeroTokenChecked++;
+      const rendered = renderedById.has(idleId) ? renderedById.get(idleId) : String(entry.content || '');
+      if (rendered.trim().length !== 0) {
+        errors.push(
+          `[EJS空闲0Token] 条目 id=${idleId} (${entry.comment}) 在空闲态未输出空串（长度=${rendered.trim().length} 字符，片段=${JSON.stringify(rendered.trim().slice(0, 60))}）`
+        );
+      }
+    }
+
+    gates.push({
+      id: 'Gate E',
+      name: '离线 EJS 渲染测试',
+      passed: errors.length === 0,
+      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML 校验 + 0005~0008 (${idleZeroTokenChecked}/4) 空闲 0 Token`,
+      errors,
+    });
+  }
+
+  // ==================== Gate F: Regex Compilation & ReDoS Static Audit ====================
+  {
+    const errors = [];
+    let compiledCount = 0;
+    let maxMs = 0;
+
+    const regexManifestPath = path.join(srcDir, 'regex', 'manifest.json');
+    let regexScripts = [];
+    try {
+      const regexManifest = JSON.parse(fs.readFileSync(regexManifestPath, 'utf8'));
+      regexScripts = Array.isArray(regexManifest.scripts) ? regexManifest.scripts : [];
+    } catch (err) {
+      errors.push(`[正则清单] 读取 src/regex/manifest.json 失败: ${err.message}`);
+    }
+
+    if (regexScripts.length !== 12) {
+      errors.push(`[正则清单] 期望 12 条正则，实际为 ${regexScripts.length}`);
+    }
+
+    const adversarialInputs = [
+      { name: 'unclosed-update-5k', text: '<UpdateVariable>' + 'a'.repeat(5000) + '<update>' + 'b'.repeat(2000) },
+      { name: 'unclosed-whisper-attrs-5k', text: '<ks_whisper ' + 'attr="val" '.repeat(500) + 'speaker="luna" ' + 'x'.repeat(2000) },
+      { name: 'unclosed-whisper-body-5k', text: '<ks_whisper speaker="露娜" mood="温柔">' + '测试正文内容'.repeat(1000) },
+      { name: 'unclosed-bounty-attrs-5k', text: '<ks_bounty_done ' + 'foo="bar" '.repeat(500) + 'id="1" ' + 'z'.repeat(2000) },
+      { name: 'unclosed-options-5k', text: '<ks_options ' + 'k="v" '.repeat(500) + '>' + '行动选项'.repeat(1500) },
+      { name: 'unclosed-opening-nested-5k', text: '<div id="ks-opening-shell">' + '<div>abc</div>'.repeat(400) + 'x'.repeat(1000) },
+      { name: 'repeated-brackets-5k', text: '<a '.repeat(2000) + 'end' },
+    ];
+
+    const compiledList = [];
+    for (let i = 0; i < regexScripts.length; i++) {
+      const item = regexScripts[i];
+      const label = `#${i} (${item.scriptName})`;
+      try {
+        const compiled = compileStRegex(item.findRegex);
+        compiledCount++;
+        compiledList.push({ index: i, item, ...compiled });
+
+        // Static nested-quantifier audit
+        const staticIssues = auditRegexStaticRedos(compiled.pattern);
+        for (const issue of staticIssues) {
+          errors.push(`[ReDoS静态] 正则 ${label}: ${issue}`);
+        }
+
+        // Empirical adversarial timing tests (< 50ms each)
+        for (const sample of adversarialInputs) {
+          compiled.regex.lastIndex = 0;
+          const t0 = performance.now();
+          sample.text.replace(compiled.regex, '');
+          const elapsed = performance.now() - t0;
+          if (elapsed > maxMs) maxMs = elapsed;
+          if (elapsed >= 50) {
+            errors.push(`[ReDoS超时] 正则 ${label} 在对抗样本 ${sample.name} 上耗时 ${elapsed.toFixed(1)}ms（上限 50ms）`);
+          }
+        }
+      } catch (err) {
+        errors.push(`[正则编译] 正则 ${label} 编译失败: ${err.message}`);
+      }
+    }
+
+    // Verify regex #5 & #9 cleanly match nested-div opening shell without leaving trailing </div>
+    const openingSamples = [
+      {
+        label: '单层嵌套div',
+        input: 'before\n<div id="ks-opening-shell"><div>nested</div></div><!-- /ks-opening-shell -->\nafter',
+        expectPrefix: 'before',
+        expectSuffix: 'after',
+      },
+      {
+        label: '多层嵌套div',
+        input: '<div id="ks-opening-shell"><div class="a"><div class="b">nested</div></div></div><!-- /ks-opening-shell -->',
+        expectPrefix: '',
+        expectSuffix: '',
+      },
+    ];
+
+    for (const idx of [5, 9]) {
+      const entry = compiledList.find((c) => c.index === idx);
+      if (!entry) {
+        errors.push(`[开局壳正则] 缺少正则 #${idx}`);
+        continue;
+      }
+      for (const sample of openingSamples) {
+        entry.regex.lastIndex = 0;
+        const result = sample.input.replace(entry.regex, '');
+        if (
+          result.includes('ks-opening-shell') ||
+          result.includes('nested') ||
+          result.includes('</div>') ||
+          result.includes('/ks-opening-shell')
+        ) {
+          errors.push(
+            `[开局壳正则] 正则 #${idx} (${entry.item.scriptName}) 未洁净剥离 ${sample.label}，残余: ${JSON.stringify(result)}`
+          );
+        }
+        if (sample.expectPrefix && !result.includes(sample.expectPrefix)) {
+          errors.push(`[开局壳正则] 正则 #${idx} 误删了前置正文 "${sample.expectPrefix}"`);
+        }
+        if (sample.expectSuffix && !result.includes(sample.expectSuffix)) {
+          errors.push(`[开局壳正则] 正则 #${idx} 误删了后置正文 "${sample.expectSuffix}"`);
+        }
+      }
+    }
+
+    gates.push({
+      id: 'Gate F',
+      name: '正则编译与 ReDoS 审计',
+      passed: errors.length === 0,
+      summary: `编译 ${compiledCount}/12 正则 | 5000字对抗最慢 ${maxMs.toFixed(2)}ms (<50ms) | #5/#9 嵌套 div 洁净`,
+      errors,
+    });
+  }
+
+  const passed = gates.every((g) => g.passed);
+  return {
+    validatedAtIso: new Date().toISOString(),
+    nodeVersion: process.version,
+    passed,
+    gates,
+  };
+}
+
+function displayWidth(str) {
+  let w = 0;
+  for (const ch of String(str)) {
+    const code = ch.codePointAt(0);
+    w += code > 0x7f ? 2 : 1;
+  }
+  return w;
+}
+
+function padRightDisplay(str, targetWidth) {
+  const s = String(str);
+  const diff = targetWidth - displayWidth(s);
+  return diff > 0 ? s + ' '.repeat(diff) : s;
+}
+
+function printSummaryTable(result) {
+  console.log('');
+  console.log('=== KinderSurprise 离线质量与安全门禁汇总 ===');
+  const colWidths = [8, 28, 8, 64];
+  const sep = `+${colWidths.map((w) => '-'.repeat(w + 2)).join('+')}+`;
+  const row = (cells) =>
+    `| ${cells.map((c, idx) => padRightDisplay(c, colWidths[idx])).join(' | ')} |`;
+
+  console.log(sep);
+  console.log(row(['门禁', '检查项', '结论', '实测摘要']));
+  console.log(sep);
+  for (const g of result.gates) {
+    console.log(row([g.id, g.name, g.passed ? 'PASS' : 'FAIL', g.summary]));
+  }
+  console.log(sep);
+
+  const failedGates = result.gates.filter((g) => !g.passed);
+  if (failedGates.length > 0) {
+    console.error('\n[validate] 以下门禁未通过，详细问题如下：');
+    for (const g of failedGates) {
+      console.error(`\n--- ${g.id}: ${g.name} (${g.errors.length} 项错误) ---`);
+      for (const err of g.errors) {
+        console.error(`  - ${err}`);
+      }
+    }
+    console.error('');
+  } else {
+    console.log('\n[validate] 全部 6 道离线硬门禁 100% 通过（0 High 安全风险）。\n');
+  }
+}
+
+const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isCliEntry) {
+  const withBuild = process.argv.includes('--with-build');
+  try {
+    const result = await runValidation({ withBuild });
+    printSummaryTable(result);
+    if (!result.passed) {
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(`[validate] 门禁执行异常: ${err.message}`);
+    process.exit(1);
+  }
+}

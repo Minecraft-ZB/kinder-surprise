@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "helperKeyOrder": [
+    "scripts",
+    "variables"
+  ],
+  "scriptKeyOrder": [
+    "type",
+    "enabled",
+    "name",
+    "id",
+    "content",
+    "info",
+    "button",
+    "data",
+    "export_with"
+  ],
+  "variables": {},
+  "scripts": [
+    {
+      "type": "script",
+      "enabled": true,
+      "name": "MVU",
+      "id": "5c44b5a2-46f7-4755-a0f9-7fc956d1b56c",
+      "contentFile": "scripts/00_mvu_loader.js",
+      "info": "",
+      "button": {
+        "enabled": true,
+        "buttons": [
+          {
+            "name": "重新读取初始变量",
+            "visible": true
+          },
+          {
+            "name": "清除旧楼层变量",
+            "visible": false
+          },
+          {
+            "name": "重新处理变量",
+            "visible": true
+          },
+          {
+            "name": "快照楼层",
+            "visible": false
+          },
+          {
+            "name": "重演楼层",
+            "visible": false
+          },
+          {
+            "name": "重试额外模型解析",
+            "visible": false
+          },
+          {
+            "name": "增量校正额外模型解析",
+            "visible": false
+          }
+        ]
+      },
+      "data": {
+        "是否显示变量更新错误": "是"
+      },
+      "export_with": {
+        "data": true,
+        "button": true
+      }
+    },
+    {
+      "type": "script",
+      "enabled": true,
+      "name": "KS_Opening",
+      "id": "6da3f18a-78a1-4ddc-9a7b-e652bbc77a7e",
+      "contentFile": "scripts/01_ks_opening.js",
+      "info": "",
+      "button": {
+        "enabled": true,
+        "buttons": []
+      },
+      "data": {},
+      "export_with": {
+        "data": true,
+        "button": true
+      }
+    },
+    {
+      "type": "script",
+      "enabled": true,
+      "name": "KS_Console",
+      "id": "5dc07348-b1c2-4a47-b8ae-e2a38404e6ac",
+      "contentFile": "scripts/02_ks_console.js",
+      "info": "",
+      "button": {
+        "enabled": true,
+        "buttons": [
+          {
+            "name": "剧情控制台",
+            "visible": true
+          },
+          {
+            "name": "世界书控制",
+            "visible": true
+          },
+          {
+            "name": "快捷选项",
+            "visible": true
+          }
+        ]
+      },
+      "data": {},
+      "export_with": {
+        "data": true,
+        "button": true
+      }
+    },
+    {
+      "type": "script",
+      "enabled": true,
+      "name": "Zod",
+      "id": "1e0b3f1f-dc78-441d-bbbc-87176e6a9a9c",
+      "contentFile": "scripts/03_zod_schema.js",
+      "info": "",
+      "button": {
+        "enabled": true,
+        "buttons": []
+      },
+      "data": {},
+      "export_with": {
+        "data": true,
+        "button": true
+      }
+    },
+    {
+      "type": "script",
+      "enabled": true,
+      "name": "KS_Phone",
+      "id": "c59daef0-e9ca-4cd5-a3f8-3dec51a1eeb0",
+      "contentFile": "scripts/04_ks_phone.js",
+      "info": "健达奇趣蛋便携终端（小手机：消息/通讯录/社区论坛/委托板/奇趣盲盒/壁纸双桌面/设置）",
+      "button": {
+        "enabled": true,
+        "buttons": [
+          {
+            "name": "奇趣终端",
+            "visible": true
+          }
+        ]
+      },
+      "data": {},
+      "export_with": {
+        "data": true,
+        "button": true
+      }
+    }
+  ]
+}

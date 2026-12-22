@@ -1,0 +1,331 @@
+// 健达奇趣蛋（KinderSurprise）单一权威数据注册表（Single Authoritative Registry）
+// 所有世界观卡带、角色元数据、货币、论坛、委托、盲盒、好感/信任/情欲/战力阶梯与视觉兜底均由此统一派生。
+
+import { DEMO_HUB_WORLD } from './worlds/demo-hub.mjs';
+
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object') return value;
+  Object.freeze(value);
+  for (const key of Object.keys(value)) {
+    deepFreeze(value[key]);
+  }
+  return value;
+}
+
+function encodeSafeSvgDataUri(svg) {
+  const encoded = encodeURIComponent(svg)
+    .replace(/'/g, '%27')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29');
+  return `data:image/svg+xml,${encoded}`;
+}
+
+function createMonogramSvgDataUri(monogram, bg, accent) {
+  const glyph = String(monogram || '?').slice(0, 2);
+  const bgHex = String(bg || '#0ea5e9');
+  const accentHex = String(accent || '#38bdf8');
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">',
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">',
+    `<stop offset="0%" stop-color="${bgHex}"/>`,
+    `<stop offset="100%" stop-color="${accentHex}"/>`,
+    '</linearGradient></defs>',
+    '<rect width="128" height="128" rx="28" fill="url(#g)"/>',
+    '<circle cx="102" cy="26" r="30" fill="#ffffff" fill-opacity="0.14"/>',
+    '<circle cx="24" cy="108" r="22" fill="#0f172a" fill-opacity="0.18"/>',
+    `<text x="64" y="79" text-anchor="middle" font-size="56" font-weight="700" fill="#ffffff" font-family="sans-serif">${glyph}</text>`,
+    '</svg>',
+  ].join('');
+  return encodeSafeSvgDataUri(svg);
+}
+
+const REGISTERED_WORLDS = [
+  DEMO_HUB_WORLD,
+];
+
+export const KS_META = deepFreeze({
+  cardName: 'KinderSurprise',
+  displayName: '健达奇趣蛋',
+  version: '0.1.0',
+  worldbookName: 'KinderSurprise',
+  namespace: 'ks',
+  defaultMoney: 1500,
+  defaultWorldId: REGISTERED_WORLDS[0]?.id || 'demo-hub',
+});
+
+const worldsMap = {};
+const protagonistsList = [];
+const charactersMap = {};
+const currencyById = {};
+const currencyByWorld = {};
+const defaultSpecialBalances = {};
+const forumBoardsList = [];
+const bountyPoolsList = [];
+const gachaPoolsList = [];
+const worldThemes = {};
+const characterMonograms = {};
+const eventTablesByWorld = {};
+const mergedRoleEvents = {};
+const mergedMilestones = [];
+
+for (const world of REGISTERED_WORLDS) {
+  worldsMap[world.id] = world;
+
+  if (Array.isArray(world.protagonists)) {
+    for (const p of world.protagonists) {
+      protagonistsList.push({ ...p, worldId: p.worldId || world.id });
+    }
+  }
+
+  if (Array.isArray(world.characters)) {
+    for (const ch of world.characters) {
+      const normalized = { ...ch, worldId: ch.worldId || world.id };
+      charactersMap[normalized.id] = normalized;
+      const bg = normalized.avatarBg || world.themeColor || '#38bdf8';
+      const accent = world.accentColor || '#f59e0b';
+      const monogram = normalized.monogram || String(normalized.displayName || normalized.name || '?').slice(0, 1);
+      characterMonograms[normalized.id] = {
+        id: normalized.id,
+        monogram,
+        bg,
+        accent,
+        svgDataUri: createMonogramSvgDataUri(monogram, bg, accent),
+      };
+    }
+  }
+
+  if (world.currency) {
+    currencyByWorld[world.id] = world.currency;
+    if (Array.isArray(world.currency.specialCurrencies)) {
+      for (const sc of world.currency.specialCurrencies) {
+        if (!currencyById[sc.id]) {
+          currencyById[sc.id] = { ...sc, worldId: world.id };
+        }
+        if (defaultSpecialBalances[sc.id] === undefined) {
+          defaultSpecialBalances[sc.id] = Number(sc.defaultAmount || 0);
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(world.forumBoards)) {
+    for (const board of world.forumBoards) {
+      forumBoardsList.push({ ...board, worldId: board.worldId || world.id });
+    }
+  }
+
+  if (Array.isArray(world.bountyPools)) {
+    for (const bounty of world.bountyPools) {
+      bountyPoolsList.push({ ...bounty, worldId: bounty.worldId || world.id });
+    }
+  }
+
+  if (Array.isArray(world.gachaPools)) {
+    for (const pool of world.gachaPools) {
+      gachaPoolsList.push({ ...pool, worldId: pool.worldId || world.id });
+    }
+  }
+
+  worldThemes[world.id] = {
+    accent: world.themeColor || '#38bdf8',
+    accent2: world.accentColor || '#f59e0b',
+    glow: 'rgba(56, 189, 248, 0.36)',
+    gradient: `linear-gradient(135deg, #0f172a 0%, ${world.themeColor || '#38bdf8'}33 55%, #0b1120 100%)`,
+  };
+
+  const tables = world.eventTables || { roleEvents: {}, milestones: [] };
+  eventTablesByWorld[world.id] = tables;
+  if (tables.roleEvents && typeof tables.roleEvents === 'object') {
+    Object.assign(mergedRoleEvents, tables.roleEvents);
+  }
+  if (Array.isArray(tables.milestones)) {
+    for (const m of tables.milestones) {
+      mergedMilestones.push(m);
+    }
+  }
+}
+
+export const KS_WORLDS = deepFreeze(worldsMap);
+export const KS_WORLD_LIST = deepFreeze([...REGISTERED_WORLDS]);
+export const KS_PROTAGONISTS = deepFreeze(protagonistsList);
+export const KS_CHARACTERS = deepFreeze(charactersMap);
+export const KS_CURRENCIES = deepFreeze({
+  byId: currencyById,
+  byWorld: currencyByWorld,
+  defaultSpecialBalances,
+});
+export const KS_FORUM_BOARDS = deepFreeze(forumBoardsList);
+export const KS_BOUNTY_POOLS = deepFreeze(bountyPoolsList);
+export const KS_GACHA_POOLS = deepFreeze(gachaPoolsList);
+
+export const KS_VISUAL_FALLBACKS = deepFreeze({
+  defaultAccent: '#38bdf8',
+  defaultAccent2: '#f59e0b',
+  defaultAvatarSvg: createMonogramSvgDataUri('奇', '#0ea5e9', '#6366f1'),
+  defaultPortraitBg: 'linear-gradient(160deg, #0f172a 0%, #1e293b 48%, #0c4a6e 100%)',
+  worldThemes,
+  characterMonograms,
+  wallpapers: [
+    {
+      id: 'ks-wp-aurora',
+      name: '星穹极光',
+      css: 'linear-gradient(155deg, #091326 0%, #12325b 45%, #0d4f6c 80%, #1e1b4b 100%)',
+    },
+    {
+      id: 'ks-wp-amber',
+      name: '奇趣琥珀',
+      css: 'linear-gradient(155deg, #1c1311 0%, #451a03 45%, #78350f 80%, #1f2937 100%)',
+    },
+    {
+      id: 'ks-wp-mint',
+      name: '澄空薄荷',
+      css: 'linear-gradient(155deg, #062126 0%, #0f4c5c 50%, #155e75 82%, #0f172a 100%)',
+    },
+    {
+      id: 'ks-wp-dusk',
+      name: '暮色虹桥',
+      css: 'linear-gradient(155deg, #1a1033 0%, #3b1d5e 48%, #701a75 80%, #1e1b4b 100%)',
+    },
+    {
+      id: 'ks-wp-slate',
+      name: '霜灰夜航',
+      css: 'linear-gradient(155deg, #0f172a 0%, #1e293b 52%, #334155 85%, #020617 100%)',
+    },
+    {
+      id: 'ks-wp-sakura',
+      name: '微光粉霞',
+      css: 'linear-gradient(155deg, #271022 0%, #5b1f48 48%, #831843 82%, #1f1635 100%)',
+    },
+  ],
+});
+
+// 11 级好感度阶梯（严格匹配 Zod 5 段式态度格式：称呼；语气；行为；边界；变化原因）
+export const KS_AFFECTION_STAGES = deepFreeze([
+  {
+    min: -100,
+    max: -91,
+    name: '仇恨憎恶',
+    attitude: '称呼：只以“敌人”指代；语气：压低声量、短句打断，句尾带明确拒绝；行为：当面阻止玩家同行，并在玩家靠近时举起武器；边界：玩家解释、示好或靠近时立即攻击或驱逐；变化原因：正文已经发生该角色认定玩家不可共存的敌对事件。',
+  },
+  {
+    min: -90,
+    max: -71,
+    name: '深恶痛绝',
+    attitude: '称呼：只称“你”或以身份职务称呼；语气：语速放缓，回答前停顿后明确拒绝；行为：当面结束话题并离开，拒绝并排行动；边界：玩家单独接近或替该角色解释时立即制止；变化原因：正文已经发生该角色持续排斥玩家并拒绝和解的事件。',
+  },
+  {
+    min: -70,
+    max: -51,
+    name: '厌恶',
+    attitude: '称呼：以身份或职务称呼玩家；语气：用短句回应，被打断时明显加重语气；行为：只处理必要事务，完成后立刻离开；边界：玩家谈私人话题或靠近时转身避开；变化原因：正文已经发生该角色对玩家形成稳定负面印象的事件。',
+  },
+  {
+    min: -50,
+    max: -31,
+    name: '反感',
+    attitude: '称呼：以职位、种族或“你”称呼；语气：音量克制，先反问再作答，带明显怀疑；行为：只在任务需要时合作，并保持一臂以上距离；边界：玩家开亲密玩笑或越界提问时直接拒绝；变化原因：正文已经发生让该角色对玩家产生明确戒心的事件。',
+  },
+  {
+    min: -30,
+    max: -11,
+    name: '冷淡',
+    attitude: '称呼：直呼玩家姓名；语气：平稳短句，回应后不主动续话；行为：只回答必要问题，不主动分享自己的计划；边界：玩家追问私人经历或依赖关系时结束话题；变化原因：正文尚未发生足以让该角色主动拉近距离的事件。',
+  },
+  {
+    min: -10,
+    max: 10,
+    name: '陌生',
+    attitude: '称呼：只称“你”；语气：音量正常，问题简短，回答留有停顿；行为：只在当前场合需要时交流，不透露私人安排；边界：玩家询问私密信息或提出同行时先确认理由；变化原因：正文已经发生该角色与玩家首次正式接触的事件。',
+  },
+  {
+    min: 11,
+    max: 30,
+    name: '留意',
+    attitude: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
+  },
+  {
+    min: 31,
+    max: 50,
+    name: '熟知',
+    attitude: '称呼：直呼玩家姓名；语气：自然对话，遇到分歧时直接指出；行为：主动分享一项与当前任务有关的计划，并邀请玩家合作；边界：玩家替该角色做决定时当面拒绝；变化原因：正文已经发生双方多次可靠合作并建立基本信任的事件。',
+  },
+  {
+    min: 51,
+    max: 70,
+    name: '友善',
+    attitude: '称呼：直呼玩家姓名；语气：语速放松，开心时加重尾音，不满时直接说明；行为：主动询问玩家状况，并在任务中先照顾玩家；边界：玩家越权替该角色承诺或索取时明确拒绝；变化原因：正文已经发生玩家稳定支持并成为可信伙伴的事件。',
+  },
+  {
+    min: 71,
+    max: 90,
+    name: '亲近',
+    attitude: '称呼：直呼玩家姓名；语气：在普通对话中直接说出高兴、担心或不满，不再用客套话遮掩；行为：主动要求同行，遇险时先确认玩家安全；边界：玩家刻意疏远或试探感情时当场追问；变化原因：正文已经发生双方形成稳定特殊羁绊的事件。',
+  },
+  {
+    min: 91,
+    max: 100,
+    name: '亲密',
+    attitude: '称呼：直呼玩家姓名；语气：用贴近的低声或放松笑声表达关心，也能直接说出害怕失去对方；行为：主动提出共同计划，遇到危险时优先拉回玩家；边界：玩家伤害或背叛时停止亲近，当面质问并拉开距离；变化原因：正文已经发生双方长期互相扶持并确认特殊关系的事件。',
+  },
+]);
+
+export const KS_TRUST_STAGES = deepFreeze([
+  { min: 0, max: 19, name: '戒备观望' },
+  { min: 20, max: 39, name: '有限协作' },
+  { min: 40, max: 59, name: '可靠同伴' },
+  { min: 60, max: 79, name: '深度信赖' },
+  { min: 80, max: 94, name: '生死相托' },
+  { min: 95, max: 100, name: '绝对托付' },
+]);
+
+export const KS_DESIRE_STAGES = deepFreeze([
+  { min: 0, max: 19, name: '平静克制' },
+  { min: 20, max: 39, name: '心绪微澜' },
+  { min: 40, max: 59, name: '暧昧升温' },
+  { min: 60, max: 79, name: '情动难抑' },
+  { min: 80, max: 94, name: '炽烈沉溺' },
+  { min: 95, max: 99, name: '濒临失守' },
+  { min: 100, max: 100, name: '高潮爆发' },
+]);
+
+export const KS_COMBAT_TIERS = deepFreeze({
+  T0: 'T0 星球灭绝级·巅峰',
+  T1: 'T1 文明覆灭级·巅峰',
+  T2: 'T2 城市毁灭级·巅峰',
+  T3: 'T3 战场王牌级·巅峰',
+  T4: 'T4 常规战斗级·巅峰',
+  T5: 'T5 准战斗级·巅峰',
+  T6: 'T6 无战力级·巅峰',
+  T7: 'T7 微弱战力级·巅峰',
+});
+
+export const KS_COMBAT_TIER_RANKS = deepFreeze(['初阶', '中阶', '高阶', '巅峰']);
+
+export const KS_EVENT_TABLES = deepFreeze({
+  roleEvents: mergedRoleEvents,
+  milestones: mergedMilestones,
+  byWorld: eventTablesByWorld,
+});
+
+export const KS_REGISTRY = deepFreeze({
+  meta: KS_META,
+  worlds: KS_WORLDS,
+  worldList: KS_WORLD_LIST,
+  protagonists: KS_PROTAGONISTS,
+  characters: KS_CHARACTERS,
+  currencies: KS_CURRENCIES,
+  forumBoards: KS_FORUM_BOARDS,
+  bountyPools: KS_BOUNTY_POOLS,
+  gachaPools: KS_GACHA_POOLS,
+  visualFallbacks: KS_VISUAL_FALLBACKS,
+  affectionStages: KS_AFFECTION_STAGES,
+  trustStages: KS_TRUST_STAGES,
+  desireStages: KS_DESIRE_STAGES,
+  combatTiers: KS_COMBAT_TIERS,
+  combatTierRanks: KS_COMBAT_TIER_RANKS,
+  eventTables: KS_EVENT_TABLES,
+});
+
+export function getCompiledRegistrySnapshot() {
+  return JSON.parse(JSON.stringify(KS_REGISTRY));
+}

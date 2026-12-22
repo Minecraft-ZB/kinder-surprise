@@ -1,0 +1,11 @@
+# Build artifacts, sandboxes & large binary snapshots
+dist/
+.sandbox/
+blueprint-snapshot/*.png
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+Thumbs.db
+Desktop.ini

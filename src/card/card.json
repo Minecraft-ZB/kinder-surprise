@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "topLevel": {
+    "spec": "chara_card_v3",
+    "spec_version": "3.0",
+    "create_date": "2026-12-22T00:00:00.000Z",
+    "avatar": "none"
+  },
+  "topLevelKeyOrder": [
+    "spec",
+    "spec_version",
+    "create_date",
+    "data",
+    "avatar"
+  ],
+  "dataKeyOrder": [
+    "name",
+    "description",
+    "first_mes",
+    "character_version",
+    "system_prompt",
+    "post_history_instructions",
+    "extensions",
+    "character_book",
+    "personality",
+    "scenario",
+    "mes_example",
+    "creator_notes",
+    "tags",
+    "creator",
+    "alternate_greetings"
+  ],
+  "extensionsKeyOrder": [
+    "world",
+    "regex_scripts",
+    "tavern_helper",
+    "fav",
+    "talkativeness",
+    "depth_prompt"
+  ],
+  "data": {
+    "name": "KinderSurprise",
+    "character_version": "0.1.0",
+    "system_prompt": "",
+    "post_history_instructions": "",
+    "personality": "",
+    "scenario": "",
+    "mes_example": "",
+    "creator_notes": "",
+    "tags": [
+      "multi-world",
+      "mvu",
+      "kinder-surprise",
+      "framework"
+    ],
+    "creator": "Minecraft-ZB",
+    "alternate_greetings": []
+  },
+  "textFiles": {
+    "description": "card/description.md",
+    "first_mes": "card/first_mes.html"
+  },
+  "extensionsMeta": {
+    "world": "KinderSurprise",
+    "fav": false,
+    "talkativeness": "0.5",
+    "depth_prompt": {
+      "prompt": "",
+      "depth": 4,
+      "role": "system"
+    }
+  }
+}

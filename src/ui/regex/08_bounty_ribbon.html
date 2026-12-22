@@ -1,0 +1,25 @@
+<div class="ks-bounty-ribbon">
+  <span class="ks-bounty-seal" aria-hidden="true">★</span>
+  <div class="ks-bounty-meta">
+    <div class="ks-bounty-kicker">奇趣委托板 · 委托达成</div>
+    <div class="ks-bounty-row">
+      <strong class="ks-bounty-title">$<title>$<title2>$<title3></strong>
+      <span class="ks-bounty-id">$<id>$<id2>$<id3></span>
+    </div>
+  </div>
+  <span class="ks-bounty-stamp" aria-hidden="true">DONE</span>
+</div>
+<style>
+.ks-bounty-ribbon{position:relative;display:flex;align-items:center;gap:10px;width:100%;max-width:min(100%,560px);margin:10px auto;padding:10px 14px;border:1px solid rgba(245,158,11,.46);border-left:4px solid #f59e0b;border-radius:10px;background:linear-gradient(135deg,rgba(31,26,18,.95),rgba(15,23,42,.96) 60%,rgba(24,21,36,.95));box-shadow:0 8px 20px rgba(0,0,0,.34);color:#f8fafc;font:13px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box;overflow-x:hidden}
+.ks-bounty-ribbon *{box-sizing:border-box}
+.ks-bounty-seal{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;border:1px solid rgba(251,191,36,.62);background:radial-gradient(circle at 35% 30%,rgba(245,158,11,.36),rgba(120,53,15,.72));color:#fde68a;font-size:14px}
+.ks-bounty-meta{flex:1 1 auto;min-width:0}
+.ks-bounty-kicker{font-size:10.5px;font-weight:700;letter-spacing:.6px;color:#fcd34d;margin-bottom:2px}
+.ks-bounty-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ks-bounty-title{color:#fefce8;font-size:13.5px;font-weight:700;overflow-wrap:anywhere;word-break:break-word}
+.ks-bounty-title:empty::before{content:"委托目标已达成"}
+.ks-bounty-id{padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.34);background:rgba(41,30,14,.75);color:#fde68a;font:11px/1.4 ui-monospace,Consolas,monospace}
+.ks-bounty-id:empty{display:none}
+.ks-bounty-stamp{flex:0 0 auto;padding:2px 8px;border-radius:6px;border:1px solid rgba(52,211,153,.48);background:rgba(16,46,35,.72);color:#6ee7b7;font-size:10px;font-weight:800;letter-spacing:.9px}
+@media (max-width:440px){.ks-bounty-ribbon{padding:9px 11px;gap:8px}.ks-bounty-stamp{display:none}}
+</style>

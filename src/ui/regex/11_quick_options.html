@@ -1,0 +1,34 @@
+<div class="ks-qopt-wrap" data-ks-qopt="$<tag>">
+  <input type="checkbox" class="ks-qopt-cb" aria-label="展开或收起快捷行动选项原文预览">
+  <div class="ks-qopt-pill">
+    <span class="ks-qopt-star" aria-hidden="true">✦</span>
+    <span class="ks-qopt-label">快捷行动选项已就绪 · 点击「快捷选项」一键选用</span>
+    <span class="ks-qopt-toggle" aria-hidden="true"></span>
+  </div>
+  <div class="ks-qopt-body">
+    <div class="ks-qopt-inner">
+      <div class="ks-qopt-pad">$<body></div>
+    </div>
+  </div>
+</div>
+<style>
+.ks-qopt-wrap{position:relative;width:100%;max-width:min(100%,560px);margin:8px 0 6px;color:#e2e8f0;font:12px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box;overflow-x:hidden}
+.ks-qopt-wrap *{box-sizing:border-box}
+.ks-qopt-cb{appearance:none;-webkit-appearance:none;position:absolute;top:0;left:0;width:100%;height:36px;margin:0;padding:0;border:0;opacity:0;cursor:pointer;z-index:3}
+.ks-qopt-pill{position:relative;z-index:1;display:flex;align-items:center;gap:7px;min-height:34px;padding:6px 12px;border:1px solid rgba(56,189,248,.34);border-radius:999px;background:linear-gradient(135deg,rgba(15,23,42,.92),rgba(11,17,32,.96));box-shadow:0 4px 12px rgba(0,0,0,.24);transition:border-color .18s ease,border-radius .18s ease}
+.ks-qopt-star{flex:0 0 auto;color:#38bdf8;font-size:12px;line-height:1}
+.ks-qopt-label{flex:1 1 auto;min-width:0;color:#cbd5e1;font-size:11.5px;font-weight:600;overflow-wrap:anywhere;word-break:break-word}
+.ks-qopt-toggle{flex:0 0 auto;color:#94a3b8;font-size:11px;font-weight:700;white-space:nowrap}
+.ks-qopt-toggle::before{content:"预览 ▸"}
+.ks-qopt-cb:focus-visible + .ks-qopt-pill{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-qopt-cb:checked + .ks-qopt-pill{border-radius:10px 10px 0 0;border-bottom-color:rgba(56,189,248,.22);background:rgba(20,30,52,.96)}
+.ks-qopt-cb:checked + .ks-qopt-pill .ks-qopt-toggle{color:#7dd3fc}
+.ks-qopt-cb:checked + .ks-qopt-pill .ks-qopt-toggle::before{content:"收起 ▾"}
+.ks-qopt-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .2s ease}
+.ks-qopt-cb:checked ~ .ks-qopt-body{grid-template-rows:1fr}
+.ks-qopt-inner{min-height:0;overflow:hidden}
+.ks-qopt-pad{padding:9px 12px 11px;border:1px solid rgba(56,189,248,.24);border-top:0;border-radius:0 0 10px 10px;background:rgba(11,17,32,.94);color:#dbe4f0;font-size:12.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+@media (hover:none) and (pointer:coarse){.ks-qopt-cb{height:44px;top:-4px}}
+@media (max-width:440px){.ks-qopt-wrap{margin:6px 0}.ks-qopt-pill{padding:6px 10px;gap:6px}.ks-qopt-label{font-size:11px}}
+@media (prefers-reduced-motion:reduce){.ks-qopt-pill,.ks-qopt-body{transition:none!important}}
+</style>

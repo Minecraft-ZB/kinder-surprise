@@ -1,0 +1,3299 @@
+(() => {
+  'use strict';
+
+  const HOST = (typeof window !== 'undefined' && window.parent && window.parent !== window)
+    ? window.parent
+    : (typeof window !== 'undefined' ? window : globalThis);
+  const DOC = HOST?.document || (typeof document !== 'undefined' ? document : null);
+
+  /* __KS_INJECT_REGISTRY__ */
+  /* __KS_INJECT_MVU_BRIDGE__ */
+
+  // Clean up any prior hot-reloaded instance before initializing.
+  if (HOST && HOST.__KS_OPENING__ && typeof HOST.__KS_OPENING__.destroy === 'function') {
+    try {
+      HOST.__KS_OPENING__.destroy();
+    } catch (error) {
+      console.warn('[KinderSurprise] Previous opening cleanup failed:', error);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
+  // ---------------------------------------------------------------------------
+  const CARD_VERSION = '0.1.0';
+  const STYLE_ID = 'ks-opening-style';
+  const MOUNT_ID = 'ks-opening-mount';
+  const ROOT_ID = 'ks-opening-root';
+  const SHELL_ID = 'ks-opening-shell';
+  const SHELL_CLOSE_MARKER = '<!-- /ks-opening-shell -->';
+  const CHAT_META_CONFIG_KEY = 'ks_opening_config_v1';
+  const STORAGE_DRAFT_PREFIX = 'kinder-surprise:opening:draft:v1:';
+  const STORAGE_LAST_CONFIG_KEY = 'kinder-surprise:opening:last-config:v1';
+
+  const PROTAGONIST_MODES = Object.freeze([
+    Object.freeze({
+      value: '存在且顶替',
+      label: '存在且顶替',
+      shortLabel: '顶替原位',
+      desc: '以你的原创角色承接原著核心剧情位，原作同伴正常互动，避免剧情重心冲突。',
+    }),
+    Object.freeze({
+      value: '扮演原著主角',
+      label: '扮演原著主角',
+      shortLabel: '扮演主角',
+      desc: '直接扮演所选世界的原著预设主角本人，自动隐藏同名 NPC 条目并承接其人际圈。',
+    }),
+    Object.freeze({
+      value: '存在且不顶替',
+      label: '存在且不顶替',
+      shortLabel: '并行共存',
+      desc: '原著主角保留在原本位置，你以独立原创身份并行介入世界线，自由交汇。',
+    }),
+    Object.freeze({
+      value: '不存在',
+      label: '不存在',
+      shortLabel: '主角缺席',
+      desc: '该世界原著主角不登场，关键节点可由玩家或你指定的其他角色承担。',
+    }),
+  ]);
+
+  const DEFAULT_AFFECTION_STAGES = Object.freeze([
+    Object.freeze({
+      min: -100,
+      max: -91,
+      name: '仇恨憎恶',
+      attitude: '称呼：只以“敌人”指代；语气：压低声量、短句打断，句尾带明确拒绝；行为：当面阻止玩家同行，并在玩家靠近时举起武器；边界：玩家解释、示好或靠近时立即攻击或驱逐；变化原因：正文已经发生该角色认定玩家不可共存的敌对事件。',
+    }),
+    Object.freeze({
+      min: -90,
+      max: -71,
+      name: '深恶痛绝',
+      attitude: '称呼：只称“你”或以身份职务称呼；语气：语速放缓，回答前停顿后明确拒绝；行为：当面结束话题并离开，拒绝并排行动；边界：玩家单独接近或替该角色解释时立即制止；变化原因：正文已经发生该角色持续排斥玩家并拒绝和解的事件。',
+    }),
+    Object.freeze({
+      min: -70,
+      max: -51,
+      name: '厌恶',
+      attitude: '称呼：以身份或职务称呼玩家；语气：用短句回应，被打断时明显加重语气；行为：只处理必要事务，完成后立刻离开；边界：玩家谈私人话题或靠近时转身避开；变化原因：正文已经发生该角色对玩家形成稳定负面印象的事件。',
+    }),
+    Object.freeze({
+      min: -50,
+      max: -31,
+      name: '反感',
+      attitude: '称呼：以职位、种族或“你”称呼；语气：音量克制，先反问再作答，带明显怀疑；行为：只在任务需要时合作，并保持一臂以上距离；边界：玩家开亲密玩笑或越界提问时直接拒绝；变化原因：正文已经发生让该角色对玩家产生明确戒心的事件。',
+    }),
+    Object.freeze({
+      min: -30,
+      max: -11,
+      name: '冷淡',
+      attitude: '称呼：直呼玩家姓名；语气：平稳短句，回应后不主动续话；行为：只回答必要问题，不主动分享自己的计划；边界：玩家追问私人经历或依赖关系时结束话题；变化原因：正文尚未发生足以让该角色主动拉近距离的事件。',
+    }),
+    Object.freeze({
+      min: -10,
+      max: 10,
+      name: '陌生',
+      attitude: '称呼：只称“你”；语气：音量正常，问题简短，回答留有停顿；行为：只在当前场合需要时交流，不透露私人安排；边界：玩家询问私密信息或提出同行时先确认理由；变化原因：正文已经发生该角色与玩家首次正式接触的事件。',
+    }),
+    Object.freeze({
+      min: 11,
+      max: 30,
+      name: '留意',
+      attitude: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
+    }),
+    Object.freeze({
+      min: 31,
+      max: 50,
+      name: '熟知',
+      attitude: '称呼：直呼玩家姓名；语气：自然对话，遇到分歧时直接指出；行为：主动分享一项与当前任务有关的计划，并邀请玩家合作；边界：玩家替该角色做决定时当面拒绝；变化原因：正文已经发生双方多次可靠合作并建立基本信任的事件。',
+    }),
+    Object.freeze({
+      min: 51,
+      max: 70,
+      name: '友善',
+      attitude: '称呼：直呼玩家姓名；语气：语速放松，开心时加重尾音，不满时直接说明；行为：主动询问玩家状况，并在任务中先照顾玩家；边界：玩家越权替该角色承诺或索取时明确拒绝；变化原因：正文已经发生玩家稳定支持并成为可信伙伴的事件。',
+    }),
+    Object.freeze({
+      min: 71,
+      max: 90,
+      name: '亲近',
+      attitude: '称呼：直呼玩家姓名；语气：在普通对话中直接说出高兴、担心或不满，不再用客套话遮掩；行为：主动要求同行，遇险时先确认玩家安全；边界：玩家刻意疏远或试探感情时当场追问；变化原因：正文已经发生双方形成稳定特殊羁绊的事件。',
+    }),
+    Object.freeze({
+      min: 91,
+      max: 100,
+      name: '亲密',
+      attitude: '称呼：直呼玩家姓名；语气：用贴近的低声或放松笑声表达关心，也能直接说出害怕失去对方；行为：主动提出共同计划，遇到危险时优先拉回玩家；边界：玩家伤害或背叛时停止亲近，当面质问并拉开距离；变化原因：正文已经发生双方长期互相扶持并确认特殊关系的事件。',
+    }),
+  ]);
+
+  const DEFAULT_TRUST_STAGES = Object.freeze([
+    Object.freeze({ min: 0, max: 19, name: '戒备观望' }),
+    Object.freeze({ min: 20, max: 39, name: '有限协作' }),
+    Object.freeze({ min: 40, max: 59, name: '可靠同伴' }),
+    Object.freeze({ min: 60, max: 79, name: '深度信赖' }),
+    Object.freeze({ min: 80, max: 94, name: '生死相托' }),
+    Object.freeze({ min: 95, max: 100, name: '绝对托付' }),
+  ]);
+
+  const COMBAT_TIERS = Object.freeze({
+    T0: 'T0 星球灭绝级',
+    T1: 'T1 文明覆灭级',
+    T2: 'T2 城市毁灭级',
+    T3: 'T3 战场王牌级',
+    T4: 'T4 常规战斗级',
+    T5: 'T5 准战斗级',
+    T6: 'T6 无战力级',
+    T7: 'T7 微弱战力级',
+  });
+
+  const ATTITUDE_FORMAT_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
+
+  const DEFAULT_FALLBACK_REGISTRY = Object.freeze({
+    meta: Object.freeze({
+      cardName: 'KinderSurprise',
+      version: CARD_VERSION,
+      worldbookName: 'KinderSurprise',
+      namespace: 'ks',
+      defaultMoney: 1500,
+    }),
+    worldList: Object.freeze([
+      Object.freeze({
+        id: 'demo-hub',
+        name: '奇趣试验场',
+        shortName: '奇趣试验场',
+        version: '奇趣试验场 / v0.1',
+        tagline: '多世界通用沙盒验证中转站（可随时整组卸载）',
+        themeColor: '#38bdf8',
+        accentColor: '#f59e0b',
+        removable: true,
+        idPrefix: 'DEMO',
+        defaultChapter: 1,
+        maxChapters: 1,
+        chapters: Object.freeze([
+          Object.freeze({
+            num: 1,
+            id: 'DEMO-C01',
+            title: '第一章 初抵中转站',
+            wbId: 100,
+            defaultLocation: Object.freeze({
+              id: 'DEMO-LOC-001',
+              name: '奇趣试验场-星穹中转站-迎宾广场',
+            }),
+            summary: '抵达跨界枢纽星穹中转站，熟悉同行伙伴、状态栏、任务与奇趣终端。',
+          }),
+        ]),
+        defaultLocation: Object.freeze({
+          id: 'DEMO-LOC-001',
+          name: '奇趣试验场-星穹中转站-迎宾广场',
+        }),
+        defaultTime: '0001-01-01 08:00',
+        currency: Object.freeze({
+          primaryName: '奇趣点',
+          primarySymbol: 'QP',
+          specialCurrencies: Object.freeze([
+            Object.freeze({ id: 'star_coin', name: '星穹币', defaultAmount: 0 }),
+            Object.freeze({ id: 'prism_shard', name: '棱镜碎片', defaultAmount: 0 }),
+            Object.freeze({ id: 'wish_ticket', name: '奇趣盲盒券', defaultAmount: 10 }),
+          ]),
+        }),
+        protagonists: Object.freeze([
+          Object.freeze({
+            id: 'DEMO-PROTAG-CUSTOM',
+            worldId: 'demo-hub',
+            isCanon: false,
+            charId: null,
+            name: '跨界旅人（自由定制）',
+            defaultName: '旅人',
+            gender: '男',
+            age: 20,
+            race: '跨界旅人',
+            faction: '星穹中转站·自由登记席',
+            origin: '原作世界本地人',
+            personality: '好奇、冷静、善于观察并适应不同世界规则',
+            goal: '熟悉星穹中转站运作规则，结识同行伙伴并规划下一段跨界航程',
+            summary: '初抵星穹中转站的自由旅人，可在开局自由定制姓名、性别、外貌与背景。',
+            appearance: Object.freeze({
+              外貌: '神情从容、目光明亮的年轻旅人',
+              上装: '深蓝防风旅行短外套配浅灰立领内衬',
+              下装: '耐磨机能长裤与轻便防滑行旅靴',
+              饰品: '星穹中转站临时通行徽章',
+              其他: '左腕佩戴便携奇趣终端环',
+            }),
+          }),
+          Object.freeze({
+            id: 'DEMO-CHAR-LUNA-001',
+            worldId: 'demo-hub',
+            isCanon: true,
+            charId: 'DEMO-CHAR-LUNA-001',
+            name: '露娜（星轨领航员）',
+            defaultName: '露娜',
+            gender: '女',
+            age: 21,
+            race: '星穹人类',
+            faction: '星穹航务署',
+            origin: '星穹中转站·星穹航务署',
+            personality: '明快可靠、细心守时、对跨界航道与新旅人抱有真挚热情',
+            goal: '保持星穹中转站航道稳定，引导每一位抵站旅人找到归属与方向',
+            summary: '星穹航务署一线领航员，精通星轨校准与跨界接待协议，可直接作为原著主角开局。',
+            appearance: Object.freeze({
+              外貌: '银蓝齐肩短发配澄澈蔚蓝双眸，身姿轻快利落',
+              上装: '白蓝撞色星穹航务署短款执勤外套与深青领结',
+              下装: '深蓝百褶工作短裙配防滑低跟执勤靴',
+              饰品: '折光星盘胸针、星轨腕载校准仪',
+              其他: '随身携带折光星盘杖与轻便航务记录板',
+            }),
+          }),
+        ]),
+      }),
+    ]),
+    characters: Object.freeze({
+      'DEMO-CHAR-LUNA-001': Object.freeze({
+        id: 'DEMO-CHAR-LUNA-001',
+        worldId: 'demo-hub',
+        name: '露娜',
+        codename: '星轨领航员',
+        gender: '女',
+        wbProId: 105,
+        wbLiteId: null,
+        multiForm: false,
+        defaultForm: '',
+        forms: Object.freeze([]),
+        faction: '星穹航务署',
+        tier: 'T4 常规战斗级·中阶',
+        initialAffection: 20,
+        initialTrust: 30,
+        protectedDesire: false,
+        avatarBg: '#0ea5e9',
+        monogram: '露',
+        summary: '负责中转站锚点校准与新访客引导的星轨领航员。',
+      }),
+      'DEMO-CHAR-KAI-001': Object.freeze({
+        id: 'DEMO-CHAR-KAI-001',
+        worldId: 'demo-hub',
+        name: '凯尔',
+        codename: '奇趣工坊长',
+        gender: '男',
+        wbProId: 106,
+        wbLiteId: 107,
+        multiForm: true,
+        defaultForm: '常服形态',
+        forms: Object.freeze(['常服形态', '星装形态']),
+        faction: '奇趣工坊',
+        tier: 'T3 战场王牌级·初阶',
+        initialAffection: 15,
+        initialTrust: 25,
+        protectedDesire: false,
+        avatarBg: '#f59e0b',
+        monogram: '凯',
+        summary: '执掌奇趣工坊的机关技师，可在常服形态与星装形态间切换。',
+      }),
+    }),
+    affectionStages: DEFAULT_AFFECTION_STAGES,
+    trustStages: DEFAULT_TRUST_STAGES,
+  });
+
+  const REGISTRY = (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object')
+    ? KS_REGISTRY
+    : (HOST && HOST.__KS_REGISTRY__ && typeof HOST.__KS_REGISTRY__ === 'object'
+      ? HOST.__KS_REGISTRY__
+      : (globalThis.__KS_REGISTRY__ && typeof globalThis.__KS_REGISTRY__ === 'object'
+        ? globalThis.__KS_REGISTRY__
+        : DEFAULT_FALLBACK_REGISTRY));
+
+  try {
+    if (HOST && !HOST.__KS_REGISTRY__) HOST.__KS_REGISTRY__ = REGISTRY;
+  } catch {
+    // Read-only host environments can safely skip exposing the registry cache.
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. General Utilities & Safe Registry Accessors
+  // ---------------------------------------------------------------------------
+  function safeText(value) {
+    return value === null || value === undefined ? '' : String(value);
+  }
+
+  function clampInt(value, min, max, fallback) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(min, Math.min(max, Math.trunc(num)));
+  }
+
+  function cloneJson(value) {
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch {
+      return value;
+    }
+  }
+
+  function nowIso() {
+    try {
+      return new Date().toISOString();
+    } catch {
+      return '';
+    }
+  }
+
+  function pad2(num) {
+    return String(Math.max(0, Math.trunc(Number(num) || 0))).padStart(2, '0');
+  }
+
+  function escapeHtmlText(value) {
+    return safeText(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function stringifyStringRecord(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.entries(raw).forEach(([key, value]) => {
+      const k = safeText(key).trim();
+      if (!k || value === undefined || value === null) return;
+      out[k] = typeof value === 'string' ? value : String(value);
+    });
+    return out;
+  }
+
+  function getRegistryMeta() {
+    const m = REGISTRY.meta || REGISTRY.KS_META || {};
+    return {
+      cardName: safeText(m.cardName || 'KinderSurprise'),
+      version: safeText(m.version || CARD_VERSION),
+      worldbookName: safeText(m.worldbookName || 'KinderSurprise'),
+      namespace: safeText(m.namespace || 'ks'),
+      defaultMoney: Number.isFinite(Number(m.defaultMoney))
+        ? Math.max(0, Math.round(Number(m.defaultMoney)))
+        : 1500,
+    };
+  }
+
+  function getWorldList() {
+    const list = Array.isArray(REGISTRY.worldList)
+      ? REGISTRY.worldList
+      : (Array.isArray(REGISTRY.KS_WORLD_LIST)
+        ? REGISTRY.KS_WORLD_LIST
+        : Object.values(REGISTRY.worlds || REGISTRY.KS_WORLDS || {}));
+    if (list.length > 0) return list;
+    return DEFAULT_FALLBACK_REGISTRY.worldList;
+  }
+
+  function getWorldById(worldId) {
+    const worlds = getWorldList();
+    const key = safeText(worldId).trim();
+    if (key) {
+      const direct = (REGISTRY.worlds && REGISTRY.worlds[key])
+        || (REGISTRY.KS_WORLDS && REGISTRY.KS_WORLDS[key])
+        || worlds.find(item => item && item.id === key);
+      if (direct) return direct;
+    }
+    return worlds[0] || DEFAULT_FALLBACK_REGISTRY.worldList[0];
+  }
+
+  function getWorldChapters(world) {
+    const raw = Array.isArray(world?.chapters) ? world.chapters : [];
+    if (!raw.length) {
+      const loc = normalizeWorldLocation(world?.defaultLocation, `${world?.name || '起点'}-初始区域`);
+      return [{
+        num: 1,
+        id: `${safeText(world?.idPrefix || world?.id || 'WORLD').toUpperCase()}-C01`,
+        title: '第一章 启程',
+        wbId: null,
+        defaultLocation: loc,
+        summary: safeText(world?.tagline || '从起点展开新的故事。'),
+      }];
+    }
+    return raw.map((ch, index) => {
+      const num = clampInt(ch?.num ?? ch?.chapter ?? (index + 1), 1, 999, index + 1);
+      const loc = normalizeWorldLocation(
+        ch?.defaultLocation ?? ch?.location ?? world?.defaultLocation,
+        `${world?.name || '世界'}-第${num}章起点`,
+      );
+      return {
+        num,
+        id: safeText(ch?.id || `${safeText(world?.idPrefix || world?.id || 'W').toUpperCase()}-C${pad2(num)}`),
+        title: safeText(ch?.title || ch?.name || `第 ${num} 章`),
+        wbId: ch?.wbId ?? null,
+        defaultLocation: loc,
+        summary: safeText(ch?.summary || ''),
+      };
+    });
+  }
+
+  function normalizeWorldLocation(loc, fallbackName) {
+    if (loc && typeof loc === 'object') {
+      return {
+        id: safeText(loc.id || ''),
+        name: safeText(loc.name || loc.显示名 || fallbackName || '初始地点'),
+      };
+    }
+    const text = safeText(loc).trim();
+    return {
+      id: '',
+      name: text || safeText(fallbackName || '初始地点'),
+    };
+  }
+
+  function getWorldCurrency(world) {
+    const raw = world?.currency || (REGISTRY.currencies && REGISTRY.currencies[world?.id]) || {};
+    const specials = Array.isArray(raw.specialCurrencies) ? raw.specialCurrencies : [];
+    return {
+      primaryName: safeText(raw.primaryName || '奇趣点'),
+      primarySymbol: safeText(raw.primarySymbol || 'QP'),
+      specialCurrencies: specials.map(item => ({
+        id: safeText(item?.id || item?.key || '').trim(),
+        name: safeText(item?.name || item?.label || item?.id || '').trim(),
+        defaultAmount: clampInt(item?.defaultAmount, 0, 999999999, 0),
+      })).filter(item => item.id),
+    };
+  }
+
+  function normalizeFormName(rawForm) {
+    if (typeof rawForm === 'string') return rawForm.trim();
+    if (rawForm && typeof rawForm === 'object') {
+      return safeText(rawForm.displayName || rawForm.label || rawForm.name || rawForm.shortLabel || rawForm.formId || rawForm.id).trim();
+    }
+    return '';
+  }
+
+  function normalizeCharForms(charDef) {
+    if (!charDef) return [];
+    const raw = charDef.forms;
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw.map(normalizeFormName).filter(Boolean);
+    } else if (raw && typeof raw === 'object') {
+      list = Object.values(raw).map(normalizeFormName).filter(Boolean);
+    }
+    return [...new Set(list)];
+  }
+
+  function resolveCanonicalFormName(charDef, requestedForm) {
+    const forms = normalizeCharForms(charDef);
+    const req = safeText(requestedForm).trim();
+    if (req) {
+      if (forms.includes(req)) return req;
+      if (charDef?.forms && typeof charDef.forms === 'object' && !Array.isArray(charDef.forms)) {
+        const byKey = charDef.forms[req];
+        const canonical = normalizeFormName(byKey);
+        if (canonical) return canonical;
+      }
+      if (!forms.length) return req;
+    }
+    const defForm = safeText(charDef?.defaultForm || charDef?.defaultFormName || '').trim();
+    if (defForm) {
+      if (forms.includes(defForm)) return defForm;
+      if (charDef?.forms && typeof charDef.forms === 'object' && !Array.isArray(charDef.forms)) {
+        const canonical = normalizeFormName(charDef.forms[defForm]);
+        if (canonical) return canonical;
+      }
+      if (!forms.length) return defForm;
+    }
+    return forms[0] || '';
+  }
+
+  function normalizeCharacterDef(idKey, raw, fallbackWorldId = '') {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = safeText(raw.id || raw.roleId || idKey).trim();
+    if (!id) return null;
+    const forms = normalizeCharForms(raw);
+    const inferredWorld = safeText(raw.worldId || fallbackWorldId || '').trim() || inferWorldIdFromCharId(id);
+    const roleTagStr = Array.isArray(raw.roleTags) ? raw.roleTags.filter(Boolean).join(' / ') : '';
+    return {
+      id,
+      worldId: inferredWorld,
+      name: safeText(raw.displayName || raw.name || id).trim(),
+      codename: safeText(raw.codename || raw.codeName || raw.title || '').trim(),
+      roleLabel: safeText(raw.roleLabel || raw.title || roleTagStr || raw.faction || '同行伙伴').trim(),
+      gender: safeText(raw.gender || '').trim(),
+      faction: safeText(raw.faction || '').trim(),
+      tier: normalizeCombatTier(raw.tier || raw.combatPower || 'T4 常规战斗级·中阶'),
+      wbProId: raw.wbProId ?? null,
+      wbLiteId: raw.wbLiteId ?? null,
+      multiForm: Boolean(raw.multiForm || forms.length > 1),
+      defaultForm: resolveCanonicalFormName(raw, raw.defaultForm),
+      forms,
+      initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
+      initialTrust: clampInt(raw.initialTrust ?? raw.starterDefaults?.trust, 0, 100, 30),
+      protectedDesire: Boolean(raw.protectedDesire),
+      defaultPresence: raw.defaultPresence !== undefined ? Boolean(raw.defaultPresence) : undefined,
+      avatarBg: safeCssColor(raw.avatarBg || raw.accentColor, '#0ea5e9'),
+      monogram: safeText(raw.monogram || (raw.displayName || raw.name || id).slice(0, 1)).trim() || '?',
+      summary: safeText(raw.summary || raw.intro || '').trim(),
+      goal: safeText(raw.goal || '').trim(),
+    };
+  }
+
+  function inferWorldIdFromCharId(charId) {
+    const prefix = safeText(charId).split('-')[0].toUpperCase();
+    const worlds = getWorldList();
+    const matched = worlds.find(w => safeText(w?.idPrefix || w?.id).toUpperCase() === prefix);
+    return matched ? matched.id : (worlds[0]?.id || 'demo-hub');
+  }
+
+  function getAllCharacters() {
+    const byId = new Map();
+    const regChars = REGISTRY.characters || REGISTRY.KS_CHARACTERS;
+    if (Array.isArray(regChars)) {
+      regChars.forEach(item => {
+        const norm = normalizeCharacterDef(item?.id, item);
+        if (norm) byId.set(norm.id, norm);
+      });
+    } else if (regChars && typeof regChars === 'object') {
+      Object.entries(regChars).forEach(([key, item]) => {
+        const norm = normalizeCharacterDef(key, item);
+        if (norm) byId.set(norm.id, norm);
+      });
+    }
+    getWorldList().forEach(world => {
+      const wc = world?.characters;
+      if (Array.isArray(wc)) {
+        wc.forEach(item => {
+          const norm = normalizeCharacterDef(item?.id, item, world.id);
+          if (norm && !byId.has(norm.id)) byId.set(norm.id, norm);
+        });
+      } else if (wc && typeof wc === 'object') {
+        Object.entries(wc).forEach(([key, item]) => {
+          const norm = normalizeCharacterDef(key, item, world.id);
+          if (norm && !byId.has(norm.id)) byId.set(norm.id, norm);
+        });
+      }
+    });
+    return [...byId.values()];
+  }
+
+  function getCharactersForView(worldId, isFreeMode, excludeCharId = '') {
+    const all = getAllCharacters();
+    const excluded = safeText(excludeCharId).trim();
+    return all.filter(ch => {
+      if (excluded && ch.id === excluded) return false;
+      if (isFreeMode) return true;
+      return !ch.worldId || ch.worldId === worldId || ch.worldId === 'global' || ch.worldId === 'guest';
+    });
+  }
+
+  function normalizeProtagonistPreset(item, fallbackId) {
+    const isCustom = item.isCanon !== undefined
+      ? !Boolean(item.isCanon)
+      : (item.isCustom !== undefined ? Boolean(item.isCustom) : !item.charId);
+    const appRaw = item.appearance;
+    const appObj = (appRaw && typeof appRaw === 'object' && !Array.isArray(appRaw))
+      ? {
+        外貌: safeText(appRaw.外貌 || '').trim(),
+        上装: safeText(appRaw.上装 || '').trim(),
+        下装: safeText(appRaw.下装 || '').trim(),
+        饰品: safeText(appRaw.饰品 || '').trim(),
+        其他: safeText(appRaw.其他 || '').trim(),
+      }
+      : {
+        外貌: safeText(appRaw || '').trim(),
+        上装: safeText(item.outfitTop || '').trim(),
+        下装: safeText(item.outfitBottom || '').trim(),
+        饰品: safeText(item.outfitAccessory || '').trim(),
+        其他: safeText(item.outfitOther || '').trim(),
+      };
+    const raceParts = [
+      safeText(item.raceOrigin || '').trim(),
+      !item.raceOrigin ? [safeText(item.race || '').trim(), safeText(item.faction || '').trim()].filter(Boolean).join(' · ') : '',
+      !item.raceOrigin && !item.race ? safeText(item.origin || '').trim() : '',
+    ].filter(Boolean);
+    return {
+      id: safeText(item.id || item.charId || fallbackId).trim(),
+      charId: safeText(item.charId || (!isCustom ? item.id : '') || '').trim(),
+      name: safeText(item.name || item.displayName || '原著主角').trim(),
+      defaultName: safeText(item.defaultName || item.displayName || item.name || '').trim(),
+      roleLabel: safeText(item.roleLabel || (isCustom ? '默认模板' : '原著主角')).trim(),
+      isCustom,
+      isCanon: !isCustom,
+      gender: safeText(item.gender || item.pronoun || '未指定').trim(),
+      age: clampInt(item.age, 0, 9999, 18),
+      raceOrigin: raceParts[0] || '',
+      faction: safeText(item.faction || '').trim(),
+      personality: safeText(item.personality || '').trim(),
+      appearance: appObj.外貌,
+      outfitTop: appObj.上装,
+      outfitBottom: appObj.下装,
+      outfitAccessory: appObj.饰品,
+      outfitOther: appObj.其他,
+      goal: safeText(item.goal || '').trim(),
+      summary: safeText(item.summary || item.originSummary || '').trim(),
+    };
+  }
+
+  function getWorldProtagonists(world) {
+    const list = [];
+    const rawWorldList = Array.isArray(world?.protagonists) ? world.protagonists : [];
+    rawWorldList.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      list.push(normalizeProtagonistPreset(item, `${world?.id || 'w'}-protag-${idx + 1}`));
+    });
+    if (!list.length) {
+      const regProtags = REGISTRY.protagonists || REGISTRY.KS_PROTAGONISTS;
+      const arr = Array.isArray(regProtags)
+        ? regProtags
+        : (regProtags && typeof regProtags === 'object'
+          ? (Array.isArray(regProtags[world?.id]) ? regProtags[world.id] : Object.values(regProtags))
+          : []);
+      arr.forEach((item, idx) => {
+        if (!item || typeof item !== 'object') return;
+        if (item.worldId && world?.id && item.worldId !== world.id) return;
+        list.push(normalizeProtagonistPreset(item, `${world?.id || 'w'}-protag-${idx + 1}`));
+      });
+    }
+    return list;
+  }
+
+  function safeCssColor(value, fallback = '#38bdf8') {
+    const text = safeText(value).trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(text)) return text;
+    if (/^(?:rgb|hsl)a?\(\s*[0-9.,%\s]+\)$/.test(text)) return text;
+    return fallback;
+  }
+
+  function getAffectionStages() {
+    const list = REGISTRY.affectionStages || REGISTRY.KS_AFFECTION_STAGES;
+    return Array.isArray(list) && list.length ? list : DEFAULT_AFFECTION_STAGES;
+  }
+
+  function getTrustStages() {
+    const list = REGISTRY.trustStages || REGISTRY.KS_TRUST_STAGES;
+    return Array.isArray(list) && list.length ? list : DEFAULT_TRUST_STAGES;
+  }
+
+  function affectionStageFor(value) {
+    const score = clampInt(value, -100, 100, 0);
+    const stages = getAffectionStages();
+    for (let i = stages.length - 1; i >= 0; i--) {
+      if (score >= Number(stages[i].min)) return stages[i];
+    }
+    return stages[5] || stages[0] || DEFAULT_AFFECTION_STAGES[5];
+  }
+
+  function trustStageFor(value) {
+    const score = clampInt(value, 0, 100, 0);
+    const stages = getTrustStages();
+    return stages.find(s => score >= Number(s.min) && score <= Number(s.max))
+      || stages[0]
+      || DEFAULT_TRUST_STAGES[0];
+  }
+
+  function ensureValidFiveSegmentAttitude(candidate, fallbackAttitude) {
+    const text = safeText(candidate).trim().replace(/\s+/g, ' ');
+    if (ATTITUDE_FORMAT_RE.test(text)) return text;
+    const fb = safeText(fallbackAttitude).trim().replace(/\s+/g, ' ');
+    if (ATTITUDE_FORMAT_RE.test(fb)) return fb;
+    return DEFAULT_AFFECTION_STAGES[6].attitude;
+  }
+
+  function normalizeCombatTier(value, fallback = 'T4 常规战斗级·中阶') {
+    const text = safeText(value).trim();
+    const explicit = text.match(/^T([0-7])(?=\s|·|$)/i);
+    if (explicit) {
+      const base = COMBAT_TIERS[`T${explicit[1]}`] || COMBAT_TIERS.T4;
+      const rank = text.match(/·(初阶|中阶|高阶|巅峰)/)?.[1] || '中阶';
+      return `${base}·${rank}`;
+    }
+    return fallback;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Host Context, Unified Non-Blocking MVU Bridge & Storage Helpers
+  // ---------------------------------------------------------------------------
+  function liveContext() {
+    try {
+      return HOST?.SillyTavern?.getContext?.() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function getHostUserName() {
+    const ctx = liveContext();
+    const raw = safeText(ctx?.name1 || HOST?.name1 || '').trim();
+    if (raw && raw !== '{{user}}') return raw;
+    return '旅人';
+  }
+
+  function getCurrentChatKey() {
+    const ctx = liveContext();
+    const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+    return safeText(
+      meta?.chat_id
+      || meta?.chatId
+      || meta?.file_name
+      || ctx?.chatId
+      || ctx?.getCurrentChatId?.()
+      || 'default',
+    ).trim() || 'default';
+  }
+
+  function getStorage() {
+    try {
+      return HOST?.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    } catch {
+      return null;
+    }
+  }
+
+  function readStorageJson(key, fallback = null) {
+    try {
+      const storage = getStorage();
+      if (!storage) return fallback;
+      const raw = storage.getItem(key);
+      if (!raw) return fallback;
+      return JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeStorageJson(key, value) {
+    try {
+      const storage = getStorage();
+      if (!storage) return;
+      storage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore storage quota or sandbox restrictions.
+    }
+  }
+
+  function removeStorageItem(key) {
+    try {
+      getStorage()?.removeItem(key);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function createMinimalFallbackBridge() {
+    const readMvuInstance = () => HOST?.Mvu || globalThis.Mvu || null;
+    const readHostSlot = (opts = {}) => {
+      const ctx = liveContext();
+      if (opts.type === 'chat') {
+        const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+        return meta?.variables?.stat_data ? meta.variables : null;
+      }
+      const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+      const idx = opts.message_id === 'latest' || opts.message_id === undefined
+        ? Math.max(0, chat.length - 1)
+        : Number(opts.message_id);
+      const msg = chat[idx];
+      if (!msg) return null;
+      const swipe = Number(msg.swipe_id ?? 0);
+      const slot = Array.isArray(msg.variables) ? msg.variables[swipe] : msg.variables;
+      return slot?.stat_data ? slot : null;
+    };
+    return {
+      __ksFallback: true,
+      getMvuDataSafe(opts = { type: 'message', message_id: 0 }) {
+        const mvuInst = readMvuInstance();
+        try {
+          if (mvuInst && typeof mvuInst.getMvuData === 'function') {
+            const res = mvuInst.getMvuData(opts);
+            if (res && typeof res === 'object' && res.stat_data) return res;
+          }
+        } catch {}
+        const hostSlot = readHostSlot(opts);
+        if (hostSlot) return hostSlot;
+        return {
+          __ksFallback: true,
+          stat_data: createBlankStatData(),
+          display_data: {},
+          delta_data: {},
+        };
+      },
+      async replaceMvuDataSafe(data, opts = { type: 'message', message_id: 0 }) {
+        const cloned = cloneJson(data);
+        const mvuInst = readMvuInstance();
+        let wroteNative = false;
+        try {
+          if (mvuInst && typeof mvuInst.replaceMvuData === 'function') {
+            await mvuInst.replaceMvuData(cloned, opts);
+            wroteNative = true;
+          }
+        } catch {}
+        const ctx = liveContext();
+        if (opts.type === 'chat') {
+          const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+          if (meta && typeof meta === 'object') meta.variables = cloned;
+          ctx?.saveMetadataDebounced?.();
+        } else {
+          const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+          const idx = opts.message_id === 'latest' || opts.message_id === undefined
+            ? Math.max(0, chat.length - 1)
+            : Number(opts.message_id);
+          const msg = chat[idx];
+          if (msg) {
+            const swipe = Number(msg.swipe_id ?? 0);
+            if (!Array.isArray(msg.variables)) msg.variables = [];
+            msg.variables[swipe] = cloned;
+          }
+          if (!wroteNative || opts.flush) {
+            ctx?.saveChatDebounced?.();
+          }
+        }
+        if (opts.flush) {
+          await this.flushChatSave();
+        }
+        return true;
+      },
+      async flushChatSave() {
+        const ctx = liveContext();
+        try {
+          if (typeof ctx?.saveChat === 'function') {
+            await ctx.saveChat();
+            return true;
+          }
+          if (typeof ctx?.saveChatDebounced === 'function') {
+            ctx.saveChatDebounced();
+            return true;
+          }
+        } catch {}
+        return false;
+      },
+    };
+  }
+
+  let activeBridge = null;
+
+  function ensureMvuBridge() {
+    const installer = typeof installKsMvuHostBridge === 'function'
+      ? installKsMvuHostBridge
+      : (typeof HOST?.installKsMvuHostBridge === 'function'
+        ? HOST.installKsMvuHostBridge
+        : (typeof globalThis.installKsMvuHostBridge === 'function'
+          ? globalThis.installKsMvuHostBridge
+          : null));
+    if (installer) {
+      try {
+        const installed = installer(HOST, {
+          namespace: getRegistryMeta().namespace,
+          createFallbackStatData: createBlankStatData,
+        });
+        if (installed && typeof installed.getMvuDataSafe === 'function') {
+          activeBridge = installed;
+          return activeBridge;
+        }
+      } catch (error) {
+        console.warn('[KinderSurprise] Shared MVU bridge install warning:', error);
+      }
+    }
+    if (HOST && HOST.__KS_MVU_BRIDGE__ && typeof HOST.__KS_MVU_BRIDGE__.getMvuDataSafe === 'function') {
+      activeBridge = HOST.__KS_MVU_BRIDGE__;
+      return activeBridge;
+    }
+    if (!activeBridge) {
+      activeBridge = createMinimalFallbackBridge();
+    }
+    return activeBridge;
+  }
+
+  function createBlankStatData() {
+    const meta = getRegistryMeta();
+    const world = getWorldList()[0];
+    const chapter = getWorldChapters(world)[0];
+    const currency = getWorldCurrency(world);
+    const multiCurrencies = {};
+    currency.specialCurrencies.forEach(item => {
+      multiCurrencies[item.id] = item.defaultAmount;
+    });
+    return {
+      元数据: {
+        schema版本: 1,
+        框架: 'kinder-surprise',
+        卡版本: meta.version,
+        身份锁定: false,
+        最后更新: '',
+        跨界嘉宾配置: {},
+      },
+      身份: {
+        姓名: getHostUserName(),
+        性别与代词: '未指定',
+        年龄或外观年龄: 18,
+        性格: '',
+        种族或出身: '',
+        语言口音与称呼偏好: '',
+        身份来历: '原作世界本地人',
+        阵营: '',
+        生死状态: '存活',
+        所在地点: chapter.defaultLocation.name,
+        当前目标: '',
+        开局设定摘要: '',
+        外观与衣着: { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' },
+        已知信息: {},
+        当前关系标签: {},
+      },
+      世界: {
+        作品ID: world.id,
+        大版本: world.name || world.id,
+        小版本: world.version || `${world.name || world.id} / v0.1`,
+        章节号: chapter.num,
+        章节名: chapter.title,
+        地点: {
+          id: chapter.defaultLocation.id,
+          显示名: chapter.defaultLocation.name,
+        },
+        时间点: safeText(world.defaultTime || '0001-01-01 08:00'),
+        模式: '主线',
+      },
+      剧情状态: {
+        长期目标: '',
+        当前事件: '',
+        当前节点: '',
+        下一节点: '',
+        上一事件: '',
+        上一节点: '',
+        终止条件: '',
+        章节可推进: false,
+        章节推进依据: '',
+        待处理事件: {},
+        已完成角色事件: {},
+        剧情触发器: {},
+      },
+      角色状态: {},
+      持有: {
+        金钱: meta.defaultMoney,
+        多币种: multiCurrencies,
+        资产: {},
+        装备: {},
+        背包: {},
+        素材: {},
+        _收支账本: [],
+      },
+      能力: {
+        能力条目: {},
+        当前限制: {},
+      },
+      世界线: {
+        原著主角处理模式: '存在且顶替',
+        是否是原著主角: false,
+        扮演原著主角ID: '',
+        关键事件承担者: '玩家',
+        已发生世界线变化: {},
+      },
+      控制: {
+        详细角色上限: 3,
+        自由模式: false,
+        散落地点: {},
+        自由探索模式: false,
+        后日谈模式: false,
+        世界书条目覆盖: {},
+        手动固定详细角色: {},
+        跨作品启用: true,
+        特殊角色情欲保护: true,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Lifecycle Resource Registry (zero leaks on hot-reload / pagehide)
+  // ---------------------------------------------------------------------------
+  let destroyed = false;
+  let lockBusy = false;
+  let activeRoot = null;
+  let activeMount = null;
+  let regexNoticeDismissed = false;
+  const disposers = [];
+  const uiDisposers = [];
+  const activeTimers = new Set();
+
+  function addDisposer(fn) {
+    if (typeof fn === 'function') disposers.push(fn);
+  }
+
+  function clearUiDisposers() {
+    while (uiDisposers.length > 0) {
+      const fn = uiDisposers.pop();
+      try {
+        fn();
+      } catch {}
+    }
+  }
+
+  function onUi(node, eventName, handler, options) {
+    if (!node || typeof node.addEventListener !== 'function') return;
+    node.addEventListener(eventName, handler, options);
+    uiDisposers.push(() => {
+      try {
+        if (typeof node.removeEventListener === 'function') {
+          node.removeEventListener(eventName, handler, options);
+        }
+      } catch {}
+    });
+  }
+
+  function onGlobal(target, eventName, handler, options) {
+    if (!target || typeof target.addEventListener !== 'function') return;
+    target.addEventListener(eventName, handler, options);
+    addDisposer(() => {
+      try {
+        if (typeof target.removeEventListener === 'function') {
+          target.removeEventListener(eventName, handler, options);
+        }
+      } catch {}
+    });
+  }
+
+  function bindHostEvent(eventName, handler) {
+    if (!eventName) return;
+    const eventOnFn = typeof eventOn === 'function'
+      ? eventOn
+      : (typeof HOST?.eventOn === 'function' ? HOST.eventOn : null);
+    if (typeof eventOnFn !== 'function') return;
+    try {
+      const token = eventOnFn(eventName, handler);
+      addDisposer(() => {
+        try {
+          if (typeof token === 'function') {
+            token();
+          } else if (token && typeof token.stop === 'function') {
+            token.stop();
+          } else if (typeof eventRemoveListener === 'function') {
+            eventRemoveListener(eventName, handler);
+          } else if (typeof HOST?.eventRemoveListener === 'function') {
+            HOST.eventRemoveListener(eventName, handler);
+          }
+        } catch {}
+      });
+    } catch {}
+  }
+
+  function scheduleTimer(fn, delayMs) {
+    if (destroyed) return null;
+    const setTimerFn = typeof HOST?.setTimeout === 'function' ? HOST.setTimeout.bind(HOST) : setTimeout;
+    const clearTimerFn = typeof HOST?.clearTimeout === 'function' ? HOST.clearTimeout.bind(HOST) : clearTimeout;
+    const id = setTimerFn(() => {
+      activeTimers.delete(entry);
+      if (destroyed) return;
+      try {
+        fn();
+      } catch (error) {
+        console.warn('[KinderSurprise] Opening timer callback failed:', error);
+      }
+    }, delayMs);
+    const entry = { id, clear: () => clearTimerFn(id) };
+    activeTimers.add(entry);
+    return entry;
+  }
+
+  function clearAllTimers() {
+    activeTimers.forEach(entry => {
+      try {
+        entry.clear();
+      } catch {}
+    });
+    activeTimers.clear();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. Draft & Runtime State Management
+  // ---------------------------------------------------------------------------
+  function buildDefaultCompanionsState(worldId, isFreeMode) {
+    const chars = getCharactersForView(worldId, isFreeMode);
+    const map = {};
+    chars.forEach((ch, idx) => {
+      map[ch.id] = {
+        present: ch.defaultPresence !== undefined ? Boolean(ch.defaultPresence) : (idx === 0),
+        form: resolveCanonicalFormName(ch, ch.defaultForm),
+        affection: ch.initialAffection,
+        trust: ch.initialTrust,
+      };
+    });
+    return map;
+  }
+
+  function createDefaultDraft() {
+    const world = getWorldList()[0];
+    const chapters = getWorldChapters(world);
+    const firstChapter = chapters[0];
+    const protags = getWorldProtagonists(world);
+    const canonProtag = protags.find(p => !p.isCustom) || protags[0] || null;
+    return {
+      worldId: world.id,
+      playMode: 'mainline', // 'mainline' | 'free'
+      chapterNum: firstChapter.num,
+      location: '',
+      protagonistMode: '存在且顶替',
+      playedProtagonistId: canonProtag ? canonProtag.id : '',
+      keyEventBearer: '其他原作角色',
+      playerName: getHostUserName(),
+      gender: '未指定',
+      age: 18,
+      raceOrigin: '',
+      personality: '',
+      appearance: '',
+      outfitTop: '',
+      outfitBottom: '',
+      outfitAccessory: '',
+      outfitOther: '',
+      goal: '',
+      summary: '',
+      companions: buildDefaultCompanionsState(world.id, false),
+      specialDesireProtection: true,
+      detailLimit: 3,
+    };
+  }
+
+  function normalizeDraft(raw) {
+    const base = createDefaultDraft();
+    if (!raw || typeof raw !== 'object') return base;
+    const world = getWorldById(raw.worldId || base.worldId);
+    const chapters = getWorldChapters(world);
+    const playMode = raw.playMode === 'free' ? 'free' : 'mainline';
+    const validChapterNums = chapters.map(c => c.num);
+    const reqChapter = clampInt(raw.chapterNum, 1, 999, chapters[0].num);
+    const chapterNum = validChapterNums.includes(reqChapter) ? reqChapter : chapters[0].num;
+    const validProtagModes = PROTAGONIST_MODES.map(m => m.value);
+    const protagonistMode = validProtagModes.includes(raw.protagonistMode)
+      ? raw.protagonistMode
+      : base.protagonistMode;
+
+    const protags = getWorldProtagonists(world);
+    const fallbackProtag = protags.find(p => !p.isCustom) || protags[0] || null;
+    const playedProtagonistId = protags.some(p => p.id === raw.playedProtagonistId)
+      ? raw.playedProtagonistId
+      : (fallbackProtag ? fallbackProtag.id : '');
+
+    const rawCompanions = raw.companions && typeof raw.companions === 'object' ? raw.companions : {};
+    const companions = {};
+    getAllCharacters().forEach((ch, idx) => {
+      const saved = rawCompanions[ch.id];
+      const defaultPres = ch.defaultPresence !== undefined
+        ? (Boolean(ch.defaultPresence) && ch.worldId === world.id)
+        : (idx === 0 && ch.worldId === world.id);
+      companions[ch.id] = {
+        present: saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres,
+        form: resolveCanonicalFormName(ch, saved?.form || ch.defaultForm),
+        affection: clampInt(saved?.affection, -100, 100, ch.initialAffection),
+        trust: clampInt(saved?.trust, 0, 100, ch.initialTrust),
+      };
+    });
+
+    return {
+      worldId: world.id,
+      playMode,
+      chapterNum,
+      location: safeText(raw.location).trim(),
+      protagonistMode,
+      playedProtagonistId,
+      keyEventBearer: safeText(raw.keyEventBearer || base.keyEventBearer).trim(),
+      playerName: safeText(raw.playerName !== undefined ? raw.playerName : base.playerName),
+      gender: safeText(raw.gender || base.gender).trim(),
+      age: clampInt(raw.age, 0, 9999, base.age),
+      raceOrigin: safeText(raw.raceOrigin).trim(),
+      personality: safeText(raw.personality).trim(),
+      appearance: safeText(raw.appearance).trim(),
+      outfitTop: safeText(raw.outfitTop).trim(),
+      outfitBottom: safeText(raw.outfitBottom).trim(),
+      outfitAccessory: safeText(raw.outfitAccessory).trim(),
+      outfitOther: safeText(raw.outfitOther).trim(),
+      goal: safeText(raw.goal).trim(),
+      summary: safeText(raw.summary).trim(),
+      companions,
+      // D-09: strictly default to true unless explicitly false.
+      specialDesireProtection: raw.specialDesireProtection !== false,
+      detailLimit: clampInt(raw.detailLimit, 1, 8, 3),
+    };
+  }
+
+  let draft = normalizeDraft(readStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, null));
+  let lastLockedSummary = null;
+
+  function persistDraft() {
+    writeStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, draft);
+  }
+
+  function readCurrentMvuStatData() {
+    const bridge = ensureMvuBridge();
+    const attempts = [
+      { type: 'message', message_id: 0 },
+      { type: 'message', message_id: 'latest' },
+      { type: 'chat' },
+    ];
+    for (const opts of attempts) {
+      try {
+        const res = bridge.getMvuDataSafe(opts);
+        if (res && res.stat_data && typeof res.stat_data === 'object' && !res.__ksFallback) {
+          return res.stat_data;
+        }
+      } catch {}
+    }
+    try {
+      const fb = bridge.getMvuDataSafe({ type: 'message', message_id: 0 });
+      if (fb && fb.stat_data) return fb.stat_data;
+    } catch {}
+    return null;
+  }
+
+  function isOpeningLocked() {
+    const stat = readCurrentMvuStatData();
+    if (stat?.元数据?.身份锁定 === true) return true;
+    const ctx = liveContext();
+    const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+    if (meta && meta[CHAT_META_CONFIG_KEY]?.locked === true) return true;
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Zod-Valid 9-Domain Stat Data Builder (D-02, D-05, D-06, D-07, D-08, D-09, D-10)
+  // ---------------------------------------------------------------------------
+  function buildCompanionStatEntry(charDef, sel, contextInfo) {
+    const forms = normalizeCharForms(charDef);
+    const hasMultiForm = Boolean(charDef.multiForm || forms.length > 1);
+    // D-07: Canonical display name for current form and available forms.
+    const chosenForm = resolveCanonicalFormName(charDef, sel?.form || charDef.defaultForm);
+    const affection = clampInt(sel?.affection, -100, 100, charDef.initialAffection);
+    const trust = clampInt(sel?.trust, 0, 100, charDef.initialTrust);
+    const affStage = affectionStageFor(affection);
+    const trustStage = trustStageFor(trust);
+    const baseTier = normalizeCombatTier(charDef.tier || 'T4 常规战斗级·中阶');
+    const isProtected = Boolean(charDef.protectedDesire);
+    const desireLocked = contextInfo.specialDesireProtection && isProtected;
+    const isPresent = sel?.present !== false;
+
+    // D-02: Every value in 已知信息 MUST be a coerced string.
+    const knownInfo = stringifyStringRecord({
+      来源世界: charDef.worldId || contextInfo.worldId,
+      开局状态: isPresent ? '开局同行在场' : '开局暂未同行',
+      ...(charDef.wbProId !== null && charDef.wbProId !== undefined ? { 详档条目ID: String(charDef.wbProId) } : {}),
+      ...(charDef.wbLiteId !== null && charDef.wbLiteId !== undefined ? { 略档条目ID: String(charDef.wbLiteId) } : {}),
+    });
+
+    return {
+      显示名: charDef.name,
+      代号: charDef.codename || '',
+      性别: charDef.gender || '',
+      身份标签: charDef.roleLabel || charDef.faction || '同行伙伴',
+      当前形态: chosenForm,
+      可用形态: forms,
+      // D-06: Declared Zod fields for multi-form and breakthrough tier.
+      多形态支持: hasMultiForm,
+      突破阶: 0,
+      专属装配: '',
+      阵营: charDef.faction || '',
+      战力基准: baseTier,
+      战力折损: 0,
+      _战斗力: baseTier,
+      羁绊契合度: '不适用',
+      扩展特征: {},
+      保护锁: isProtected,
+      心里话: '',
+      当前目标: charDef.goal || '',
+      当前在场: isPresent,
+      即时状态: {},
+      好感度: affection,
+      _关系阶段: affStage.name,
+      信任度: trust,
+      _信任阶段: trustStage.name,
+      情欲度: 0,
+      _情欲阶段: desireLocked ? '不适用' : '平静克制',
+      // D-08: Strict 5-segment Zod-valid attitude string.
+      当前态度: ensureValidFiveSegmentAttitude(sel?.attitude, affStage.attitude),
+      生死状态: '存活',
+      所在地点: isPresent ? contextInfo.locationName : '',
+      身体资料: {
+        身高: '',
+        体重: '',
+        躯体特征: '',
+        特殊印记: '',
+      },
+      外观与衣着: {
+        外貌: '',
+        上装: '',
+        下装: '',
+        饰品: '',
+        其他: '',
+      },
+      金钱: 0,
+      多币种: {},
+      资产: {},
+      背包: { 装备: {}, 背包: {}, 素材: {} },
+      初始装备已载入: false,
+      私密档案: {
+        性爱经验: '',
+        持久痕迹: '',
+        _总高潮次数: 0,
+      },
+      性爱日志: {},
+      已知信息: knownInfo,
+      当前关系标签: { [isPresent ? '开局同行伙伴' : '已知相识']: true },
+      详细版优先: false,
+    };
+  }
+
+  function buildInitialCurrencies(world, existingCurrencies) {
+    const currency = getWorldCurrency(world);
+    const out = {};
+    if (existingCurrencies && typeof existingCurrencies === 'object' && !Array.isArray(existingCurrencies)) {
+      Object.entries(existingCurrencies).forEach(([key, val]) => {
+        const k = safeText(key).trim();
+        if (!k) return;
+        out[k] = clampInt(val, 0, 999999999, 0);
+      });
+    }
+    currency.specialCurrencies.forEach(item => {
+      if (out[item.id] === undefined) {
+        out[item.id] = item.defaultAmount;
+      }
+    });
+    return out;
+  }
+
+  function buildStatData(inputDraft = draft, existingStat = null) {
+    const d = normalizeDraft(inputDraft);
+    const meta = getRegistryMeta();
+    const world = getWorldById(d.worldId);
+    const chapters = getWorldChapters(world);
+    const chapter = chapters.find(c => c.num === d.chapterNum) || chapters[0];
+    const isFreeMode = d.playMode === 'free';
+    const specialDesireProtection = d.specialDesireProtection !== false; // D-09
+    const resolvedPlayerName = safeText(d.playerName).trim() || getHostUserName();
+    const customLocation = safeText(d.location).trim();
+    const resolvedLocationName = customLocation || chapter.defaultLocation.name;
+    const resolvedLocationId = customLocation
+      ? `${world.id}:custom`
+      : (chapter.defaultLocation.id || world.defaultLocation?.id || `${world.id}:chapter-${chapter.num}`);
+
+    const playedProtagonist = d.protagonistMode === '扮演原著主角'
+      ? getWorldProtagonists(world).find(p => p.id === d.playedProtagonistId) || null
+      : null;
+    const excludedCharId = playedProtagonist && !playedProtagonist.isCustom
+      ? (playedProtagonist.charId || playedProtagonist.id)
+      : '';
+
+    const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId);
+    const nextRoles = {
+      ...(existingStat?.角色状态 && typeof existingStat.角色状态 === 'object' ? cloneJson(existingStat.角色状态) : {}),
+    };
+    delete nextRoles.__player__;
+    if (excludedCharId) delete nextRoles[excludedCharId];
+
+    // D-05: Structured cross-world guest/companion config in 元数据.跨界嘉宾配置.
+    const guestConfig = {};
+    const scatteredSpots = {};
+    const presentNames = [];
+
+    visibleChars.forEach(ch => {
+      const sel = d.companions[ch.id] || {
+        present: false,
+        form: resolveCanonicalFormName(ch, ch.defaultForm),
+        affection: ch.initialAffection,
+        trust: ch.initialTrust,
+      };
+      const canonicalForm = resolveCanonicalFormName(ch, sel.form);
+      guestConfig[ch.id] = {
+        worldId: ch.worldId,
+        present: Boolean(sel.present),
+        form: canonicalForm,
+        affection: clampInt(sel.affection, -100, 100, ch.initialAffection),
+        trust: clampInt(sel.trust, 0, 100, ch.initialTrust),
+      };
+      if (sel.present) {
+        presentNames.push(ch.name);
+        nextRoles[ch.id] = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, present: true }, {
+          worldId: world.id,
+          locationName: resolvedLocationName,
+          specialDesireProtection,
+        });
+      } else if (isFreeMode) {
+        const homeWorld = getWorldById(ch.worldId);
+        scatteredSpots[ch.id] = homeWorld?.defaultLocation?.name || `${homeWorld?.name || ch.worldId}-未知区域`;
+      }
+    });
+
+    const autoSummaryParts = [
+      `世界：${world.name}`,
+      isFreeMode ? '模式：自由模式（跨界沙盒）' : `模式：主线 · ${chapter.title}`,
+      `主角处理：${d.protagonistMode}`,
+      `地点：${resolvedLocationName}`,
+      presentNames.length ? `初始同行：${presentNames.join('、')}` : '初始同行：独自启程',
+    ];
+    const resolvedSummary = safeText(d.summary).trim() || autoSummaryParts.join('；');
+    const resolvedGoal = safeText(d.goal).trim()
+      || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `推进${chapter.title}`);
+
+    // D-09: Money defaults cleanly to 1500 (KS_REGISTRY.meta.defaultMoney).
+    const existingMoney = existingStat?.持有?.金钱;
+    const resolvedMoney = (typeof existingMoney === 'number' && Number.isFinite(existingMoney) && existingMoney > 0)
+      ? Math.round(existingMoney)
+      : meta.defaultMoney;
+
+    // D-10: Free mode preserves '性爱场景' if already active; on fresh opening uses '自由模式' or '主线'.
+    const existingWorldMode = safeText(existingStat?.世界?.模式).trim();
+    const resolvedWorldMode = isFreeMode
+      ? (existingWorldMode === '性爱场景' ? '性爱场景' : '自由模式')
+      : '主线';
+
+    const stamp = nowIso();
+    const chapterCode = chapter.id || `${safeText(world.idPrefix || world.id).toUpperCase()}-C${pad2(chapter.num)}`;
+
+    return {
+      元数据: {
+        schema版本: 1,
+        框架: 'kinder-surprise',
+        卡版本: meta.version,
+        身份锁定: true,
+        最后更新: stamp,
+        跨界嘉宾配置: guestConfig,
+      },
+      身份: {
+        姓名: resolvedPlayerName,
+        性别与代词: d.gender || '未指定',
+        年龄或外观年龄: clampInt(d.age, 0, 9999, 18),
+        性格: d.personality,
+        种族或出身: d.raceOrigin,
+        语言口音与称呼偏好: safeText(existingStat?.身份?.语言口音与称呼偏好).trim(),
+        身份来历: isFreeMode ? '跨界旅人' : '原作世界本地人',
+        阵营: safeText(existingStat?.身份?.阵营).trim(),
+        生死状态: '存活',
+        所在地点: resolvedLocationName,
+        当前目标: resolvedGoal,
+        开局设定摘要: resolvedSummary,
+        外观与衣着: {
+          外貌: d.appearance,
+          上装: d.outfitTop,
+          下装: d.outfitBottom,
+          饰品: d.outfitAccessory,
+          其他: d.outfitOther,
+        },
+        已知信息: stringifyStringRecord(existingStat?.身份?.已知信息 || {}),
+        当前关系标签: { ...(existingStat?.身份?.当前关系标签 || {}) },
+      },
+      世界: {
+        作品ID: world.id,
+        大版本: world.name || world.shortName || world.id,
+        小版本: world.version || `${world.name || world.id} / v0.1`,
+        章节号: chapter.num,
+        章节名: isFreeMode ? '自由模式' : chapter.title,
+        地点: {
+          id: resolvedLocationId,
+          显示名: resolvedLocationName,
+        },
+        时间点: safeText(world.defaultTime || '0001-01-01 08:00'),
+        模式: resolvedWorldMode,
+      },
+      剧情状态: {
+        长期目标: resolvedGoal,
+        当前事件: isFreeMode ? '跨界自由漫游' : `${chapterCode}-E01`,
+        当前节点: isFreeMode ? '自由开局' : `第 ${chapter.num} 章开局阶段`,
+        下一节点: isFreeMode ? '' : `${chapterCode}-E02`,
+        上一事件: '',
+        上一节点: '',
+        终止条件: '',
+        章节可推进: false,
+        章节推进依据: '',
+        待处理事件: {},
+        已完成角色事件: {},
+        剧情触发器: { ...(existingStat?.剧情状态?.剧情触发器 || {}) },
+      },
+      角色状态: nextRoles,
+      持有: {
+        金钱: resolvedMoney,
+        多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种),
+        资产: { ...(existingStat?.持有?.资产 || {}) },
+        装备: { ...(existingStat?.持有?.装备 || {}) },
+        背包: { ...(existingStat?.持有?.背包 || {}) },
+        素材: { ...(existingStat?.持有?.素材 || {}) },
+        _收支账本: Array.isArray(existingStat?.持有?._收支账本)
+          ? existingStat.持有._收支账本.slice(-10)
+          : [],
+      },
+      能力: {
+        能力条目: { ...(existingStat?.能力?.能力条目 || {}) },
+        当前限制: { ...(existingStat?.能力?.当前限制 || {}) },
+      },
+      世界线: {
+        原著主角处理模式: d.protagonistMode,
+        是否是原著主角: d.protagonistMode === '扮演原著主角',
+        扮演原著主角ID: d.protagonistMode === '扮演原著主角' ? excludedCharId : '',
+        关键事件承担者: d.protagonistMode === '不存在'
+          ? (d.keyEventBearer || '其他原作角色')
+          : (d.protagonistMode === '存在且不顶替' ? '原著主角与玩家共同推进' : '玩家'),
+        已发生世界线变化: { ...(existingStat?.世界线?.已发生世界线变化 || {}) },
+      },
+      控制: {
+        详细角色上限: clampInt(d.detailLimit, 1, 8, 3),
+        自由模式: isFreeMode,
+        散落地点: isFreeMode ? scatteredSpots : {},
+        自由探索模式: false,
+        后日谈模式: false,
+        世界书条目覆盖: { ...(existingStat?.控制?.世界书条目覆盖 || {}) },
+        手动固定详细角色: { ...(existingStat?.控制?.手动固定详细角色 || {}) },
+        跨作品启用: true,
+        特殊角色情欲保护: specialDesireProtection,
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Floor-0 Lock Transaction (MVU + Metadata + Worldbook + Floor Message + Event)
+  // ---------------------------------------------------------------------------
+  function buildLockedFloorMessageHtml(statData) {
+    const worldName = escapeHtmlText(statData?.世界?.大版本 || statData?.世界?.作品ID || '奇趣试验场');
+    const modeLabel = statData?.控制?.自由模式
+      ? '自由模式'
+      : `主线 · ${escapeHtmlText(statData?.世界?.章节名 || `第${statData?.世界?.章节号 || 1}章`)}`;
+    const playerName = escapeHtmlText(statData?.身份?.姓名 || '旅人');
+    const protagMode = escapeHtmlText(statData?.世界线?.原著主角处理模式 || '存在且顶替');
+    const companionNames = Object.values(statData?.角色状态 || {})
+      .filter(r => r && r.当前在场)
+      .map(r => escapeHtmlText(r.显示名))
+      .filter(Boolean);
+    const compSummary = companionNames.length ? companionNames.join('、') : '独自启程';
+    const summaryLine = `开局已锁定｜${worldName}（${modeLabel}）｜主角：${playerName}（${protagMode}）｜同行：${compSummary}`;
+    return `<div id="${SHELL_ID}" data-ks-locked="1"><span id="${MOUNT_ID}" data-ks-opening="1" data-ks-locked="1">${summaryLine}</span></div>${SHELL_CLOSE_MARKER}`;
+  }
+
+  async function updateFloorZeroMessage(statData) {
+    const lockedBlock = buildLockedFloorMessageHtml(statData);
+    const shellPattern = /<div\b[^>]*\bid=["']ks-opening-shell["'][^>]*>[\s\S]*?<\/div>\s*<!--\s*\/ks-opening-shell\s*-->/i;
+    const ctx = liveContext();
+    let currentText = '';
+    if (Array.isArray(ctx?.chat) && ctx.chat[0]) {
+      currentText = safeText(ctx.chat[0].mes ?? ctx.chat[0].message);
+    } else if (typeof getChatMessages === 'function') {
+      try {
+        const list = getChatMessages(0);
+        currentText = safeText(list?.[0]?.message);
+      } catch {}
+    }
+
+    let nextText = lockedBlock;
+    if (currentText) {
+      if (shellPattern.test(currentText)) {
+        nextText = currentText.replace(shellPattern, lockedBlock);
+      } else if (currentText.includes('<StatusPlaceHolderImpl/>')) {
+        nextText = `${lockedBlock}\n\n<StatusPlaceHolderImpl/>`;
+      } else {
+        nextText = `${lockedBlock}\n\n${currentText}`;
+      }
+    } else {
+      nextText = `${lockedBlock}\n\n<StatusPlaceHolderImpl/>`;
+    }
+
+    const setChatMessagesFn = typeof setChatMessages === 'function'
+      ? setChatMessages
+      : (typeof HOST?.setChatMessages === 'function' ? HOST.setChatMessages : null);
+    const setChatMessageFn = typeof setChatMessage === 'function'
+      ? setChatMessage
+      : (typeof HOST?.setChatMessage === 'function' ? HOST.setChatMessage : null);
+
+    let editedViaHelper = false;
+    if (setChatMessagesFn) {
+      try {
+        await setChatMessagesFn([{ message_id: 0, message: nextText }], { refresh: 'none' });
+        editedViaHelper = true;
+      } catch {}
+    }
+    if (!editedViaHelper && setChatMessageFn) {
+      try {
+        // Tavern Helper setChatMessage accepts (message, message_id, options)
+        await setChatMessageFn(nextText, 0, { refresh: 'none' });
+        editedViaHelper = true;
+      } catch {
+        try {
+          await setChatMessageFn(0, nextText);
+          editedViaHelper = true;
+        } catch {}
+      }
+    }
+    if (!editedViaHelper && Array.isArray(ctx?.chat) && ctx.chat[0]) {
+      ctx.chat[0].mes = nextText;
+    }
+    return nextText;
+  }
+
+  function dispatchStateUpdatedEvent(detail) {
+    if (!HOST || typeof HOST.dispatchEvent !== 'function') return;
+    try {
+      const CustomEvt = HOST.CustomEvent || globalThis.CustomEvent;
+      if (typeof CustomEvt === 'function') {
+        HOST.dispatchEvent(new CustomEvt('ks:state-updated', { detail }));
+        return;
+      }
+      const BaseEvt = HOST.Event || globalThis.Event;
+      if (typeof BaseEvt === 'function') {
+        const evt = new BaseEvt('ks:state-updated');
+        evt.detail = detail;
+        HOST.dispatchEvent(evt);
+      }
+    } catch {
+      // Headless hosts without full EventTarget support safely ignore dispatch errors.
+    }
+  }
+
+  async function lockOpening(overrideDraft = null) {
+    if (destroyed) return { ok: false, reason: '实例已卸载' };
+    if (lockBusy) return { ok: false, reason: '正在锁定开局，请稍候…' };
+    if (isOpeningLocked()) {
+      renderLockedView(readCurrentMvuStatData());
+      return { ok: true, alreadyLocked: true, stat_data: readCurrentMvuStatData() };
+    }
+
+    const candidate = overrideDraft ? normalizeDraft({ ...draft, ...overrideDraft }) : normalizeDraft(draft);
+    if (!safeText(candidate.playerName).trim()) {
+      setStatusMessage('请先填写主角姓名，再锁定开局。', true);
+      focusControl('ks-char-name');
+      return { ok: false, reason: '主角姓名不能为空' };
+    }
+
+    lockBusy = true;
+    setLockButtonBusy(true);
+    setStatusMessage('正在初始化变量并锁定 0 楼开局…', false);
+
+    try {
+      draft = candidate;
+      const bridge = ensureMvuBridge();
+      const targetOption = { type: 'message', message_id: 0 };
+      const existingData = bridge.getMvuDataSafe({ type: 'message', message_id: 0 });
+      const existingStat = existingData && !existingData.__ksFallback ? existingData.stat_data : null;
+      const nextStatData = buildStatData(draft, existingStat);
+
+      const nextMvuPayload = {
+        stat_data: nextStatData,
+        display_data: cloneJson(existingData?.display_data || {}),
+        delta_data: cloneJson(existingData?.delta_data || {}),
+      };
+
+      await bridge.replaceMvuDataSafe(nextMvuPayload, targetOption);
+
+      const configSnapshot = {
+        version: CARD_VERSION,
+        locked: true,
+        lockedAt: nextStatData.元数据.最后更新,
+        worldId: nextStatData.世界.作品ID,
+        playMode: nextStatData.控制.自由模式 ? 'free' : 'mainline',
+        chapterNum: nextStatData.世界.章节号,
+        protagonistMode: nextStatData.世界线.原著主角处理模式,
+        playedProtagonistId: nextStatData.世界线.扮演原著主角ID,
+        specialDesireProtection: nextStatData.控制.特殊角色情欲保护,
+        detailLimit: nextStatData.控制.详细角色上限,
+        companions: cloneJson(nextStatData.元数据.跨界嘉宾配置),
+      };
+
+      const ctx = liveContext();
+      const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+      if (meta && typeof meta === 'object') {
+        meta[CHAT_META_CONFIG_KEY] = cloneJson(configSnapshot);
+        try {
+          ctx?.saveMetadataDebounced?.();
+        } catch {}
+      }
+      writeStorageJson(STORAGE_LAST_CONFIG_KEY, configSnapshot);
+      removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
+
+      // Trigger initial worldbook sync, Character Format v1 loadout backfill, and status bar refresh.
+      try {
+        if (typeof HOST?.__KS_CONSOLE__?.syncWorldbook === 'function') {
+          await HOST.__KS_CONSOLE__.syncWorldbook();
+        }
+      } catch (error) {
+        console.warn('[KinderSurprise] Initial worldbook sync warning:', error);
+      }
+
+      let finalStatData = nextStatData;
+      try {
+        if (typeof HOST?.__KS_CONSOLE__?.backfillCharacterLoadouts === 'function') {
+          await HOST.__KS_CONSOLE__.backfillCharacterLoadouts(false);
+          const refreshed = readCurrentMvuStatData();
+          if (refreshed && refreshed.元数据?.身份锁定 === true) {
+            finalStatData = refreshed;
+          }
+        }
+      } catch (error) {
+        console.warn('[KinderSurprise] Initial character loadout backfill warning:', error);
+      }
+
+      try {
+        HOST?.__KS_CONSOLE__?.refreshStatusBars?.(finalStatData);
+      } catch {}
+
+      await updateFloorZeroMessage(finalStatData);
+
+      try {
+        if (typeof bridge.flushChatSave === 'function') {
+          await bridge.flushChatSave();
+        }
+      } catch (error) {
+        console.warn('[KinderSurprise] Chat save flush warning:', error);
+      }
+
+      lastLockedSummary = { stat_data: finalStatData, config: configSnapshot };
+      renderLockedView(finalStatData);
+      dispatchStateUpdatedEvent({
+        source: 'opening',
+        locked: true,
+        stat_data: finalStatData,
+        config: configSnapshot,
+      });
+
+      return { ok: true, stat_data: finalStatData, config: configSnapshot };
+    } catch (error) {
+      console.error('[KinderSurprise] Opening lock failed:', error);
+      setStatusMessage(`开局锁定失败：${safeText(error?.message || error)}`, true);
+      return { ok: false, reason: safeText(error?.message || error) };
+    } finally {
+      lockBusy = false;
+      setLockButtonBusy(false);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. Safe DOM Helpers (100% createElement + textContent, zero markup parsing)
+  // ---------------------------------------------------------------------------
+  function el(tag, className = '', text = '') {
+    const node = DOC.createElement(tag);
+    if (className) node.className = className;
+    if (text !== '' && text !== null && text !== undefined) {
+      node.textContent = String(text);
+    }
+    return node;
+  }
+
+  function appendAll(parent, children) {
+    if (!parent) return parent;
+    children.forEach(child => {
+      if (child === null || child === undefined || child === false) return;
+      if (typeof child === 'string' || typeof child === 'number') {
+        if (typeof DOC.createTextNode === 'function') {
+          parent.appendChild(DOC.createTextNode(String(child)));
+        } else {
+          parent.appendChild(el('span', '', String(child)));
+        }
+      } else {
+        parent.appendChild(child);
+      }
+    });
+    return parent;
+  }
+
+  function clearNode(node) {
+    if (!node) return;
+    if (typeof node.removeChild === 'function') {
+      while (node.firstChild) {
+        node.removeChild(node.firstChild);
+      }
+      return;
+    }
+    if (typeof node.replaceChildren === 'function') {
+      node.replaceChildren();
+      return;
+    }
+    node.textContent = '';
+  }
+
+  function removeNode(node) {
+    if (!node) return;
+    if (typeof node.remove === 'function') {
+      node.remove();
+    } else if (node.parentNode && typeof node.parentNode.removeChild === 'function') {
+      node.parentNode.removeChild(node);
+    }
+  }
+
+  function byId(root, id) {
+    if (!root) return null;
+    if (typeof root.querySelector === 'function') {
+      const found = root.querySelector(`#${id}`);
+      if (found) return found;
+    }
+    return typeof DOC?.getElementById === 'function' ? DOC.getElementById(id) : null;
+  }
+
+  function focusControl(id) {
+    const node = byId(activeRoot, id);
+    if (node && typeof node.focus === 'function') {
+      try {
+        node.focus();
+      } catch {}
+    }
+  }
+
+  function setStatusMessage(message, isError = false) {
+    const box = byId(activeRoot, 'ks-opening-status');
+    if (!box) return;
+    box.textContent = safeText(message);
+    if (box.classList && typeof box.classList.toggle === 'function') {
+      box.classList.toggle('is-error', Boolean(isError));
+    }
+  }
+
+  function setLockButtonBusy(busy) {
+    const btn = byId(activeRoot, 'ks-opening-lock');
+    if (!btn) return;
+    btn.disabled = Boolean(busy);
+    btn.textContent = busy ? '正在锁定并写入状态…' : '锁定开局并启程';
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. Scoped CSS (strictly #ks-opening-root / .ks-opening-* prefixed, responsive)
+  // ---------------------------------------------------------------------------
+  const OPENING_CSS = `
+#ks-opening-mount { display: block; width: 100%; max-width: 100%; }
+#ks-opening-root, #ks-opening-root * { box-sizing: border-box; }
+#ks-opening-root {
+  --ks-theme: #38bdf8;
+  --ks-accent: #f59e0b;
+  --ks-bg: #0b1120;
+  --ks-surface: #111827;
+  --ks-surface-alt: #172033;
+  --ks-border: rgba(148, 163, 184, 0.22);
+  --ks-text: #f1f5f9;
+  --ks-muted: #94a3b8;
+  --ks-danger: #f87171;
+  --ks-success: #34d399;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  color: var(--ks-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 6px 0;
+}
+#ks-opening-root .ks-opening-shell {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 16px;
+  border: 1px solid var(--ks-border);
+  background: linear-gradient(155deg, #0b1120 0%, #10192d 55%, #0f172a 100%);
+  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
+  overflow: hidden;
+}
+#ks-opening-root .ks-opening-header {
+  position: relative;
+  padding: 20px 22px 18px;
+  border-bottom: 1px solid var(--ks-border);
+  background:
+    radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--ks-theme) 22%, transparent), transparent 48%),
+    radial-gradient(circle at 10% 90%, color-mix(in srgb, var(--ks-accent) 16%, transparent), transparent 44%),
+    rgba(15, 23, 42, 0.72);
+}
+#ks-opening-root .ks-opening-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ks-theme);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+#ks-opening-root .ks-opening-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-subtitle {
+  margin: 6px 0 14px;
+  color: var(--ks-muted);
+  font-size: 13px;
+}
+#ks-opening-root .ks-opening-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ks-border);
+  background: rgba(15, 23, 42, 0.78);
+  font-size: 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-chip-label {
+  color: var(--ks-muted);
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-chip-val {
+  color: #f8fafc;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.34);
+  color: #fde68a;
+  font-size: 12.5px;
+}
+#ks-opening-root .ks-opening-notice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-notice-close {
+  flex-shrink: 0;
+  border: 1px solid rgba(253, 230, 138, 0.4);
+  background: transparent;
+  color: #fde68a;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+#ks-opening-root .ks-opening-body {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#ks-opening-root .ks-opening-section {
+  background: rgba(17, 24, 39, 0.78);
+  border: 1px solid var(--ks-border);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-sec-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-sec-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0b1120;
+  background: var(--ks-theme);
+}
+#ks-opening-root .ks-opening-sec-hint {
+  color: var(--ks-muted);
+  font-size: 12px;
+}
+#ks-opening-root .ks-opening-world-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+#ks-opening-root .ks-opening-world-card {
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ks-border);
+  background: rgba(23, 32, 51, 0.85);
+  color: var(--ks-text);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+}
+#ks-opening-root .ks-opening-world-card:hover {
+  border-color: var(--ks-theme);
+}
+#ks-opening-root .ks-opening-world-card.is-selected {
+  border-color: var(--ks-theme);
+  box-shadow: 0 0 0 1px var(--ks-theme), 0 8px 20px rgba(2, 6, 23, 0.35);
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.14), rgba(23, 32, 51, 0.92));
+}
+#ks-opening-root .ks-opening-world-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+#ks-opening-root .ks-opening-world-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-world-ver {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--ks-muted);
+}
+#ks-opening-root .ks-opening-world-tag {
+  font-size: 12.5px;
+  color: var(--ks-muted);
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-world-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ks-opening-root .ks-opening-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.7);
+  color: #cbd5e1;
+}
+#ks-opening-root .ks-opening-mode-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+#ks-opening-root .ks-opening-mode-btn {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: rgba(23, 32, 51, 0.72);
+  color: var(--ks-text);
+  cursor: pointer;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-mode-btn.is-active {
+  border-color: var(--ks-theme);
+  background: rgba(56, 189, 248, 0.14);
+}
+#ks-opening-root .ks-opening-mode-btn strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 3px;
+}
+#ks-opening-root .ks-opening-mode-btn small {
+  display: block;
+  color: var(--ks-muted);
+  font-size: 12px;
+}
+#ks-opening-root .ks-opening-protag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#ks-opening-root .ks-opening-protag-btn {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: rgba(23, 32, 51, 0.72);
+  color: var(--ks-text);
+  cursor: pointer;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-protag-btn.is-active {
+  border-color: var(--ks-accent);
+  background: rgba(245, 158, 11, 0.14);
+}
+#ks-opening-root .ks-opening-protag-btn strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+#ks-opening-root .ks-opening-protag-btn small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ks-muted);
+}
+#ks-opening-root .ks-opening-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  margin-bottom: 12px;
+}
+#ks-opening-root .ks-opening-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+#ks-opening-root .ks-opening-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-field.is-wide {
+  grid-column: 1 / -1;
+}
+#ks-opening-root .ks-opening-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+#ks-opening-root .ks-opening-input,
+#ks-opening-root .ks-opening-select,
+#ks-opening-root .ks-opening-textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-family: inherit;
+}
+#ks-opening-root .ks-opening-textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+#ks-opening-root .ks-opening-input:focus,
+#ks-opening-root .ks-opening-select:focus,
+#ks-opening-root .ks-opening-textarea:focus {
+  outline: 2px solid var(--ks-theme);
+  outline-offset: 1px;
+  border-color: var(--ks-theme);
+}
+#ks-opening-root .ks-opening-select:disabled,
+#ks-opening-root .ks-opening-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+#ks-opening-root .ks-opening-comp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+#ks-opening-root .ks-opening-comp-card {
+  border-radius: 11px;
+  border: 1px solid var(--ks-border);
+  background: rgba(23, 32, 51, 0.72);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-comp-card.is-present {
+  border-color: var(--ks-theme);
+  background: rgba(56, 189, 248, 0.1);
+}
+#ks-opening-root .ks-opening-comp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 16px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-comp-info {
+  flex: 1;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-comp-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-comp-sub {
+  font-size: 12px;
+  color: var(--ks-muted);
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-comp-summary {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-comp-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+  min-height: 32px;
+}
+#ks-opening-root .ks-opening-switch-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: rgba(15, 23, 42, 0.65);
+}
+#ks-opening-root .ks-opening-switch-desc {
+  font-size: 12px;
+  color: var(--ks-muted);
+  margin: 0;
+}
+#ks-opening-root .ks-opening-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--ks-border);
+  background: rgba(15, 23, 42, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-status {
+  flex: 1;
+  min-width: 180px;
+  font-size: 12.5px;
+  color: var(--ks-muted);
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-status.is-error {
+  color: var(--ks-danger);
+  font-weight: 600;
+}
+#ks-opening-root .ks-opening-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--ks-border);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#ks-opening-root .ks-opening-btn-primary {
+  border-color: var(--ks-theme);
+  background: linear-gradient(135deg, var(--ks-theme), #0284c7);
+  color: #082f49;
+}
+#ks-opening-root .ks-opening-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+#ks-opening-root.is-locked .ks-opening-locked-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.95));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#ks-opening-root.is-locked .ks-opening-locked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ks-opening-root.is-locked .ks-opening-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 700;
+}
+#ks-opening-root.is-locked .ks-opening-locked-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+}
+#ks-opening-root.is-locked .ks-opening-locked-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  min-width: 0;
+}
+#ks-opening-root.is-locked .ks-opening-locked-item span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ks-muted);
+}
+#ks-opening-root.is-locked .ks-opening-locked-item strong {
+  display: block;
+  font-size: 13px;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  #ks-opening-root .ks-opening-header { padding: 14px; }
+  #ks-opening-root .ks-opening-body { padding: 12px; gap: 12px; }
+  #ks-opening-root .ks-opening-section { padding: 12px; }
+  #ks-opening-root .ks-opening-footer { padding: 12px; flex-direction: column; align-items: stretch; }
+  #ks-opening-root .ks-opening-actions { width: 100%; }
+  #ks-opening-root .ks-opening-btn { flex: 1; min-height: 42px; }
+}
+`;
+
+  function ensureStyles() {
+    if (!DOC) return;
+    const existing = typeof DOC.getElementById === 'function' ? DOC.getElementById(STYLE_ID) : null;
+    if (existing) {
+      if (existing.textContent !== OPENING_CSS) existing.textContent = OPENING_CSS;
+      return;
+    }
+    const style = DOC.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = OPENING_CSS;
+    const target = DOC.head || DOC.documentElement || DOC.body;
+    if (target) target.appendChild(style);
+  }
+
+  function removeStyles() {
+    if (!DOC) return;
+    const existing = typeof DOC.getElementById === 'function'
+      ? DOC.getElementById(STYLE_ID)
+      : DOC.querySelector?.(`#${STYLE_ID}`);
+    if (existing) removeNode(existing);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10. Read-Only Regex Notice Detection (ZERO tampering with ST settings!)
+  // ---------------------------------------------------------------------------
+  function shouldShowRegexNotice() {
+    if (regexNoticeDismissed || !DOC) return false;
+    try {
+      if (typeof HOST?.__KS_CONSOLE__?.isRegexNoticeNeeded === 'function') {
+        return Boolean(HOST.__KS_CONSOLE__.isRegexNoticeNeeded());
+      }
+    } catch {}
+    try {
+      const floor0 = DOC.querySelector?.('.mes[mesid="0"] .mes_text');
+      const rawText = safeText(floor0?.textContent || '');
+      if (rawText.includes('<StatusPlaceHolderImpl/>')) return true;
+    } catch {}
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11. Lobby UI Rendering (pure DOM creation, fully responsive)
+  // ---------------------------------------------------------------------------
+  function findMountNode() {
+    if (!DOC) return null;
+    const floor0 = DOC.querySelector?.('.mes[mesid="0"] .mes_text');
+    if (floor0) {
+      const inFloor0 = floor0.querySelector?.(`#${MOUNT_ID}`)
+        || floor0.querySelector?.('[data-ks-opening="1"]');
+      if (inFloor0) return inFloor0;
+    }
+    return DOC.getElementById?.(MOUNT_ID)
+      || DOC.querySelector?.(`#${MOUNT_ID}`)
+      || DOC.querySelector?.('[data-ks-opening="1"]')
+      || null;
+  }
+
+  function hideFallbackNotice() {
+    if (!DOC) return;
+    const shell = DOC.getElementById?.(SHELL_ID) || DOC.querySelector?.(`#${SHELL_ID}`);
+    const floor0 = DOC.querySelector?.('.mes[mesid="0"] .mes_text');
+    const seen = new Set();
+    [shell, floor0].filter(Boolean).forEach(container => {
+      const nodes = typeof container.querySelectorAll === 'function'
+        ? [...container.querySelectorAll('.ks-fallback, .custom-ks-fallback')]
+        : [
+          container.querySelector?.('.ks-fallback'),
+          container.querySelector?.('.custom-ks-fallback'),
+        ].filter(Boolean);
+      nodes.forEach(node => {
+        if (!node || seen.has(node)) return;
+        seen.add(node);
+        node.hidden = true;
+        if (node.style) node.style.display = 'none';
+      });
+    });
+  }
+
+  function makeField(labelText, control, wide = false) {
+    const wrap = el('label', `ks-opening-field${wide ? ' is-wide' : ''}`);
+    wrap.appendChild(el('span', 'ks-opening-label', labelText));
+    wrap.appendChild(control);
+    return wrap;
+  }
+
+  function makeInput(id, fieldName, value, placeholder = '', type = 'text') {
+    const input = el('input', 'ks-opening-input');
+    input.id = id;
+    input.type = type;
+    input.value = safeText(value);
+    if (placeholder) input.placeholder = placeholder;
+    input.setAttribute('data-ks-field', fieldName);
+    return input;
+  }
+
+  function makeTextarea(id, fieldName, value, placeholder = '', rows = 2) {
+    const area = el('textarea', 'ks-opening-textarea');
+    area.id = id;
+    area.rows = rows;
+    area.value = safeText(value);
+    if (placeholder) area.placeholder = placeholder;
+    area.setAttribute('data-ks-field', fieldName);
+    return area;
+  }
+
+  function makeSection(badgeText, titleText, hintText = '') {
+    const sec = el('section', 'ks-opening-section');
+    const head = el('div', 'ks-opening-sec-head');
+    const title = el('h3', 'ks-opening-sec-title');
+    title.appendChild(el('span', 'ks-opening-sec-badge', badgeText));
+    title.appendChild(el('span', '', titleText));
+    head.appendChild(title);
+    if (hintText) {
+      head.appendChild(el('span', 'ks-opening-sec-hint', hintText));
+    }
+    sec.appendChild(head);
+    return sec;
+  }
+
+  function applyProtagonistPreset(preset, forceOverwrite = false) {
+    if (!preset) return;
+    const fill = (key, val) => {
+      const next = safeText(val).trim();
+      if (!next) return;
+      if (forceOverwrite || !safeText(draft[key]).trim() || (key === 'playerName' && draft.playerName === getHostUserName())) {
+        draft[key] = next;
+      }
+    };
+    if (!preset.isCustom) {
+      fill('playerName', preset.defaultName || preset.name);
+    }
+    fill('gender', preset.gender);
+    if (forceOverwrite || !draft.age || draft.age === 18) {
+      draft.age = clampInt(preset.age, 0, 9999, 18);
+    }
+    fill('raceOrigin', preset.raceOrigin);
+    fill('personality', preset.personality);
+    fill('appearance', preset.appearance);
+    fill('outfitTop', preset.outfitTop);
+    fill('outfitBottom', preset.outfitBottom);
+    fill('outfitAccessory', preset.outfitAccessory);
+    fill('outfitOther', preset.outfitOther);
+    fill('goal', preset.goal);
+    fill('summary', preset.summary);
+  }
+
+  function renderLockedView(statData) {
+    const mountNode = activeMount || findMountNode();
+    if (!mountNode || !DOC) return false;
+    activeMount = mountNode;
+    clearUiDisposers();
+    clearNode(mountNode);
+    hideFallbackNotice();
+
+    const stat = statData || lastLockedSummary?.stat_data || readCurrentMvuStatData() || createBlankStatData();
+    const world = getWorldById(stat?.世界?.作品ID);
+    const currency = getWorldCurrency(world);
+    const presentRoles = Object.values(stat?.角色状态 || {})
+      .filter(r => r && r.当前在场)
+      .map(r => (r.当前形态 ? `${r.显示名}（${r.当前形态}）` : r.显示名));
+
+    const root = el('div', 'ks-opening-root is-locked');
+    root.id = ROOT_ID;
+    root.setAttribute('data-ks-opening-root', '1');
+    root.setAttribute('data-ks-locked', '1');
+    if (root.style && typeof root.style.setProperty === 'function') {
+      root.style.setProperty('--ks-theme', safeCssColor(world?.themeColor, '#38bdf8'));
+      root.style.setProperty('--ks-accent', safeCssColor(world?.accentColor, '#f59e0b'));
+    }
+
+    const card = el('div', 'ks-opening-locked-card');
+    const head = el('div', 'ks-opening-locked-head');
+    head.appendChild(el('strong', '', `${world?.name || stat?.世界?.大版本 || '奇趣试验场'} · 开局已锁定`));
+    head.appendChild(el('span', 'ks-opening-locked-badge', '0 楼状态已初始化'));
+    card.appendChild(head);
+
+    const grid = el('div', 'ks-opening-locked-grid');
+    const addCell = (label, value) => {
+      const item = el('div', 'ks-opening-locked-item');
+      item.appendChild(el('span', '', label));
+      item.appendChild(el('strong', '', value));
+      grid.appendChild(item);
+    };
+    addCell('游玩模式', stat?.控制?.自由模式 ? '自由模式（跨界沙盒）' : `主线 · ${safeText(stat?.世界?.章节名 || '第 1 章')}`);
+    addCell('主角身份', `${safeText(stat?.身份?.姓名 || '旅人')} · ${safeText(stat?.世界线?.原著主角处理模式 || '存在且顶替')}`);
+    addCell('起始地点', safeText(stat?.世界?.地点?.显示名 || stat?.身份?.所在地点 || '初始地点'));
+    addCell('初始同行者', presentRoles.length ? presentRoles.join('、') : '独自启程');
+    addCell('初始资金', `${clampInt(stat?.持有?.金钱, 0, 999999999, getRegistryMeta().defaultMoney)} ${currency.primaryName}`);
+    addCell('特殊角色情欲保护', stat?.控制?.特殊角色情欲保护 !== false ? '已开启' : '已关闭');
+    card.appendChild(grid);
+
+    const actions = el('div', 'ks-opening-actions');
+    const addShortcut = (label, handler) => {
+      const btn = el('button', 'ks-opening-btn', label);
+      btn.type = 'button';
+      onUi(btn, 'click', () => {
+        try {
+          handler();
+        } catch {}
+      });
+      actions.appendChild(btn);
+    };
+    addShortcut('剧情控制台', () => HOST?.__KS_CONSOLE__?.openPlotConsole?.());
+    addShortcut('世界书控制', () => HOST?.__KS_CONSOLE__?.openWorldbookConsole?.());
+    addShortcut('奇趣终端', () => HOST?.__KS_PHONE__?.open?.());
+    card.appendChild(actions);
+
+    root.appendChild(card);
+    mountNode.appendChild(root);
+    activeRoot = root;
+    return true;
+  }
+
+  function renderLobby() {
+    const mountNode = activeMount || findMountNode();
+    if (!mountNode || !DOC) return false;
+    activeMount = mountNode;
+
+    if (isOpeningLocked()) {
+      return renderLockedView(readCurrentMvuStatData());
+    }
+
+    clearUiDisposers();
+    clearNode(mountNode);
+    hideFallbackNotice();
+
+    const meta = getRegistryMeta();
+    const worlds = getWorldList();
+    const world = getWorldById(draft.worldId);
+    const chapters = getWorldChapters(world);
+    const chapter = chapters.find(c => c.num === draft.chapterNum) || chapters[0];
+    const currency = getWorldCurrency(world);
+    const isFreeMode = draft.playMode === 'free';
+    const protags = getWorldProtagonists(world);
+    const playedProtag = draft.protagonistMode === '扮演原著主角'
+      ? (protags.find(p => p.id === draft.playedProtagonistId) || protags[0] || null)
+      : null;
+    const excludedCharId = playedProtag && !playedProtag.isCustom
+      ? (playedProtag.charId || playedProtag.id)
+      : '';
+    const companions = getCharactersForView(world.id, isFreeMode, excludedCharId);
+    const selectedCompCount = companions.filter(ch => draft.companions[ch.id]?.present).length;
+
+    const root = el('div', 'ks-opening-root');
+    root.id = ROOT_ID;
+    root.setAttribute('data-ks-opening-root', '1');
+    root.setAttribute('data-ks-world', world.id);
+    root.setAttribute('data-ks-mode', draft.playMode);
+    if (root.style && typeof root.style.setProperty === 'function') {
+      root.style.setProperty('--ks-theme', safeCssColor(world?.themeColor, '#38bdf8'));
+      root.style.setProperty('--ks-accent', safeCssColor(world?.accentColor, '#f59e0b'));
+    }
+
+    const shell = el('div', 'ks-opening-shell');
+
+    // --- Header ---
+    const header = el('header', 'ks-opening-header');
+    header.appendChild(el('div', 'ks-opening-eyebrow', `KINDER SURPRISE · v${meta.version}`));
+    header.appendChild(el('h2', 'ks-opening-title', '健达奇趣蛋 · 多世界开局大厅'));
+    header.appendChild(el('p', 'ks-opening-subtitle', '选择世界卡带、游玩模式、主角定位与初始同行者。锁定后将自动写入 0 楼 MVU 状态并同步世界书。'));
+
+    const ribbon = el('div', 'ks-opening-ribbon');
+    const makeChip = (label, value) => {
+      const chip = el('div', 'ks-opening-chip');
+      chip.appendChild(el('span', 'ks-opening-chip-label', label));
+      chip.appendChild(el('span', 'ks-opening-chip-val', value));
+      return chip;
+    };
+    appendAll(ribbon, [
+      makeChip('当前世界', world.name || world.id),
+      makeChip('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`),
+      makeChip('主角定位', draft.protagonistMode),
+      makeChip('初始同行', `${selectedCompCount} 位`),
+      makeChip('初始资金', `${meta.defaultMoney} ${currency.primaryName}`),
+    ]);
+    header.appendChild(ribbon);
+    shell.appendChild(header);
+
+    // --- Non-Intrusive Regex Notice Banner (read-only hint, ZERO auto-tampering!) ---
+    if (shouldShowRegexNotice()) {
+      const notice = el('div', 'ks-opening-notice');
+      notice.id = 'ks-opening-regex-notice';
+      notice.setAttribute('role', 'status');
+      notice.appendChild(el(
+        'div',
+        'ks-opening-notice-text',
+        '提示：检测到本角色卡局部正则可能尚未开启（例如状态栏占位符未渲染）。请在 SillyTavern 的「正则（Regex）」扩展中手动允许本角色局部正则后刷新页面。本卡不会自动改动你的扩展配置。',
+      ));
+      const dismissBtn = el('button', 'ks-opening-notice-close', '知道了');
+      dismissBtn.type = 'button';
+      onUi(dismissBtn, 'click', () => {
+        regexNoticeDismissed = true;
+        renderLobby();
+      });
+      notice.appendChild(dismissBtn);
+      shell.appendChild(notice);
+    }
+
+    const body = el('div', 'ks-opening-body');
+
+    // --- Section 01: Dynamic World Cartridge Selector ---
+    const worldSec = makeSection('01', '世界卡带选择', `已载入 ${worlds.length} 个世界`);
+    const worldGrid = el('div', 'ks-opening-world-grid');
+    worlds.forEach(w => {
+      const wChapters = getWorldChapters(w);
+      const wCurrency = getWorldCurrency(w);
+      const wChars = getAllCharacters().filter(c => c.worldId === w.id);
+      const cardBtn = el('button', `ks-opening-world-card${w.id === world.id ? ' is-selected' : ''}`);
+      cardBtn.type = 'button';
+      cardBtn.setAttribute('data-ks-world-card', w.id);
+      cardBtn.setAttribute('aria-pressed', w.id === world.id ? 'true' : 'false');
+
+      const top = el('div', 'ks-opening-world-top');
+      top.appendChild(el('span', 'ks-opening-world-name', w.name || w.id));
+      top.appendChild(el('span', 'ks-opening-world-ver', w.version || w.id));
+      cardBtn.appendChild(top);
+      cardBtn.appendChild(el('p', 'ks-opening-world-tag', w.tagline || '多世界可插拔卡带'));
+
+      const metaRow = el('div', 'ks-opening-world-meta');
+      const currencyNames = [
+        `${wCurrency.primaryName}(${wCurrency.primarySymbol})`,
+        ...wCurrency.specialCurrencies.map(sc => sc.name || sc.id),
+      ];
+      appendAll(metaRow, [
+        el('span', 'ks-opening-pill', `${wChapters.length} 章节`),
+        el('span', 'ks-opening-pill', `${wChars.length} 角色`),
+        el('span', 'ks-opening-pill', `货币：${currencyNames.slice(0, 3).join(' / ')}`),
+      ]);
+      cardBtn.appendChild(metaRow);
+
+      onUi(cardBtn, 'click', () => {
+        if (draft.worldId === w.id) return;
+        const nextChapters = getWorldChapters(w);
+        const nextProtags = getWorldProtagonists(w);
+        const nextCanon = nextProtags.find(p => !p.isCustom) || nextProtags[0] || null;
+        draft.worldId = w.id;
+        draft.chapterNum = nextChapters[0].num;
+        draft.location = '';
+        draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
+        persistDraft();
+        renderLobby();
+      });
+      worldGrid.appendChild(cardBtn);
+    });
+    worldSec.appendChild(worldGrid);
+
+    // Synced accessible world select (helpful for keyboard users & test selectors)
+    const worldSelect = el('select', 'ks-opening-select');
+    worldSelect.id = 'ks-world-select';
+    worldSelect.setAttribute('data-ks-field', 'worldId');
+    worlds.forEach(w => {
+      const opt = el('option', '', `${w.name || w.id} (${w.id})`);
+      opt.value = w.id;
+      worldSelect.appendChild(opt);
+    });
+    worldSelect.value = world.id;
+    onUi(worldSelect, 'change', () => {
+      const nextWorld = getWorldById(worldSelect.value);
+      const nextChapters = getWorldChapters(nextWorld);
+      const nextProtags = getWorldProtagonists(nextWorld);
+      const nextCanon = nextProtags.find(p => !p.isCustom) || nextProtags[0] || null;
+      draft.worldId = nextWorld.id;
+      draft.chapterNum = nextChapters[0].num;
+      draft.location = '';
+      draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
+      persistDraft();
+      renderLobby();
+    });
+    const worldSelectWrap = el('div', 'ks-opening-form-grid');
+    worldSelectWrap.style.marginTop = '10px';
+    worldSelectWrap.appendChild(makeField('快速切换世界卡带', worldSelect));
+    worldSec.appendChild(worldSelectWrap);
+    body.appendChild(worldSec);
+
+    // --- Section 02: Dual Mode & Chapter Selector ---
+    const modeSec = makeSection('02', '游玩模式与起点章节', isFreeMode ? '跨界沙盒已解锁' : '路线 A 章节沙盒');
+    const modeRow = el('div', 'ks-opening-mode-row');
+    const makeModeBtn = (modeVal, title, desc) => {
+      const active = draft.playMode === modeVal;
+      const btn = el('button', `ks-opening-mode-btn${active ? ' is-active' : ''}`);
+      btn.type = 'button';
+      btn.setAttribute('data-ks-play-mode', modeVal);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.appendChild(el('strong', '', title));
+      btn.appendChild(el('small', '', desc));
+      onUi(btn, 'click', () => {
+        if (draft.playMode === modeVal) return;
+        draft.playMode = modeVal;
+        persistDraft();
+        renderLobby();
+      });
+      return btn;
+    };
+    appendAll(modeRow, [
+      makeModeBtn('mainline', '主线模式', '按当前世界的章节卡片推进主线与阶段事件，支持推进与撤销。'),
+      makeModeBtn('free', '自由模式', '解除章节锁，解锁跨世界漫游并可自由挑选全部世界的同行伙伴。'),
+    ]);
+    modeSec.appendChild(modeRow);
+
+    const chapterGrid = el('div', 'ks-opening-form-grid');
+    const chapterSelect = el('select', 'ks-opening-select');
+    chapterSelect.id = 'ks-chapter-select';
+    chapterSelect.setAttribute('data-ks-field', 'chapterNum');
+    chapters.forEach(ch => {
+      const opt = el('option', '', `第 ${ch.num} 章 · ${ch.title}`);
+      opt.value = String(ch.num);
+      chapterSelect.appendChild(opt);
+    });
+    chapterSelect.value = String(chapter.num);
+    chapterSelect.disabled = isFreeMode;
+    onUi(chapterSelect, 'change', () => {
+      draft.chapterNum = clampInt(chapterSelect.value, 1, 999, chapters[0].num);
+      persistDraft();
+      renderLobby();
+    });
+    chapterGrid.appendChild(makeField(isFreeMode ? '起始章节（自由模式不锁定章节）' : '起始章节', chapterSelect));
+
+    const locationInput = makeInput(
+      'ks-location-input',
+      'location',
+      draft.location,
+      `留空使用默认：${chapter.defaultLocation.name}`,
+    );
+    onUi(locationInput, 'input', () => {
+      draft.location = locationInput.value;
+      persistDraft();
+    });
+    chapterGrid.appendChild(makeField('初始地点（可选覆盖）', locationInput));
+    modeSec.appendChild(chapterGrid);
+
+    if (chapter.summary) {
+      const chNote = el('div', 'ks-opening-note', `当前章节简介：${chapter.summary}`);
+      chNote.style.marginTop = '10px';
+      chNote.style.marginBottom = '0';
+      modeSec.appendChild(chNote);
+    }
+    body.appendChild(modeSec);
+
+    // --- Section 03: 4 Protagonist Positioning Modes ---
+    const protagSec = makeSection('03', '原著主角处理模式', '对应世界线.原著主角处理模式');
+    const protagGrid = el('div', 'ks-opening-protag-grid');
+    PROTAGONIST_MODES.forEach(pm => {
+      const active = draft.protagonistMode === pm.value;
+      const btn = el('button', `ks-opening-protag-btn${active ? ' is-active' : ''}`);
+      btn.type = 'button';
+      btn.setAttribute('data-ks-protagonist-mode', pm.value);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.appendChild(el('strong', '', pm.label));
+      btn.appendChild(el('small', '', pm.shortLabel));
+      onUi(btn, 'click', () => {
+        if (draft.protagonistMode === pm.value) return;
+        draft.protagonistMode = pm.value;
+        if (pm.value === '扮演原著主角') {
+          const chosen = protags.find(p => p.id === draft.playedProtagonistId) || protags.find(p => !p.isCustom) || protags[0];
+          if (chosen) {
+            draft.playedProtagonistId = chosen.id;
+            applyProtagonistPreset(chosen, false);
+          }
+        }
+        persistDraft();
+        renderLobby();
+      });
+      protagGrid.appendChild(btn);
+    });
+    protagSec.appendChild(protagGrid);
+
+    const activePmMeta = PROTAGONIST_MODES.find(m => m.value === draft.protagonistMode) || PROTAGONIST_MODES[0];
+    protagSec.appendChild(el('div', 'ks-opening-note', activePmMeta.desc));
+
+    const protagExtraGrid = el('div', 'ks-opening-form-grid');
+    const protagModeSelect = el('select', 'ks-opening-select');
+    protagModeSelect.id = 'ks-protagonist-mode';
+    protagModeSelect.setAttribute('data-ks-field', 'protagonistMode');
+    PROTAGONIST_MODES.forEach(pm => {
+      const opt = el('option', '', pm.label);
+      opt.value = pm.value;
+      protagModeSelect.appendChild(opt);
+    });
+    protagModeSelect.value = draft.protagonistMode;
+    onUi(protagModeSelect, 'change', () => {
+      draft.protagonistMode = protagModeSelect.value;
+      persistDraft();
+      renderLobby();
+    });
+    protagExtraGrid.appendChild(makeField('处理模式下拉同步', protagModeSelect));
+
+    if (draft.protagonistMode === '扮演原著主角') {
+      const playedSelect = el('select', 'ks-opening-select');
+      playedSelect.id = 'ks-played-protagonist';
+      playedSelect.setAttribute('data-ks-field', 'playedProtagonistId');
+      protags.forEach(p => {
+        const opt = el('option', '', `${p.name}（${p.roleLabel}）`);
+        opt.value = p.id;
+        playedSelect.appendChild(opt);
+      });
+      if (playedProtag) playedSelect.value = playedProtag.id;
+      onUi(playedSelect, 'change', () => {
+        draft.playedProtagonistId = playedSelect.value;
+        const chosen = protags.find(p => p.id === playedSelect.value);
+        if (chosen) applyProtagonistPreset(chosen, false);
+        persistDraft();
+        renderLobby();
+      });
+      protagExtraGrid.appendChild(makeField('选择扮演的原著主角', playedSelect));
+
+      const applyBtn = el('button', 'ks-opening-btn', '一键填入该主角预设');
+      applyBtn.type = 'button';
+      applyBtn.id = 'ks-apply-protag-preset';
+      onUi(applyBtn, 'click', () => {
+        const chosen = protags.find(p => p.id === draft.playedProtagonistId);
+        if (chosen) {
+          applyProtagonistPreset(chosen, true);
+          persistDraft();
+          renderLobby();
+        }
+      });
+      const btnWrap = el('div', 'ks-opening-field');
+      btnWrap.appendChild(el('span', 'ks-opening-label', '快捷套用'));
+      btnWrap.appendChild(applyBtn);
+      protagExtraGrid.appendChild(btnWrap);
+    }
+
+    if (draft.protagonistMode === '不存在') {
+      const bearerInput = makeInput('ks-key-bearer', 'keyEventBearer', draft.keyEventBearer, '例如：其他原作角色 / 玩家');
+      onUi(bearerInput, 'input', () => {
+        draft.keyEventBearer = bearerInput.value;
+        persistDraft();
+      });
+      protagExtraGrid.appendChild(makeField('关键事件承担者', bearerInput));
+    }
+
+    protagSec.appendChild(protagExtraGrid);
+    body.appendChild(protagSec);
+
+    // --- Section 04: Character Creator (捏人) ---
+    const charSec = makeSection('04', '主角捏人与初始设定', '写入 MVU 身份域');
+    const charGrid = el('div', 'ks-opening-form-grid');
+
+    const bindFieldInput = (node, key, isNumber = false) => {
+      onUi(node, 'input', () => {
+        draft[key] = isNumber ? clampInt(node.value, 0, 9999, 18) : node.value;
+        persistDraft();
+      });
+      return node;
+    };
+
+    const nameInput = bindFieldInput(makeInput('ks-char-name', 'playerName', draft.playerName, '输入你的角色姓名'), 'playerName');
+    const genderInput = bindFieldInput(makeInput('ks-char-gender', 'gender', draft.gender, '例如：男 / 女 / 自定义代词'), 'gender');
+    const ageInput = bindFieldInput(makeInput('ks-char-age', 'age', String(draft.age), '18', 'number'), 'age', true);
+    const raceInput = bindFieldInput(makeInput('ks-char-race', 'raceOrigin', draft.raceOrigin, '例如：人类 / 跨界旅人 / 学院研究员'), 'raceOrigin');
+    const personalityInput = bindFieldInput(makeInput('ks-char-personality', 'personality', draft.personality, '例如：冷静务实、好奇心强、重诺守信'), 'personality');
+    const goalInput = bindFieldInput(makeInput('ks-char-goal', 'goal', draft.goal, '例如：熟悉星穹中转站并寻找归途线索'), 'goal');
+    const appearanceArea = bindFieldInput(makeTextarea('ks-char-appearance', 'appearance', draft.appearance, '发色、瞳色、体型、气质特征等', 2), 'appearance');
+    const topInput = bindFieldInput(makeInput('ks-char-top', 'outfitTop', draft.outfitTop, '上装描述（可选）'), 'outfitTop');
+    const bottomInput = bindFieldInput(makeInput('ks-char-bottom', 'outfitBottom', draft.outfitBottom, '下装与鞋履（可选）'), 'outfitBottom');
+    const accessoryInput = bindFieldInput(makeInput('ks-char-accessory', 'outfitAccessory', draft.outfitAccessory, '饰品或徽章（可选）'), 'outfitAccessory');
+    const otherInput = bindFieldInput(makeInput('ks-char-other', 'outfitOther', draft.outfitOther, '随身特征或细节（可选）'), 'outfitOther');
+    const summaryArea = bindFieldInput(makeTextarea('ks-char-summary', 'summary', draft.summary, '留空将根据所选世界、模式与同行者自动生成摘要', 2), 'summary');
+
+    appendAll(charGrid, [
+      makeField('姓名 *', nameInput),
+      makeField('性别与代词', genderInput),
+      makeField('年龄或外观年龄', ageInput),
+      makeField('种族或出身', raceInput),
+      makeField('性格', personalityInput),
+      makeField('当前目标', goalInput),
+      makeField('外貌特征', appearanceArea, true),
+      makeField('上装', topInput),
+      makeField('下装', bottomInput),
+      makeField('饰品', accessoryInput),
+      makeField('其他外观细节', otherInput),
+      makeField('开局设定摘要', summaryArea, true),
+    ]);
+    charSec.appendChild(charGrid);
+    body.appendChild(charSec);
+
+    // --- Section 05: Starting Companions Selector (同行者) ---
+    const compSec = makeSection(
+      '05',
+      '初始同行者选择',
+      isFreeMode ? `自由模式展示全部 ${companions.length} 位可选伙伴` : `当前世界可选 ${companions.length} 位伙伴`,
+    );
+    const compGrid = el('div', 'ks-opening-comp-grid');
+
+    if (!companions.length) {
+      compGrid.appendChild(el('div', 'ks-opening-note', '当前筛选条件下暂无可选同行者，你将独自启程。'));
+    } else {
+      companions.forEach(ch => {
+        const sel = draft.companions[ch.id] || {
+          present: false,
+          form: resolveCanonicalFormName(ch, ch.defaultForm),
+          affection: ch.initialAffection,
+          trust: ch.initialTrust,
+        };
+        const card = el('div', `ks-opening-comp-card${sel.present ? ' is-present' : ''}`);
+        card.setAttribute('data-ks-companion-card', ch.id);
+
+        const head = el('div', 'ks-opening-comp-head');
+        const avatar = el('div', 'ks-opening-avatar', ch.monogram);
+        if (avatar.style) avatar.style.background = ch.avatarBg;
+        const info = el('div', 'ks-opening-comp-info');
+        const nameText = ch.codename ? `${ch.name} · ${ch.codename}` : ch.name;
+        info.appendChild(el('div', 'ks-opening-comp-name', nameText));
+        const pairLabel = (ch.wbProId && ch.wbLiteId) ? '详+略双档' : '单详档';
+        info.appendChild(el('div', 'ks-opening-comp-sub', `${ch.faction || '自由身'} · ${ch.tier} · ${pairLabel}`));
+        appendAll(head, [avatar, info]);
+        card.appendChild(head);
+
+        if (ch.summary) {
+          card.appendChild(el('p', 'ks-opening-comp-summary', ch.summary));
+        }
+
+        const ctrlRow = el('div', 'ks-opening-comp-controls');
+        const toggleLabel = el('label', 'ks-opening-toggle-label');
+        const checkbox = el('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(sel.present);
+        checkbox.setAttribute('data-ks-companion-toggle', ch.id);
+        onUi(checkbox, 'change', () => {
+          draft.companions[ch.id] = {
+            ...sel,
+            present: Boolean(checkbox.checked),
+          };
+          persistDraft();
+          renderLobby();
+        });
+        toggleLabel.appendChild(checkbox);
+        toggleLabel.appendChild(el('span', '', sel.present ? '开局在场同行' : '开局暂不同行'));
+        ctrlRow.appendChild(toggleLabel);
+
+        if (ch.multiForm && ch.forms.length > 1) {
+          const formSelect = el('select', 'ks-opening-select');
+          formSelect.setAttribute('data-ks-companion-form', ch.id);
+          formSelect.style.width = 'auto';
+          formSelect.style.minWidth = '120px';
+          ch.forms.forEach(formName => {
+            const opt = el('option', '', formName);
+            opt.value = formName;
+            formSelect.appendChild(opt);
+          });
+          formSelect.value = resolveCanonicalFormName(ch, sel.form);
+          onUi(formSelect, 'change', () => {
+            draft.companions[ch.id] = {
+              ...sel,
+              form: resolveCanonicalFormName(ch, formSelect.value),
+            };
+            persistDraft();
+          });
+          ctrlRow.appendChild(formSelect);
+        }
+
+        ctrlRow.appendChild(el('span', 'ks-opening-pill', `好感 ${sel.affection} · 信任 ${sel.trust}`));
+        card.appendChild(ctrlRow);
+        compGrid.appendChild(card);
+      });
+    }
+    compSec.appendChild(compGrid);
+    body.appendChild(compSec);
+
+    // --- Section 06: Protection & Worldbook Controls ---
+    const ctrlSec = makeSection('06', '保护与世界书偏好', '开局后仍可在控制台随时调整');
+    const ctrlGrid = el('div', 'ks-opening-form-grid');
+
+    const switchBox = el('div', 'ks-opening-switch-box');
+    const protectLabel = el('label', 'ks-opening-toggle-label');
+    const protectCheckbox = el('input');
+    protectCheckbox.type = 'checkbox';
+    protectCheckbox.id = 'ks-protection-switch';
+    protectCheckbox.setAttribute('data-ks-field', 'specialDesireProtection');
+    protectCheckbox.checked = draft.specialDesireProtection !== false;
+    onUi(protectCheckbox, 'change', () => {
+      draft.specialDesireProtection = Boolean(protectCheckbox.checked);
+      persistDraft();
+    });
+    protectLabel.appendChild(protectCheckbox);
+    protectLabel.appendChild(el('span', '', '开启特殊角色情欲保护（控制.特殊角色情欲保护）'));
+    switchBox.appendChild(protectLabel);
+    switchBox.appendChild(el(
+      'p',
+      'ks-opening-switch-desc',
+      '默认开启。开启时，标记了保护锁的角色将保持情欲锁定为 0；关闭后解除该通用保护锁。',
+    ));
+    ctrlGrid.appendChild(switchBox);
+
+    const limitInput = makeInput('ks-detail-limit', 'detailLimit', String(draft.detailLimit), '3', 'number');
+    limitInput.min = '1';
+    limitInput.max = '8';
+    onUi(limitInput, 'change', () => {
+      draft.detailLimit = clampInt(limitInput.value, 1, 8, 3);
+      limitInput.value = String(draft.detailLimit);
+      persistDraft();
+    });
+    ctrlGrid.appendChild(makeField('世界书详细角色上限（1~8）', limitInput));
+
+    ctrlSec.appendChild(ctrlGrid);
+    body.appendChild(ctrlSec);
+
+    shell.appendChild(body);
+
+    // --- Footer ---
+    const footer = el('footer', 'ks-opening-footer');
+    const status = el('div', 'ks-opening-status', '草稿自动保存于当前浏览器，确认无误后点击右侧按钮锁定 0 楼开局。');
+    status.id = 'ks-opening-status';
+    status.setAttribute('aria-live', 'polite');
+
+    const actions = el('div', 'ks-opening-actions');
+    const resetBtn = el('button', 'ks-opening-btn', '重置草稿');
+    resetBtn.type = 'button';
+    resetBtn.id = 'ks-opening-reset';
+    resetBtn.setAttribute('data-ks-action', 'reset');
+    onUi(resetBtn, 'click', () => {
+      draft = createDefaultDraft();
+      removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
+      renderLobby();
+      setStatusMessage('已重置为默认开局配置。', false);
+    });
+
+    const lockBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', '锁定开局并启程');
+    lockBtn.type = 'button';
+    lockBtn.id = 'ks-opening-lock';
+    lockBtn.setAttribute('data-ks-action', 'lock');
+    onUi(lockBtn, 'click', () => {
+      void lockOpening();
+    });
+
+    appendAll(actions, [resetBtn, lockBtn]);
+    appendAll(footer, [status, actions]);
+    shell.appendChild(footer);
+
+    root.appendChild(shell);
+    mountNode.appendChild(root);
+    activeRoot = root;
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 12. Public API: mount, refresh, destroy, getState
+  // ---------------------------------------------------------------------------
+  function mount(targetNode = null) {
+    if (destroyed || !DOC) return false;
+    ensureStyles();
+    ensureMvuBridge();
+    const mountNode = targetNode || findMountNode();
+    if (!mountNode) return false;
+    activeMount = mountNode;
+    return renderLobby();
+  }
+
+  function refresh() {
+    if (destroyed || !DOC) return false;
+    ensureStyles();
+    ensureMvuBridge();
+    const mountNode = findMountNode();
+    if (!mountNode) return false;
+    activeMount = mountNode;
+    return renderLobby();
+  }
+
+  function setDraft(patch) {
+    if (!patch || typeof patch !== 'object') return cloneJson(draft);
+    draft = normalizeDraft({ ...draft, ...patch });
+    persistDraft();
+    if (!destroyed && activeMount) renderLobby();
+    return cloneJson(draft);
+  }
+
+  function getState() {
+    const locked = isOpeningLocked();
+    const statData = readCurrentMvuStatData();
+    return {
+      version: CARD_VERSION,
+      mounted: Boolean(activeRoot && activeMount),
+      destroyed,
+      locked,
+      draft: cloneJson(draft),
+      worlds: getWorldList().map(w => w.id),
+      statData: statData ? cloneJson(statData) : null,
+    };
+  }
+
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    clearAllTimers();
+    clearUiDisposers();
+    while (disposers.length > 0) {
+      const fn = disposers.pop();
+      try {
+        fn();
+      } catch {}
+    }
+    if (activeRoot) {
+      removeNode(activeRoot);
+      activeRoot = null;
+    }
+    activeMount = null;
+    removeStyles();
+    try {
+      if (HOST && HOST.__KS_OPENING__ === publicApi) {
+        delete HOST.__KS_OPENING__;
+      }
+    } catch {}
+  }
+
+  const publicApi = {
+    version: CARD_VERSION,
+    mount,
+    refresh,
+    destroy,
+    getState,
+    lockOpening,
+    buildStatData,
+    setDraft,
+  };
+
+  // ---------------------------------------------------------------------------
+  // 13. Bootstrap & Lifecycle Wiring
+  // ---------------------------------------------------------------------------
+  function installLifecycleWatchers() {
+    if (typeof window !== 'undefined') {
+      onGlobal(window, 'pagehide', destroy);
+      onGlobal(window, 'unload', destroy);
+    }
+    if (HOST && HOST !== (typeof window !== 'undefined' ? window : null)) {
+      onGlobal(HOST, 'pagehide', destroy);
+      onGlobal(HOST, 'unload', destroy);
+    }
+
+    const events = HOST?.tavern_events || globalThis.tavern_events;
+    if (events) {
+      bindHostEvent(events.CHARACTER_MESSAGE_RENDERED, () => {
+        if (destroyed) return;
+        scheduleTimer(() => {
+          if (!destroyed && (!activeRoot || !activeRoot.isConnected)) {
+            mount();
+          }
+        }, 0);
+      });
+      bindHostEvent(events.CHAT_CHANGED, () => {
+        if (destroyed) return;
+        regexNoticeDismissed = false;
+        draft = normalizeDraft(readStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, null));
+        activeRoot = null;
+        activeMount = null;
+        scheduleTimer(() => {
+          if (!destroyed) mount();
+        }, 80);
+      });
+    }
+
+    const mvuInst = HOST?.Mvu || globalThis.Mvu;
+    if (mvuInst?.events) {
+      bindHostEvent(mvuInst.events.VARIABLE_INITIALIZED, () => {
+        if (!destroyed && activeMount) refresh();
+      });
+      bindHostEvent(mvuInst.events.VARIABLE_UPDATE_ENDED, () => {
+        if (!destroyed && activeMount && isOpeningLocked()) {
+          renderLockedView(readCurrentMvuStatData());
+        }
+      });
+    }
+
+    const MutObs = HOST?.MutationObserver || globalThis.MutationObserver;
+    const observeRoot = DOC?.getElementById?.('chat') || DOC?.body;
+    if (typeof MutObs === 'function' && observeRoot && typeof observeRoot.appendChild === 'function') {
+      try {
+        const observer = new MutObs(() => {
+          if (destroyed) return;
+          if (activeRoot && activeRoot.isConnected) return;
+          const node = findMountNode();
+          if (node) {
+            mount(node);
+          }
+        });
+        observer.observe(observeRoot, { childList: true, subtree: true });
+        addDisposer(() => {
+          try {
+            observer.disconnect();
+          } catch {}
+        });
+      } catch {}
+    }
+  }
+
+  function scheduleDeferredMount(attempt = 0) {
+    if (destroyed || attempt >= 16) return;
+    if (activeRoot && activeRoot.isConnected) return;
+    if (mount()) return;
+    scheduleTimer(() => scheduleDeferredMount(attempt + 1), 250);
+  }
+
+  function boot() {
+    ensureMvuBridge();
+    ensureStyles();
+    if (HOST) HOST.__KS_OPENING__ = publicApi;
+    installLifecycleWatchers();
+
+    const mountedImmediately = mount();
+    if (!mountedImmediately) {
+      scheduleDeferredMount(0);
+    }
+
+    // Background readiness check for async MVU initialization in real SillyTavern.
+    if (typeof waitGlobalInitialized === 'function' && !(HOST?.Mvu || globalThis.Mvu)) {
+      Promise.resolve(waitGlobalInitialized('Mvu'))
+        .then(() => {
+          if (destroyed) return;
+          ensureMvuBridge();
+          const mvuInst = HOST?.Mvu || globalThis.Mvu;
+          if (mvuInst?.events) {
+            bindHostEvent(mvuInst.events.VARIABLE_INITIALIZED, () => {
+              if (!destroyed && activeMount) refresh();
+            });
+          }
+          if (isOpeningLocked() && activeMount) {
+            renderLockedView(readCurrentMvuStatData());
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  boot();
+})();

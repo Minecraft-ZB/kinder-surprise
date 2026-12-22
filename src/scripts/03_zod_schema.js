@@ -1,0 +1,637 @@
+import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
+
+/* __KS_INJECT_REGISTRY__ */
+const _KS_REG = typeof KS_REGISTRY !== 'undefined' ? KS_REGISTRY : (globalThis?.__KS_REGISTRY__ || {});
+
+const clampNumber = (value, min, max) => (
+  typeof _ !== 'undefined' && _ && typeof _.clamp === 'function'
+    ? _.clamp(value, min, max)
+    : Math.min(max, Math.max(min, value))
+);
+
+const 关系值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100));
+const 百分值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100));
+const 资金值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 999999999));
+const 布尔值 = z.preprocess(value => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value > 0 : false;
+  const text = String(value ?? '').trim().toLowerCase();
+  if (/未同行|不同行|未随行|不随行|未在场|不在场|离场|离队|未到场|未出现|未登场|未陪同|不在队伍中|据点待命|缺席/.test(text)) return false;
+  if (
+    /^(?:true|1|yes|y|on|是|在场|当前在场|已到场|已出现|已登场|同行|随行|陪同|队伍中|在队伍中)$/i.test(text)
+    || /(?:当前在场|已到场|已出现|已登场|同行|随行|陪同|队伍中)/i.test(text)
+  ) {
+    return true;
+  }
+  if (
+    /^(?:false|0|no|n|off|否|不在|不在场|未在场|离场|已离场|离队|缺席|未出现|未登场)$/i.test(text)
+    || /(?:不在场|未在场|已离场|离队|缺席|未出现|未登场)/i.test(text)
+  ) {
+    return false;
+  }
+  return false;
+}, z.boolean());
+
+const 可选文本值 = z.preprocess(
+  value => (value === null || value === undefined ? '' : String(value).trim()),
+  z.string(),
+);
+const 可选形态列表 = z.preprocess(
+  value => {
+    if (value === null || value === undefined || value === '') return [];
+    const list = Array.isArray(value) ? value : String(value).split(/[、,，/|]/);
+    return [...new Set(list.map(item => String(item ?? '').trim()).filter(Boolean))];
+  },
+  z.array(z.string()),
+);
+
+const AFFECTION_STAGES = Object.freeze([
+  Object.freeze({
+    min: -100,
+    max: -91,
+    name: '仇恨憎恶',
+    attitude: '称呼：只以“敌人”指代；语气：压低声量、短句打断，句尾带明确拒绝；行为：当面阻止玩家同行，并在玩家靠近时举起武器；边界：玩家解释、示好或靠近时立即攻击或驱逐；变化原因：正文已经发生该角色认定玩家不可共存的敌对事件。',
+  }),
+  Object.freeze({
+    min: -90,
+    max: -71,
+    name: '深恶痛绝',
+    attitude: '称呼：只称“你”或以身份职务称呼；语气：语速放缓，回答前停顿后明确拒绝；行为：当面结束话题并离开，拒绝并排行动；边界：玩家单独接近或替该角色解释时立即制止；变化原因：正文已经发生该角色持续排斥玩家并拒绝和解的事件。',
+  }),
+  Object.freeze({
+    min: -70,
+    max: -51,
+    name: '厌恶',
+    attitude: '称呼：以身份或职务称呼玩家；语气：用短句回应，被打断时明显加重语气；行为：只处理必要事务，完成后立刻离开；边界：玩家谈私人话题或靠近时转身避开；变化原因：正文已经发生该角色对玩家形成稳定负面印象的事件。',
+  }),
+  Object.freeze({
+    min: -50,
+    max: -31,
+    name: '反感',
+    attitude: '称呼：以职位、种族或“你”称呼；语气：音量克制，先反问再作答，带明显怀疑；行为：只在任务需要时合作，并保持一臂以上距离；边界：玩家开亲密玩笑或越界提问时直接拒绝；变化原因：正文已经发生让该角色对玩家产生明确戒心的事件。',
+  }),
+  Object.freeze({
+    min: -30,
+    max: -11,
+    name: '冷淡',
+    attitude: '称呼：直呼玩家姓名；语气：平稳短句，回应后不主动续话；行为：只回答必要问题，不主动分享自己的计划；边界：玩家追问私人经历或依赖关系时结束话题；变化原因：正文尚未发生足以让该角色主动拉近距离的事件。',
+  }),
+  Object.freeze({
+    min: -10,
+    max: 10,
+    name: '陌生',
+    attitude: '称呼：只称“你”；语气：音量正常，问题简短，回答留有停顿；行为：只在当前场合需要时交流，不透露私人安排；边界：玩家询问私密信息或提出同行时先确认理由；变化原因：正文已经发生该角色与玩家首次正式接触的事件。',
+  }),
+  Object.freeze({
+    min: 11,
+    max: 30,
+    name: '留意',
+    attitude: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
+  }),
+  Object.freeze({
+    min: 31,
+    max: 50,
+    name: '熟知',
+    attitude: '称呼：直呼玩家姓名；语气：自然对话，遇到分歧时直接指出；行为：主动分享一项与当前任务有关的计划，并邀请玩家合作；边界：玩家替该角色做决定时当面拒绝；变化原因：正文已经发生双方多次可靠合作并建立基本信任的事件。',
+  }),
+  Object.freeze({
+    min: 51,
+    max: 70,
+    name: '友善',
+    attitude: '称呼：直呼玩家姓名；语气：语速放松，开心时加重尾音，不满时直接说明；行为：主动询问玩家状况，并在任务中先照顾玩家；边界：玩家越权替该角色承诺或索取时明确拒绝；变化原因：正文已经发生玩家稳定支持并成为可信伙伴的事件。',
+  }),
+  Object.freeze({
+    min: 71,
+    max: 90,
+    name: '亲近',
+    attitude: '称呼：直呼玩家姓名；语气：在普通对话中直接说出高兴、担心或不满，不再用客套话遮掩；行为：主动要求同行，遇险时先确认玩家安全；边界：玩家刻意疏远或试探感情时当场追问；变化原因：正文已经发生双方形成稳定特殊羁绊的事件。',
+  }),
+  Object.freeze({
+    min: 91,
+    max: 100,
+    name: '亲密',
+    attitude: '称呼：直呼玩家姓名；语气：用贴近的低声或放松笑声表达关心，也能直接说出害怕失去对方；行为：主动提出共同计划，遇到危险时优先拉回玩家；边界：玩家伤害或背叛时停止亲近，当面质问并拉开距离；变化原因：正文已经发生双方长期互相扶持并确认特殊关系的事件。',
+  }),
+]);
+
+const TRUST_STAGES = Object.freeze([
+  Object.freeze({ min: 0, max: 19, name: '戒备观望' }),
+  Object.freeze({ min: 20, max: 39, name: '有限协作' }),
+  Object.freeze({ min: 40, max: 59, name: '可靠同伴' }),
+  Object.freeze({ min: 60, max: 79, name: '深度信赖' }),
+  Object.freeze({ min: 80, max: 94, name: '生死相托' }),
+  Object.freeze({ min: 95, max: 100, name: '绝对托付' }),
+]);
+
+const DESIRE_STAGES = Object.freeze([
+  Object.freeze({ min: 0, max: 19, name: '平静克制' }),
+  Object.freeze({ min: 20, max: 39, name: '心绪微澜' }),
+  Object.freeze({ min: 40, max: 59, name: '暧昧升温' }),
+  Object.freeze({ min: 60, max: 79, name: '情动难抑' }),
+  Object.freeze({ min: 80, max: 94, name: '炽烈沉溺' }),
+  Object.freeze({ min: 95, max: 99, name: '濒临失守' }),
+  Object.freeze({ min: 100, max: 100, name: '高潮爆发' }),
+]);
+
+function isUnavailableRole(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+  const unavailable = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|附身控制|失联|失踪|下落不明/;
+  return unavailable.test(String(record.生死状态 || ''))
+    || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && unavailable.test(key));
+}
+
+const ATTITUDE_FORMAT_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
+const VAGUE_ATTITUDE_RE = /(?:普通称呼|熟悉而不过分亲昵的称呼|亲近但符合性格的称呼|带有私人情感的称呼|独特昵称|只属于双方的称呼|最自然的亲密称呼|更自然的称呼|符合身份与场合的称呼|生疏称呼|疏离或贬低的称呼|拒绝用正常称呼|愿意表达真实情绪)/;
+const INDETERMINATE_ATTITUDE_RE = /(?:(?:若|如(?:果)?)(?:正文|设定|档案|资料|剧情)?(?:中|里)?(?:已经|已)?(?:出现|存在|有)(?:过)?(?:专属昵称|昵称|亲近称谓|称呼)|(?:正文|设定|档案|资料|剧情)(?:中|里)?(?:已经|已)出现[^；。]{0,24}(?:昵称|称谓|称呼)[^；。]{0,24}(?:则|就|再|才)?(?:使用|改用|采用)|(?:有|出现)(?:专属)?昵称(?:时|后)[^；。]{0,16}(?:使用|改用|采用|称呼)|必要时|视情况|视情形|按需|酌情)/;
+const REDUNDANT_ATTITUDE_NOTE_RE = /[，,](?:不使用|不加|不用|不叫|避免|避开|不以)[^；。]*/g;
+
+const affectionStageFor = value => {
+  const score = clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100);
+  return AFFECTION_STAGES.findLast(stage => score >= stage.min) ?? AFFECTION_STAGES[5];
+};
+
+const trustStageFor = value => {
+  const score = clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100);
+  return TRUST_STAGES.find(stage => score >= stage.min && score <= stage.max) ?? TRUST_STAGES[0];
+};
+
+const desireStageFor = value => {
+  const score = clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100);
+  return DESIRE_STAGES.find(stage => score >= stage.min && score <= stage.max) ?? DESIRE_STAGES[0];
+};
+
+const getRegistryCharacter = id => {
+  const key = String(id ?? '').trim();
+  if (!key) return null;
+  const directMap = _KS_REG?.characters || _KS_REG?.KS_CHARACTERS;
+  if (directMap && typeof directMap === 'object' && directMap[key]) {
+    return directMap[key];
+  }
+  const worlds = _KS_REG?.worlds || _KS_REG?.KS_WORLDS;
+  if (worlds && typeof worlds === 'object') {
+    for (const world of Object.values(worlds)) {
+      if (world?.characters && typeof world.characters === 'object' && world.characters[key]) {
+        return world.characters[key];
+      }
+    }
+  }
+  return null;
+};
+
+const isProtectedDesireCharacter = (id, entry) => {
+  if (entry?.保护锁 === true) return true;
+  const regChar = getRegistryCharacter(id);
+  return regChar?.protectedDesire === true;
+};
+
+const isDesireLockedEntry = (id, entry, protectSpecialRoles = true) => (
+  protectSpecialRoles === true && isProtectedDesireCharacter(id, entry)
+);
+
+const normalizePlayerAttitude = (value, fallback = '') => {
+  const text = String(value ?? '').trim().replace(/\s+/g, ' ').replace(
+    /^(称呼：)([^；]+)(；)/,
+    (_, label, appellation, tail) => `${label}${appellation.replace(REDUNDANT_ATTITUDE_NOTE_RE, '')}${tail}`,
+  );
+  return ATTITUDE_FORMAT_RE.test(text) && !VAGUE_ATTITUDE_RE.test(text) && !INDETERMINATE_ATTITUDE_RE.test(text)
+    ? text
+    : String(fallback ?? '').trim();
+};
+
+const attitudeForAffection = value => normalizePlayerAttitude(affectionStageFor(value).attitude);
+
+const COMBAT_TIERS = Object.freeze({
+  T0: 'T0 星球灭绝级·巅峰',
+  T1: 'T1 文明覆灭级·巅峰',
+  T2: 'T2 城市毁灭级·巅峰',
+  T3: 'T3 战场王牌级·巅峰',
+  T4: 'T4 常规战斗级·巅峰',
+  T5: 'T5 准战斗级·巅峰',
+  T6: 'T6 无战力级·巅峰',
+  T7: 'T7 微弱战力级·巅峰',
+});
+const COMBAT_TIER_RANKS = Object.freeze(['初阶', '中阶', '高阶', '巅峰']);
+
+const withCombatTierRank = (tier, rank = '巅峰') =>
+  `${String(tier).replace(/·(?:初阶|中阶|高阶|巅峰)$/, '')}·${rank}`;
+
+const normalizeCombatTier = (value, fallback = 'T6 无战力级·巅峰') => {
+  const text = String(value ?? '').trim();
+  const explicit = text.match(/^T([0-7])(?=\s|·|$)/i);
+  if (explicit) {
+    const rank = text.match(/·(初阶|中阶|高阶|巅峰)/)?.[1] ?? '巅峰';
+    return withCombatTierRank(COMBAT_TIERS[`T${explicit[1]}`], rank);
+  }
+  const fallbackTier = String(fallback).match(/T[0-7]/)?.[0] ?? 'T6';
+  return withCombatTierRank(COMBAT_TIERS[fallbackTier] ?? COMBAT_TIERS.T6);
+};
+
+const combatTierScore = (value, fallback = 'T6 无战力级·巅峰') => {
+  const tier = normalizeCombatTier(value, fallback);
+  const base = Number(tier.match(/^T([0-7])/)?.[1] ?? 6);
+  const rank = COMBAT_TIER_RANKS.indexOf(tier.match(/·(初阶|中阶|高阶|巅峰)$/)?.[1] ?? '巅峰');
+  return (7 - base) * COMBAT_TIER_RANKS.length + Math.max(0, rank);
+};
+
+const combatTierFromScore = score => {
+  const normalized = clampNumber(Math.trunc(Number(score) || 0), 0, 31);
+  const base = 7 - Math.floor(normalized / COMBAT_TIER_RANKS.length);
+  const rank = COMBAT_TIER_RANKS[normalized % COMBAT_TIER_RANKS.length];
+  return withCombatTierRank(COMBAT_TIERS[`T${base}`], rank);
+};
+
+const NON_APPLICABLE_AFFINITY = '不适用';
+const NO_AFFINITY_STATUS = '无链接';
+const AFFINITY_GRADE_BOUNDS = Object.freeze({
+  S: Object.freeze({ min: 90, max: 100 }),
+  A: Object.freeze({ min: 75, max: 89 }),
+  B: Object.freeze({ min: 60, max: 74 }),
+  C: Object.freeze({ min: 40, max: 59 }),
+  D: Object.freeze({ min: 20, max: 39 }),
+  E: Object.freeze({ min: 0, max: 19 }),
+});
+
+const affinityGradeFromScore = score => {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return '';
+  return Object.entries(AFFINITY_GRADE_BOUNDS)
+    .find(([, range]) => value >= range.min && value <= range.max)?.[0] ?? '';
+};
+
+const parseAffinityStatus = value => {
+  const text = String(value ?? '').trim();
+  if (!text || /^不适用$/.test(text)) return { kind: 'not-applicable', grade: '', score: null };
+  if (/^(?:无链接|无契合度|无羁绊链接|断连|断开共鸣)$/.test(text)) {
+    return { kind: 'unlinked', grade: '', score: null };
+  }
+  const compactMatch = text.match(/([SABCDE])\s*级\s*[（(]\s*(?:当前\s*)?(\d{1,3})\s*[)）]/i);
+  const scoreMatch = compactMatch || text.match(/(?:当前|契合度|共鸣度|信赖度)\s*[：:]?\s*(\d{1,3})/);
+  const claimedGrade = compactMatch?.[1]?.toUpperCase()
+    || text.match(/(?:^|[；;\s])([SABCDE])\s*级(?=\s|（|\()/i)?.[1]?.toUpperCase()
+    || '';
+  const score = scoreMatch
+    ? clampNumber(Math.trunc(Number(scoreMatch[compactMatch ? 2 : 1])), 0, 100)
+    : (AFFINITY_GRADE_BOUNDS[claimedGrade]?.min ?? null);
+  if (score === null) return { kind: 'not-applicable', grade: '', score: null };
+  const grade = affinityGradeFromScore(score) || claimedGrade;
+  if (!grade) return { kind: 'not-applicable', grade: '', score: null };
+  return { kind: 'linked', grade, score };
+};
+
+const normalizeAffinityStatus = value => {
+  const parsed = parseAffinityStatus(value);
+  if (parsed.kind === 'unlinked') return NO_AFFINITY_STATUS;
+  if (parsed.kind !== 'linked') return NON_APPLICABLE_AFFINITY;
+  return `${parsed.grade} 级（${parsed.score}）`;
+};
+
+const affinityOutputTier = (baseTier, grade) => {
+  const base = combatTierScore(normalizeCombatTier(baseTier));
+  const offsets = { S: 0, A: 1, B: 2, C: 3, D: 4, E: 5, NO_AFFINITY: 6 };
+  return combatTierFromScore(base - (offsets[grade] ?? 0));
+};
+
+const deriveCombatPower = (baseValue, affinityValue, damage = 0, fallback = 'T6 无战力级·巅峰') => {
+  const baseTier = normalizeCombatTier(baseValue, fallback);
+  const parsed = parseAffinityStatus(affinityValue);
+  const grade = parsed.kind === 'unlinked' ? 'NO_AFFINITY' : parsed.grade;
+  const output = grade ? affinityOutputTier(baseTier, grade) : baseTier;
+  const damageSteps = clampNumber(Math.trunc(Number(damage) || 0), 0, 31);
+  return combatTierFromScore(combatTierScore(output) - damageSteps);
+};
+
+// 通用背包/装备/素材条目
+const 持有条目 = z.object({
+  显示名: z.string().prefault(''),
+  数量: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 1), 0, 999999)).prefault(1),
+  位置: z.string().prefault(''),
+  描述: z.string().prefault(''),
+  品质: z.string().prefault('普通'),
+  类型: z.string().prefault('道具'),
+  标签: z.array(z.string()).prefault([]),
+  效果: z.record(z.string(), z.string()).prefault({}),
+  估值: 资金值.prefault(0),
+  已装备: z.boolean().prefault(false),
+  标星: z.boolean().prefault(false),
+  来源: z.string().prefault(''),
+  剧情关键: z.boolean().prefault(false),
+}).prefault({});
+
+// 纯不动产资产条目（住房/店铺/载具）
+const 不动产资产条目 = z.object({
+  显示名: z.string().prefault(''),
+  品质: z.string().prefault('稀有'),
+  类型: z.string().prefault('住房'),
+  位置: z.string().prefault(''),
+  状态: z.string().prefault('正常'),
+  描述: z.string().prefault(''),
+  估值: 资金值.prefault(0),
+  标签: z.array(z.string()).prefault([]),
+}).prefault({});
+
+const 角色背包 = z.object({
+  装备: z.record(z.string(), 持有条目).prefault({}),
+  背包: z.record(z.string(), 持有条目).prefault({}),
+  素材: z.record(z.string(), 持有条目).prefault({}),
+}).prefault({});
+
+const 能力条目 = z.object({
+  说明: z.string().prefault(''),
+  现实作用: z.string().prefault(''),
+  使用条件: z.string().prefault(''),
+  当前损耗: z.string().prefault(''),
+}).prefault({});
+
+const 剧情触发器条目 = z.object({
+  类型: z.string().prefault('倒计时'),
+  标题: z.string().prefault(''),
+  内容: z.string().prefault(''),
+  相关角色: z.string().prefault(''),
+  目标时间: z.string().prefault(''),
+  倒计时: z.string().prefault(''),
+  状态: z.string().prefault('倒计时中'),
+  挂起原因: z.string().prefault(''),
+  恢复条件: z.string().prefault(''),
+  怀孕阶段: z.string().prefault(''),
+  预计分娩: z.string().prefault(''),
+  孩子父亲: z.string().prefault(''),
+  备注: z.string().prefault(''),
+}).prefault({});
+
+const 身体资料 = z.object({
+  身高: z.string().prefault(''),
+  体重: z.string().prefault(''),
+  躯体特征: z.string().prefault(''),
+  特殊印记: z.string().prefault(''),
+}).prefault({});
+
+const 外观与衣着 = z.object({
+  外貌: z.string().prefault(''),
+  上装: z.string().prefault(''),
+  下装: z.string().prefault(''),
+  饰品: z.string().prefault(''),
+  其他: z.string().prefault(''),
+}).prefault({});
+
+const 私密档案 = z.object({
+  性爱经验: z.string().prefault(''),
+  持久痕迹: z.string().prefault(''),
+  _总高潮次数: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 9999)).prefault(0),
+}).prefault({});
+
+const 性爱日志条目 = z.object({
+  时间: z.string().prefault(''),
+  内容: z.string().prefault(''),
+  结果: z.string().prefault(''),
+  高潮次数: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 999)).prefault(0),
+}).prefault({});
+
+const 角色状态Schema = z.object({
+  显示名: z.string().prefault(''),
+  代号: z.string().prefault(''),
+  性别: z.string().prefault(''),
+  身份标签: z.string().prefault(''),
+  当前形态: 可选文本值.prefault(''),
+  可用形态: 可选形态列表.prefault([]),
+  多形态支持: 布尔值.prefault(false),
+  突破阶: z.coerce.number().transform(v => clampNumber(Math.trunc(Number.isFinite(Number(v)) ? Number(v) : 0), 0, 10)).prefault(0),
+  专属装配: 可选文本值.prefault(''),
+  扩展特征: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
+  保护锁: 布尔值.prefault(false),
+  阵营: z.string().prefault(''),
+  战力基准: z.string().transform(value => normalizeCombatTier(value)).prefault('T6 无战力级·巅峰'),
+  战力折损: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 31)).prefault(0),
+  _战斗力: z.string().prefault('T6 无战力级·巅峰'),
+  羁绊契合度: z.string().transform(value => normalizeAffinityStatus(value)).prefault('不适用'),
+  心里话: z.string().prefault(''),
+  当前目标: z.string().prefault(''),
+  年龄或外观年龄: z.union([z.number(), z.string()]).optional(),
+  年龄: z.union([z.number(), z.string()]).optional(),
+  当前在场: 布尔值.prefault(false),
+  即时状态: z.record(z.string(), z.boolean()).prefault({}),
+  好感度: 关系值.prefault(0),
+  _关系阶段: z.string().prefault('陌生'),
+  信任度: 百分值.prefault(0),
+  _信任阶段: z.string().prefault('戒备观望'),
+  情欲度: 百分值.prefault(0),
+  _情欲阶段: z.string().prefault('平静克制'),
+  当前态度: z.string().prefault(''),
+  生死状态: z.string().prefault('未知'),
+  所在地点: z.string().prefault(''),
+  身体资料,
+  外观与衣着,
+  金钱: 资金值.prefault(0),
+  多币种: z.record(z.string(), 资金值).prefault({}),
+  资产: z.record(z.string(), 不动产资产条目).prefault({}),
+  背包: 角色背包,
+  初始装备已载入: 布尔值.prefault(false),
+  私密档案,
+  性爱日志: z.record(z.string(), 性爱日志条目).prefault({}),
+  已知信息: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
+  当前关系标签: z.record(z.string(), z.boolean()).prefault({}),
+  详细版优先: z.boolean().prefault(false),
+}).prefault({});
+
+const 角色状态 = 角色状态Schema.transform(entry => {
+  const basePower = normalizeCombatTier(entry.战力基准);
+  const affinity = normalizeAffinityStatus(entry.羁绊契合度);
+  const affection = clampNumber(Number.isFinite(Number(entry.好感度)) ? Number(entry.好感度) : 0, -100, 100);
+  const affectionStage = affectionStageFor(affection);
+  const trust = clampNumber(Number.isFinite(Number(entry.信任度)) ? Math.round(Number(entry.信任度)) : 0, 0, 100);
+  const desire = clampNumber(Number.isFinite(Number(entry.情欲度)) ? Math.round(Number(entry.情欲度)) : 0, 0, 100);
+  return {
+    ...entry,
+    战力基准: basePower,
+    _战斗力: deriveCombatPower(basePower, affinity, entry.战力折损, basePower),
+    羁绊契合度: affinity,
+    好感度: affection,
+    _关系阶段: affectionStage.name,
+    信任度: trust,
+    _信任阶段: trustStageFor(trust).name,
+    情欲度: desire,
+    _情欲阶段: desireStageFor(desire).name,
+    当前态度: normalizePlayerAttitude(entry.当前态度, attitudeForAffection(affection)),
+  };
+});
+
+const BaseSchema = z.object({
+  元数据: z.object({
+    schema版本: z.coerce.number().prefault(1),
+    框架: z.string().prefault('kinder-surprise'),
+    卡版本: z.string().prefault('0.1.0'),
+    身份锁定: z.boolean().prefault(false),
+    最后更新: z.string().prefault(''),
+    跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
+  }).prefault({}),
+  身份: z.object({
+    姓名: z.string().prefault(''),
+    性别与代词: z.string().prefault('男'),
+    年龄或外观年龄: z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 18, 0, 9999)).prefault(18),
+    性格: z.string().prefault(''),
+    种族或出身: z.string().prefault(''),
+    语言口音与称呼偏好: z.string().prefault(''),
+    身份来历: z.string().prefault('原作世界本地人'),
+    阵营: z.string().prefault(''),
+    生死状态: z.string().prefault('存活'),
+    所在地点: z.string().prefault('奇趣试验场-星穹中转站-迎宾广场'),
+    当前目标: z.string().prefault(''),
+    开局设定摘要: z.string().prefault(''),
+    外观与衣着,
+    已知信息: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
+    当前关系标签: z.record(z.string(), z.boolean()).prefault({}),
+  }).prefault({}),
+  世界: z.object({
+    作品ID: z.string().trim().min(1).prefault('demo-hub'),
+    大版本: z.string().prefault('奇趣试验场'),
+    小版本: z.string().prefault('奇趣试验场 / v0.1'),
+    章节号: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 1), 0, 999)).prefault(1),
+    章节名: z.string().prefault('第一章 初抵中转站'),
+    地点: z.object({
+      id: z.string().prefault('DEMO-LOC-001'),
+      显示名: z.string().prefault('奇趣试验场-星穹中转站-迎宾广场'),
+    }).prefault({}),
+    时间点: z.string().prefault('0001-01-01 08:00'),
+    模式: z.enum(['主线', '自由探索', '后日谈', '自由模式', '性爱场景']).prefault('主线'),
+  }).prefault({}),
+  剧情状态: z.object({
+    长期目标: z.string().prefault(''),
+    当前事件: z.string().prefault(''),
+    当前节点: z.string().prefault(''),
+    下一节点: z.string().prefault(''),
+    上一事件: z.string().prefault(''),
+    上一节点: z.string().prefault(''),
+    终止条件: z.string().prefault(''),
+    章节可推进: 布尔值.prefault(false),
+    章节推进依据: z.string().prefault(''),
+    待处理事件: z.record(z.string(), z.union([z.boolean(), z.string()])).prefault({}),
+    已完成角色事件: z.record(z.string(), z.boolean()).prefault({}),
+    剧情触发器: z.record(z.string(), 剧情触发器条目).prefault({}),
+  }).prefault({}),
+  角色状态: z.record(z.string(), 角色状态).prefault({}),
+  持有: z.object({
+    金钱: 资金值.prefault(1500),
+    多币种: z.record(z.string(), 资金值).prefault({ star_coin: 0, prism_shard: 0, wish_ticket: 10 }),
+    资产: z.record(z.string(), 不动产资产条目).prefault({}),
+    装备: z.record(z.string(), 持有条目).prefault({}),
+    背包: z.record(z.string(), 持有条目).prefault({}),
+    素材: z.record(z.string(), 持有条目).prefault({}),
+    // Only active player debits. This map is never exposed to the story model.
+    _终端托管: z.record(z.string(), z.object({
+      chatKey: z.string(),
+      messageId: z.string(),
+      toId: z.string(),
+      toName: z.string(),
+      currencyId: z.string().trim().min(1),
+      amount: z.number().int().positive().max(999999999),
+      note: z.string(),
+      createdAt: z.string(),
+    })).optional(),
+    _收支账本: z.array(z.string()).transform(list => list.slice(-10)).prefault([]),
+  }).prefault({}),
+  能力: z.object({
+    能力条目: z.record(z.string(), 能力条目).prefault({}),
+    当前限制: z.record(z.string(), z.boolean()).prefault({}),
+  }).prefault({}),
+  世界线: z.object({
+    原著主角处理模式: z.enum(['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']).prefault('存在且顶替'),
+    是否是原著主角: z.boolean().prefault(false),
+    扮演原著主角ID: z.string().prefault(''),
+    关键事件承担者: z.string().prefault('玩家'),
+    已发生世界线变化: z.record(z.string(), z.string()).prefault({}),
+  }).prefault({}),
+  控制: z.object({
+    详细角色上限: z.coerce.number().transform(value => clampNumber(Math.round(Number.isFinite(Number(value)) ? Number(value) : 3), 1, 8)).prefault(3),
+    自由模式: z.boolean().prefault(false),
+    散落地点: z.record(z.string(), z.string()).prefault({}),
+    自由探索模式: z.boolean().prefault(false),
+    后日谈模式: z.boolean().prefault(false),
+    世界书条目覆盖: z.record(z.string(), z.string()).prefault({}),
+    手动固定详细角色: z.record(z.string(), z.boolean()).prefault({}),
+    跨作品启用: z.boolean().prefault(true),
+    特殊角色情欲保护: z.boolean().prefault(true),
+  }).prefault({}),
+});
+
+const finalizeState = state => {
+  if (state.控制.自由模式 || state.世界.模式 === '自由模式') {
+    Object.assign(state.控制, { 自由模式: true, 跨作品启用: true, 后日谈模式: false, 自由探索模式: false });
+    if (state.世界.模式 !== '性爱场景') {
+      state.世界.模式 = '自由模式';
+    }
+    Object.assign(state.剧情状态, { 章节可推进: false, 章节推进依据: '', 终止条件: '' });
+  }
+  const roles = state?.角色状态;
+  if (roles && typeof roles === 'object' && !Array.isArray(roles)) {
+    delete roles.__player__;
+    const protectSpecialRoles = state?.控制?.特殊角色情欲保护 !== false;
+    const pendingEvents = state?.剧情状态?.待处理事件;
+    const canParticipate = rec => !isUnavailableRole(rec) && rec.当前在场 === true && !rec.即时状态?.据点待命;
+    Object.entries(roles).forEach(([id, record]) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+      // 首次会合只以现场事实为准，不随结缘、回合或好感自动增长。
+      const history = record.已知信息;
+      if (canParticipate(record) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
+        history.接触进展 = '已会合';
+      }
+      if (isDesireLockedEntry(id, record, protectSpecialRoles)) {
+        record.情欲度 = 0;
+        record._情欲阶段 = '不适用';
+        if (record.即时状态 && typeof record.即时状态 === 'object' && record.即时状态.性爱进行中 === true) {
+          record.即时状态.性爱进行中 = false;
+        }
+        if (pendingEvents && typeof pendingEvents === 'object' && !Array.isArray(pendingEvents)) {
+          delete pendingEvents[`高潮事件::${id}`];
+        }
+      }
+    });
+    if (pendingEvents && typeof pendingEvents === 'object' && !Array.isArray(pendingEvents)) {
+      Object.keys(pendingEvents).forEach(key => {
+        if (key.startsWith('高潮事件::')) {
+          const targetId = key.slice('高潮事件::'.length);
+          const target = roles[targetId];
+          if (!targetId || !canParticipate(target) || isDesireLockedEntry(targetId, target, protectSpecialRoles)) {
+            delete pendingEvents[key];
+          }
+          return;
+        }
+        if (key.startsWith('角色事件::')) {
+          const rest = key.slice('角色事件::'.length);
+          const sep = rest.indexOf('::');
+          const targetId = sep > 0 ? rest.slice(0, sep) : '';
+          const eventKey = sep > 0 ? rest.slice(sep + 2) : '';
+          const target = roles[targetId];
+          if (
+            !targetId
+            || !eventKey
+            || !target
+            || typeof target !== 'object'
+            || !canParticipate(target)
+            || (eventKey.startsWith('des_') && isDesireLockedEntry(targetId, target, protectSpecialRoles))
+          ) {
+            delete pendingEvents[key];
+          }
+        }
+      });
+    }
+  }
+  const identity = state?.身份;
+  if (identity && typeof identity === 'object' && !Array.isArray(identity)) {
+    delete identity.身体资料;
+    delete identity.私密档案;
+    delete identity.性爱日志;
+  }
+  return state;
+};
+
+export const Schema = z.preprocess(
+  value => (!value || typeof value !== 'object' || Array.isArray(value) ? {} : value),
+  BaseSchema,
+).transform(finalizeState);
+
+if (typeof $ === 'function') {
+  $(() => {
+    if (typeof registerMvuSchema === 'function') {
+      registerMvuSchema(Schema);
+    }
+  });
+}

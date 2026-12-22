@@ -1,0 +1,41 @@
+<div class="ks-whisper-wrap" data-ks-whisper="$<tag>">
+  <input type="checkbox" class="ks-whisper-cb" aria-label="展开或收起伴侣私语与预兆">
+  <span class="ks-whisper-badge" aria-hidden="true"><span class="ks-whisper-gem"></span></span>
+  <div class="ks-whisper-bubble">
+    <div class="ks-whisper-head">
+      <span class="ks-whisper-kind"></span>
+      <span class="ks-whisper-speaker">$<speaker>$<speaker2>$<speaker3></span>
+      <span class="ks-whisper-mood">$<mood>$<mood2>$<mood3></span>
+    </div>
+    <div class="ks-whisper-body">$<body></div>
+  </div>
+</div>
+<style>
+.ks-whisper-wrap{position:relative;display:flex;flex-direction:column;align-items:flex-end;width:100%;max-width:100%;margin:8px 0 6px;min-height:24px;font:13px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#f1f5f9;box-sizing:border-box;overflow-x:hidden}
+.ks-whisper-wrap *{box-sizing:border-box}
+.ks-whisper-cb{appearance:none;-webkit-appearance:none;position:absolute;top:0;right:0;width:24px;height:24px;margin:0;padding:0;border:0;opacity:0;cursor:pointer;z-index:3}
+.ks-whisper-badge{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;border:1px solid rgba(56,189,248,.6);background:radial-gradient(circle at 50% 45%,rgba(56,189,248,.28),rgba(15,23,42,.95) 76%);box-shadow:0 0 10px rgba(56,189,248,.34);transition:transform .2s ease,box-shadow .2s ease}
+.ks-whisper-gem{display:block;width:10px;height:14px;background:linear-gradient(135deg,#7dd3fc,#34d399);clip-path:polygon(50% 0%,96% 50%,50% 100%,4% 50%)}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-badge{border-color:rgba(245,158,11,.68);background:radial-gradient(circle at 50% 50%,rgba(245,158,11,.26),rgba(24,16,32,.95) 76%);box-shadow:0 0 10px rgba(245,158,11,.36)}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-gem{width:12px;height:12px;clip-path:none;border-radius:50%;border:2px solid #f59e0b;background:radial-gradient(circle,#fde68a 0%,rgba(245,158,11,.2) 65%,transparent 100%)}
+.ks-whisper-cb:focus-visible + .ks-whisper-badge{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-whisper-cb:checked + .ks-whisper-badge{border-color:#7dd3fc;box-shadow:0 0 14px rgba(56,189,248,.58)}
+.ks-whisper-bubble{display:none;width:100%;max-width:min(100%,560px);margin-top:8px;padding:11px 14px;border:1px solid rgba(56,189,248,.36);border-left:3px solid #38bdf8;border-radius:10px;background:linear-gradient(160deg,rgba(15,23,42,.96),rgba(11,17,32,.98));box-shadow:0 8px 22px rgba(0,0,0,.38);text-align:left}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-bubble{border-color:rgba(245,158,11,.42);border-left-color:#f59e0b}
+.ks-whisper-cb:checked ~ .ks-whisper-bubble{display:block;animation:ks-whisper-reveal .2s ease-out}
+.ks-whisper-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,.08)}
+.ks-whisper-kind{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.48);background:rgba(12,39,58,.75);color:#7dd3fc;font-size:10.5px;font-weight:700}
+.ks-whisper-kind::before{content:"伴侣私语"}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-kind{border-color:rgba(245,158,11,.52);background:rgba(52,32,12,.75);color:#fcd34d}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-kind::before{content:"命运预兆"}
+.ks-whisper-speaker{font-size:12.5px;font-weight:700;color:#f8fafc}
+.ks-whisper-speaker:empty::before{content:"同行伙伴"}
+.ks-whisper-wrap[data-ks-whisper="ks_omen" i] .ks-whisper-speaker:empty::before{content:"未知预兆"}
+.ks-whisper-mood{padding:1px 7px;border-radius:999px;border:1px solid rgba(167,139,250,.38);background:rgba(36,24,58,.72);color:#ddd6fe;font-size:11px}
+.ks-whisper-mood:empty{display:none}
+.ks-whisper-body{color:#e2e8f0;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+@keyframes ks-whisper-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media (hover:none) and (pointer:coarse){.ks-whisper-cb{width:40px;height:40px;top:-8px;right:-8px}}
+@media (max-width:440px){.ks-whisper-bubble{padding:10px 12px;border-radius:8px}}
+@media (prefers-reduced-motion:reduce){.ks-whisper-badge,.ks-whisper-cb:checked ~ .ks-whisper-bubble{animation:none!important;transition:none!important}}
+</style>

@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 1,
+  "itemKeyOrder": [
+    "id",
+    "scriptName",
+    "findRegex",
+    "replaceString",
+    "trimStrings",
+    "placement",
+    "disabled",
+    "markdownOnly",
+    "promptOnly",
+    "runOnEdit",
+    "substituteRegex",
+    "minDepth",
+    "maxDepth"
+  ],
+  "scripts": [
+    {
+      "id": "23371083-d932-454f-b52e-62edc2eb62ca",
+      "scriptName": "对AI隐藏状态栏",
+      "findRegex": "<StatusPlaceHolderImpl/>",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": false,
+      "promptOnly": true,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "cfc76a7c-cbe0-4105-8ab3-5a0f36091a08",
+      "scriptName": "状态栏界面",
+      "findRegex": "<StatusPlaceHolderImpl/>",
+      "replaceStringFile": "ui/templates/status-bar-shell.html",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "790534a3-b1c4-4010-8b50-6e5134059896",
+      "scriptName": "对AI隐藏变量更新",
+      "findRegex": "/<(update(?:variable)?)>[\\s\\S]*?(?:<\\/\\1\\s*>|$)/gi",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        1,
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": false,
+      "promptOnly": true,
+      "runOnEdit": false,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "fcaff620-db4b-491b-8576-4d9a8c7fbb4e",
+      "scriptName": "变量更新中美化",
+      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>|<\\/\\1>)[\\s\\S])*)$/gi",
+      "replaceStringFile": "ui/regex/03_var_updating.html",
+      "trimStrings": [],
+      "placement": [
+        1,
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": false,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "bb0ff3cd-68cc-402a-aaea-7e02fdb52de4",
+      "scriptName": "变量更新美化",
+      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>)[\\s\\S])*?)<\\/\\1>/gi",
+      "replaceStringFile": "ui/regex/04_var_updated.html",
+      "trimStrings": [],
+      "placement": [
+        1,
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": false,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "d38bf54b-2eba-4f36-9aab-958231e87560",
+      "scriptName": "对AI隐藏开局界面",
+      "findRegex": "/<div\\b[^>]{0,300}\\bid\\s*=\\s*[\"']ks-opening-shell[\"'][^>]{0,300}>(?:[\\s\\S]*?<\\/div\\s*>\\s*<!--\\s*\\/ks-opening-shell\\s*-->|[\\s\\S]*?<\\/div\\s*>)/gi",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": false,
+      "promptOnly": true,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "df289adb-5a80-4c5a-ad5e-2467bca1dca0",
+      "scriptName": "[演出]伴侣私语与预兆微章",
+      "findRegex": "/<(?<tag>ks_whisper|ks_omen)\\b(?=(?:[^<>]{0,400}?\\sspeaker\\s*=\\s*(?:\"(?<speaker>[^\"<>]{0,80})\"|'(?<speaker2>[^'<>]{0,80})'|“(?<speaker3>[^”<>]{0,80})”))?)(?=(?:[^<>]{0,400}?\\smood\\s*=\\s*(?:\"(?<mood>[^\"<>]{0,80})\"|'(?<mood2>[^'<>]{0,80})'|“(?<mood3>[^”<>]{0,80})”))?)[^<>]{0,400}>\\s*(?<body>\\S(?:[\\s\\S]{0,1998}?\\S)??)[ \\t\\r\\n]*<\\/\\k<tag>\\s*>/gi",
+      "replaceStringFile": "ui/regex/06_whisper_omen.html",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "7a8f909d-5fb4-479f-aab9-38a8327f1247",
+      "scriptName": "[不发送]对AI隐藏过往楼层选项与控制标签",
+      "findRegex": "/(?:^[ \\t]*)?<(ks_options|selection|ks_whisper|ks_omen|ks_bounty_done|ks_forum_seed)\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,8000}?<\\/\\1\\s*>)[ \\t]*(?:\\r?\\n)?/gim",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": false,
+      "promptOnly": true,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": 1,
+      "maxDepth": null
+    },
+    {
+      "id": "8a666b49-f663-4c58-acda-60b416bf82f9",
+      "scriptName": "[演出]委托达成勋带",
+      "findRegex": "/<ks_bounty_done\\b(?=(?:[^<>]{0,400}?\\sid\\s*=\\s*(?:\"(?<id>[^\"<>]{0,80})\"|'(?<id2>[^'<>]{0,80})'|“(?<id3>[^”<>]{0,80})”))?)(?=(?:[^<>]{0,400}?\\stitle\\s*=\\s*(?:\"(?<title>[^\"<>]{0,160})\"|'(?<title2>[^'<>]{0,160})'|“(?<title3>[^”<>]{0,160})”))?)[^<>]{0,400}?(?:\\/>|>[\\s\\S]{0,400}?<\\/ks_bounty_done\\s*>)/gi",
+      "replaceStringFile": "ui/regex/08_bounty_ribbon.html",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "c75d01d6-675e-4426-b511-87e9d7d5bfab",
+      "scriptName": "[清理]远楼层开场面板自净",
+      "findRegex": "/(?:^[ \\t]*)?<div\\b[^>]{0,300}\\bid\\s*=\\s*[\"']ks-opening-shell[\"'][^>]{0,300}>(?:[\\s\\S]*?<\\/div\\s*>\\s*<!--\\s*\\/ks-opening-shell\\s*-->|[\\s\\S]*?<\\/div\\s*>)[ \\t]*[\\r\\n]*/gim",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": 2,
+      "maxDepth": null
+    },
+    {
+      "id": "0a8ce032-2740-4be7-a84f-6a66a243d9d2",
+      "scriptName": "[隐藏]前台隐藏论坛联动标签",
+      "findRegex": "/(?:^[ \\t]*)?<ks_forum_seed\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,4000}?<\\/ks_forum_seed\\s*>)[ \\t]*(?:\\r?\\n)?/gim",
+      "replaceString": "",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    },
+    {
+      "id": "1354e1bc-fea0-48f8-b836-8cd69a13de2b",
+      "scriptName": "[演出]快捷行动选项默认折叠胶囊",
+      "findRegex": "/<(?<tag>ks_options|selection)\\b[^<>\\r\\n]{0,200}>\\s*(?<body>\\S(?:[\\s\\S]{0,3998}?\\S)??)[ \\t\\r\\n]*<\\/\\k<tag>\\s*>/gi",
+      "replaceStringFile": "ui/regex/11_quick_options.html",
+      "trimStrings": [],
+      "placement": [
+        2
+      ],
+      "disabled": false,
+      "markdownOnly": true,
+      "promptOnly": false,
+      "runOnEdit": true,
+      "substituteRegex": 0,
+      "minDepth": null,
+      "maxDepth": null
+    }
+  ]
+}

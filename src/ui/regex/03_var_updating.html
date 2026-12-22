@@ -1,0 +1,25 @@
+<div class="ks-var-wrap ks-var-wrap--updating">
+  <details class="ks-var-details ks-var-updating">
+    <summary class="ks-var-summary">
+      <span class="ks-var-icon" aria-hidden="true">◈</span>
+      <span class="ks-var-title">变量更新</span>
+      <small class="ks-var-state">正在同步...</small>
+      <span class="ks-var-shimmer" aria-hidden="true"></span>
+    </summary>
+    <div class="ks-var-body">$2</div>
+  </details>
+</div>
+<style>
+.ks-var-wrap{width:100%;max-width:min(100%,560px);margin:10px auto;box-sizing:border-box;overflow-x:hidden;font:12.5px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.ks-var-wrap *{box-sizing:border-box}
+.ks-var-updating{border:1px solid rgba(56,189,248,.34);border-radius:10px;background:rgba(15,23,42,.92);box-shadow:0 4px 14px rgba(0,0,0,.28);overflow:hidden}
+.ks-var-updating > .ks-var-summary{position:relative;display:flex;align-items:center;gap:6px;padding:10px 14px;background:rgba(30,41,59,.88);color:#e2e8f0;font-weight:600;cursor:pointer;list-style:none;overflow:hidden}
+.ks-var-updating > .ks-var-summary::-webkit-details-marker,.ks-var-updating > .ks-var-summary::marker{display:none}
+.ks-var-updating .ks-var-icon{color:#38bdf8}
+.ks-var-updating .ks-var-state{color:#94a3b8;font-weight:400}
+.ks-var-shimmer{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(56,189,248,.1),rgba(56,189,248,.22),rgba(56,189,248,.1),transparent);transform:translateX(-100%);animation:ks-shimmer 1.8s linear infinite}
+.ks-var-updating[open] > .ks-var-summary > .ks-var-shimmer{animation:none;opacity:0}
+.ks-var-updating > .ks-var-body{max-height:260px;overflow-y:auto;padding:10px 14px;border-top:1px solid rgba(148,163,184,.16);color:#cbd5e1;font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+@keyframes ks-shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.ks-var-shimmer{animation:none!important;display:none}}
+</style>

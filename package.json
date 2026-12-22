@@ -1,0 +1,18 @@
+{
+  "name": "kinder-surprise-card",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kinder Surprise (健达奇趣蛋) - Multi-world pluggable SillyTavern V3 rolecard framework and zero-dependency build/validation pipeline",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "cover": "node tools/generate-cover.mjs",
+    "build": "node tools/build.mjs",
+    "validate": "node tools/validate.mjs",
+    "verify": "node tools/verify-roundtrip.mjs",
+    "test": "node tools/run-tests.mjs",
+    "check": "node -e \"import('node:child_process').then(({execFileSync})=>{for(const s of ['tools/build.mjs','tools/validate.mjs','tools/verify-roundtrip.mjs','tools/run-tests.mjs'])execFileSync(process.execPath,[s],{stdio:'inherit'})})\""
+  }
+}
