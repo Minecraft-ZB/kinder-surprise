@@ -591,3 +591,250 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
     env.cleanupAllTimers();
   }
 });
+
+test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪枝/里程碑单回合上限/回执结算/D-11同回合离场/单调情欲防偷降', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+  const env = createMockHost({
+    worldbookEntries: buildDemoWorldbookEntries(),
+    initialMvuData: { stat_data: buildInitialStatData() },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.1.1');
+    assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
+
+    const mockEventTables = {
+      roleEvents: {
+        'DEMO-CHAR-LUNA-001': [
+          { key: 'ms_tea', title: '观星茶叙', condition: { minAffection: 15, requirePresent: true }, promptHint: '约茶' },
+          { key: 'ms_map', title: '星图校准', condition: { minTrust: 20, requirePresent: true }, promptHint: '校准' },
+        ],
+        'DEMO-CHAR-KAI-001': [
+          { key: 'ms_forge', title: '工坊调校', condition: { minAffection: 10, requirePresent: true }, promptHint: '锻造' },
+        ],
+      },
+      milestones: [],
+    };
+
+    // 1. Pre-gen: milestone enqueues at most 1 per turn when no climax
+    const stat1 = buildInitialStatData();
+    api.reconcileLiveHostStatDataInPlace(stat1, { settleReceipts: false, eventTables: mockEventTables });
+    const queuedRoleKeys = Object.keys(stat1.剧情状态.待处理事件).filter(k => k.startsWith('角色事件::'));
+    assert.equal(queuedRoleKeys.length, 1, '无高潮事件时每回合最多排队 1 条角色专属事件');
+
+    // 2. Pre-gen: climax (情欲度 >= 100) auto-enqueues with absolute priority over role milestones
+    const stat2 = buildInitialStatData();
+    stat2.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
+    api.reconcileLiveHostStatDataInPlace(stat2, { settleReceipts: false, eventTables: mockEventTables });
+    assert.equal(stat2.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'], true, '情欲度 >= 100 必须自动入队高潮事件');
+    assert.equal(
+      Object.keys(stat2.剧情状态.待处理事件).filter(k => k.startsWith('角色事件::')).length,
+      0,
+      '存在高潮事件时不得同回合竞争排队角色里程碑',
+    );
+
+    // 3. Manual lower prune: lowering desire below 100 prunes pending climax with ZERO _总高潮次数 increment
+    stat2.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 55;
+    api.reconcileLiveHostStatDataInPlace(stat2, { settleReceipts: false, isManualEdit: true, eventTables: { roleEvents: {}, milestones: [] } });
+    assert.equal(stat2.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'], undefined, '手动调低情欲后应剪枝高潮待处理事件');
+    assert.equal(stat2.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 0, '手动调低绝不能误增 _总高潮次数');
+
+    // 4. Receipt settlement (sex mode -> desire drops to 25; normal mode -> desire drops to 10)
+    const prevSex = buildInitialStatData();
+    prevSex.世界.模式 = '性爱场景';
+    prevSex.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
+    prevSex.角色状态['DEMO-CHAR-LUNA-001'].即时状态 = { 性爱进行中: true };
+    prevSex.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'] = true;
+
+    const currSex = structuredClone(prevSex);
+    delete currSex.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'];
+    api.reconcileLiveHostStatDataInPlace(currSex, { settleReceipts: true, prevStatData: prevSex, eventTables: { roleEvents: {}, milestones: [] } });
+    assert.equal(currSex.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 1, '移除高潮回执必须使 _总高潮次数 +1');
+    assert.equal(currSex.角色状态['DEMO-CHAR-LUNA-001'].情欲度, 25, '性爱场景下高潮结算后情欲度应回落至 25');
+
+    // 5. D-11 Same-Turn Departure Race: BOTH roles flip 当前在场 = false on the same turn they remove receipts!
+    const prevD11 = buildInitialStatData();
+    prevD11.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
+    prevD11.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'] = true;
+    prevD11.剧情状态.待处理事件['角色事件::DEMO-CHAR-KAI-001::ms_forge'] = true;
+
+    const currD11 = structuredClone(prevD11);
+    delete currD11.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'];
+    delete currD11.剧情状态.待处理事件['角色事件::DEMO-CHAR-KAI-001::ms_forge'];
+    currD11.角色状态['DEMO-CHAR-LUNA-001'].当前在场 = false;
+    currD11.角色状态['DEMO-CHAR-KAI-001'].当前在场 = false;
+
+    api.reconcileLiveHostStatDataInPlace(currD11, { settleReceipts: true, prevStatData: prevD11, eventTables: { roleEvents: {}, milestones: [] } });
+    const parsedD11 = Schema.parse(currD11);
+    assert.equal(parsedD11.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 1, 'D-11: 同回合离场不得吞掉高潮计数结算');
+    assert.equal(parsedD11.角色状态['DEMO-CHAR-LUNA-001'].情欲度, 10, 'D-11: 非性爱场景同回合离场高潮后情欲度应回落至 10');
+    assert.equal(parsedD11.剧情状态.已完成角色事件['DEMO-CHAR-KAI-001::ms_forge'], true, 'D-11: 同回合离场不得吞掉角色事件完成标记');
+
+    // 6. Monotonic Desire Anti-Drop Guard: AI arbitrary desire drop blocked when !isManualEdit & no climax settled
+    const prevDes = buildInitialStatData();
+    prevDes.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 72;
+    const currDrop = structuredClone(prevDes);
+    currDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 30;
+    api.reconcileLiveHostStatDataInPlace(currDrop, { settleReceipts: true, prevStatData: prevDes, isManualEdit: false, eventTables: { roleEvents: {}, milestones: [] } });
+    assert.equal(currDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度, 72, '单调情欲护栏必须拦截 AI 无故偷降情欲度');
+
+    const currManualDrop = structuredClone(prevDes);
+    currManualDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 30;
+    api.reconcileLiveHostStatDataInPlace(currManualDrop, { settleReceipts: true, prevStatData: prevDes, isManualEdit: true, eventTables: { roleEvents: {}, milestones: [] } });
+    assert.equal(currManualDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度, 30, '用户手动编辑允许主动降低情欲度');
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检索/筛选/穿戴/标星置顶 与 历史楼层只读护栏', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+  const stPrefixedStatusHtml = applyStCustomClassPrefix(STATUS_SHELL_HTML);
+
+  const statWithItems = buildInitialStatData();
+  statWithItems.持有.装备 = {
+    星轨折光罗盘: {
+      显示名: '星轨折光罗盘', 数量: 1, 位置: '随身', 描述: '高精度跨界导航罗盘',
+      品质: '传说', 类型: '饰品', 标签: ['导航'], 效果: {}, 估值: 1200,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+  statWithItems.持有.背包 = {
+    便携滤水壶: {
+      显示名: '便携滤水壶', 数量: 2, 位置: '随身', 描述: '野外净水补给器',
+      品质: '普通', 类型: '工具', 标签: ['补给'], 效果: {}, 估值: 80,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+  statWithItems.持有.素材 = {
+    高纯棱镜碎片: {
+      显示名: '高纯棱镜碎片', 数量: 3, 位置: '随身', 描述: '工坊锻造用核心碎片',
+      品质: '稀有', 类型: '素材', 标签: ['锻造'], 效果: {}, 估值: 220,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+
+  const env = createMockHost({
+    worldbookEntries: buildDemoWorldbookEntries(),
+    initialMvuData: { stat_data: statWithItems },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '0楼开局', variables: [{ stat_data: structuredClone(statWithItems) }], swipe_id: 0 },
+      { name: 'KinderSurprise', is_user: false, mes: '1楼最新', variables: [{ stat_data: structuredClone(statWithItems) }], swipe_id: 0 },
+    ],
+  });
+
+  try {
+    // Mount 2 floors: floor 0 (historical) and floor 1 (latest), both ST custom- prefixed!
+    for (const mesId of ['0', '1']) {
+      const mesEl = env.document.createElement('div');
+      mesEl.className = 'mes';
+      mesEl.setAttribute('mesid', mesId);
+      mountHtml(mesEl, stPrefixedStatusHtml);
+      env.document.body.appendChild(mesEl);
+    }
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+
+    const roots = env.document.querySelectorAll('[data-ks-status="1"]');
+    assert.equal(roots.length, 2);
+    const histRoot = roots[0];
+    const latestRoot = roots[1];
+    api.hydrateStatusBar(histRoot);
+    api.hydrateStatusBar(latestRoot);
+
+    // 1. Historical-Floor Read-Only Guard
+    assert.equal(api.isHistoricalFloor(histRoot), true, '0楼在2楼对话中必须判定为历史楼层');
+    assert.equal(api.isHistoricalFloor(latestRoot), false, '最新楼层必须可编辑');
+    assert.equal(histRoot.getAttribute('data-ks-readonly'), 'true', '历史楼层必须标记 data-ks-readonly="true"');
+    assert.equal(histRoot.querySelector('[data-field="readonlyBadge"]').hidden, false, '历史楼层必须显示只读徽标');
+    assert.equal(latestRoot.querySelector('[data-field="readonlyBadge"]').hidden, true, '最新楼层不得显示只读徽标');
+
+    // Historical floor still allows tab switching & Lightbox
+    const histRolesTab = histRoot.querySelector('[data-ks-tab="roles"]');
+    histRolesTab.click();
+    assert.equal(histRoot.getAttribute('data-tab'), 'roles', '历史楼层仍应允许切换状态栏页签');
+
+    // Historical floor blocks equip/star mutation buttons
+    histRoot.querySelector('[data-ks-tab="inventory"]').click();
+    const histEquipBtn = histRoot.querySelector('[data-ks-item-action="toggle-equip"]');
+    if (histEquipBtn) {
+      histEquipBtn.click();
+      await flushMicrotasks(4);
+      assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.装备['星轨折光罗盘'].已装备, false, '历史楼层点击穿戴按钮不得篡改最新楼层 MVU');
+    }
+
+    // 2. Fullscreen Zoomable Lightbox (open, zoom 0.5x..3.0x, next/prev, Escape close)
+    const lb = api.openLightbox({ source: 'portrait', roleId: 'DEMO-CHAR-LUNA-001' });
+    assert.ok(lb && lb.ok, 'openLightbox 必须成功打开灯箱');
+    assert.ok(env.document.getElementById('ks-lightbox-overlay'), '#ks-lightbox-overlay 应挂载到 DOM');
+    assert.equal(lb.getZoom(), 1);
+    lb.setZoom(2.25);
+    assert.equal(lb.getZoom(), 2.25);
+    lb.setZoom(9);
+    assert.equal(lb.getZoom(), 3, '缩放上限应钳制在 3.0x');
+    lb.setZoom(0.1);
+    assert.equal(lb.getZoom(), 0.5, '缩放下限应钳制在 0.5x');
+    lb.next();
+    lb.prev();
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { bubbles: true, key: 'Escape' }));
+    assert.equal(env.document.getElementById('ks-lightbox-overlay'), null, '按 Escape 必须关闭灯箱');
+
+    // Also test triggering Lightbox via status bar button click
+    const zoomBtn = histRoot.querySelector('[data-ks-status-action="open-lightbox"]');
+    assert.ok(zoomBtn, '历史楼层仍应提供灯箱放大入口');
+    zoomBtn.click();
+    assert.ok(env.document.getElementById('ks-lightbox-overlay'), '历史楼层点击放大按钮仍可正常打开灯箱');
+    api.closeLightbox();
+
+    // 3. In-place Equip/Star + Pin Starred to Top + Search/Filter on Latest Floor
+    latestRoot.querySelector('[data-ks-tab="inventory"]').click();
+    const eqRes = await api.toggleItemEquip('星轨折光罗盘', { ownerType: 'player', bucket: '装备' });
+    assert.equal(eqRes.ok, true);
+    assert.equal(eqRes.equipped, true);
+
+    const starRes = await api.toggleItemStar('高纯棱镜碎片', { ownerType: 'player', bucket: '素材' });
+    assert.equal(starRes.ok, true);
+    assert.equal(starRes.starred, true);
+
+    const validatedAfter = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(validatedAfter.持有.装备['星轨折光罗盘'].已装备, true, '穿戴状态必须持久化至 MVU 且通过 Zod');
+    assert.equal(validatedAfter.持有.素材['高纯棱镜碎片'].标星, true, '标星状态必须持久化至 MVU 且通过 Zod');
+
+    // Verify starred item is pinned FIRST in rendered inventory items
+    api.hydrateStatusBar(latestRoot);
+    const renderedInvItems = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
+    assert.ok(renderedInvItems.length >= 3, '持有页签应渲染全部 3 件物品');
+    assert.ok(renderedInvItems[0].textContent.includes('高纯棱镜碎片'), '标星物品必须置顶排序');
+    assert.equal(renderedInvItems[0].getAttribute('data-ks-starred'), 'true');
+
+    // Search input filters to matching keyword
+    const searchInput = latestRoot.querySelector('[data-ks-inv-search="1"]');
+    assert.ok(searchInput, '应渲染物品检索输入框');
+    searchInput.value = '罗盘';
+    searchInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    const filteredBySearch = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
+    assert.equal(filteredBySearch.length, 1, '关键词「罗盘」应筛选出 1 件匹配物品');
+    assert.ok(filteredBySearch[0].textContent.includes('星轨折光罗盘'));
+
+    // Clear search and test starred filter chip
+    searchInput.value = '';
+    searchInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    const starredChip = latestRoot.querySelector('[data-ks-inv-filter="starred"]');
+    assert.ok(starredChip, '应渲染已标星筛选芯片');
+    starredChip.click();
+    const filteredStarred = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
+    assert.equal(filteredStarred.length, 1, '已标星筛选应仅保留标星物品');
+    assert.ok(filteredStarred[0].textContent.includes('高纯棱镜碎片'));
+
+    assert.equal(env.document._innerHtmlWriteCount, 0, 'Deliverable 7 全程零 innerHTML 写入');
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});

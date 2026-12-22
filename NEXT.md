@@ -3,43 +3,47 @@
 > 唯一进度账本（A0 L3） · 最后更新：2026-12-22
 
 ## 当前阶段
-- **状态**：**Stage 1 已收口并发布（`v0.1.0`）** — 离线全量门禁与单测 100% 通过，隔离测试酒馆 Pass 3 实机冒烟 100% 通过。
+- **状态**：**Stage 1.5（`v0.1.1`）底座补齐与双端/窄屏复测全部完成** — 离线全量门禁与单测（37/37）100% 通过，隔离测试酒馆三视口（`1440×900` / `390×844` / `360×800`）Pass 2 实机冒烟 100% 通过并已推送发布。
 - **公开仓库**：[`Minecraft-ZB/kinder-surprise`](https://github.com/Minecraft-ZB/kinder-surprise)（默认分支 `main`，公开仓库）
 - **只读蓝本快照**：`blueprint-snapshot/XenobladeWorld-v0.23.2-blueprint.png`（本地只读副本，已被 `.gitignore` 排除不入库，SHA-256：`56B83A8B750FBF6493E8313722B01B07A03308D528F0C886B74D2D82EFF46D35`，全程未改动）
 - **只读源码参考**：`../xenoblade-world/`（严格只读不可改动）
 - **外部原作资料库**：`../../other/work-libraries/`（本地外部参考，不随本仓库提交：`arknights-endfield`、`mushoku-tensei`、`eminence-in-shadow`、`silver-palace`）
 
-## Stage 1（`v0.1.0`）架构交付摘要
-- **单一权威世界注册表**：`src/registry/`（内置可整组卸载的示例世界卡带 `demo-hub`「奇趣试验场」），构建期自动单源注入脚本，杜绝多文件手工复制漂移。
-- **MVU + Zod 状态驱动**：`src/scripts/00_mvu_loader.js`（单源 MagVarUpdate 铁律）与 `src/scripts/03_zod_schema.js`（9 域 Zod Schema，含多币种、扩展特征、多形态/突破阶、可配置特殊角色情欲保护与跨界嘉宾配置）。
-- **模块化世界书（24 条）**：`src/worldbook/` 包含 16 条核心系统条目（单源公共函数 + 4 个空闲 0-Token EJS 条件导演 + 3 级变量压缩投影 + 英文 `<JSONPatch>` 精简更新协议）与 8 条可卸载 `demo-hub` 世界卡带条目。
-- **正则与嵌入式 UI（零 `innerHTML`）**：`src/regex/manifest.json` 12 条线性时间 ReDoS 安全正则 + 单源状态栏壳 `src/ui/templates/status-bar-shell.html`（全量 `.ks-*` CSS 前缀隔离）+ 5 条 Tavern Helper 脚本（`MVU`、`KS_Opening`、`KS_Console`、`Zod`、`KS_Phone` 7 应用便携终端，含盲盒概率可视化调参）+ 共享非阻塞 MVU 宿主桥 `src/scripts/shared/mvu-bridge.js` 与原生世界书角色标准格式 v1 解析器 `src/scripts/shared/character-parser.js`。
-- **长期规范文档**：`docs/framework-patterns-blueprint.md`（框架 6 大工程模式、新世界挂载流程与 ST 1.19.1 实测避坑指南）与 `docs/character-format-spec.md`（世界书角色标准格式 v1 规范与双轨装备样例）。
+## Stage 1.5（`v0.1.1`）七大补齐交付摘要
+1. **P0 事件编排对账与回执结算闭环（含 D-11 根治）**：生成前自动入队高潮/角色里程碑事件，`VARIABLE_UPDATE_ENDED` 阶段依据回合前快照核销回执并完成结算，彻底消除同回合离场竞态（**D-11**）并内置情欲值单调防误降护栏；`0005`~`0008` 条件导演空闲时保持 0 Token。
+2. **世界注册表 `maps: []` 槽位与 4 源版本门禁**：在 `src/registry/` 为每个世界预留标准 `maps: []` 地图槽位（支持 `clean` / `labeled` / `topology`，内置无版权 `DEMO-MAP-001` 拓扑占位），并在 `tools/validate.mjs` 增加 `maps` 结构安全校验及 4 源版本一致性门禁（`package.json` / `card.json` / `KS_REGISTRY` / `[InitVar]`）。
+3. **状态栏 Lightbox 大图鉴赏与背包原位交互**：头像/立绘点击直开全屏 Lightbox（缩放、切换、`Escape` 关闭、层级高于悬浮球）；背包/装备支持原位关键词搜索、多标签筛选、直接穿戴/卸下与标星置顶；历史楼层自动进入只读保护态。
+4. **盲盒心愿定轨、跨池共享保底与防误触概率面板**：支持多卡池切换（`demo_surprise_box` + `demo_companion_box`）、可开关跨池共享保底、心愿定轨与下一抽实时直达率提示、重复/满池自动转化为主货币并记入 `_收支账本`；「恢复默认」仅填表不落盘，且结算期间锁定概率保存。
+5. **650ms 长按确认转账、「记住这条」聊天记忆与细粒度主动来信**：转账确认页强制连续长按 650ms 防误触（松手取消、余额变动拦截）；常规消息支持长按/右键/`⋯` 触发「记住这条」（单会话星标记忆上限 8 / 自动摘录上限 24，源消息删除自动联动清理，严禁记忆转账卡片）；主动来信支持全局开关、间隔、冷却、跳过未读、跨午夜免打扰时段（如 `23→7`）、联系人黑白名单及删楼/编辑自动裁剪。
+6. **自由拖拽 + 7 叶风车双桌面**：支持自由桌面拖拽/触控/键盘重排与一键重置默认布局，以及 7 叶径向风车桌面（桌面、标准手机与 360px 窄屏均无重叠、无溢出、尊重减少动态偏好）。
+7. **4 模式独立 LLM 驱动**：`Settings -> AI 连接` 支持 `raw_main`（主接口直连）、`preset_main`（指定酒馆预设 + 自动下拉枚举）、`custom_api`（OpenAI 兼容副 API + 安全校验）与 `offline`（离线零外呼）。
+
+> 核心规范与架构沉淀详见 `docs/framework-patterns-blueprint.md` 与 `docs/character-format-spec.md`。
 
 ## 验证证据汇总
 
 ### 1. 离线构建、门禁、往返与单测（`npm run check`）
 - **构建产物（`dist/`，本地生成不入库）**：
-  - `dist/KinderSurprise-v0.1.0.json`：`1,095,154 bytes`，SHA-256 `B51D020530B132BA627B487346B0CE3EB6AE0190006E5014B2AF7E697CB4FD7F`
-  - `dist/KinderSurprise-v0.1.0.png`：`3,070,668 bytes`，5 chunks（CRC32 通过，无损 `dist JSON === PNG chara === PNG ccv3`），SHA-256 `BEF169A8152B7F3F27293060FC6EA539763B733795F9E76B86C731332BF0B4D0`
-- **静态安全与质量门禁（`npm run validate`）**：**6/6 PASS**（`High=0`，全量隐私/密钥/LF 扫描通过，12/12 EJS 渲染通过且 `0005`~`0008` 4/4 空闲 0-Token，5k 字符 ReDoS 压测最大耗时 `0.16ms`）。
-- **无损往返与确定性校验（`npm run verify`）**：**PASS**（双构建 JSON/PNG SHA-256 100% 一致，三方深比较 0 差异，只读蓝本 SHA-256 `56B83A8B...` 未受污染）。
-- **自动化单测（`npm test`）**：**5/5 套件、30/30 用例 PASS**（`0` 失败、`0` 跳过，含角色格式 v1、开局与 Zod、控制台、小手机、正则安全与移动端 `position: fixed` 静态回归护栏）。
+  - `dist/KinderSurprise-v0.1.1.json`：`1,289,441 bytes`，SHA-256 `9F07F3474816BB367347D016CD5EDF5031B82D1101D53567BB647E43ED223F5D`
+  - `dist/KinderSurprise-v0.1.1.png`：`3,588,764 bytes`，5 chunks（CRC32 通过，无损 `dist JSON === PNG chara === PNG ccv3`），SHA-256 `E52BC7509F9F047152389211E06E388C7C83B8E6000F492AB6469A1ADB2BAD1E`
+- **静态安全与质量门禁（`npm run validate`）**：**6/6 PASS**（`High=0`，`CCv3 v0.1.1` 4 源版本一致，`maps` 槽位门禁通过，12/12 EJS 渲染通过且 `0005`~`0008` 4/4 空闲 0-Token，5k 字符 ReDoS 压测最大耗时 `0.15ms`）。
+- **无损往返与确定性校验（`npm run verify`）**：**PASS**（双构建 JSON/PNG SHA-256 100% 一致，三方深比较 0 差异，只读蓝本 SHA-256 `56B83A8B750FBF6493E8313722B01B07A03308D528F0C886B74D2D82EFF46D35` 未受污染）。
+- **自动化单测（`npm test`）**：**5/5 套件、37/37 用例 PASS**（`0` 失败、`0` 跳过，覆盖 Stage 1 全量 + Stage 1.5 七大交付 + 移动端 `position: fixed` / `z-index` 层级 / 背包行级联 / 定轨概率徽章 `.is-wide` 静态回归护栏）。
 
 ### 2. 隔离测试酒馆实机冒烟（`SillyTavern 1.19.1`，`8123` 测试环境）
-- **三轮闭环（Pass 1 -> Pass 2 -> Pass 3）共捕获、修复、Shift-Left 护栏沉淀并实机复验 9 项真实宿主问题**：
-  - **4 项 ST 消息 `custom-` 类名前缀 / 自动回填 / CSS 级联问题**（Pass 1 发现 -> Pass 2 实机复验通过，并已在离线测试中固化 `applyStCustomClassPrefix()` 回归护栏）；
-  - **5 项 ST 移动端 `html { transform: translateZ(0); height: 0 }` 导致的 `position: fixed` 塌陷问题**（Pass 2 发现 -> Pass 3 改为显式 `100vw`/`100dvh`/`50dvh`/`calc(100dvh - ...)` + `bottom: auto` 后实机复验通过，并已固化静态回归护栏与 `docs/framework-patterns-blueprint.md` 第 6.7 节规范）。
-- **Pass 3 终验结果（导入 `dist/KinderSurprise-v0.1.0.png`，SHA-256 `BEF169A8...`）**：
-  - 干净导入无串扰：24 条世界书、12 条局部正则（原生放行提示，零静默篡改）、5 条酒馆助手脚本全部正常加载；
-  - 桌面端（`1440×900`）与移动端（`390×844`）全链路 **100% PASS**：开局大厅建档锁楼、角色格式 v1 双轨装备自动水合（露娜 Track 2 / 凯尔 Track 1 + 阶段差异剥离 + 双形态切换）、4 标签状态栏、剧情/世界书控制台、奇趣终端 7 大应用（草稿持久化、接取委托、盲盒概率调参持久化与抽卡结算）全部正常；
-  - 健康指标：`0` 角色卡/MVU/Zod 控制台报错、`0` 断图、`0` 横向溢出；测试结束后已彻底关闭测试酒馆与浏览器进程（`8123` 端口确认关闭）。
+- **Stage 1.5 Pass 1 -> Pass 2 闭环共捕获、修复、Shift-Left 护栏沉淀并三视口复验 3 项视觉缺陷**：
+  - Lightbox / Console 浮层 `z-index`（`99995`/`99985`）彻底高于 `#ks-phone-fab`（`99980`），消除悬浮球透穿；
+  - 状态栏背包卡片行级联 `.ks-list-row.ks-inv-item` 恢复横向紧凑卡片（高度由 `182px` 收敛至 `55px`）；
+  - 盲盒定轨直达率徽章 `.ks-p-pill.is-wide` 完整显示不截断（`scrollW === clientW`）。
+- **Pass 2 终验结果（导入 `dist/KinderSurprise-v0.1.1.png`，SHA-256 `E52BC750...`）**：
+  - 覆盖三视口 **桌面 `1440×900` / 手机 `390×844` / 窄屏 `360×800`** 全部 **100% PASS**：干净重导 `24` 世界书 / `12` 正则 / `5` 脚本，开局锁楼、D-11 同回合离场事件结算、Lightbox 缩放/切图/`Escape`、背包搜索/筛选/穿戴/标星、定轨盲盒与共享保底、650ms 长按转账与短按取消、「记住这条」记忆与转账拦截、跨午夜免打扰主动来信、自由/风车双桌面（7 叶片 21 组两两 `0` 重叠）及 4 模式 LLM 设置切换全部实机通过；
+  - 健康指标：`0` 角色卡/MVU/Zod 控制台报错、`0` 断图、`0` 横向溢出、`0` 固定浮层塌陷；测试结束后已彻底关闭测试酒馆与浏览器进程（`8123` / `9333` 端口确认关闭）。
 
 ### 3. 明确标注的未实测边界
-1. **未实测真实外部/付费 LLM 对话回合**：本次隔离实机测试刻意未触发外部 LLM 生成，因此尚未在实机上观测 AI 输出 `<JSONPatch>` 后的多轮实机 MVU 增量回放（相关逻辑目前由离线单测覆盖）。
+1. **未实测真实付费/外部 LLM 生成调用**：`raw_main` / `preset_main` / `custom_api` 的真实网络请求，以及真实 AI 多轮输出 `<UpdateVariable>` / `<JSONPatch>` 后的实机增量回放尚未在外部 LLM 上触发（当前由离线单测 `37/37` 覆盖）。
 2. **未在用户个人主力 SillyTavern 实例中实测**：仅在独立隔离测试实例 `SillyTavern 1.19.1` 完成验证。
-3. **未在实体手机真机浏览器实测**：移动端响应式目前通过 Chromium `390×844` 视口实测，尚未在实体 iOS Safari / Android Chrome 上复验。
+3. **未在实体手机硬件真机浏览器实测**：移动端与窄屏验证基于 Chromium `390×844` / `360×800` 视口模拟，尚未在实体 iOS Safari / Android Chrome 上复验。
 
 ## Stage 2 下一步计划
-1. **接入首批正式作品世界卡带**：基于 `../../other/work-libraries/` 原作资料库，按 `docs/framework-patterns-blueprint.md` 与 `docs/character-format-spec.md` 规格，蒸馏制作并挂载首个正式世界卡带（世界注册模块 + 模块化世界书），视需要保留或卸载 `demo-hub`。
-2. **自定义封面与实机多轮联调**：按需替换默认无版权占位封面 `src/card/cover.png`，并在个人主力 SillyTavern 实例中开展真实 LLM 多轮剧情推进、MVU 变量更新回放与实体手机端体验校验。
+1. **接入首批正式作品世界卡带**：基于 `../../other/work-libraries/` 原作资料库，按 `docs/framework-patterns-blueprint.md` 与 `docs/character-format-spec.md` 规格制作并挂载正式世界卡带，直接复用已就位的世界 `maps: []` 槽位与角色标准格式 v1，按需保留或卸载 `demo-hub`。
+2. **自定义封面与主力环境真实 LLM 联调**：按需替换无版权占位封面 `src/card/cover.png`，在个人主力 SillyTavern 实例与实体手机端开展真实 LLM 多轮剧情推进与 MVU 增量回放实测。

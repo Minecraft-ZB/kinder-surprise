@@ -5,7 +5,11 @@
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.1.1';
+  const HOLD_CONFIRM_MS = 650;
+  const LONG_PRESS_MS = 500;
+  const STARRED_MEMORY_CAP = 8;
+  const AUTO_MEMORY_CAP = 24;
   const OVERLAY_ID = 'ks-phone-overlay';
   const STYLE_ID = 'ks-phone-style';
   const FAB_ID = 'ks-phone-fab';
@@ -143,7 +147,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.1.0',
+      version: '0.1.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultMoney: 1500,
@@ -236,17 +240,42 @@
             id: 'demo_surprise_box',
             name: '奇趣试验盲盒',
             workId: 'demo-hub',
-            currency: 'wish_ticket',
+            currencyId: 'wish_ticket',
             cost: 1,
-            tenCost: 10,
-            defaultWeights: { SSR: 5, SR: 20, R: 75 },
+            tenPullCost: 10,
+            pityGroup: 'demo_shared_standard',
+            softPityStart: 7,
+            hardPity: 10,
+            wishConfig: { enabled: true, defaultDirectRate: 55 },
+            duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
+            defaultRates: { SSR: 5, SR: 20, R: 75 },
             items: [
-              { id: 'DEMO-CHAR-KAI-001', charId: 'DEMO-CHAR-KAI-001', name: '凯尔（星装工坊长）', rarity: 'SSR', kind: 'character', desc: '双形态奇趣工坊长，可切换常服形态与星装形态。' },
-              { id: 'DEMO-CHAR-LUNA-001', charId: 'DEMO-CHAR-LUNA-001', name: '露娜（星轨领航员）', rarity: 'SSR', kind: 'character', desc: '星穹航务署领航员，擅长折光星盘杖指引与护盾支援。' },
-              { id: 'DEMO-ITEM-PRISM-CORE', name: '高纯棱镜核心', rarity: 'SR', kind: 'item', desc: '稳定跨界装备能量的稀有组件。', quality: '精良', type: '素材', value: 450 },
-              { id: 'DEMO-ITEM-STAR-COMPASS', name: '星轨微缩罗盘', rarity: 'SR', kind: 'item', desc: '记录旅途锚点并校准方向的便携仪。', quality: '精良', type: '工具', value: 380 },
-              { id: 'DEMO-ITEM-RATION', name: '奇趣能量夹心棒', rarity: 'R', kind: 'item', desc: '中转站最受欢迎的便携补给零食。', quality: '普通', type: '消耗品', value: 80 },
-              { id: 'DEMO-ITEM-COUPON', name: '中转站奇趣点礼券', rarity: 'R', kind: 'currency', currencyId: 'primary', amount: 150, desc: '可直接兑换 150 奇趣点。' },
+              { id: 'DEMO-GACHA-KAI', charId: 'DEMO-CHAR-KAI-001', name: '凯尔 · 奇趣工坊长', displayName: '凯尔', rarity: 'SSR', type: 'character', description: '双形态奇趣工坊长，可切换常服形态与星装形态。' },
+              { id: 'DEMO-GACHA-COMPASS', name: '星轨折光罗盘', rarity: 'SSR', type: 'equipment', slot: '装备', itemType: '饰品', quality: '传说', value: 1200, quantity: 1, description: '高精度跨界导航罗盘。' },
+              { id: 'DEMO-GACHA-WRENCH', name: '工坊高频共振扳手', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '武器', quality: '精良', value: 600, quantity: 1, description: '奇趣工坊特制工程装备。' },
+              { id: 'DEMO-GACHA-PRISM-BOX', name: '高纯棱镜结晶盒', rarity: 'SR', type: 'material', slot: '素材', itemType: '素材', quality: '稀有', value: 450, quantity: 2, description: '可用于装备调校或工坊兑换。' },
+              { id: 'DEMO-GACHA-CANDY', name: '星穹能量软糖礼盒', rarity: 'R', type: 'item', slot: '背包', itemType: '补给', quality: '普通', value: 150, quantity: 3, description: '迎宾广场人气补给零食。' },
+              { id: 'DEMO-GACHA-QP-VOUCHER', name: '中转站奇趣点礼券', rarity: 'R', type: 'currency', currencyId: 'primary', amount: 300, value: 300, quantity: 1, description: '可直接兑换 300 奇趣点。' },
+            ],
+          },
+          {
+            id: 'demo_companion_box',
+            name: '星穹同行盲盒',
+            workId: 'demo-hub',
+            currencyId: 'wish_ticket',
+            cost: 1,
+            tenPullCost: 10,
+            pityGroup: 'demo_shared_standard',
+            softPityStart: 7,
+            hardPity: 10,
+            wishConfig: { enabled: true, defaultDirectRate: 55 },
+            duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
+            defaultRates: { SSR: 5, SR: 20, R: 75 },
+            items: [
+              { id: 'DEMO-GACHA-LUNA', charId: 'DEMO-CHAR-LUNA-001', name: '露娜 · 星轨领航员', displayName: '露娜', rarity: 'SSR', type: 'character', description: '星穹航务署领航员，擅长折光星盘杖指引与护盾支援。' },
+              { id: 'DEMO-GACHA-KAI-COMP', charId: 'DEMO-CHAR-KAI-001', name: '凯尔 · 奇趣工坊长', displayName: '凯尔', rarity: 'SSR', type: 'character', description: '双形态奇趣工坊长，可切换常服形态与星装形态。' },
+              { id: 'DEMO-GACHA-STAR-CHARM', name: '同行羁绊挂饰', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '饰品', quality: '精良', value: 500, quantity: 1, description: '记录同行旅途的便携星穹挂饰。' },
+              { id: 'DEMO-GACHA-TICKET-PACK', name: '中转站奇趣点补贴', rarity: 'R', type: 'currency', currencyId: 'primary', amount: 200, value: 200, quantity: 1, description: '可直接兑换 200 奇趣点。' },
             ],
           },
         ],
@@ -981,11 +1010,21 @@
   }
 
   // =========================================================================
-  // 5. PERSISTENT STATE: SETTINGS, WALLPAPER, GACHA RATES & CHAT PHONE STATE
+  // 5. PERSISTENT STATE: SETTINGS (4-MODE LLM), WALLPAPER/DESKTOP, GACHA & PROACTIVE
   // =========================================================================
+  function normalizeLlmMode(rawMode) {
+    const m = safeText(rawMode).trim().toLowerCase();
+    if (m === 'host' || m === 'raw_main') return 'raw_main';
+    if (m === 'preset_main') return 'preset_main';
+    if (m === 'custom' || m === 'custom_api') return 'custom_api';
+    if (m === 'offline') return 'offline';
+    return '';
+  }
+
   function defaultSettings() {
     return {
-      llmMode: 'host', // 'host' | 'custom' | 'offline'
+      llmMode: 'raw_main', // 'raw_main' | 'preset_main' | 'custom_api' | 'offline'
+      presetName: '',      // '' = follow current ST preset
       customEndpoint: '',
       customModel: '',
       customApiKey: '',
@@ -994,6 +1033,7 @@
       injectWorldbookDigest: true,
       autoSyncToStory: true,
       allowProactive: true,
+      proactiveGlobalEnabled: true,
     };
   }
 
@@ -1004,7 +1044,9 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
-          if (['host', 'custom', 'offline'].includes(parsed.llmMode)) base.llmMode = parsed.llmMode;
+          const normMode = normalizeLlmMode(parsed.llmMode);
+          if (normMode) base.llmMode = normMode;
+          base.presetName = safeText(parsed.presetName || '').trim();
           base.customEndpoint = safeText(parsed.customEndpoint || '').trim();
           base.customModel = safeText(parsed.customModel || '').trim();
           base.customApiKey = safeText(parsed.customApiKey || '');
@@ -1013,6 +1055,9 @@
           base.injectWorldbookDigest = parsed.injectWorldbookDigest !== false;
           base.autoSyncToStory = parsed.autoSyncToStory !== false;
           base.allowProactive = parsed.allowProactive !== false;
+          base.proactiveGlobalEnabled = parsed.proactiveGlobalEnabled !== undefined
+            ? Boolean(parsed.proactiveGlobalEnabled)
+            : base.allowProactive;
         }
       }
     } catch {}
@@ -1023,11 +1068,15 @@
 
   function saveSettings(patch = {}) {
     const next = { ...phoneSettings };
-    if (patch.llmMode && ['host', 'custom', 'offline'].includes(patch.llmMode)) {
-      next.llmMode = patch.llmMode;
+    if (patch.llmMode !== undefined) {
+      const normMode = normalizeLlmMode(patch.llmMode);
+      if (!normMode) return { ok: false, error: `不支持的驱动模式：${patch.llmMode}` };
+      next.llmMode = normMode;
     }
-    if (patch.customEndpoint !== undefined) {
-      const epRaw = safeText(patch.customEndpoint).trim();
+    if (patch.presetName !== undefined) next.presetName = safeText(patch.presetName).trim();
+    const rawEndpoint = patch.customEndpoint !== undefined ? patch.customEndpoint : patch.apiUrl;
+    if (rawEndpoint !== undefined) {
+      const epRaw = safeText(rawEndpoint).trim();
       if (!epRaw) {
         next.customEndpoint = '';
       } else {
@@ -1036,13 +1085,22 @@
         next.customEndpoint = check.url;
       }
     }
-    if (patch.customModel !== undefined) next.customModel = safeText(patch.customModel).trim();
-    if (patch.customApiKey !== undefined) next.customApiKey = safeText(patch.customApiKey);
+    const rawModel = patch.customModel !== undefined ? patch.customModel : patch.apiModel;
+    if (rawModel !== undefined) next.customModel = safeText(rawModel).trim();
+    const rawKey = patch.customApiKey !== undefined ? patch.customApiKey : patch.apiKey;
+    if (rawKey !== undefined) next.customApiKey = safeText(rawKey);
     if (patch.temperature !== undefined) next.temperature = clamp(patch.temperature, 0, 2);
     if (patch.maxTokens !== undefined) next.maxTokens = clamp(Math.round(Number(patch.maxTokens) || 600), 100, 4096);
     if (patch.injectWorldbookDigest !== undefined) next.injectWorldbookDigest = Boolean(patch.injectWorldbookDigest);
     if (patch.autoSyncToStory !== undefined) next.autoSyncToStory = Boolean(patch.autoSyncToStory);
-    if (patch.allowProactive !== undefined) next.allowProactive = Boolean(patch.allowProactive);
+    if (patch.allowProactive !== undefined) {
+      next.allowProactive = Boolean(patch.allowProactive);
+      if (patch.proactiveGlobalEnabled === undefined) next.proactiveGlobalEnabled = next.allowProactive;
+    }
+    if (patch.proactiveGlobalEnabled !== undefined) {
+      next.proactiveGlobalEnabled = Boolean(patch.proactiveGlobalEnabled);
+      next.allowProactive = next.proactiveGlobalEnabled;
+    }
 
     phoneSettings = next;
     // Security rule: ONLY stored in browser localStorage under kinder-surprise:phone:*; NEVER written to ST settings.json or chatMetadata!
@@ -1060,8 +1118,30 @@
 
   function defaultDesktopLayout() {
     const pages = {};
-    APP_CATALOG.forEach(a => { pages[a.id] = a.defaultPage; });
-    return { defaultPage: 0, page2Enabled: true, appPages: pages };
+    const order = [];
+    APP_CATALOG.forEach(a => {
+      pages[a.id] = a.defaultPage;
+      order.push(a.id);
+    });
+    return {
+      desktopMode: 'free', // 'free' | 'windmill'
+      defaultPage: 0,
+      page2Enabled: true,
+      appPages: pages,
+      appOrder: order,
+    };
+  }
+
+  function normalizeAppOrder(rawOrder) {
+    const validIds = APP_CATALOG.map(a => a.id);
+    const out = [];
+    if (Array.isArray(rawOrder)) {
+      rawOrder.forEach(id => {
+        if (validIds.includes(id) && !out.includes(id)) out.push(id);
+      });
+    }
+    validIds.forEach(id => { if (!out.includes(id)) out.push(id); });
+    return out;
   }
 
   function loadWallpaperPrefs() {
@@ -1080,8 +1160,12 @@
           if (parsed.mode === 'custom' || parsed.mode === 'preset') base.mode = parsed.mode;
           if (WALLPAPER_PRESETS.some(p => p.id === parsed.presetId)) base.presetId = parsed.presetId;
           if (parsed.desktopLayout && typeof parsed.desktopLayout === 'object') {
+            if (parsed.desktopLayout.desktopMode === 'windmill' || parsed.desktopLayout.desktopMode === 'free') {
+              base.desktopLayout.desktopMode = parsed.desktopLayout.desktopMode;
+            }
             base.desktopLayout.defaultPage = parsed.desktopLayout.defaultPage === 1 ? 1 : 0;
             base.desktopLayout.page2Enabled = parsed.desktopLayout.page2Enabled !== false;
+            base.desktopLayout.appOrder = normalizeAppOrder(parsed.desktopLayout.appOrder);
             if (parsed.desktopLayout.appPages && typeof parsed.desktopLayout.appPages === 'object') {
               APP_CATALOG.forEach(a => {
                 const p = parsed.desktopLayout.appPages[a.id];
@@ -1112,11 +1196,51 @@
     }
   }
 
-  function normalizeGachaRates(raw, fallback = { SSR: 5, SR: 20, R: 75 }) {
+  function defaultProactiveState() {
+    return {
+      checkInterval: 3,
+      triggerProbability: 35,
+      contactCooldownTurns: 4,
+      skipUnreadThreads: true,
+      affectionWeight: 1,
+      dndEnabled: false,
+      dndStartHour: 23,
+      dndEndHour: 7,
+      contactFilterMode: 'exclude', // 'exclude' | 'allow'
+      contactFilterIds: [],
+      lastCheckTurn: -1,
+      lastContactTurn: {},
+    };
+  }
+
+  function normalizeProactiveState(raw) {
+    const base = defaultProactiveState();
+    if (!raw || typeof raw !== 'object') return base;
+    base.checkInterval = clamp(Math.trunc(Number(raw.checkInterval ?? 3) || 3), 1, 50);
+    base.triggerProbability = clamp(Math.round(Number(raw.triggerProbability ?? 35) * 100) / 100, 0, 100);
+    base.contactCooldownTurns = clamp(Math.trunc(Number(raw.contactCooldownTurns ?? 4) || 0), 0, 50);
+    base.skipUnreadThreads = raw.skipUnreadThreads !== false;
+    base.affectionWeight = clamp(Number(raw.affectionWeight ?? 1) || 0, 0, 5);
+    base.dndEnabled = Boolean(raw.dndEnabled);
+    base.dndStartHour = clamp(Math.trunc(Number(raw.dndStartHour ?? 23) || 0), 0, 23);
+    base.dndEndHour = clamp(Math.trunc(Number(raw.dndEndHour ?? 7) || 0), 0, 23);
+    base.contactFilterMode = raw.contactFilterMode === 'allow' ? 'allow' : 'exclude';
+    base.contactFilterIds = Array.isArray(raw.contactFilterIds)
+      ? [...new Set(raw.contactFilterIds.map(x => safeText(x).trim()).filter(Boolean))]
+      : [];
+    base.lastCheckTurn = (raw.lastCheckTurn === undefined || raw.lastCheckTurn === null || raw.lastCheckTurn === '')
+      ? -1
+      : Math.max(-1, Math.trunc(Number(raw.lastCheckTurn)));
+    base.lastContactTurn = raw.lastContactTurn && typeof raw.lastContactTurn === 'object' ? deepClone(raw.lastContactTurn) : {};
+    return base;
+  }
+
+  function normalizeGachaRates(raw, fallback = { SSR: 5, SR: 20, R: 75, wishDirectRate: 55 }) {
     const fb = {
       SSR: Math.max(0, Number(fallback?.SSR ?? 5) || 0),
       SR: Math.max(0, Number(fallback?.SR ?? 20) || 0),
       R: Math.max(0, Number(fallback?.R ?? 75) || 0),
+      wishDirectRate: clamp(Number(fallback?.wishDirectRate ?? 55), 0, 100),
     };
     let ssr = clamp(Number(raw?.SSR ?? raw?.ssr ?? fb.SSR), 0, 1000);
     let sr = clamp(Number(raw?.SR ?? raw?.sr ?? fb.SR), 0, 1000);
@@ -1126,11 +1250,14 @@
       sr = fb.SR || 20;
       r = fb.R || 75;
     }
+    const wishDirectRaw = raw?.wishDirectRate ?? raw?.wishRate ?? fb.wishDirectRate;
+    const wishDirectRate = Number(clamp(Number(wishDirectRaw), 0, 100).toFixed(2));
     const total = ssr + sr + r;
     return {
       SSR: Number(ssr.toFixed(2)),
       SR: Number(sr.toFixed(2)),
       R: Number(r.toFixed(2)),
+      wishDirectRate,
       pct: {
         SSR: Number(((ssr / total) * 100).toFixed(2)),
         SR: Number(((sr / total) * 100).toFixed(2)),
@@ -1181,13 +1308,18 @@
         processedDoneIds: [],
       },
       gacha: {
+        sharedPityEnabled: true,
         pity: 0,
         srPity: 0,
+        pityByGroup: {},
+        pityByPool: {},
+        wishTargets: {},
         totalPulls: 0,
         history: [],
         deployedCharIds: [],
       },
       gachaRates: loadPersistedGachaRates(),
+      proactive: defaultProactiveState(),
       wallpaper: { mode: wallpaperPrefs.mode, presetId: wallpaperPrefs.presetId },
       desktopLayout: deepClone(wallpaperPrefs.desktopLayout),
       pendingStorySync: [],
@@ -1228,8 +1360,12 @@
           processedDoneIds: Array.isArray(raw.bounties?.processedDoneIds) ? [...raw.bounties.processedDoneIds] : [],
         },
         gacha: {
+          sharedPityEnabled: raw.gacha?.sharedPityEnabled !== false,
           pity: Math.max(0, Math.trunc(Number(raw.gacha?.pity) || 0)),
           srPity: Math.max(0, Math.trunc(Number(raw.gacha?.srPity) || 0)),
+          pityByGroup: raw.gacha?.pityByGroup && typeof raw.gacha.pityByGroup === 'object' ? deepClone(raw.gacha.pityByGroup) : {},
+          pityByPool: raw.gacha?.pityByPool && typeof raw.gacha.pityByPool === 'object' ? deepClone(raw.gacha.pityByPool) : {},
+          wishTargets: raw.gacha?.wishTargets && typeof raw.gacha.wishTargets === 'object' ? deepClone(raw.gacha.wishTargets) : {},
           totalPulls: Math.max(0, Math.trunc(Number(raw.gacha?.totalPulls) || 0)),
           history: Array.isArray(raw.gacha?.history) ? deepClone(raw.gacha.history) : [],
           deployedCharIds: Array.isArray(raw.gacha?.deployedCharIds) ? [...raw.gacha.deployedCharIds] : [],
@@ -1238,6 +1374,7 @@
           ...loadPersistedGachaRates(),
           ...(raw.gachaRates && typeof raw.gachaRates === 'object' ? deepClone(raw.gachaRates) : {}),
         },
+        proactive: normalizeProactiveState(raw.proactive),
         pendingStorySync: Array.isArray(raw.pendingStorySync) ? deepClone(raw.pendingStorySync) : [],
         reconciledMsgHashes: Array.isArray(raw.reconciledMsgHashes) ? [...raw.reconciledMsgHashes] : [],
       };
@@ -1246,10 +1383,13 @@
     }
     // Sync desktop layout if persisted in state
     if (phoneState.desktopLayout && typeof phoneState.desktopLayout === 'object') {
+      const defLayout = defaultDesktopLayout();
       wallpaperPrefs.desktopLayout = {
-        ...defaultDesktopLayout(),
+        ...defLayout,
         ...phoneState.desktopLayout,
-        appPages: { ...defaultDesktopLayout().appPages, ...(phoneState.desktopLayout.appPages || {}) },
+        desktopMode: phoneState.desktopLayout.desktopMode === 'windmill' ? 'windmill' : (wallpaperPrefs.desktopLayout.desktopMode || 'free'),
+        appOrder: normalizeAppOrder(phoneState.desktopLayout.appOrder || wallpaperPrefs.desktopLayout.appOrder),
+        appPages: { ...defLayout.appPages, ...(phoneState.desktopLayout.appPages || {}) },
       };
     }
     seedWorldForumData();
@@ -1631,8 +1771,65 @@
     return `收到啦～关于“${clean.slice(0, 32)}”，我记在终端备忘里了，接下来按你的节奏走就好。`;
   }
 
+  function listAvailablePresets() {
+    const th = helperHost();
+    const ctx = liveContext();
+    const set = new Set();
+    const addNames = raw => {
+      if (Array.isArray(raw)) {
+        raw.forEach(item => {
+          const s = typeof item === 'string' ? item.trim() : safeText(item?.name || item?.title).trim();
+          if (s) set.add(s);
+        });
+      } else if (raw && typeof raw === 'object') {
+        Object.keys(raw).forEach(k => {
+          const s = safeText(k).trim();
+          if (s) set.add(s);
+        });
+      }
+    };
+    let loaded = '';
+    try {
+      const fn = th?.getPresetNames || (typeof getPresetNames === 'function' ? getPresetNames : HOST.getPresetNames);
+      if (typeof fn === 'function') addNames(fn());
+    } catch {}
+    try {
+      const fnL = th?.getLoadedPresetName || (typeof getLoadedPresetName === 'function' ? getLoadedPresetName : HOST.getLoadedPresetName);
+      if (typeof fnL === 'function') loaded = safeText(fnL()).trim();
+    } catch {}
+    try {
+      const pmOai = ctx?.getPresetManager?.('openai');
+      if (pmOai) {
+        addNames(pmOai.getAllPresets?.());
+        if (!loaded) loaded = safeText(pmOai.getSelectedPresetName?.()).trim();
+      }
+    } catch {}
+    try {
+      const pmCur = ctx?.getPresetManager?.();
+      if (pmCur) {
+        addNames(pmCur.getAllPresets?.());
+        if (!loaded) loaded = safeText(pmCur.getSelectedPresetName?.()).trim();
+      }
+    } catch {}
+    try {
+      addNames(ctx?.chatCompletionSettings?.preset_names);
+      if (!loaded) loaded = safeText(ctx?.chatCompletionSettings?.preset_settings_openai || '').trim();
+    } catch {}
+    if (loaded) set.add(loaded);
+    const names = [...set];
+    return { names, loaded, supported: names.length > 0 };
+  }
+
+  function setLlmMode(mode, extra = {}) {
+    const norm = normalizeLlmMode(mode);
+    if (!norm) return { ok: false, error: `不支持的驱动模式：${mode}` };
+    const res = saveSettings({ ...extra, llmMode: norm });
+    if (res.ok && uiState.open) renderPhone();
+    return res;
+  }
+
   async function callPhoneLlm({ systemPrompt = '', userPrompt = '', contact = null, kind = 'dm', groupName = '', postTitle = '', userText = '' } = {}) {
-    const mode = phoneSettings.llmMode || 'host';
+    const mode = normalizeLlmMode(phoneSettings.llmMode) || 'raw_main';
     if (mode === 'offline') {
       return { ok: true, mode: 'offline', text: generateOfflineReply({ contact, userText: userText || userPrompt, kind, groupName, postTitle }) };
     }
@@ -1645,7 +1842,8 @@
       digest ? `当前激活世界书摘要：\n${digest}` : '',
     ].filter(Boolean).join('\n\n');
 
-    if (mode === 'custom') {
+    // Mode 3: custom_api (OpenAI-compatible endpoint)
+    if (mode === 'custom_api') {
       const check = sanitizeApiEndpoint(phoneSettings.customEndpoint);
       const model = safeText(phoneSettings.customModel).trim();
       if (!check.ok || !model) {
@@ -1682,7 +1880,7 @@
           if (resp && resp.ok) {
             const data = await resp.json();
             const txt = safeText(data?.choices?.[0]?.message?.content || data?.content?.[0]?.text || '').trim();
-            if (txt) return { ok: true, mode: 'custom', text: txt };
+            if (txt) return { ok: true, mode: 'custom_api', text: txt };
           }
         } catch {}
       }
@@ -1694,10 +1892,28 @@
       };
     }
 
-    // Mode 'host': Tavern Helper generateRaw / generate
     const th = helperHost();
-    const genRaw = typeof generateRaw === 'function' ? generateRaw : th?.generateRaw;
-    const genMain = typeof generate === 'function' ? generate : th?.generate;
+    const genRaw = th?.generateRaw || (typeof generateRaw === 'function' ? generateRaw : HOST.generateRaw);
+    const genMain = th?.generate || (typeof generate === 'function' ? generate : HOST.generate);
+
+    // Mode 2: preset_main (TavernHelper.generate with optional selected preset)
+    if (mode === 'preset_main' && typeof genMain === 'function') {
+      try {
+        const cfg = {
+          user_input: `${PHONE_REQ_MARKER}\n${userPrompt}`,
+          should_stream: false,
+          injects: [{ role: 'system', content: fullSystem, position: 'in_chat', depth: 0, should_scan: false }],
+        };
+        const chosenPreset = safeText(phoneSettings.presetName || '').trim();
+        if (chosenPreset && chosenPreset !== '__current__' && chosenPreset !== 'in_use') {
+          cfg.preset_name = chosenPreset;
+        }
+        const out = await genMain(cfg);
+        if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'preset_main', text: out.trim() };
+      } catch {}
+    }
+
+    // Mode 1: raw_main (Direct TavernHelper.generateRaw without mainline preset bloat)
     try {
       if (typeof genRaw === 'function') {
         const out = await genRaw({
@@ -1707,18 +1923,18 @@
           ],
           should_stream: false,
         });
-        if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'host', text: out.trim() };
+        if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'raw_main', text: out.trim() };
       }
       if (typeof genMain === 'function') {
         const out = await genMain({
           user_input: `${fullSystem}\n\n${userPrompt}`,
           should_stream: false,
         });
-        if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'host', text: out.trim() };
+        if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'preset_main', text: out.trim() };
       }
     } catch {}
 
-    // Graceful offline fallback when host LLM API is absent (e.g. local offline tests)
+    // Graceful offline fallback when host LLM API is absent
     return {
       ok: true,
       mode: 'offline-fallback',
@@ -1821,6 +2037,176 @@
     return true;
   }
 
+  function ensureThreadMemories(thread) {
+    if (!thread || typeof thread !== 'object') return { starred: [], auto: [], autoMemoryPaused: false };
+    if (!thread.memories || typeof thread.memories !== 'object') {
+      thread.memories = { starred: [], auto: [], autoMemoryPaused: false };
+    }
+    if (!Array.isArray(thread.memories.starred)) thread.memories.starred = [];
+    if (!Array.isArray(thread.memories.auto)) thread.memories.auto = [];
+    thread.memories.autoMemoryPaused = Boolean(thread.memories.autoMemoryPaused);
+    return thread.memories;
+  }
+
+  function isRememberableMessage(msg) {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.type === 'transfer' || msg.type === 'system' || msg.sender === 'system') return false;
+    return true;
+  }
+
+  function rememberMessage(chatKeyOrRoleId, msgId, options = {}) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const { thread, chatKey } = resolved;
+    const mem = ensureThreadMemories(thread);
+    const bucket = options.bucket === 'auto' ? 'auto' : 'starred';
+    const cap = bucket === 'auto' ? AUTO_MEMORY_CAP : STARRED_MEMORY_CAP;
+
+    let text = safeText(options.text || '').trim();
+    let sourceMessageId = '';
+    let senderName = safeText(options.senderName || '').trim();
+
+    if (msgId) {
+      const msg = (thread.messages || []).find(m => m && m.id === msgId);
+      if (!msg) return { ok: false, error: '未找到该条消息' };
+      if (!isRememberableMessage(msg)) {
+        return { ok: false, error: '转账卡片与系统消息不支持加入记忆。' };
+      }
+      sourceMessageId = msg.id;
+      senderName = senderName || safeText(msg.senderName || '').trim();
+      text = text || safeText(msg.text || '').trim();
+    }
+    if (!text) return { ok: false, error: '记忆内容不能为空' };
+
+    const list = mem[bucket];
+    const existing = sourceMessageId ? list.find(e => e.sourceMessageId === sourceMessageId) : null;
+    let entry;
+    if (existing) {
+      existing.text = text.slice(0, 220);
+      existing.updatedAt = getGameTimeLabel();
+      entry = existing;
+    } else {
+      entry = {
+        id: uid(bucket === 'auto' ? 'amem' : 'smem'),
+        bucket,
+        text: text.slice(0, 220),
+        sourceMessageId,
+        senderName: senderName || '会话记录',
+        createdAt: getGameTimeLabel(),
+      };
+      list.push(entry);
+      if (list.length > cap) {
+        mem[bucket] = list.slice(-cap);
+      }
+    }
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true, chatKey, entry: deepClone(entry), memories: getThreadMemories(chatKey) };
+  }
+
+  function getThreadMemories(chatKeyOrRoleId) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { starred: [], auto: [], autoMemoryPaused: false, summary: '' };
+    const mem = ensureThreadMemories(resolved.thread);
+    return {
+      starred: deepClone(mem.starred),
+      auto: deepClone(mem.auto),
+      autoMemoryPaused: Boolean(mem.autoMemoryPaused),
+      summary: safeText(resolved.thread.memorySummary || ''),
+    };
+  }
+
+  function editThreadMemory(chatKeyOrRoleId, bucket, memId, nextText) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const clean = safeText(nextText).trim();
+    if (!clean) return { ok: false, error: '记忆内容不能为空' };
+    const mem = ensureThreadMemories(resolved.thread);
+    const list = bucket === 'auto' ? mem.auto : mem.starred;
+    const item = list.find(e => e.id === memId);
+    if (!item) return { ok: false, error: '未找到该记忆条目' };
+    item.text = clean.slice(0, 220);
+    item.updatedAt = getGameTimeLabel();
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true, entry: deepClone(item) };
+  }
+
+  function deleteThreadMemory(chatKeyOrRoleId, bucket, memId) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const mem = ensureThreadMemories(resolved.thread);
+    const key = bucket === 'auto' ? 'auto' : 'starred';
+    const before = mem[key].length;
+    mem[key] = mem[key].filter(e => e.id !== memId);
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: before !== mem[key].length, removed: before - mem[key].length };
+  }
+
+  function setAutoMemoryPaused(chatKeyOrRoleId, paused) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const mem = ensureThreadMemories(resolved.thread);
+    mem.autoMemoryPaused = Boolean(paused);
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true, autoMemoryPaused: mem.autoMemoryPaused };
+  }
+
+  function clearThreadMemories(chatKeyOrRoleId) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const mem = ensureThreadMemories(resolved.thread);
+    mem.starred = [];
+    mem.auto = [];
+    resolved.thread.memorySummary = '';
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true };
+  }
+
+  function deleteMessage(chatKeyOrRoleId, msgId) {
+    const resolved = resolveThread(chatKeyOrRoleId);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const { thread, chatKey } = resolved;
+    const idx = (thread.messages || []).findIndex(m => m && m.id === msgId);
+    if (idx < 0) return { ok: false, error: '未找到要删除的消息' };
+    const [removed] = thread.messages.splice(idx, 1);
+
+    // Automatically remove any linked memory entries (sourceMessageId === msgId)
+    const mem = ensureThreadMemories(thread);
+    const sBefore = mem.starred.length;
+    const aBefore = mem.auto.length;
+    mem.starred = mem.starred.filter(e => e.sourceMessageId !== msgId);
+    mem.auto = mem.auto.filter(e => e.sourceMessageId !== msgId);
+    const removedMemoryCount = (sBefore - mem.starred.length) + (aBefore - mem.auto.length);
+
+    if (removed && removed.sender !== 'user' && thread.unread > 0) {
+      thread.unread = Math.max(0, Math.min(thread.unread, thread.messages.filter(m => m.sender !== 'user' && m.sender !== 'system').length));
+    }
+    if (uiState.msgContextMenu && uiState.msgContextMenu.msgId === msgId) {
+      uiState.msgContextMenu = null;
+    }
+    savePhoneState();
+    emitUnreadIfChanged();
+    if (uiState.open) renderPhone();
+    return { ok: true, chatKey, deletedMsgId: msgId, removedMemoryCount };
+  }
+
+  function buildThreadMemoryContext(thread) {
+    const mem = ensureThreadMemories(thread);
+    const parts = [];
+    if (thread?.memorySummary) parts.push(`摘要：${thread.memorySummary}`);
+    if (mem.starred.length) {
+      parts.push(`星标记忆：${mem.starred.map(e => `${e.senderName}:${e.text}`).join('；')}`);
+    }
+    if (mem.auto.length) {
+      parts.push(`自动摘录：${mem.auto.slice(-6).map(e => `${e.senderName}:${e.text}`).join('；')}`);
+    }
+    return parts.join('\n');
+  }
+
   function setThreadMemory(chatKeyOrRoleId, summaryText) {
     const resolved = resolveThread(chatKeyOrRoleId);
     if (!resolved) return { ok: false, error: '未找到目标会话' };
@@ -1906,8 +2292,9 @@
       const targetId = resolved.isGroup ? (resolved.thread.memberIds?.[0] || '') : resolved.id;
       const contact = findContact(targetId, stat) || { id: targetId, name: resolved.thread.title };
       const historySnippet = resolved.thread.messages.slice(-6).map(m => `${m.senderName}: ${m.text}`).join('\n');
+      const memContext = buildThreadMemoryContext(resolved.thread);
       const llmRes = await callPhoneLlm({
-        systemPrompt: `你是角色「${contact.name}」${contact.faction ? `（${contact.faction}）` : ''}。请以第一人称自然简短回复便携终端消息（1~2句）。${resolved.thread.memorySummary ? `会话记忆摘要：${resolved.thread.memorySummary}` : ''}`,
+        systemPrompt: `你是角色「${contact.name}」${contact.faction ? `（${contact.faction}）` : ''}。请以第一人称自然简短回复便携终端消息（1~2句）。${memContext ? `\n${memContext}` : ''}`,
         userPrompt: `近期对话：\n${historySnippet}\n请直接输出回复正文：`,
         contact,
         kind: resolved.isGroup ? 'group' : 'dm',
@@ -1925,6 +2312,19 @@
         };
         resolved.thread.messages.push(replyMsg);
         resolved.thread.lastActive = Date.now();
+        // Auto-extract memory if not paused
+        const mem = ensureThreadMemories(resolved.thread);
+        if (!mem.autoMemoryPaused && safeText(replyMsg.text).trim().length >= 8) {
+          mem.auto.push({
+            id: uid('amem'),
+            bucket: 'auto',
+            text: safeText(replyMsg.text).trim().slice(0, 120),
+            sourceMessageId: replyMsg.id,
+            senderName: contact.name,
+            createdAt: getGameTimeLabel(stat),
+          });
+          if (mem.auto.length > AUTO_MEMORY_CAP) mem.auto = mem.auto.slice(-AUTO_MEMORY_CAP);
+        }
         const isViewing = uiState.open && uiState.activeApp === 'messages' && uiState.openChatKey === resolved.chatKey;
         if (!isViewing) {
           resolved.thread.unread = (Number(resolved.thread.unread) || 0) + 1;
@@ -1945,10 +2345,192 @@
     return sendMessage(chatKeyOrRoleId, `[表情:${stk.tag}]`, { ...options, type: 'sticker', stickerId: stk.id });
   }
 
-  async function triggerProactiveMessage(roleId = '') {
+  function getCurrentLastFloor() {
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    return Math.max(0, chat.length - 1);
+  }
+
+  function parseGameHour(timeStr) {
+    const m = safeText(timeStr).match(/(\d{1,2}):(\d{2})/);
+    if (!m) return 8;
+    return clamp(parseInt(m[1], 10), 0, 23);
+  }
+
+  function isHourInDndWindow(hour, startHour, endHour) {
+    const hVal = clamp(Math.trunc(Number(hour) || 0), 0, 23);
+    const sVal = clamp(Math.trunc(Number(startHour) || 0), 0, 23);
+    const eVal = clamp(Math.trunc(Number(endHour) || 0), 0, 23);
+    if (sVal === eVal) return hVal === sVal;
+    if (sVal < eVal) return hVal >= sVal && hVal < eVal;
+    // Cross-midnight range, e.g. 23 -> 7 blocks 23, 0, 1, 2, 3, 4, 5, 6
+    return hVal >= sVal || hVal < eVal;
+  }
+
+  function getProactiveSettings() {
     if (!phoneState) loadPhoneState();
+    phoneState.proactive = normalizeProactiveState(phoneState.proactive);
+    return {
+      globalEnabled: phoneSettings.proactiveGlobalEnabled !== false,
+      ...deepClone(phoneState.proactive),
+    };
+  }
+
+  function saveProactiveSettings(patch = {}) {
+    if (!phoneState) loadPhoneState();
+    if (patch.globalEnabled !== undefined) {
+      saveSettings({ proactiveGlobalEnabled: Boolean(patch.globalEnabled) });
+    }
+    phoneState.proactive = normalizeProactiveState({
+      ...phoneState.proactive,
+      ...patch,
+    });
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true, settings: getProactiveSettings() };
+  }
+
+  function evaluateProactiveEligibility(options = {}) {
+    if (!phoneState) loadPhoneState();
+    const cfg = getProactiveSettings();
+    const stat = options.stat || getLiveStatData();
+    const turnRaw = options.currentTurn !== undefined ? options.currentTurn : options.turnIndex;
+    const turn = (turnRaw !== undefined && turnRaw !== null && Number.isFinite(Number(turnRaw)))
+      ? Math.max(0, Math.trunc(Number(turnRaw)))
+      : getCurrentLastFloor();
+    const timeStr = options.gameTime || options.currentTime || getGameTimeLabel(stat);
+    const hour = (options.hour !== undefined && options.hour !== null && Number.isFinite(Number(options.hour)))
+      ? clamp(Math.trunc(Number(options.hour)), 0, 23)
+      : parseGameHour(timeStr);
+    const targetRoleId = safeText(options.roleId || options.contactId || '').trim();
+
+    if (!cfg.globalEnabled) {
+      return { eligible: false, reason: 'global_disabled', hour, turn, triggerProbability: cfg.triggerProbability, candidates: [] };
+    }
+    if (cfg.dndEnabled && isHourInDndWindow(hour, cfg.dndStartHour, cfg.dndEndHour)) {
+      return { eligible: false, reason: 'dnd_window', hour, turn, triggerProbability: cfg.triggerProbability, candidates: [] };
+    }
+    if (!options.ignoreInterval && cfg.lastCheckTurn >= 0 && (turn - cfg.lastCheckTurn) < cfg.checkInterval) {
+      return { eligible: false, reason: 'interval_not_reached', hour, turn, triggerProbability: cfg.triggerProbability, candidates: [] };
+    }
+
+    const filterSet = new Set(cfg.contactFilterIds || []);
+    const contacts = getMergedContacts(stat);
+    const reasonsById = {};
+    const candidates = [];
+
+    contacts.forEach(c => {
+      if (c.unavailable) { reasonsById[c.id] = 'unavailable'; return; }
+      if (cfg.contactFilterMode === 'exclude' && filterSet.has(c.id)) { reasonsById[c.id] = 'filtered_out'; return; }
+      if (cfg.contactFilterMode === 'allow' && !filterSet.has(c.id)) { reasonsById[c.id] = 'filtered_out'; return; }
+      const dm = phoneState.chats?.[c.id];
+      if (cfg.skipUnreadThreads && dm && Number(dm.unread) > 0) { reasonsById[c.id] = 'unread_skipped'; return; }
+      const lastT = cfg.lastContactTurn?.[c.id];
+      if (lastT !== undefined && cfg.contactCooldownTurns > 0 && (turn - Number(lastT)) < cfg.contactCooldownTurns) {
+        reasonsById[c.id] = 'cooldown';
+        return;
+      }
+      const weight = Number((1 + (cfg.affectionWeight > 0 ? (Math.max(0, c.affection) / 100) * cfg.affectionWeight : 0)).toFixed(3));
+      candidates.push({ id: c.id, name: c.name, affection: c.affection, weight });
+    });
+
+    if (targetRoleId) {
+      const matched = candidates.find(c => c.id === targetRoleId);
+      if (!matched) {
+        return {
+          eligible: false,
+          reason: reasonsById[targetRoleId] || 'contact_not_found',
+          hour,
+          turn,
+          triggerProbability: cfg.triggerProbability,
+          candidates: [],
+        };
+      }
+      return {
+        eligible: true,
+        reason: 'ok',
+        hour,
+        turn,
+        triggerProbability: cfg.triggerProbability,
+        candidates: [matched],
+      };
+    }
+
+    return {
+      eligible: candidates.length > 0,
+      reason: candidates.length ? 'ok' : 'no_eligible_contacts',
+      hour,
+      turn,
+      triggerProbability: cfg.triggerProbability,
+      candidates,
+    };
+  }
+
+  function pruneStaleProactiveMessages(currentLastFloorOverride = null) {
+    if (!phoneState) loadPhoneState();
+    const lastFloor = currentLastFloorOverride !== null && currentLastFloorOverride !== undefined
+      ? Math.max(0, Math.trunc(Number(currentLastFloorOverride)))
+      : getCurrentLastFloor();
+    let prunedCount = 0;
+
+    const pruneThread = thread => {
+      if (!thread || !Array.isArray(thread.messages)) return;
+      const kept = [];
+      const removedIds = new Set();
+      let removedUnread = 0;
+      thread.messages.forEach(m => {
+        if (m && m.isProactive === true && Number.isFinite(Number(m.sourceFloor)) && Number(m.sourceFloor) > lastFloor) {
+          prunedCount += 1;
+          removedIds.add(m.id);
+          removedUnread += 1;
+        } else {
+          kept.push(m);
+        }
+      });
+      if (removedIds.size) {
+        thread.messages = kept;
+        const mem = ensureThreadMemories(thread);
+        mem.starred = mem.starred.filter(e => !removedIds.has(e.sourceMessageId));
+        mem.auto = mem.auto.filter(e => !removedIds.has(e.sourceMessageId));
+        thread.unread = Math.max(0, (Number(thread.unread) || 0) - removedUnread);
+      }
+    };
+
+    Object.values(phoneState.chats || {}).forEach(pruneThread);
+    Object.values(phoneState.groups || {}).forEach(pruneThread);
+
+    if (prunedCount > 0) {
+      savePhoneState();
+      emitUnreadIfChanged(true);
+      if (uiState.open) renderPhone();
+    }
+    return { ok: true, lastFloor, prunedCount, unreadCount: getUnreadCount() };
+  }
+
+  async function triggerProactiveMessage(roleIdOrOpts = '', options = {}) {
+    if (!phoneState) loadPhoneState();
+    let roleId = '';
+    let opts = options && typeof options === 'object' ? { ...options } : {};
+    if (roleIdOrOpts && typeof roleIdOrOpts === 'object') {
+      opts = { ...roleIdOrOpts, ...opts };
+      roleId = safeText(opts.roleId || opts.contactId || '').trim();
+    } else {
+      roleId = safeText(roleIdOrOpts || '').trim();
+    }
     const stat = getLiveStatData();
     const contacts = getMergedContacts(stat).filter(c => !c.unavailable);
+    if (opts.respectRules) {
+      const elig = evaluateProactiveEligibility({ roleId, stat, ignoreInterval: Boolean(opts.ignoreInterval) });
+      if (!elig.eligible) return { ok: false, blocked: true, reason: elig.reason };
+      if (!roleId && elig.candidates.length) {
+        const totalW = elig.candidates.reduce((s, c) => s + c.weight, 0);
+        let r = Math.random() * (totalW || 1);
+        for (const cand of elig.candidates) {
+          r -= cand.weight;
+          if (r <= 0) { roleId = cand.id; break; }
+        }
+      }
+    }
     const chosen = (roleId && contacts.find(c => c.id === roleId)) || contacts[0];
     if (!chosen) return { ok: false, error: '暂无可发来消息的联系人' };
     const dm = ensureDmThread(chosen.id, stat);
@@ -1958,6 +2540,9 @@
       contact: chosen,
       kind: 'proactive',
     });
+    const sourceFloor = (opts.sourceFloor !== undefined && opts.sourceFloor !== null && Number.isFinite(Number(opts.sourceFloor)))
+      ? Math.max(0, Math.trunc(Number(opts.sourceFloor)))
+      : getCurrentLastFloor();
     const msg = {
       id: uid('in'),
       sender: chosen.id,
@@ -1965,6 +2550,8 @@
       type: 'text',
       text: llmRes.text || generateOfflineReply({ contact: chosen, kind: 'proactive' }),
       time: getGameTimeLabel(stat),
+      isProactive: true,
+      sourceFloor,
     };
     dm.messages.push(msg);
     dm.lastActive = Date.now();
@@ -1972,11 +2559,164 @@
     if (!isViewing) {
       dm.unread = (Number(dm.unread) || 0) + 1;
     }
+    phoneState.proactive = normalizeProactiveState(phoneState.proactive);
+    phoneState.proactive.lastCheckTurn = sourceFloor;
+    phoneState.proactive.lastContactTurn[chosen.id] = sourceFloor;
     savePhoneState();
     emitUnreadIfChanged();
     showToast(`📩 ${chosen.name} 发来了一条新消息`);
     if (uiState.open) renderPhone();
-    return { ok: true, chatKey: dm.chatKey, message: msg, unreadCount: getUnreadCount() };
+    return { ok: true, chatKey: dm.chatKey, message: msg, sourceFloor, unreadCount: getUnreadCount() };
+  }
+
+  // 650ms Hold-to-Transfer Review & Anti-Misclick Confirmation (pure timer, zero biometrics)
+  let transferHoldTimer = null;
+  let transferHoldInterval = null;
+
+  function clearTransferHoldTimers() {
+    if (transferHoldTimer) {
+      hostClearTimeout(transferHoldTimer);
+      transferHoldTimer = null;
+    }
+    if (transferHoldInterval) {
+      try {
+        if (typeof HOST.clearInterval === 'function') HOST.clearInterval(transferHoldInterval);
+        else clearInterval(transferHoldInterval);
+      } catch {}
+      transferHoldInterval = null;
+    }
+  }
+
+  function openTransferReview({ chatKey = '', threadId = '', toId = '', recipientId: rawRecipientId = '', currencyId = 'primary', amount = 0, note = '' } = {}) {
+    if (!phoneState) loadPhoneState();
+    const stat = getLiveStatData();
+    const amt = Math.trunc(Number(amount));
+    if (!Number.isSafeInteger(amt) || amt <= 0 || amt > TX_MAX_AMOUNT) {
+      return { ok: false, error: '转账金额必须为大于 0 的整数' };
+    }
+    const effectiveTo = safeText(toId || rawRecipientId).trim();
+    const targetKey = chatKey || threadId || (effectiveTo ? `dm:${effectiveTo}` : '');
+    const resolved = resolveThread(targetKey, stat);
+    if (!resolved) return { ok: false, error: '未找到目标会话' };
+    const recipientId = resolved.isGroup ? safeText(effectiveTo || resolved.thread.memberIds?.[0] || '').trim() : resolved.id;
+    if (!recipientId || recipientId === TX_PLAYER) return { ok: false, error: '请选择有效的收款角色' };
+    const contact = findContact(recipientId, stat);
+    const cur = resolveCurrency(currencyId, stat);
+    const snapshotBalance = getWalletBalance(TX_PLAYER, cur.id, stat);
+    if (snapshotBalance < amt) {
+      return { ok: false, error: `${cur.name}余额不足（当前 ${snapshotBalance}）` };
+    }
+    clearTransferHoldTimers();
+    uiState.transferReview = {
+      chatKey: resolved.chatKey,
+      toId: recipientId,
+      toName: safeText(contact?.name || recipientId).trim(),
+      currencyId: cur.id,
+      currencyName: cur.name,
+      amount: amt,
+      note: safeText(note).replace(/[\[\]\r\n｜|]+/g, ' ').trim().slice(0, 60),
+      snapshotBalance,
+      holding: false,
+      progress: 0,
+      startedAt: 0,
+      error: '',
+    };
+    if (uiState.open) renderPhone();
+    return { ok: true, review: { ...uiState.transferReview } };
+  }
+
+  function updateTransferProgressBarDom(pct) {
+    try {
+      const overlay = DOC?.getElementById?.(OVERLAY_ID);
+      const fill = overlay?.querySelector?.('[data-ks-transfer-progress="1"]');
+      if (fill) fill.style.width = `${clamp(pct, 0, 100)}%`;
+    } catch {}
+  }
+
+  function cancelTransferHold() {
+    clearTransferHoldTimers();
+    if (uiState.transferReview) {
+      uiState.transferReview.holding = false;
+      uiState.transferReview.progress = 0;
+      uiState.transferReview.startedAt = 0;
+      updateTransferProgressBarDom(0);
+    }
+    return { ok: true, cancelled: true, holding: false, progress: 0 };
+  }
+
+  async function confirmTransferNow() {
+    clearTransferHoldTimers();
+    const rev = uiState.transferReview;
+    if (!rev) return { ok: false, error: '当前没有待核对的转账单' };
+    rev.holding = false;
+    const liveBalance = getWalletBalance(TX_PLAYER, rev.currencyId);
+    if (liveBalance !== rev.snapshotBalance) {
+      const prevSnap = rev.snapshotBalance;
+      rev.progress = 0;
+      rev.error = `余额已变化（核对时 ${prevSnap} → 当前 ${liveBalance}），已拦截提交，请重新核对后再次按住确认。`;
+      rev.snapshotBalance = liveBalance;
+      showToast(rev.error, true);
+      if (uiState.open) renderPhone();
+      return {
+        ok: false,
+        balanceChanged: true,
+        snapshotBalance: prevSnap,
+        currentBalance: liveBalance,
+        error: rev.error,
+      };
+    }
+    const res = await sendTransfer({
+      chatKey: rev.chatKey,
+      toId: rev.toId,
+      currencyId: rev.currencyId,
+      amount: rev.amount,
+      note: rev.note,
+    });
+    if (res.ok) {
+      uiState.transferReview = null;
+      uiState.showTransferDrawer = false;
+      showToast(`✅ 已转出托管 ${rev.amount} ${rev.currencyName}`);
+      if (uiState.open) renderPhone();
+    } else {
+      rev.progress = 0;
+      rev.error = res.error || '转账失败';
+      showToast(rev.error, true);
+      if (uiState.open) renderPhone();
+    }
+    return res;
+  }
+
+  function startTransferHold(reviewSpec = null) {
+    if (reviewSpec && typeof reviewSpec === 'object') {
+      const opened = openTransferReview(reviewSpec);
+      if (!opened.ok) return opened;
+    }
+    const rev = uiState.transferReview;
+    if (!rev) return { ok: false, error: '当前没有待核对的转账单' };
+    clearTransferHoldTimers();
+    rev.holding = true;
+    rev.progress = 0;
+    rev.error = '';
+    rev.startedAt = Date.now();
+    const setInt = typeof HOST.setInterval === 'function' ? HOST.setInterval.bind(HOST) : setInterval;
+    transferHoldInterval = setInt(() => {
+      if (!uiState.transferReview || !uiState.transferReview.holding) {
+        clearTransferHoldTimers();
+        return;
+      }
+      const elapsed = Date.now() - uiState.transferReview.startedAt;
+      const pct = Math.min(100, Math.round((elapsed / HOLD_CONFIRM_MS) * 100));
+      uiState.transferReview.progress = pct;
+      updateTransferProgressBarDom(pct);
+    }, 45);
+    transferHoldTimer = hostSetTimeout(() => {
+      if (uiState.transferReview && uiState.transferReview.holding) {
+        uiState.transferReview.progress = 100;
+        updateTransferProgressBarDom(100);
+        confirmTransferNow().catch(() => {});
+      }
+    }, HOLD_CONFIRM_MS);
+    return { ok: true, holding: true, holdMs: HOLD_CONFIRM_MS, snapshotBalance: rev.snapshotBalance };
   }
 
   // Transfer + Escrow + Accept + Refund (writes MVU 持有._终端托管 & 持有._收支账本)
@@ -2517,7 +3257,7 @@
   }
 
   // =========================================================================
-  // 12. APP 5 ENGINE: GACHA / 奇趣盲盒 + VISUAL PROBABILITY TUNING + ZOD DEPLOY
+  // 12. APP 5 ENGINE: GACHA / 奇趣盲盒 (WISH-TRACK + SHARED PITY + DUP CONVERSION)
   // =========================================================================
   function getRegistryGachaPools(workId = null) {
     const reg = getRegistry();
@@ -2528,15 +3268,38 @@
       if (!raw || typeof raw !== 'object') return;
       const pid = safeText(raw.id || 'demo_surprise_box').trim();
       if (pools.some(p => p.id === pid)) return;
+      const hardPity = Math.max(2, Math.trunc(Number(raw.hardPity ?? raw.pityHard ?? 10) || 10));
+      const softPityStart = clamp(Math.trunc(Number(raw.softPityStart ?? Math.max(1, hardPity - 3)) || 7), 1, hardPity);
+      const wishDefault = clamp(Number(raw.wishConfig?.defaultDirectRate ?? 55), 0, 100);
+      const dupRates = raw.duplicateConversion?.rates || {};
       pools.push({
         id: pid,
         name: safeText(raw.name || raw.title || '奇趣盲盒'),
+        subtitle: safeText(raw.subtitle || ''),
         workId: safeText(raw.worldId || raw.workId || wId),
+        pityGroup: safeText(raw.pityGroup || pid).trim(),
         currency: safeText(raw.currencyId || raw.currency || 'wish_ticket').trim(),
         cost: Math.max(1, Math.trunc(Number(raw.cost ?? 1) || 1)),
         tenCost: Math.max(1, Math.trunc(Number(raw.tenPullCost ?? raw.tenCost ?? ((raw.cost || 1) * 10)) || 10)),
-        pityHard: Math.max(10, Math.trunc(Number(raw.pityHard ?? 20) || 20)),
-        defaultWeights: normalizeGachaRates(raw.defaultRates || raw.defaultWeights || raw.weights || { SSR: 5, SR: 20, R: 75 }),
+        softPityStart,
+        hardPity,
+        pityHard: hardPity,
+        wishConfig: {
+          enabled: raw.wishConfig?.enabled !== false,
+          defaultDirectRate: wishDefault,
+        },
+        duplicateConversion: {
+          currencyId: safeText(raw.duplicateConversion?.currencyId || 'primary').trim(),
+          rates: {
+            SSR: Math.max(0, Math.round(Number(dupRates.SSR ?? 800) || 800)),
+            SR: Math.max(0, Math.round(Number(dupRates.SR ?? 300) || 300)),
+            R: Math.max(0, Math.round(Number(dupRates.R ?? 100) || 100)),
+          },
+        },
+        defaultWeights: normalizeGachaRates(
+          { ...(raw.defaultRates || raw.defaultWeights || raw.weights || { SSR: 5, SR: 20, R: 75 }), wishDirectRate: wishDefault },
+          { SSR: 5, SR: 20, R: 75, wishDirectRate: wishDefault },
+        ),
         items: Array.isArray(raw.items) ? raw.items : [],
       });
     };
@@ -2563,6 +3326,76 @@
     return pools[0];
   }
 
+  function isPoolCharacterItem(item) {
+    if (!item || typeof item !== 'object') return false;
+    const rawKind = safeText(item.kind || item.type || '').toLowerCase();
+    return rawKind === 'character'
+      || Boolean(item.charId)
+      || /^[A-Z][A-Z0-9_-]{1,15}-CHAR-[A-Z0-9_-]{2,48}$/.test(safeText(item.id));
+  }
+
+  function getPoolWishCandidates(pool) {
+    const items = Array.isArray(pool?.items) ? pool.items : [];
+    const featured = items.filter(it => isPoolCharacterItem(it) || safeText(it.rarity).toUpperCase().startsWith('SSR'));
+    return featured.length ? featured : items;
+  }
+
+  function getPityBucket(pool) {
+    if (!phoneState) loadPhoneState();
+    const g = phoneState.gacha;
+    if (!g.pityByGroup || typeof g.pityByGroup !== 'object') g.pityByGroup = {};
+    if (!g.pityByPool || typeof g.pityByPool !== 'object') g.pityByPool = {};
+    const shared = g.sharedPityEnabled !== false;
+    if (shared) {
+      const gKey = pool.pityGroup || pool.id;
+      if (!g.pityByGroup[gKey]) g.pityByGroup[gKey] = { pity: Number(g.pity) || 0, srPity: Number(g.srPity) || 0 };
+      return g.pityByGroup[gKey];
+    }
+    if (!g.pityByPool[pool.id]) g.pityByPool[pool.id] = { pity: 0, srPity: 0 };
+    return g.pityByPool[pool.id];
+  }
+
+  function setSharedPityEnabled(enabled) {
+    if (!phoneState) loadPhoneState();
+    phoneState.gacha.sharedPityEnabled = Boolean(enabled);
+    savePhoneState();
+    if (uiState.open) renderPhone();
+    return { ok: true, sharedPityEnabled: phoneState.gacha.sharedPityEnabled };
+  }
+
+  function setWishTarget(poolId, targetId = '', wishDirectRate = undefined) {
+    if (uiState.gachaSettling) {
+      return { ok: false, locked: true, error: '盲盒结算进行中，定轨配置已暂时锁定。' };
+    }
+    if (!phoneState) loadPhoneState();
+    const pool = getActiveGachaPool(poolId);
+    if (!phoneState.gacha.wishTargets || typeof phoneState.gacha.wishTargets !== 'object') {
+      phoneState.gacha.wishTargets = {};
+    }
+    if (wishDirectRate !== undefined && wishDirectRate !== null && wishDirectRate !== '') {
+      const rateSave = saveGachaRates({ wishDirectRate }, pool.id);
+      if (!rateSave.ok) return rateSave;
+    }
+    const cleanTarget = safeText(targetId).trim();
+    if (!cleanTarget) {
+      delete phoneState.gacha.wishTargets[pool.id];
+      savePhoneState();
+      if (uiState.open) renderPhone();
+      const odds = computeNextPullOdds(pool.id);
+      return { ok: true, poolId: pool.id, wishTargetId: '', wishDirectRate: odds.wishDirectRate, odds };
+    }
+    const candidates = getPoolWishCandidates(pool);
+    const matched = candidates.find(it => it.id === cleanTarget || it.charId === cleanTarget || it.name === cleanTarget);
+    if (!matched) return { ok: false, error: '当前卡池未找到该定轨目标' };
+    const resolvedId = safeText(matched.charId || matched.id).trim();
+    phoneState.gacha.wishTargets[pool.id] = resolvedId;
+    savePhoneState();
+    showToast(`🎯 已定轨「${matched.displayName || matched.name}」`);
+    if (uiState.open) renderPhone();
+    const odds = computeNextPullOdds(pool.id);
+    return { ok: true, poolId: pool.id, wishTargetId: resolvedId, wishDirectRate: odds.wishDirectRate, odds };
+  }
+
   function getGachaRates(poolId = '') {
     if (!phoneState) loadPhoneState();
     const pool = getActiveGachaPool(poolId);
@@ -2571,19 +3404,139 @@
     return normalizeGachaRates(saved || pool.defaultWeights, pool.defaultWeights);
   }
 
+  function computeNextPullOdds(poolId = '') {
+    if (!phoneState) loadPhoneState();
+    const pool = getActiveGachaPool(poolId);
+    const rates = getGachaRates(pool.id);
+    const bucket = getPityBucket(pool);
+    const currentPity = Math.max(0, Math.trunc(Number(bucket.pity) || 0));
+    const currentSrPity = Math.max(0, Math.trunc(Number(bucket.srPity) || 0));
+    const nextPull = currentPity + 1;
+    const hardPity = pool.hardPity;
+    const softPityStart = pool.softPityStart;
+    const baseSsrProb = rates.pct.SSR / 100;
+    const baseSrProb = rates.pct.SR / 100;
+    const baseRProb = rates.pct.R / 100;
+
+    let effectiveSsrProb = baseSsrProb;
+    if (nextPull >= hardPity) {
+      effectiveSsrProb = 1;
+    } else if (nextPull >= softPityStart && hardPity > softPityStart) {
+      const ramp = (nextPull - softPityStart + 1) / (hardPity - softPityStart + 1);
+      effectiveSsrProb = Math.min(1, baseSsrProb + (1 - baseSsrProb) * ramp);
+    }
+
+    let effectiveSrProb = 0;
+    let effectiveRProb = 0;
+    const remain = Math.max(0, 1 - effectiveSsrProb);
+    if (currentSrPity + 1 >= 10) {
+      effectiveSrProb = remain;
+      effectiveRProb = 0;
+    } else {
+      const lowSum = baseSrProb + baseRProb;
+      if (lowSum > 0) {
+        effectiveSrProb = remain * (baseSrProb / lowSum);
+        effectiveRProb = remain * (baseRProb / lowSum);
+      } else {
+        effectiveSrProb = 0;
+        effectiveRProb = remain;
+      }
+    }
+
+    const wishTargetId = safeText(phoneState.gacha.wishTargets?.[pool.id] || '').trim();
+    const wishItem = wishTargetId
+      ? (pool.items || []).find(it => it.id === wishTargetId || it.charId === wishTargetId)
+      : null;
+    const wishDirectRate = rates.wishDirectRate;
+    const ssrPoolItems = (pool.items || []).filter(it => safeText(it.rarity).toUpperCase().startsWith('SSR'));
+    let wishTargetHitProb = 0;
+    if (wishItem) {
+      const directProb = effectiveSsrProb * (wishDirectRate / 100);
+      const otherSsr = ssrPoolItems.filter(it => it !== wishItem);
+      const fallbackProb = otherSsr.length === 0 ? effectiveSsrProb * (1 - wishDirectRate / 100) : 0;
+      wishTargetHitProb = Math.min(1, directProb + fallbackProb);
+    }
+
+    return {
+      poolId: pool.id,
+      poolName: pool.name,
+      pityGroup: pool.pityGroup,
+      sharedPityEnabled: phoneState.gacha.sharedPityEnabled !== false,
+      currentPity,
+      nextPullNumber: nextPull,
+      softPityStart,
+      hardPity,
+      inSoftPity: nextPull >= softPityStart && nextPull < hardPity,
+      isHardPityNext: nextPull >= hardPity,
+      baseSsrPct: rates.pct.SSR,
+      effectiveSsrPct: Number((effectiveSsrProb * 100).toFixed(2)),
+      effectiveSrPct: Number((effectiveSrProb * 100).toFixed(2)),
+      effectiveRPct: Number((effectiveRProb * 100).toFixed(2)),
+      wishTargetId,
+      wishTargetName: wishItem ? safeText(wishItem.displayName || wishItem.name) : '',
+      wishDirectRate,
+      wishTargetHitPct: Number((wishTargetHitProb * 100).toFixed(2)),
+    };
+  }
+
   function saveGachaRates(rates, poolId = '') {
+    if (uiState.gachaSettling) {
+      return { ok: false, locked: true, error: '盲盒结算进行中，概率面板已暂时锁定。' };
+    }
     if (!phoneState) loadPhoneState();
     const pool = getActiveGachaPool(poolId);
     const pid = pool.id;
-    const normalized = normalizeGachaRates(rates, pool.defaultWeights);
+    const existing = getGachaRates(pid);
+    const mergedInput = {
+      SSR: rates?.SSR ?? rates?.ssr ?? existing.SSR,
+      SR: rates?.SR ?? rates?.sr ?? existing.SR,
+      R: rates?.R ?? rates?.r ?? existing.R,
+      wishDirectRate: rates?.wishDirectRate ?? rates?.wishRate ?? existing.wishDirectRate,
+    };
+    const normalized = normalizeGachaRates(mergedInput, pool.defaultWeights);
     if (!phoneState.gachaRates || typeof phoneState.gachaRates !== 'object') phoneState.gachaRates = {};
-    phoneState.gachaRates[pid] = { SSR: normalized.SSR, SR: normalized.SR, R: normalized.R };
-    if (!poolId) phoneState.gachaRates._default = { SSR: normalized.SSR, SR: normalized.SR, R: normalized.R };
+    phoneState.gachaRates[pid] = {
+      SSR: normalized.SSR,
+      SR: normalized.SR,
+      R: normalized.R,
+      wishDirectRate: normalized.wishDirectRate,
+    };
+    if (!poolId) {
+      phoneState.gachaRates._default = { ...phoneState.gachaRates[pid] };
+    }
+    uiState.rateDraft = {
+      poolId: pid,
+      SSR: normalized.SSR,
+      SR: normalized.SR,
+      R: normalized.R,
+      wishDirectRate: normalized.wishDirectRate,
+      dirty: false,
+    };
     persistGachaRatesToLocal(phoneState.gachaRates);
     savePhoneState();
-    showToast(`🎲 已保存概率（SSR ${normalized.pct.SSR}% / SR ${normalized.pct.SR}% / R ${normalized.pct.R}%）`);
+    showToast(`🎲 已保存概率（SSR ${normalized.pct.SSR}% / SR ${normalized.pct.SR}% / R ${normalized.pct.R}% · 定轨 ${normalized.wishDirectRate}%）`);
     if (uiState.open) renderPhone();
     return { ok: true, poolId: pid, rates: normalized };
+  }
+
+  // Anti-misclick: ONLY fills form draft inputs (dirty = true), does NOT save or persist until user clicks Save!
+  function resetGachaRateForm(poolId = '') {
+    if (uiState.gachaSettling) {
+      return { ok: false, locked: true, error: '盲盒结算进行中，概率面板已暂时锁定。' };
+    }
+    const pool = getActiveGachaPool(poolId);
+    const def = pool.defaultWeights;
+    uiState.rateDraft = {
+      poolId: pool.id,
+      SSR: def.SSR,
+      SR: def.SR,
+      R: def.R,
+      wishDirectRate: def.wishDirectRate,
+      dirty: true,
+    };
+    showToast('已恢复默认数值到表单（尚未保存，请点击「保存概率」生效）');
+    if (uiState.open) renderPhone();
+    return { ok: true, poolId: pool.id, draft: { ...uiState.rateDraft }, dirty: true, persisted: false };
   }
 
   function resetGachaRates(poolId = '') {
@@ -2591,63 +3544,126 @@
     return saveGachaRates(pool.defaultWeights, pool.id);
   }
 
-  function rollSingleFromPool(pool, rates, forceMinRarity = '') {
+  function rollSingleFromPool(pool, rates, forceMinRarity = '', ownedCharSet = new Set(), primaryName = '奇趣点') {
     const g = phoneState.gacha;
-    g.pity = (Number(g.pity) || 0) + 1;
-    g.srPity = (Number(g.srPity) || 0) + 1;
+    const bucket = getPityBucket(pool);
+    const odds = computeNextPullOdds(pool.id);
+
+    bucket.pity = (Number(bucket.pity) || 0) + 1;
+    bucket.srPity = (Number(bucket.srPity) || 0) + 1;
     g.totalPulls = (Number(g.totalPulls) || 0) + 1;
 
-    const hardPity = Math.max(10, Number(pool.pityHard) || 20);
     let rarity = 'R';
-    if (g.pity >= hardPity || forceMinRarity === 'SSR') {
+    if (odds.isHardPityNext || forceMinRarity === 'SSR') {
       rarity = 'SSR';
-    } else if (g.srPity >= 10 || forceMinRarity === 'SR') {
-      const totalHigh = rates.SSR + rates.SR;
-      const rollH = Math.random() * (totalHigh > 0 ? totalHigh : 100);
-      rarity = rollH < rates.SSR ? 'SSR' : 'SR';
+    } else if (forceMinRarity === 'SR' || bucket.srPity >= 10) {
+      const ssrChance = odds.effectiveSsrPct / 100;
+      rarity = Math.random() < ssrChance ? 'SSR' : 'SR';
     } else {
-      const total = rates.SSR + rates.SR + rates.R;
-      const roll = Math.random() * (total > 0 ? total : 100);
-      if (roll < rates.SSR) rarity = 'SSR';
-      else if (roll < rates.SSR + rates.SR) rarity = 'SR';
+      const roll = Math.random() * 100;
+      if (roll < odds.effectiveSsrPct) rarity = 'SSR';
+      else if (roll < odds.effectiveSsrPct + odds.effectiveSrPct) rarity = 'SR';
       else rarity = 'R';
     }
 
     if (rarity === 'SSR') {
-      g.pity = 0;
-      g.srPity = 0;
+      bucket.pity = 0;
+      bucket.srPity = 0;
     } else if (rarity === 'SR') {
-      g.srPity = 0;
+      bucket.srPity = 0;
     }
+    // Mirror active bucket into legacy top-level fields
+    g.pity = bucket.pity;
+    g.srPity = bucket.srPity;
 
     const items = Array.isArray(pool.items) ? pool.items : [];
     const byRarity = r => items.filter(it => safeText(it.rarity).toUpperCase().startsWith(r));
-    let bucket = byRarity(rarity);
-    if (!bucket.length) bucket = byRarity('SR');
-    if (!bucket.length) bucket = byRarity('SSR');
-    if (!bucket.length) bucket = items;
-    const picked = bucket[Math.floor(Math.random() * bucket.length)] || {
-      id: `ks_prize_${rarity}`,
-      name: `奇趣${rarity}奖励`,
-      rarity,
-      kind: 'item',
-      desc: '来自奇趣盲盒的纪念物。',
-    };
+    let poolBucket = byRarity(rarity);
+    if (!poolBucket.length) poolBucket = byRarity('SR');
+    if (!poolBucket.length) poolBucket = byRarity('SSR');
+    if (!poolBucket.length) poolBucket = items;
+
+    // Wish-Track resolution on SSR hit
+    const wishTargetId = safeText(g.wishTargets?.[pool.id] || '').trim();
+    const wishItem = wishTargetId
+      ? poolBucket.find(it => it.id === wishTargetId || it.charId === wishTargetId)
+      : null;
+    let picked = null;
+    let wishHit = false;
+    if (rarity === 'SSR' && wishItem) {
+      if (Math.random() * 100 < rates.wishDirectRate) {
+        picked = wishItem;
+        wishHit = true;
+      } else {
+        const others = poolBucket.filter(it => it !== wishItem);
+        picked = others.length ? others[Math.floor(Math.random() * others.length)] : wishItem;
+        wishHit = picked === wishItem;
+      }
+    }
+    if (!picked) {
+      picked = poolBucket[Math.floor(Math.random() * poolBucket.length)] || {
+        id: `ks_prize_${rarity}`,
+        name: `奇趣${rarity}奖励`,
+        rarity,
+        kind: 'item',
+        desc: '来自奇趣盲盒的纪念物。',
+      };
+    }
 
     const rawKind = safeText(picked.kind || picked.type || 'item').toLowerCase();
-    const isChar = rawKind === 'character'
-      || Boolean(picked.charId)
-      || /^[A-Z][A-Z0-9_-]{1,15}-CHAR-[A-Z0-9_-]{2,48}$/.test(safeText(picked.id));
+    const isChar = isPoolCharacterItem(picked);
+    const charId = isChar ? safeText(picked.charId || picked.id).trim() : '';
+
+    // Duplicate & Full-Pool Conversion check
+    const allPoolCharIds = [...new Set(items.filter(isPoolCharacterItem).map(it => safeText(it.charId || it.id).trim()).filter(Boolean))];
+    const allPoolCharsOwned = allPoolCharIds.length > 0 && allPoolCharIds.every(cid => ownedCharSet.has(cid));
+    if (isChar && (ownedCharSet.has(charId) || allPoolCharsOwned)) {
+      const compCurId = pool.duplicateConversion?.currencyId || 'primary';
+      const compAmount = Number(pool.duplicateConversion?.rates?.[rarity] ?? (rarity === 'SSR' ? 800 : rarity === 'SR' ? 300 : 100));
+      const baseName = safeText(picked.displayName || picked.name || charId);
+      return {
+        pullId: uid('pull'),
+        poolId: pool.id,
+        id: safeText(picked.id || uid('dup')),
+        charId,
+        name: `${baseName}（${allPoolCharsOwned ? '满池' : '重复'}折算 +${compAmount} ${primaryName}）`,
+        displayName: baseName,
+        convertedFromName: baseName,
+        rarity,
+        kind: 'currency',
+        type: 'currency',
+        originalKind: 'character',
+        isDuplicateConversion: true,
+        isFullPoolConversion: allPoolCharsOwned,
+        wishHit,
+        slot: '背包',
+        desc: allPoolCharsOwned
+          ? `卡池角色已全部持有，自动折算补偿 ${compAmount} ${primaryName}。`
+          : `已持有「${baseName}」，自动折算补偿 ${compAmount} ${primaryName}。`,
+        quality: rarity === 'SSR' ? '传说' : (rarity === 'SR' ? '精良' : '普通'),
+        quantity: 1,
+        effects: {},
+        value: compAmount,
+        currencyId: compCurId,
+        amount: compAmount,
+        compensationAmount: compAmount,
+        deployed: false,
+        time: getGameTimeLabel(),
+      };
+    }
 
     return {
       pullId: uid('pull'),
       poolId: pool.id,
       id: safeText(picked.id || uid('item')),
-      charId: isChar ? safeText(picked.charId || picked.id) : '',
+      charId,
       name: safeText(picked.name || picked.displayName || picked.id),
       displayName: safeText(picked.displayName || picked.name || picked.id),
       rarity,
       kind: isChar ? 'character' : (rawKind === 'currency' ? 'currency' : 'item'),
+      wishHit,
+      isDuplicateConversion: false,
+      isFullPoolConversion: false,
       slot: safeText(picked.slot || (rawKind === 'equipment' ? '装备' : (rawKind === 'material' ? '素材' : '背包'))),
       desc: safeText(picked.desc || picked.description || ''),
       quality: safeText(picked.quality || (rarity === 'SSR' ? '传说' : rarity === 'SR' ? '精良' : '普通')),
@@ -2664,99 +3680,128 @@
 
   async function performGachaPull(count = 1, options = {}) {
     if (!phoneState) loadPhoneState();
-    const n = count === 10 ? 10 : Math.max(1, Math.min(10, Math.trunc(Number(count) || 1)));
-    const pool = getActiveGachaPool(options.poolId || '');
-    const stat = getLiveStatData();
-    const cur = resolveCurrency(pool.currency, stat);
-    const cost = options.free ? 0 : (n === 10 ? pool.tenCost : pool.cost * n);
-    const rates = getGachaRates(pool.id);
-
-    let failReason = '';
-    if (cost > 0) {
-      const deductRes = await commitPhoneStatChanges(s => {
-        ensureHoldingShape(s);
-        const bal = getWalletBalance(TX_PLAYER, cur.id, s);
-        if (bal < cost) {
-          failReason = `${cur.name}不足（需要 ${cost}，当前 ${bal}）`;
-          return false;
-        }
-        if (cur.isPrimary) s.持有.金钱 = bal - cost;
-        else s.持有.多币种[cur.id] = bal - cost;
-        appendLedger(s.持有, `奇趣盲盒「${pool.name}」${n}连抽 -${cost} ${cur.name}`, s);
-        return true;
-      }, { source: 'phone-gacha-pull', refreshStatus: true });
-      if (!deductRes.ok) {
-        return { ok: false, error: failReason || deductRes.error || '盲盒券扣除失败' };
-      }
+    if (uiState.gachaSettling) {
+      return { ok: false, busy: true, error: '上一次盲盒结算尚未完成，请稍候。' };
     }
-
-    const pulls = [];
-    for (let i = 0; i < n; i += 1) {
-      const forceMin = (n === 10 && i === 9 && !pulls.some(p => p.rarity === 'SSR' || p.rarity === 'SR')) ? 'SR' : '';
-      pulls.push(rollSingleFromPool(pool, rates, forceMin));
-    }
-
-    // Credit non-character items/currencies into MVU backpack/wallet
-    const nonCharPulls = pulls.filter(p => p.kind !== 'character');
-    if (nonCharPulls.length) {
-      await commitPhoneStatChanges(s => {
-        ensureHoldingShape(s);
-        if (!s.持有.背包 || typeof s.持有.背包 !== 'object') s.持有.背包 = {};
-        nonCharPulls.forEach(p => {
-          if (p.kind === 'currency' && p.amount > 0) {
-            const rewardCur = resolveCurrency(p.currencyId || 'primary', s);
-            if (rewardCur.isPrimary) s.持有.金钱 = getWalletBalance(TX_PLAYER, 'primary', s) + p.amount;
-            else s.持有.多币种[rewardCur.id] = getWalletBalance(TX_PLAYER, rewardCur.id, s) + p.amount;
-            appendLedger(s.持有, `盲盒礼券兑换 +${p.amount} ${rewardCur.name}`, s);
-          } else {
-            const targetBucketName = ['装备', '素材', '背包'].includes(p.slot) ? p.slot : '背包';
-            if (!s.持有[targetBucketName] || typeof s.持有[targetBucketName] !== 'object') s.持有[targetBucketName] = {};
-            const bucket = s.持有[targetBucketName];
-            const bagKey = p.name;
-            const prev = bucket[bagKey];
-            const addQty = Math.max(1, Math.trunc(Number(p.quantity) || 1));
-            if (prev && typeof prev === 'object') {
-              prev.数量 = Math.max(1, Math.trunc(Number(prev.数量) || 1)) + addQty;
-            } else {
-              bucket[bagKey] = {
-                显示名: p.name,
-                数量: addQty,
-                位置: '随身',
-                描述: p.desc,
-                品质: p.quality,
-                类型: p.type,
-                标签: ['奇趣盲盒'],
-                效果: p.effects || {},
-                估值: p.value,
-                已装备: false,
-                标星: p.rarity === 'SSR',
-                来源: `奇趣盲盒·${pool.name}`,
-                剧情关键: false,
-              };
-            }
-          }
-        });
-        return true;
-      }, { source: 'phone-gacha-rewards', refreshStatus: true });
-    }
-
-    phoneState.gacha.history = [...pulls.slice().reverse(), ...(phoneState.gacha.history || [])].slice(0, 100);
-    uiState.lastGachaPulls = pulls;
-    savePhoneState();
+    uiState.gachaSettling = true;
     if (uiState.open) renderPhone();
+    try {
+      const n = count === 10 ? 10 : Math.max(1, Math.min(10, Math.trunc(Number(count) || 1)));
+      const pool = getActiveGachaPool(options.poolId || '');
+      const stat = getLiveStatData();
+      const cur = resolveCurrency(pool.currency, stat);
+      const primaryName = getWorldCurrencies(stat).primary.name;
+      const cost = options.free ? 0 : (n === 10 ? pool.tenCost : pool.cost * n);
+      const rates = getGachaRates(pool.id);
 
-    return {
-      ok: true,
-      poolId: pool.id,
-      count: n,
-      cost,
-      currencyId: cur.id,
-      currencyName: cur.name,
-      remainingCurrency: getWalletBalance(TX_PLAYER, cur.id),
-      pity: phoneState.gacha.pity,
-      rates,
-      pulls,
-    };
+      let failReason = '';
+      if (cost > 0) {
+        const deductRes = await commitPhoneStatChanges(s => {
+          ensureHoldingShape(s);
+          const bal = getWalletBalance(TX_PLAYER, cur.id, s);
+          if (bal < cost) {
+            failReason = `${cur.name}不足（需要 ${cost}，当前 ${bal}）`;
+            return false;
+          }
+          if (cur.isPrimary) s.持有.金钱 = bal - cost;
+          else s.持有.多币种[cur.id] = bal - cost;
+          appendLedger(s.持有, `奇趣盲盒「${pool.name}」${n}连抽 -${cost} ${cur.name}`, s);
+          return true;
+        }, { source: 'phone-gacha-pull', refreshStatus: true });
+        if (!deductRes.ok) {
+          return { ok: false, error: failReason || deductRes.error || '盲盒券扣除失败' };
+        }
+      }
+
+      const freshStat = getLiveStatData();
+      const ownedCharSet = new Set(
+        Object.keys(freshStat?.角色状态 && typeof freshStat.角色状态 === 'object' ? freshStat.角色状态 : {})
+          .filter(k => k && !k.startsWith('$') && k !== TX_PLAYER),
+      );
+
+      const pulls = [];
+      for (let i = 0; i < n; i += 1) {
+        const forceMin = (n === 10 && i === 9 && !pulls.some(p => p.rarity === 'SSR' || p.rarity === 'SR')) ? 'SR' : '';
+        const rolled = rollSingleFromPool(pool, rates, forceMin, ownedCharSet, primaryName);
+        if (rolled.kind === 'character' && rolled.charId) {
+          ownedCharSet.add(rolled.charId);
+        }
+        pulls.push(rolled);
+      }
+
+      // Credit non-character items, currency vouchers, AND duplicate/full-pool conversions into MVU
+      const nonCharPulls = pulls.filter(p => p.kind !== 'character');
+      if (nonCharPulls.length) {
+        await commitPhoneStatChanges(s => {
+          ensureHoldingShape(s);
+          if (!s.持有.背包 || typeof s.持有.背包 !== 'object') s.持有.背包 = {};
+          nonCharPulls.forEach(p => {
+            if (p.kind === 'currency' && p.amount > 0) {
+              const rewardCur = resolveCurrency(p.currencyId || 'primary', s);
+              if (rewardCur.isPrimary) s.持有.金钱 = getWalletBalance(TX_PLAYER, 'primary', s) + p.amount;
+              else s.持有.多币种[rewardCur.id] = getWalletBalance(TX_PLAYER, rewardCur.id, s) + p.amount;
+              if (p.isDuplicateConversion) {
+                appendLedger(s.持有, `盲盒${p.isFullPoolConversion ? '满池' : '重复'}折算「${p.convertedFromName || p.displayName}」+${p.amount} ${rewardCur.name}`, s);
+              } else {
+                appendLedger(s.持有, `盲盒礼券兑换 +${p.amount} ${rewardCur.name}`, s);
+              }
+            } else {
+              const targetBucketName = ['装备', '素材', '背包'].includes(p.slot) ? p.slot : '背包';
+              if (!s.持有[targetBucketName] || typeof s.持有[targetBucketName] !== 'object') s.持有[targetBucketName] = {};
+              const bucket = s.持有[targetBucketName];
+              const bagKey = p.name;
+              const prev = bucket[bagKey];
+              const addQty = Math.max(1, Math.trunc(Number(p.quantity) || 1));
+              if (prev && typeof prev === 'object') {
+                prev.数量 = Math.max(1, Math.trunc(Number(prev.数量) || 1)) + addQty;
+              } else {
+                bucket[bagKey] = {
+                  显示名: p.name,
+                  数量: addQty,
+                  位置: '随身',
+                  描述: p.desc,
+                  品质: p.quality,
+                  类型: p.type,
+                  标签: ['奇趣盲盒'],
+                  效果: p.effects || {},
+                  估值: p.value,
+                  已装备: false,
+                  标星: p.rarity === 'SSR',
+                  来源: `奇趣盲盒·${pool.name}`,
+                  剧情关键: false,
+                };
+              }
+            }
+          });
+          return true;
+        }, { source: 'phone-gacha-rewards', refreshStatus: true });
+      }
+
+      phoneState.gacha.history = [...pulls.slice().reverse(), ...(phoneState.gacha.history || [])].slice(0, 100);
+      uiState.lastGachaPulls = pulls;
+      savePhoneState();
+      if (uiState.open) renderPhone();
+
+      const nextOdds = computeNextPullOdds(pool.id);
+      return {
+        ok: true,
+        poolId: pool.id,
+        pityGroup: pool.pityGroup,
+        sharedPityEnabled: phoneState.gacha.sharedPityEnabled !== false,
+        count: n,
+        cost,
+        currencyId: cur.id,
+        currencyName: cur.name,
+        remainingCurrency: getWalletBalance(TX_PLAYER, cur.id),
+        pity: nextOdds.currentPity,
+        odds: nextOdds,
+        rates,
+        pulls,
+      };
+    } finally {
+      uiState.gachaSettling = false;
+      if (uiState.open) renderPhone();
+    }
   }
 
   async function deployGachaCharacter(itemOrCharId, opts = {}) {
@@ -3084,7 +4129,12 @@
   display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px;
   border-radius: 999px; background: rgba(30,41,59,0.88);
   border: 1px solid rgba(148,163,184,0.24); color: #e2e8f0; font-size: 11px;
-  white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+#${OVERLAY_ID} .ks-p-statusbar .ks-p-pill { max-width: 140px; }
+#${OVERLAY_ID} .ks-p-pill.is-wide {
+  max-width: 100%; white-space: normal; word-break: break-word;
+  line-height: 1.35; border-radius: 10px; padding: 5px 10px;
 }
 #${OVERLAY_ID} .ks-p-pill.is-accent { border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
 #${OVERLAY_ID} .ks-p-pill.is-gold { border-color: rgba(245,158,11,0.45); color: #fcd34d; }
@@ -3232,6 +4282,86 @@
   display: flex; justify-content: center; padding: 6px; background: rgba(15,23,42,0.92);
   border-top: 1px solid rgba(148,163,184,0.14); flex-shrink: 0;
 }
+#${OVERLAY_ID} .ks-p-windmill-wrap {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  flex: 1; min-height: 320px; width: 100%; overflow: hidden;
+}
+#${OVERLAY_ID} .ks-p-windmill-stage {
+  position: relative; width: min(320px, calc(100vw - 24px)); height: min(320px, calc(100vw - 24px));
+  max-width: 320px; max-height: 320px; margin: 0 auto;
+  border-radius: 50%; border: 1px dashed rgba(56,189,248,0.28);
+  background: radial-gradient(circle, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0.15) 70%, transparent 100%);
+}
+@keyframes ks-p-windmill-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes ks-p-windmill-counter { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(-360deg); } }
+#${OVERLAY_ID} .ks-p-windmill-ring {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+}
+#${OVERLAY_ID} .ks-p-windmill-ring.is-spinning { animation: ks-p-windmill-spin 42s linear infinite; }
+#${OVERLAY_ID} .ks-p-windmill-hub {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 84px; height: 84px; border-radius: 50%; z-index: 4;
+  background: rgba(15,23,42,0.92); border: 1px solid rgba(56,189,248,0.55);
+  box-shadow: 0 0 24px rgba(56,189,248,0.28);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  text-align: center; padding: 6px; cursor: pointer; color: #f8fafc;
+}
+#${OVERLAY_ID} .ks-p-windmill-blade {
+  position: absolute; transform: translate(-50%, -50%);
+  min-width: 56px; min-height: 60px; padding: 4px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border: none; background: transparent; color: #f8fafc; cursor: pointer; z-index: 3;
+}
+#${OVERLAY_ID} .ks-p-windmill-ring.is-spinning .ks-p-windmill-blade {
+  animation: ks-p-windmill-counter 42s linear infinite;
+}
+#${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-icon {
+  width: 44px; height: 44px; border-radius: 14px; font-size: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning,
+  #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning .ks-p-windmill-blade {
+    animation: none !important;
+  }
+}
+#${OVERLAY_ID} .ks-p-app-tile.is-dragging {
+  outline: 2px dashed #38bdf8; border-radius: 14px; background: rgba(56,189,248,0.14);
+}
+#${OVERLAY_ID} .ks-p-tile-reorders {
+  display: flex; gap: 3px; margin-top: 2px;
+}
+#${OVERLAY_ID} .ks-p-mini-btn {
+  border: 1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.85);
+  color: #cbd5e1; border-radius: 6px; padding: 1px 5px; font-size: 10px; cursor: pointer;
+}
+#${OVERLAY_ID} .ks-p-hold-btn {
+  position: relative; overflow: hidden; width: 100%; padding: 10px 12px;
+  border-radius: 12px; border: 1px solid rgba(251,191,36,0.65);
+  background: rgba(180,83,9,0.55); color: #fff; font-weight: 700; font-size: 13px;
+  cursor: pointer; user-select: none; touch-action: none;
+}
+#${OVERLAY_ID} .ks-p-hold-fill {
+  position: absolute; top: 0; left: 0; bottom: 0; width: 0%;
+  background: linear-gradient(90deg, rgba(245,158,11,0.55), rgba(34,197,94,0.72));
+  transition: width 40ms linear; pointer-events: none;
+}
+#${OVERLAY_ID} .ks-p-hold-label { position: relative; z-index: 2; }
+#${OVERLAY_ID} .ks-p-msg-menu {
+  display: inline-flex; gap: 6px; padding: 5px 8px; border-radius: 10px;
+  background: rgba(15,23,42,0.96); border: 1px solid rgba(56,189,248,0.45);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.45); margin-top: 3px;
+}
+#${OVERLAY_ID} .ks-p-msg-more {
+  border: none; background: transparent; color: #94a3b8; cursor: pointer;
+  padding: 0 4px; font-size: 12px; line-height: 1;
+}
+#${OVERLAY_ID} .ks-p-msg-more:hover, #${OVERLAY_ID} .ks-p-msg-more:focus { color: #38bdf8; }
+@media (max-width: 375px) {
+  #${OVERLAY_ID} .ks-p-statusbar { padding: 8px 10px 6px; gap: 4px; }
+  #${OVERLAY_ID} .ks-p-home { padding: 10px; gap: 8px; }
+  #${OVERLAY_ID} .ks-p-statusbar .ks-p-pill { max-width: 112px; padding: 2px 7px; font-size: 10px; }
+  #${OVERLAY_ID} .ks-p-app-icon { width: 48px; height: 48px; font-size: 21px; }
+}
 `;
   }
 
@@ -3254,6 +4384,9 @@
     open: false,
     activeApp: 'home', // 'home' | 'messages' | 'contacts' | 'forum' | 'bounty' | 'gacha' | 'wallpaper' | 'settings'
     desktopPage: wallpaperPrefs.desktopLayout.defaultPage || 0,
+    freeDragEditMode: false,
+    draggingAppId: '',
+    windmillSpinning: false,
     openChatKey: '',
     msgFilter: 'all',
     showGroupCreator: false,
@@ -3261,7 +4394,13 @@
     groupSelectedIds: new Set(),
     showStickerPicker: false,
     showTransferDrawer: false,
+    transferReview: null,
     showMemoryPanel: false,
+    memoryTab: 'starred',
+    editingMemoryKey: '',
+    msgContextMenu: null,
+    showProactivePanel: false,
+    proactiveContactSearch: '',
     contactFilter: 'all',
     contactSearch: '',
     inspectContactId: '',
@@ -3272,6 +4411,7 @@
     bountyTab: 'available',
     gachaTab: 'pull', // 'pull' | 'rates' | 'history'
     gachaPoolId: '',
+    gachaSettling: false,
     lastGachaPulls: [],
     rateDraft: null,
     worldbookDigestPreview: '',
@@ -3280,8 +4420,16 @@
   };
 
   let toastTimer = null;
+  let longPressTimer = null;
   let bootTimers = [];
   const disposers = [];
+
+  function clearLongPressTimer() {
+    if (longPressTimer) {
+      hostClearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
 
   function showToast(text, isErr = false) {
     uiState.toastText = safeText(text).trim();
@@ -3333,7 +4481,9 @@
     const { primary } = getWorldCurrencies(stat);
     const bal = getWalletBalance(TX_PLAYER, 'primary', stat);
     const clock = formatShortClock(getGameTimeLabel(stat));
-    const llmLabel = phoneSettings.llmMode === 'custom' ? '副API' : (phoneSettings.llmMode === 'offline' ? '离线' : '酒馆');
+    const llmMode = normalizeLlmMode(phoneSettings.llmMode) || 'raw_main';
+    const llmLabelMap = { raw_main: '直连', preset_main: '预设', custom_api: '副API', offline: '离线' };
+    const llmLabel = llmLabelMap[llmMode] || '直连';
 
     return h('div', { className: 'ks-p-statusbar' }, [
       h('div', { className: 'ks-p-row' }, [
@@ -3354,45 +4504,192 @@
     ]);
   }
 
-  function renderAppTile(app, unreadCount) {
+  function getOrderedApps() {
+    const order = normalizeAppOrder(wallpaperPrefs.desktopLayout.appOrder);
+    return order.map(id => APP_CATALOG.find(a => a.id === id)).filter(Boolean);
+  }
+
+  function renderAppTile(app, unreadCount, opts = {}) {
     const badge = app.id === 'messages' && unreadCount > 0
       ? h('span', { className: 'ks-p-badge', text: String(unreadCount > 99 ? '99+' : unreadCount) })
       : null;
-    return h('button', {
-      className: 'ks-p-app-tile',
-      dataset: { ksApp: app.id },
-      onClick: () => switchApp(app.id),
+    const isDragging = opts.draggable && uiState.draggingAppId === app.id;
+    const btn = h('button', {
+      className: `${opts.windmill ? 'ks-p-windmill-blade' : 'ks-p-app-tile'}${isDragging ? ' is-dragging' : ''}`,
+      draggable: opts.draggable ? 'true' : undefined,
+      style: opts.style || undefined,
+      dataset: { ksApp: app.id, ksDesktopTile: opts.windmill ? 'windmill' : 'free' },
+      onClick: () => {
+        if (opts.draggable && uiState.draggingAppId && uiState.draggingAppId !== app.id) {
+          const order = normalizeAppOrder(wallpaperPrefs.desktopLayout.appOrder);
+          const targetIdx = order.indexOf(app.id);
+          moveDesktopApp(uiState.draggingAppId, targetIdx);
+          uiState.draggingAppId = '';
+          return;
+        }
+        switchApp(app.id);
+      },
+      onKeydown: e => {
+        if (!opts.draggable) return;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault?.();
+          moveDesktopApp(app.id, 'prev');
+        } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault?.();
+          moveDesktopApp(app.id, 'next');
+        }
+      },
     }, [
       h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color }, text: app.icon }),
       h('span', { className: 'ks-p-app-label', text: app.short }),
       badge,
     ]);
+
+    if (opts.draggable) {
+      btn.addEventListener('dragstart', e => {
+        uiState.draggingAppId = app.id;
+        try { e.dataTransfer?.setData?.('text/plain', app.id); } catch {}
+      });
+      btn.addEventListener('dragover', e => { try { e.preventDefault?.(); } catch {} });
+      btn.addEventListener('drop', e => {
+        try { e.preventDefault?.(); } catch {}
+        const srcId = uiState.draggingAppId || e.dataTransfer?.getData?.('text/plain') || '';
+        uiState.draggingAppId = '';
+        if (srcId && srcId !== app.id) {
+          const order = normalizeAppOrder(wallpaperPrefs.desktopLayout.appOrder);
+          moveDesktopApp(srcId, order.indexOf(app.id));
+        }
+      });
+      btn.addEventListener('dragend', () => { uiState.draggingAppId = ''; });
+      btn.addEventListener('touchstart', () => {
+        clearLongPressTimer();
+        longPressTimer = hostSetTimeout(() => {
+          uiState.draggingAppId = uiState.draggingAppId === app.id ? '' : app.id;
+          showToast(uiState.draggingAppId ? `已选中「${app.short}」，轻点目标位置完成换位` : '已取消移动');
+          if (uiState.open) renderPhone();
+        }, 420);
+      });
+      btn.addEventListener('touchend', () => clearLongPressTimer());
+      btn.addEventListener('touchcancel', () => clearLongPressTimer());
+    }
+
+    if (opts.draggable && uiState.freeDragEditMode) {
+      return h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center' } }, [
+        btn,
+        h('div', { className: 'ks-p-tile-reorders' }, [
+          h('button', { className: 'ks-p-mini-btn', text: '◀', title: '前移', onClick: () => moveDesktopApp(app.id, 'prev') }),
+          h('button', { className: 'ks-p-mini-btn', text: '▶', title: '后移', onClick: () => moveDesktopApp(app.id, 'next') }),
+        ]),
+      ]);
+    }
+    return btn;
   }
 
   function renderHome(stat) {
     const unread = getUnreadCount();
     const world = getActiveWorld(stat);
     const { specials } = getWorldCurrencies(stat);
+    const desktopMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
     const page2Enabled = wallpaperPrefs.desktopLayout.page2Enabled !== false;
     const activePage = page2Enabled ? (uiState.desktopPage === 1 ? 1 : 0) : 0;
     const appPages = wallpaperPrefs.desktopLayout.appPages || {};
+    const orderedApps = getOrderedApps();
 
-    const visibleApps = page2Enabled
-      ? APP_CATALOG.filter(a => (appPages[a.id] ?? a.defaultPage) === activePage)
-      : APP_CATALOG;
-
-    const homeEl = h('div', { className: 'ks-p-home', dataset: { ksDesktopPage: String(activePage) } });
+    const homeEl = h('div', {
+      className: 'ks-p-home',
+      dataset: { ksDesktopPage: String(activePage), ksDesktopMode: desktopMode },
+    });
     applyWallpaperStyle(homeEl);
 
-    // Swipe gesture between Page 1 & Page 2
+    // Top mode switch bar
+    const modeBar = h('div', { className: 'ks-p-row-between' }, [
+      h('div', { className: 'ks-p-tabs' }, [
+        h('button', {
+          className: `ks-p-tab${desktopMode === 'free' ? ' is-active' : ''}`,
+          dataset: { ksDesktopModeBtn: 'free' },
+          text: '自由桌面',
+          onClick: () => setDesktopMode('free'),
+        }),
+        h('button', {
+          className: `ks-p-tab${desktopMode === 'windmill' ? ' is-active' : ''}`,
+          dataset: { ksDesktopModeBtn: 'windmill' },
+          text: '🎡 风车桌面',
+          onClick: () => setDesktopMode('windmill'),
+        }),
+      ]),
+      desktopMode === 'free'
+        ? h('div', { className: 'ks-p-row' }, [
+          h('button', {
+            className: `ks-p-icon-btn`,
+            text: uiState.freeDragEditMode ? '✓ 完成' : '⇅ 排序',
+            title: '开启拖拽/方向键重排应用图标',
+            onClick: () => { uiState.freeDragEditMode = !uiState.freeDragEditMode; uiState.draggingAppId = ''; renderPhone(); },
+          }),
+          h('button', {
+            className: 'ks-p-icon-btn',
+            dataset: { ksAction: 'reset-desktop-layout' },
+            text: '↺ 重置',
+            title: '重置默认布局',
+            onClick: () => { resetDesktopLayout(); showToast('已重置默认桌面布局'); },
+          }),
+        ])
+        : h('button', {
+          className: 'ks-p-icon-btn',
+          text: uiState.windmillSpinning ? '⏸ 暂停旋转' : '↻ 缓慢旋转',
+          onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
+        }),
+    ]);
+
+    const dockIds = ['messages', 'contacts', 'gacha', 'settings'];
+    const dock = h('div', { className: 'ks-p-dock' }, dockIds.map(id => {
+      const app = APP_CATALOG.find(a => a.id === id);
+      return app ? renderAppTile(app, unread) : null;
+    }));
+
+    if (desktopMode === 'windmill') {
+      // Radial 7-blade Windmill Desktop (320px stage, radius 116px -> >= 32px clearance at 360px/390px/1440px!)
+      const radiusPct = 36.25; // 116 / 320 * 100
+      const blades = orderedApps.map((app, i) => {
+        const rad = ((-90 + i * (360 / orderedApps.length)) * Math.PI) / 180;
+        const leftPct = Number((50 + radiusPct * Math.cos(rad)).toFixed(2));
+        const topPct = Number((50 + radiusPct * Math.sin(rad)).toFixed(2));
+        return renderAppTile(app, unread, {
+          windmill: true,
+          style: { left: `${leftPct}%`, top: `${topPct}%` },
+        });
+      });
+      const hub = h('button', {
+        className: 'ks-p-windmill-hub',
+        title: '点击切换风车旋转',
+        onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
+      }, [
+        h('strong', { text: safeText(world?.shortName || '奇趣终端').slice(0, 5), style: { fontSize: '12px' } }),
+        h('span', { className: 'ks-p-muted', text: formatShortClock(getGameTimeLabel(stat)), style: { fontSize: '11px' } }),
+      ]);
+      const stage = h('div', { className: 'ks-p-windmill-stage', dataset: { ksWindmillStage: '1' } }, [
+        h('div', { className: `ks-p-windmill-ring${uiState.windmillSpinning ? ' is-spinning' : ''}` }, blades),
+        hub,
+      ]);
+      homeEl.appendChild(modeBar);
+      homeEl.appendChild(h('div', { className: 'ks-p-windmill-wrap' }, [stage]));
+      homeEl.appendChild(dock);
+      return homeEl;
+    }
+
+    // Free-Drag Desktop (Dual Pages + Drag/Touch/Keyboard Reorder)
     let swipeStartX = 0;
     homeEl.addEventListener('pointerdown', e => { swipeStartX = Number(e?.clientX) || 0; });
     homeEl.addEventListener('pointerup', e => {
-      if (!page2Enabled) return;
+      if (!page2Enabled || uiState.freeDragEditMode) return;
       const dx = (Number(e?.clientX) || 0) - swipeStartX;
       if (dx < -45 && uiState.desktopPage === 0) setDesktopPage(1);
       else if (dx > 45 && uiState.desktopPage === 1) setDesktopPage(0);
     });
+
+    const visibleApps = page2Enabled
+      ? orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === activePage)
+      : orderedApps;
+    const activeOdds = computeNextPullOdds(uiState.gachaPoolId || '');
 
     const topWidget = activePage === 0
       ? h('div', { className: 'ks-p-widget' }, [
@@ -3408,12 +4705,12 @@
       : h('div', { className: 'ks-p-widget' }, [
         h('div', { className: 'ks-p-row-between' }, [
           h('strong', { text: '奇趣扩展桌面 · 第 2 页', style: { fontSize: '14px' } }),
-          h('span', { className: 'ks-p-pill is-accent', text: `盲盒保底 ${phoneState.gacha.pity}/20` }),
+          h('span', { className: 'ks-p-pill is-accent', text: `盲盒保底 ${activeOdds.currentPity}/${activeOdds.hardPity}` }),
         ]),
         h('div', { className: 'ks-p-muted', style: { marginTop: '6px' }, text: `待同步主线记录：${phoneState.pendingStorySync.length} 条｜未读消息：${unread} 条` }),
       ]);
 
-    const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread)));
+    const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread, { draggable: true })));
 
     const pager = page2Enabled
       ? h('div', { className: 'ks-p-pager' }, [
@@ -3424,13 +4721,7 @@
       ])
       : null;
 
-    const dockIds = ['messages', 'contacts', 'gacha', 'settings'];
-    const dock = h('div', { className: 'ks-p-dock' }, dockIds.map(id => {
-      const app = APP_CATALOG.find(a => a.id === id);
-      return app ? renderAppTile(app, unread) : null;
-    }));
-
-    homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, [topWidget, grid]));
+    homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [modeBar, topWidget, grid]));
     homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } }, [pager, dock]));
     return homeEl;
   }
@@ -3447,6 +4738,122 @@
         h('h3', { className: 'ks-p-app-title', text: title }),
       ]),
       h('div', { className: 'ks-p-row' }, rightNodes),
+    ]);
+  }
+
+  // Shared Proactive Incoming Messaging Rules Card (rendered in BOTH Messages & Settings)
+  function renderProactiveSettingsCard(stat) {
+    const cfg = getProactiveSettings();
+    const contacts = getMergedContacts(stat);
+    const searchQ = safeText(uiState.proactiveContactSearch || '').trim().toLowerCase();
+    const filteredContacts = contacts.filter(c => !searchQ || `${c.name} ${c.faction} ${c.id}`.toLowerCase().includes(searchQ));
+    const filterSet = new Set(cfg.contactFilterIds || []);
+
+    return h('div', { className: 'ks-p-card', dataset: { ksProactivePanel: '1' } }, [
+      h('strong', { text: '📩 主动来信精细化规则' }),
+      h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+        h('input', {
+          type: 'checkbox',
+          checked: cfg.globalEnabled,
+          onChange: e => { saveProactiveSettings({ globalEnabled: Boolean(e.target.checked) }); },
+        }),
+        h('span', { text: '全局主动来信总开关' }),
+      ]),
+      h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
+        h('span', { text: '检查间隔（回合）' }),
+        h('input', {
+          className: 'ks-p-input', type: 'number', min: '1', max: '50', value: String(cfg.checkInterval), style: { width: '74px' },
+          onChange: e => { saveProactiveSettings({ checkInterval: Number(e.target.value) }); },
+        }),
+      ]),
+      h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
+        h('span', { text: '触发概率（0-100%）' }),
+        h('input', {
+          className: 'ks-p-input', type: 'number', min: '0', max: '100', value: String(cfg.triggerProbability), style: { width: '74px' },
+          onChange: e => { saveProactiveSettings({ triggerProbability: Number(e.target.value) }); },
+        }),
+      ]),
+      h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
+        h('span', { text: '单角色冷却（回合）' }),
+        h('input', {
+          className: 'ks-p-input', type: 'number', min: '0', max: '50', value: String(cfg.contactCooldownTurns), style: { width: '74px' },
+          onChange: e => { saveProactiveSettings({ contactCooldownTurns: Number(e.target.value) }); },
+        }),
+      ]),
+      h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
+        h('span', { text: '好感度权重系数（0-5）' }),
+        h('input', {
+          className: 'ks-p-input', type: 'number', min: '0', max: '5', step: '0.5', value: String(cfg.affectionWeight), style: { width: '74px' },
+          onChange: e => { saveProactiveSettings({ affectionWeight: Number(e.target.value) }); },
+        }),
+      ]),
+      h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+        h('input', {
+          type: 'checkbox',
+          checked: cfg.skipUnreadThreads,
+          onChange: e => { saveProactiveSettings({ skipUnreadThreads: Boolean(e.target.checked) }); },
+        }),
+        h('span', { text: '跳过已有未读消息的会话' }),
+      ]),
+      h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+        h('input', {
+          type: 'checkbox',
+          checked: cfg.dndEnabled,
+          onChange: e => { saveProactiveSettings({ dndEnabled: Boolean(e.target.checked) }); },
+        }),
+        h('span', { text: '启用游戏内免打扰时段（支持跨午夜，如 23→7）' }),
+      ]),
+      cfg.dndEnabled
+        ? h('div', { className: 'ks-p-row', style: { fontSize: '12px' } }, [
+          h('span', { text: '起' }),
+          h('input', {
+            className: 'ks-p-input', type: 'number', min: '0', max: '23', value: String(cfg.dndStartHour), style: { width: '64px' },
+            onChange: e => { saveProactiveSettings({ dndStartHour: Number(e.target.value) }); },
+          }),
+          h('span', { text: '时 — 止' }),
+          h('input', {
+            className: 'ks-p-input', type: 'number', min: '0', max: '23', value: String(cfg.dndEndHour), style: { width: '64px' },
+            onChange: e => { saveProactiveSettings({ dndEndHour: Number(e.target.value) }); },
+          }),
+          h('span', { text: '时' }),
+        ])
+        : null,
+      h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
+        h('span', { text: '联系人名单模式' }),
+        h('div', { className: 'ks-p-tabs' }, [
+          h('button', {
+            className: `ks-p-tab${cfg.contactFilterMode === 'exclude' ? ' is-active' : ''}`,
+            text: '黑名单排除',
+            onClick: () => saveProactiveSettings({ contactFilterMode: 'exclude' }),
+          }),
+          h('button', {
+            className: `ks-p-tab${cfg.contactFilterMode === 'allow' ? ' is-active' : ''}`,
+            text: '仅白名单允许',
+            onClick: () => saveProactiveSettings({ contactFilterMode: 'allow' }),
+          }),
+        ]),
+      ]),
+      h('input', {
+        className: 'ks-p-input',
+        placeholder: '搜索联系人过滤名单…',
+        value: uiState.proactiveContactSearch,
+        onInput: e => { uiState.proactiveContactSearch = e.target.value; renderPhone(); },
+      }),
+      h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' } },
+        filteredContacts.map(c => h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+          h('input', {
+            type: 'checkbox',
+            checked: filterSet.has(c.id),
+            onChange: e => {
+              const nextSet = new Set(cfg.contactFilterIds || []);
+              if (e.target.checked) nextSet.add(c.id);
+              else nextSet.delete(c.id);
+              saveProactiveSettings({ contactFilterIds: [...nextSet] });
+            },
+          }),
+          h('span', { text: `${c.name}${c.faction ? `（${c.faction}）` : ''}` }),
+        ])),
+      ),
     ]);
   }
 
@@ -3482,7 +4889,13 @@
         h('button', {
           className: 'ks-p-btn is-ghost',
           text: '+ 群聊',
-          onClick: () => { uiState.showGroupCreator = !uiState.showGroupCreator; renderPhone(); },
+          onClick: () => { uiState.showGroupCreator = !uiState.showGroupCreator; uiState.showProactivePanel = false; renderPhone(); },
+        }),
+        h('button', {
+          className: 'ks-p-btn is-ghost',
+          dataset: { ksAction: 'toggle-proactive-settings' },
+          text: '⚙️ 来信设置',
+          onClick: () => { uiState.showProactivePanel = !uiState.showProactivePanel; uiState.showGroupCreator = false; renderPhone(); },
         }),
         h('button', {
           className: 'ks-p-btn is-amber',
@@ -3492,6 +4905,10 @@
         }),
       ]),
     ]));
+
+    if (uiState.showProactivePanel) {
+      scroll.appendChild(renderProactiveSettingsCard(stat));
+    }
 
     // Group creator panel
     if (uiState.showGroupCreator) {
@@ -3606,41 +5023,145 @@
     const { thread, isGroup, chatKey } = resolved;
     const scroll = h('div', { className: 'ks-p-scroll' });
 
-    // Optional Memory Summary Editor
+    // Per-Thread Memory Manager (Starred cap 8 + Auto cap 24 + Summary + Pause + Clear)
     if (uiState.showMemoryPanel) {
-      let memVal = thread.memorySummary || '';
-      scroll.appendChild(h('div', { className: 'ks-p-card' }, [
-        h('strong', { text: '会话记忆摘要（自动注入终端回复上下文）' }),
+      const mem = ensureThreadMemories(thread);
+      let memSummaryVal = thread.memorySummary || '';
+      let newStarVal = '';
+      const activeBucket = uiState.memoryTab === 'auto' ? 'auto' : 'starred';
+      const items = activeBucket === 'auto' ? mem.auto : mem.starred;
+
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksMemoryManager: '1' } }, [
+        h('div', { className: 'ks-p-row-between' }, [
+          h('strong', { text: '🧠 会话记忆管理' }),
+          h('button', { className: 'ks-p-icon-btn', text: '收起', onClick: () => { uiState.showMemoryPanel = false; renderPhone(); } }),
+        ]),
+        h('div', { className: 'ks-p-tabs' }, [
+          h('button', {
+            className: `ks-p-tab${activeBucket === 'starred' ? ' is-active' : ''}`,
+            text: `⭐ 星标记忆 (${mem.starred.length}/${STARRED_MEMORY_CAP})`,
+            onClick: () => { uiState.memoryTab = 'starred'; renderPhone(); },
+          }),
+          h('button', {
+            className: `ks-p-tab${activeBucket === 'auto' ? ' is-active' : ''}`,
+            text: `📝 自动摘录 (${mem.auto.length}/${AUTO_MEMORY_CAP})`,
+            onClick: () => { uiState.memoryTab = 'auto'; renderPhone(); },
+          }),
+        ]),
+        h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+          h('input', {
+            type: 'checkbox',
+            checked: mem.autoMemoryPaused,
+            onChange: e => { setAutoMemoryPaused(chatKey, Boolean(e.target.checked)); },
+          }),
+          h('span', { text: '暂停本会话自动摘录记忆' }),
+        ]),
+        activeBucket === 'starred'
+          ? h('div', { className: 'ks-p-row' }, [
+            h('div', { style: { flex: '1' } }, [h('input', {
+              className: 'ks-p-input',
+              placeholder: '手动新增一条星标记忆…',
+              onInput: e => { newStarVal = e.target.value; },
+            })]),
+            h('button', {
+              className: 'ks-p-btn',
+              text: '+ 添加',
+              onClick: () => {
+                if (!newStarVal.trim()) return;
+                rememberMessage(chatKey, '', { bucket: 'starred', text: newStarVal.trim(), senderName: '手动备注' });
+              },
+            }),
+          ])
+          : null,
+        ...(items.length ? items.map(entry => {
+          const editKey = `${activeBucket}:${entry.id}`;
+          const isEditing = uiState.editingMemoryKey === editKey;
+          let editDraft = entry.text;
+          return h('div', { className: 'ks-p-card', style: { padding: '7px 9px', background: 'rgba(15,23,42,0.7)' } }, [
+            isEditing
+              ? h('div', { className: 'ks-p-row' }, [
+                h('div', { style: { flex: '1' } }, [h('input', { className: 'ks-p-input', value: editDraft, onInput: e => { editDraft = e.target.value; } })]),
+                h('button', { className: 'ks-p-mini-btn', text: '保存', onClick: () => { editThreadMemory(chatKey, activeBucket, entry.id, editDraft); uiState.editingMemoryKey = ''; renderPhone(); } }),
+                h('button', { className: 'ks-p-mini-btn', text: '取消', onClick: () => { uiState.editingMemoryKey = ''; renderPhone(); } }),
+              ])
+              : h('div', { className: 'ks-p-row-between' }, [
+                h('span', { style: { fontSize: '12px', flex: '1' }, text: `${entry.senderName}：${entry.text}` }),
+                h('div', { className: 'ks-p-row' }, [
+                  h('button', { className: 'ks-p-mini-btn', text: '改', onClick: () => { uiState.editingMemoryKey = editKey; renderPhone(); } }),
+                  h('button', { className: 'ks-p-mini-btn', text: '删', onClick: () => { deleteThreadMemory(chatKey, activeBucket, entry.id); } }),
+                ]),
+              ]),
+          ]);
+        }) : [h('div', { className: 'ks-p-muted', text: '暂无记忆条目（长按或右键消息可点「记住这条」）。' })]),
         h('textarea', {
           className: 'ks-p-textarea',
-          placeholder: '记录本会话重要约定、称呼或秘密…',
-          value: memVal,
-          onInput: e => { memVal = e.target.value; },
+          placeholder: '会话总摘要（自动注入终端回复上下文）…',
+          value: memSummaryVal,
+          onInput: e => { memSummaryVal = e.target.value; },
         }),
         h('div', { className: 'ks-p-row' }, [
           h('button', {
             className: 'ks-p-btn',
             text: '保存摘要',
-            onClick: () => {
-              setThreadMemory(chatKey, memVal);
-              uiState.showMemoryPanel = false;
-              showToast('已保存会话记忆摘要');
-              renderPhone();
-            },
+            onClick: () => { setThreadMemory(chatKey, memSummaryVal); showToast('已保存会话记忆摘要'); },
           }),
-          h('button', { className: 'ks-p-btn is-ghost', text: '收起', onClick: () => { uiState.showMemoryPanel = false; renderPhone(); } }),
+          h('button', {
+            className: 'ks-p-btn is-danger',
+            text: '清空全部记忆',
+            onClick: () => { clearThreadMemories(chatKey); showToast('已清空本会话记忆'); },
+          }),
         ]),
       ]));
     }
 
-    // Messages
+    // Messages (with 500ms long-press, right-click contextmenu & accessible ⋯ for regular messages ONLY)
     (thread.messages || []).forEach(m => {
       const isUser = m.sender === 'user';
       const isSys = m.sender === 'system' || m.type === 'system';
-      const wrap = h('div', { className: `ks-p-bubble-wrap${isUser ? ' is-user' : ''}${isSys ? ' is-sys' : ''}` });
+      const canRemember = isRememberableMessage(m);
+      const wrap = h('div', {
+        className: `ks-p-bubble-wrap${isUser ? ' is-user' : ''}${isSys ? ' is-sys' : ''}`,
+        dataset: { ksMsgId: m.id, ksMsgType: m.type || 'text' },
+      });
       if (!isSys) {
-        wrap.appendChild(h('span', { className: 'ks-p-muted', text: `${m.senderName} · ${formatShortClock(m.time)}` }));
+        const metaRow = h('div', { className: 'ks-p-row', style: { gap: '4px' } }, [
+          h('span', { className: 'ks-p-muted', text: `${m.senderName} · ${formatShortClock(m.time)}` }),
+          canRemember
+            ? h('button', {
+              className: 'ks-p-msg-more',
+              text: '⋯',
+              title: '消息操作（记住这条 / 删除）',
+              dataset: { ksMsgMenuTrigger: m.id },
+              onClick: e => {
+                e.stopPropagation?.();
+                uiState.msgContextMenu = (uiState.msgContextMenu?.msgId === m.id) ? null : { chatKey, msgId: m.id };
+                renderPhone();
+              },
+            })
+            : null,
+        ]);
+        wrap.appendChild(metaRow);
       }
+
+      const attachContextTriggers = targetEl => {
+        if (!canRemember || !targetEl) return;
+        targetEl.addEventListener('contextmenu', e => {
+          e.preventDefault?.();
+          uiState.msgContextMenu = { chatKey, msgId: m.id };
+          renderPhone();
+        });
+        targetEl.addEventListener('pointerdown', () => {
+          clearLongPressTimer();
+          longPressTimer = hostSetTimeout(() => {
+            uiState.msgContextMenu = { chatKey, msgId: m.id };
+            renderPhone();
+          }, LONG_PRESS_MS);
+        });
+        ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach(evt => {
+          targetEl.addEventListener(evt, () => clearLongPressTimer());
+        });
+      };
+
       if (m.type === 'transfer' && m.txId) {
         const tx = phoneState.transfers[m.txId] || m.transfer || {};
         const statusText = tx.status === 'accepted' ? '已收款' : (tx.status === 'refunded' ? '已退还' : '待收款');
@@ -3660,15 +5181,49 @@
         wrap.appendChild(card);
       } else if (m.type === 'sticker') {
         const stk = BUILTIN_STICKERS.find(s => s.id === m.stickerId) || BUILTIN_STICKERS.find(s => m.text.includes(s.tag)) || BUILTIN_STICKERS[0];
-        wrap.appendChild(h('div', {
+        const bubble = h('div', {
           className: 'ks-p-bubble',
           style: { background: stk.bg, borderColor: stk.color, textAlign: 'center', minWidth: '78px' },
         }, [
           h('div', { text: stk.glyph, style: { fontSize: '28px', lineHeight: '1.2' } }),
           h('div', { text: stk.tag, style: { fontSize: '11px', color: stk.color } }),
-        ]));
+        ]);
+        attachContextTriggers(bubble);
+        wrap.appendChild(bubble);
       } else {
-        wrap.appendChild(h('div', { className: 'ks-p-bubble', text: m.text }));
+        const bubble = h('div', { className: 'ks-p-bubble', text: m.text });
+        attachContextTriggers(bubble);
+        wrap.appendChild(bubble);
+      }
+
+      if (canRemember && uiState.msgContextMenu?.chatKey === chatKey && uiState.msgContextMenu?.msgId === m.id) {
+        wrap.appendChild(h('div', { className: 'ks-p-msg-menu', dataset: { ksMsgMenu: m.id } }, [
+          h('button', {
+            className: 'ks-p-mini-btn',
+            dataset: { ksAction: 'remember-msg' },
+            text: '⭐ 记住这条',
+            onClick: () => {
+              const res = rememberMessage(chatKey, m.id);
+              uiState.msgContextMenu = null;
+              if (res.ok) showToast('⭐ 已加入本会话星标记忆');
+              else showToast(res.error, true);
+            },
+          }),
+          h('button', {
+            className: 'ks-p-mini-btn',
+            dataset: { ksAction: 'delete-msg' },
+            text: '🗑 删除',
+            onClick: () => {
+              deleteMessage(chatKey, m.id);
+              showToast('已删除消息及关联记忆');
+            },
+          }),
+          h('button', {
+            className: 'ks-p-mini-btn',
+            text: '关闭',
+            onClick: () => { uiState.msgContextMenu = null; renderPhone(); },
+          }),
+        ]));
       }
       scroll.appendChild(wrap);
     });
@@ -3691,7 +5246,48 @@
       )));
     }
 
-    if (uiState.showTransferDrawer) {
+    // 650ms Hold-to-Transfer Review Sheet
+    if (uiState.transferReview && uiState.transferReview.chatKey === chatKey) {
+      const rev = uiState.transferReview;
+      const holdBtn = h('button', {
+        type: 'button',
+        className: 'ks-p-hold-btn',
+        dataset: { ksAction: 'hold-transfer-confirm' },
+      }, [
+        h('span', { className: 'ks-p-hold-fill', dataset: { ksTransferProgress: '1' }, style: { width: `${rev.progress || 0}%` } }),
+        h('span', { className: 'ks-p-hold-label', text: '长按 0.65 秒确认转出托管（防误触）' }),
+      ]);
+      const startHoldEvt = e => { e.preventDefault?.(); startTransferHold(); };
+      const cancelHoldEvt = () => { cancelTransferHold(); };
+      holdBtn.addEventListener('pointerdown', startHoldEvt);
+      holdBtn.addEventListener('touchstart', startHoldEvt);
+      ['pointerup', 'pointerleave', 'pointercancel', 'touchend', 'touchcancel', 'blur'].forEach(ev => {
+        holdBtn.addEventListener(ev, cancelHoldEvt);
+      });
+      holdBtn.addEventListener('keydown', e => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+          e.preventDefault?.();
+          startTransferHold();
+        }
+      });
+      holdBtn.addEventListener('keyup', e => {
+        if (e.key === 'Enter' || e.key === ' ') cancelTransferHold();
+      });
+
+      composer.appendChild(h('div', { className: 'ks-p-card', dataset: { ksTransferReview: '1' } }, [
+        h('strong', { text: '🔒 转账核对单（需连续按住 650ms）' }),
+        h('div', { className: 'ks-p-muted', text: `收款方：${rev.toName} ｜ 金额：${rev.amount} ${rev.currencyName}` }),
+        rev.note ? h('div', { className: 'ks-p-muted', text: `备注：${rev.note}` }) : null,
+        h('div', { className: 'ks-p-muted', text: `核对快照余额：${rev.snapshotBalance} ${rev.currencyName}` }),
+        rev.error ? h('div', { className: 'ks-p-warn', text: rev.error }) : null,
+        holdBtn,
+        h('button', {
+          className: 'ks-p-btn is-ghost',
+          text: '返回修改 / 取消',
+          onClick: () => { cancelTransferHold(); uiState.transferReview = null; renderPhone(); },
+        }),
+      ]));
+    } else if (uiState.showTransferDrawer) {
       const { all: currencies } = getWorldCurrencies(stat);
       let selCur = currencies[0]?.id || 'primary';
       let amtVal = '100';
@@ -3717,11 +5313,10 @@
         h('div', { className: 'ks-p-row' }, [
           h('button', {
             className: 'ks-p-btn is-amber',
-            text: '确认转出',
-            onClick: async () => {
-              const res = await sendTransfer({ chatKey, toId: selTarget, currencyId: selCur, amount: Number(amtVal), note: noteVal });
+            text: '下一步：核对转账',
+            onClick: () => {
+              const res = openTransferReview({ chatKey, toId: selTarget, currencyId: selCur, amount: Number(amtVal), note: noteVal });
               if (!res.ok) showToast(res.error, true);
-              else { uiState.showTransferDrawer = false; renderPhone(); }
             },
           }),
           h('button', { className: 'ks-p-btn is-ghost', text: '取消', onClick: () => { uiState.showTransferDrawer = false; renderPhone(); } }),
@@ -4072,7 +5667,7 @@
         ]),
         h('div', { className: 'ks-p-muted', text: b.description }),
         h('div', { className: 'ks-p-row-between' }, [
-          h('span', { className: 'ks-p-pill is-accent', text: `奖励：${b.reward?.label || ''}` }),
+          h('span', { className: 'ks-p-pill is-accent is-wide', text: `奖励：${b.reward?.label || ''}` }),
           b.status === 'available'
             ? h('button', { className: 'ks-p-btn', text: '接取委托', onClick: () => acceptBounty(b.id) })
             : (b.status === 'active' || b.status === 'completed'
@@ -4088,7 +5683,7 @@
     ]);
   }
 
-  // --- App 5: Gacha / 奇趣盲盒 UI (+ Visual Probability Tuning Panel) ---
+  // --- App 5: Gacha / 奇趣盲盒 UI (Multi-Pool + Shared Pity + Wish-Track + Anti-Misclick Rates) ---
   function renderGachaApp(stat) {
     const pools = getRegistryGachaPools(getActiveWorkId(stat));
     const pool = getActiveGachaPool(uiState.gachaPoolId || pools[0]?.id);
@@ -4096,12 +5691,43 @@
     const cur = resolveCurrency(pool.currency, stat);
     const bal = getWalletBalance(TX_PLAYER, cur.id, stat);
     const savedRates = getGachaRates(pool.id);
+    const odds = computeNextPullOdds(pool.id);
+    const settling = Boolean(uiState.gachaSettling);
     if (!uiState.rateDraft || uiState.rateDraft.poolId !== pool.id) {
-      uiState.rateDraft = { poolId: pool.id, SSR: savedRates.SSR, SR: savedRates.SR, R: savedRates.R };
+      uiState.rateDraft = {
+        poolId: pool.id,
+        SSR: savedRates.SSR,
+        SR: savedRates.SR,
+        R: savedRates.R,
+        wishDirectRate: savedRates.wishDirectRate,
+        dirty: false,
+      };
     }
     const previewRates = normalizeGachaRates(uiState.rateDraft, pool.defaultWeights);
 
     const scroll = h('div', { className: 'ks-p-scroll' });
+
+    // Multi-Pool Switcher + Shared Pity Toggle
+    scroll.appendChild(h('div', { className: 'ks-p-row-between' }, [
+      h('div', { className: 'ks-p-tabs' }, pools.map(p => h('button', {
+        className: `ks-p-tab${pool.id === p.id ? ' is-active' : ''}`,
+        dataset: { ksGachaPool: p.id },
+        text: p.name,
+        onClick: () => {
+          uiState.gachaPoolId = p.id;
+          uiState.rateDraft = null;
+          renderPhone();
+        },
+      }))),
+      h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '11px' } }, [
+        h('input', {
+          type: 'checkbox',
+          checked: phoneState.gacha.sharedPityEnabled !== false,
+          onChange: e => { setSharedPityEnabled(Boolean(e.target.checked)); },
+        }),
+        h('span', { text: '共享保底' }),
+      ]),
+    ]));
 
     scroll.appendChild(h('div', { className: 'ks-p-row-between' }, [
       h('div', { className: 'ks-p-tabs' }, [
@@ -4123,28 +5749,18 @@
         return h('div', { className: 'ks-p-card' }, [
           h('div', { className: 'ks-p-row-between' }, [
             h('strong', { text: label, style: { color } }),
-            h('span', { className: 'ks-p-pill', text: `权重 ${val} → 概率 ${previewRates.pct[tier]}%` }),
+            h('span', { className: 'ks-p-pill is-wide', text: `权重 ${val} → 概率 ${previewRates.pct[tier]}%` }),
           ]),
           h('div', { className: 'ks-p-row' }, [
             h('input', {
-              type: 'range',
-              min: '0',
-              max: '200',
-              step: '1',
-              value: String(Math.min(200, val)),
-              style: { flex: '1' },
-              dataset: { ksRateSlider: tier },
-              onInput: e => { uiState.rateDraft[tier] = Number(e.target.value); renderPhone(); },
+              type: 'range', min: '0', max: '200', step: '1', value: String(Math.min(200, val)),
+              disabled: settling, style: { flex: '1' }, dataset: { ksRateSlider: tier },
+              onInput: e => { uiState.rateDraft[tier] = Number(e.target.value); uiState.rateDraft.dirty = true; renderPhone(); },
             }),
             h('input', {
-              className: 'ks-p-input',
-              type: 'number',
-              min: '0',
-              max: '1000',
-              value: String(val),
-              style: { width: '76px' },
-              dataset: { ksRateInput: tier },
-              onInput: e => { uiState.rateDraft[tier] = Number(e.target.value) || 0; renderPhone(); },
+              className: 'ks-p-input', type: 'number', min: '0', max: '1000', value: String(val),
+              disabled: settling, style: { width: '76px' }, dataset: { ksRateInput: tier },
+              onInput: e => { uiState.rateDraft[tier] = Number(e.target.value) || 0; uiState.rateDraft.dirty = true; renderPhone(); },
             }),
           ]),
         ]);
@@ -4158,30 +5774,52 @@
 
       scroll.appendChild(h('div', { className: 'ks-p-card' }, [
         h('strong', { text: `可视化概率调节面板 · ${pool.name}` }),
-        h('div', { className: 'ks-p-muted', text: `实时归一化：SSR ${previewRates.pct.SSR}% ｜ SR ${previewRates.pct.SR}% ｜ R ${previewRates.pct.R}%` }),
+        h('div', { className: 'ks-p-muted', text: `实时归一化：SSR ${previewRates.pct.SSR}% ｜ SR ${previewRates.pct.SR}% ｜ R ${previewRates.pct.R}% ｜ 定轨直达 ${previewRates.wishDirectRate}%` }),
+        uiState.rateDraft.dirty
+          ? h('div', { className: 'ks-p-warn', text: '当前表单有未保存更改（点击「恢复默认」仅回填表单，需点击「保存概率」后才生效）。' })
+          : null,
         bar,
       ]));
       scroll.appendChild(makeSliderRow('SSR', 'SSR（传说 / 角色）', '#fbbf24'));
       scroll.appendChild(makeSliderRow('SR', 'SR（稀有 / 精良）', '#c084fc'));
       scroll.appendChild(makeSliderRow('R', 'R（常规 / 补给）', '#38bdf8'));
+      scroll.appendChild(h('div', { className: 'ks-p-card' }, [
+        h('div', { className: 'ks-p-row-between' }, [
+          h('strong', { text: '🎯 心愿定轨直达率（0–100%）', style: { color: '#34d399' } }),
+          h('span', { className: 'ks-p-pill', text: `${previewRates.wishDirectRate}%` }),
+        ]),
+        h('input', {
+          className: 'ks-p-input', type: 'number', min: '0', max: '100', step: '0.01',
+          disabled: settling, value: String(uiState.rateDraft.wishDirectRate ?? 55),
+          dataset: { ksRateInput: 'wishDirectRate' },
+          onInput: e => {
+            uiState.rateDraft.wishDirectRate = clamp(Math.round((Number(e.target.value) || 0) * 100) / 100, 0, 100);
+            uiState.rateDraft.dirty = true;
+            renderPhone();
+          },
+        }),
+      ]));
       scroll.appendChild(h('div', { className: 'ks-p-row' }, [
         h('button', {
           className: 'ks-p-btn',
+          disabled: settling,
           dataset: { ksAction: 'save-gacha-rates' },
           text: '💾 保存概率',
           onClick: () => {
-            saveGachaRates({ SSR: uiState.rateDraft.SSR, SR: uiState.rateDraft.SR, R: uiState.rateDraft.R }, pool.id);
+            saveGachaRates({
+              SSR: uiState.rateDraft.SSR,
+              SR: uiState.rateDraft.SR,
+              R: uiState.rateDraft.R,
+              wishDirectRate: uiState.rateDraft.wishDirectRate,
+            }, pool.id);
           },
         }),
         h('button', {
           className: 'ks-p-btn is-ghost',
+          disabled: settling,
           dataset: { ksAction: 'reset-gacha-rates' },
           text: '↺ 恢复默认',
-          onClick: () => {
-            const res = resetGachaRates(pool.id);
-            uiState.rateDraft = { poolId: pool.id, SSR: res.rates.SSR, SR: res.rates.SR, R: res.rates.R };
-            renderPhone();
-          },
+          onClick: () => { resetGachaRateForm(pool.id); },
         }),
       ]));
     } else if (uiState.gachaTab === 'history') {
@@ -4208,16 +5846,44 @@
         });
       }
     } else {
-      // Pull stage
+      // Pull stage with Wish-Track + Live Next-Pull Odds
+      const wishCandidates = getPoolWishCandidates(pool);
+      const wishSelect = h('select', {
+        className: 'ks-p-select',
+        dataset: { ksWishSelect: pool.id },
+        value: odds.wishTargetId,
+        onChange: e => { setWishTarget(pool.id, e.target.value); },
+      }, [
+        h('option', { value: '', text: '未定轨（常规随机）' }),
+        ...wishCandidates.map(it => {
+          const val = safeText(it.charId || it.id);
+          const opt = h('option', { value: val, text: `🎯 ${it.displayName || it.name} [${it.rarity}]` });
+          if (val === odds.wishTargetId) opt.selected = true;
+          return opt;
+        }),
+      ]);
+
       scroll.appendChild(h('div', { className: 'ks-p-card' }, [
         h('div', { className: 'ks-p-row-between' }, [
           h('strong', { text: pool.name, style: { fontSize: '15px' } }),
-          h('span', { className: 'ks-p-pill is-accent', text: `保底 ${phoneState.gacha.pity}/20` }),
+          h('span', { className: 'ks-p-pill is-accent', text: `${odds.sharedPityEnabled ? '共享' : '独立'}保底 ${odds.currentPity}/${odds.hardPity}` }),
         ]),
-        h('div', { className: 'ks-p-muted', text: `当前概率：SSR ${savedRates.pct.SSR}% ｜ SR ${savedRates.pct.SR}% ｜ R ${savedRates.pct.R}%` }),
+        h('div', {
+          className: 'ks-p-muted',
+          dataset: { ksNextOdds: '1' },
+          text: `下一抽实际概率：SSR ${odds.effectiveSsrPct}%${odds.isHardPityNext ? '（硬保底！）' : (odds.inSoftPity ? '（软保底递增）' : '')} ｜ SR ${odds.effectiveSrPct}% ｜ R ${odds.effectiveRPct}%`,
+        }),
+        odds.wishTargetId
+          ? h('div', { className: 'ks-p-pill is-accent is-wide', dataset: { ksWishOddsPill: '1' }, text: `🎯 定轨「${odds.wishTargetName}」下一抽直达率：${odds.wishTargetHitPct}%（出金时 ${odds.wishDirectRate}% 直达）` })
+          : null,
+        h('div', { className: 'ks-p-row' }, [
+          h('span', { className: 'ks-p-muted', text: '心愿定轨：' }),
+          h('div', { style: { flex: '1' } }, [wishSelect]),
+        ]),
         h('div', { className: 'ks-p-row' }, [
           h('button', {
             className: 'ks-p-btn',
+            disabled: settling,
             dataset: { ksAction: 'gacha-pull-1' },
             text: `1连抽（${pool.cost} ${cur.name}）`,
             onClick: async () => {
@@ -4227,6 +5893,7 @@
           }),
           h('button', {
             className: 'ks-p-btn is-amber',
+            disabled: settling,
             dataset: { ksAction: 'gacha-pull-10' },
             text: `10连抽（${pool.tenCost} ${cur.name}）`,
             onClick: async () => {
@@ -4244,7 +5911,7 @@
           scroll.appendChild(h('div', { className: 'ks-p-card', style: { borderColor: border } }, [
             h('div', { className: 'ks-p-row-between' }, [
               h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : item.rarity === 'SR' ? '💜' : '🔹'} [${item.rarity}] ${item.name}` }),
-              h('span', { className: 'ks-p-pill', text: item.kind === 'character' ? '角色' : '道具' }),
+              h('span', { className: 'ks-p-pill', text: item.isDuplicateConversion ? '重复折算' : (item.kind === 'character' ? '角色' : '道具') }),
             ]),
             item.desc ? h('div', { className: 'ks-p-muted', text: item.desc }) : null,
             item.kind === 'character'
@@ -4348,10 +6015,31 @@
         : null,
     ]));
 
-    // Dual Desktop Layout Customization
+    // Dual Desktop Mode + Layout Customization
     const page2Enabled = wallpaperPrefs.desktopLayout.page2Enabled !== false;
+    const desktopMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
     scroll.appendChild(h('div', { className: 'ks-p-card' }, [
-      h('strong', { text: '双桌面分页布局' }),
+      h('div', { className: 'ks-p-row-between' }, [
+        h('strong', { text: '双形态桌面模式' }),
+        h('button', {
+          className: 'ks-p-btn is-ghost',
+          dataset: { ksAction: 'reset-desktop-layout' },
+          text: '↺ 重置默认布局',
+          onClick: () => { resetDesktopLayout(); showToast('已恢复默认桌面布局'); },
+        }),
+      ]),
+      h('div', { className: 'ks-p-tabs' }, [
+        h('button', {
+          className: `ks-p-tab${desktopMode === 'free' ? ' is-active' : ''}`,
+          text: '自由桌面（拖拽/按键重排）',
+          onClick: () => { setDesktopMode('free'); showToast('已切换至自由桌面'); },
+        }),
+        h('button', {
+          className: `ks-p-tab${desktopMode === 'windmill' ? ' is-active' : ''}`,
+          text: '🎡 风车桌面（径向旋转）',
+          onClick: () => { setDesktopMode('windmill'); showToast('已切换至风车桌面'); },
+        }),
+      ]),
       h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '13px' } }, [
         h('input', {
           type: 'checkbox',
@@ -4363,13 +6051,15 @@
             renderPhone();
           },
         }),
-        h('span', { text: '启用双桌面分页（关闭则全部应用合一页显示）' }),
+        h('span', { text: '自由桌面启用双页分页（关闭则全部应用合一页）' }),
       ]),
-      ...APP_CATALOG.map(app => {
+      ...getOrderedApps().map(app => {
         const curPage = wallpaperPrefs.desktopLayout.appPages[app.id] ?? app.defaultPage;
         return h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
           h('span', { text: `${app.icon} ${app.name}` }),
           h('div', { className: 'ks-p-row' }, [
+            h('button', { className: 'ks-p-mini-btn', text: '↑', title: '上移', onClick: () => moveDesktopApp(app.id, 'prev') }),
+            h('button', { className: 'ks-p-mini-btn', text: '↓', title: '下移', onClick: () => moveDesktopApp(app.id, 'next') }),
             h('button', {
               className: `ks-p-tab${curPage === 0 ? ' is-active' : ''}`,
               text: '第 1 页',
@@ -4391,40 +6081,69 @@
     ]);
   }
 
-  // --- App 7: Settings UI (3-Mode LLM Driver + Security Warning + D-01 Digest) ---
+  // --- App 7: Settings UI (4-Mode LLM Driver + Preset Picker + Proactive Rules + D-01 Digest) ---
   function renderSettingsApp() {
+    const stat = getLiveStatData();
     const scroll = h('div', { className: 'ks-p-scroll' });
+    const curMode = normalizeLlmMode(phoneSettings.llmMode) || 'raw_main';
     let epDraft = phoneSettings.customEndpoint || '';
     let modelDraft = phoneSettings.customModel || '';
     let keyDraft = phoneSettings.customApiKey || '';
 
+    const modeDesc = {
+      raw_main: '通过 TavernHelper.generateRaw 直连主接口，跳过主线冗长预设，响应快、省 Token。',
+      preset_main: '通过 TavernHelper.generate 调用指定（或当前激活）的酒馆预设进行生成。',
+      custom_api: '使用 OpenAI 兼容副 API 独立驱动终端回复，不影响主线上下文。',
+      offline: '零外部网络请求，使用内置角色模板即时回复，适合断网体验或自动化测试。',
+    };
+
     scroll.appendChild(h('div', { className: 'ks-p-card' }, [
-      h('strong', { text: '3 模式 LLM 驱动切换' }),
+      h('strong', { text: 'AI 连接 · 4 模式独立驱动' }),
       h('div', { className: 'ks-p-tabs' }, [
-        { k: 'host', label: '① 跟随酒馆预设' },
-        { k: 'custom', label: '② 自定义副 API' },
-        { k: 'offline', label: '③ 离线本地回复' },
+        { k: 'raw_main', label: '① 主接口直连' },
+        { k: 'preset_main', label: '② 指定酒馆预设' },
+        { k: 'custom_api', label: '③ 自定义副 API' },
+        { k: 'offline', label: '④ 离线本地模式' },
       ].map(m => h('button', {
-        className: `ks-p-tab${phoneSettings.llmMode === m.k ? ' is-active' : ''}`,
+        className: `ks-p-tab${curMode === m.k ? ' is-active' : ''}`,
         dataset: { ksLlmMode: m.k },
         text: m.label,
         onClick: () => {
-          saveSettings({ llmMode: m.k });
+          setLlmMode(m.k);
           showToast(`已切换驱动模式：${m.label}`);
-          renderPhone();
         },
       }))),
-      h('div', {
-        className: 'ks-p-muted',
-        text: phoneSettings.llmMode === 'host'
-          ? '通过 Tavern Helper generateRaw / generate 跟随酒馆当前 API 与预设（若接口不可用则自动降级离线回复）。'
-          : (phoneSettings.llmMode === 'custom'
-            ? '使用 OpenAI 兼容接口独立驱动终端回复，不影响主线上下文。'
-            : '零外部网络请求，使用内置角色模板即时回复，适合断网体验或自动化测试。'),
-      }),
+      h('div', { className: 'ks-p-muted', text: modeDesc[curMode] || '' }),
     ]));
 
-    if (phoneSettings.llmMode === 'custom') {
+    if (curMode === 'preset_main') {
+      const presetInfo = listAvailablePresets();
+      const selectEl = h('select', {
+        className: 'ks-p-select',
+        dataset: { ksPresetSelect: '1' },
+        value: phoneSettings.presetName || '',
+        onChange: e => {
+          saveSettings({ presetName: e.target.value });
+          showToast(e.target.value ? `已指定酒馆预设：${e.target.value}` : '已设为跟随当前酒馆预设');
+        },
+      }, [
+        h('option', { value: '', text: `跟随当前酒馆预设${presetInfo.loaded ? `（${presetInfo.loaded}）` : ''}` }),
+        ...presetInfo.names.map(name => {
+          const opt = h('option', { value: name, text: name });
+          if (name === phoneSettings.presetName) opt.selected = true;
+          return opt;
+        }),
+      ]);
+      scroll.appendChild(h('div', { className: 'ks-p-card' }, [
+        h('strong', { text: '选择酒馆预设' }),
+        selectEl,
+        !presetInfo.supported
+          ? h('div', { className: 'ks-p-muted', text: '提示：当前宿主未暴露预设列表，已自动回退为「跟随当前酒馆预设」。' })
+          : null,
+      ]));
+    }
+
+    if (curMode === 'custom_api') {
       scroll.appendChild(h('div', { className: 'ks-p-card' }, [
         h('strong', { text: '自定义 OpenAI 兼容接口配置' }),
         h('div', { className: 'ks-p-warn', text: '⚠️ 安全提示：自定义 API 密钥仅保存在当前浏览器的本地存储（localStorage）中，绝不会写入酒馆全局 settings.json 或导出到备份文件。请勿在公共电脑、共享浏览器或公开录屏中保存明文密钥。仅允许 https:// 或 http://localhost / http://127.0.0.1 地址。' }),
@@ -4458,6 +6177,9 @@
         }),
       ]));
     }
+
+    // Proactive Messaging Rules (also accessible directly inside Settings!)
+    scroll.appendChild(renderProactiveSettingsCard(stat));
 
     // Context digest & Sync switches
     scroll.appendChild(h('div', { className: 'ks-p-card' }, [
@@ -4652,6 +6374,53 @@
     return { ok: true, activeApp: uiState.activeApp };
   }
 
+  function setDesktopMode(mode) {
+    const next = mode === 'windmill' ? 'windmill' : (mode === 'free' ? 'free' : '');
+    if (!next) return { ok: false, error: `不支持的桌面模式：${mode}` };
+    wallpaperPrefs.desktopLayout.desktopMode = next;
+    uiState.freeDragEditMode = false;
+    uiState.draggingAppId = '';
+    saveWallpaperPrefs();
+    if (uiState.open) renderPhone();
+    return { ok: true, desktopMode: next };
+  }
+
+  function moveDesktopApp(appId, directionOrIndex) {
+    if (!APP_CATALOG.some(a => a.id === appId)) return { ok: false, error: '无效应用 ID' };
+    const order = normalizeAppOrder(wallpaperPrefs.desktopLayout.appOrder);
+    const curIdx = order.indexOf(appId);
+    if (curIdx < 0) return { ok: false, error: '未找到目标应用' };
+    let targetIdx = curIdx;
+    if (directionOrIndex === 'prev' || directionOrIndex === 'left' || directionOrIndex === 'up') {
+      targetIdx = Math.max(0, curIdx - 1);
+    } else if (directionOrIndex === 'next' || directionOrIndex === 'right' || directionOrIndex === 'down') {
+      targetIdx = Math.min(order.length - 1, curIdx + 1);
+    } else if (Number.isInteger(Number(directionOrIndex))) {
+      targetIdx = clamp(Math.trunc(Number(directionOrIndex)), 0, order.length - 1);
+    }
+    if (targetIdx !== curIdx) {
+      order.splice(curIdx, 1);
+      order.splice(targetIdx, 0, appId);
+    }
+    wallpaperPrefs.desktopLayout.appOrder = order;
+    saveWallpaperPrefs();
+    if (uiState.open) renderPhone();
+    return { ok: true, appId, index: targetIdx, appOrder: [...order] };
+  }
+
+  function resetDesktopLayout() {
+    const keepMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
+    const def = defaultDesktopLayout();
+    def.desktopMode = keepMode;
+    wallpaperPrefs.desktopLayout = def;
+    uiState.desktopPage = 0;
+    uiState.freeDragEditMode = false;
+    uiState.draggingAppId = '';
+    saveWallpaperPrefs();
+    if (uiState.open) renderPhone();
+    return { ok: true, desktopLayout: deepClone(wallpaperPrefs.desktopLayout) };
+  }
+
   function setDesktopPage(page) {
     uiState.desktopPage = page === 1 ? 1 : 0;
     wallpaperPrefs.desktopLayout.defaultPage = uiState.desktopPage;
@@ -4751,10 +6520,19 @@
   }
 
   function bindRuntimeEvents() {
+    const ctxEvents = liveContext()?.event_types || null;
     const events = (typeof tavern_events !== 'undefined' ? tavern_events : null)
       || HOST.tavern_events
       || globalThis.tavern_events
-      || null;
+      || ctxEvents
+      || {
+        CHAT_CHANGED: 'chat_changed',
+        MESSAGE_RECEIVED: 'message_received',
+        GENERATION_ENDED: 'generation_ended',
+        MESSAGE_SWIPED: 'message_swiped',
+        MESSAGE_DELETED: 'message_deleted',
+        MESSAGE_EDITED: 'message_edited',
+      };
     const onEvt = typeof eventOn === 'function' ? eventOn : (HOST.eventOn || globalThis.eventOn);
     if (typeof onEvt === 'function' && events) {
       const bind = (evt, fn) => {
@@ -4765,10 +6543,15 @@
         } catch {}
       };
       bind(events.CHAT_CHANGED, () => {
+        clearTransferHoldTimers();
+        clearLongPressTimer();
         phoneState = null;
         uiState.openChatKey = '';
         uiState.inspectContactId = '';
+        uiState.transferReview = null;
+        uiState.msgContextMenu = null;
         loadPhoneState();
+        pruneStaleProactiveMessages();
         reconcileStoryTags();
         emitUnreadIfChanged(true);
         if (uiState.open) renderPhone();
@@ -4782,6 +6565,17 @@
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_SWIPED, () => {
+        pruneStaleProactiveMessages();
+        reconcileStoryTags();
+        if (uiState.open) renderPhone();
+      });
+      bind(events.MESSAGE_DELETED || 'message_deleted', () => {
+        pruneStaleProactiveMessages();
+        reconcileStoryTags();
+        if (uiState.open) renderPhone();
+      });
+      bind(events.MESSAGE_EDITED || 'message_edited', () => {
+        pruneStaleProactiveMessages();
         reconcileStoryTags();
         if (uiState.open) renderPhone();
       });
@@ -4837,7 +6631,11 @@
     if (isDestroyed) return;
     isDestroyed = true;
     uiState.open = false;
+    uiState.transferReview = null;
+    uiState.msgContextMenu = null;
 
+    clearTransferHoldTimers();
+    clearLongPressTimer();
     if (toastTimer) {
       hostClearTimeout(toastTimer);
       toastTimer = null;
@@ -4892,11 +6690,16 @@
       if (!phoneState) loadPhoneState();
       return {
         ...deepClone(phoneState),
+        version: VERSION,
         open: uiState.open,
         activeApp: uiState.activeApp,
         desktopPage: uiState.desktopPage,
-        llmMode: phoneSettings.llmMode,
+        desktopMode: wallpaperPrefs.desktopLayout.desktopMode,
+        desktopLayout: deepClone(wallpaperPrefs.desktopLayout),
+        llmMode: normalizeLlmMode(phoneSettings.llmMode) || 'raw_main',
         unreadCount: getUnreadCount(),
+        rateDraft: uiState.rateDraft ? { ...uiState.rateDraft } : null,
+        gachaSettling: Boolean(uiState.gachaSettling),
       };
     },
     reloadState: () => {
@@ -4906,17 +6709,32 @@
       if (uiState.open) renderPhone();
       return HOST.__KS_PHONE__.getState();
     },
-    // App 1: Messages
+    // App 1: Messages, Hold-to-Transfer, Memory & Proactive
     sendMessage,
     sendSticker,
     createGroupChat,
     setThreadDraft,
     setThreadMemory,
+    rememberMessage,
+    deleteMessage,
+    getThreadMemories,
+    editThreadMemory,
+    deleteThreadMemory,
+    setAutoMemoryPaused,
+    clearThreadMemories,
     sendTransfer,
+    openTransferReview,
+    startTransferHold,
+    cancelTransferHold,
+    confirmTransferNow,
     acceptTransfer,
     refundTransfer,
     settleTransfer,
     triggerProactiveMessage,
+    getProactiveSettings,
+    saveProactiveSettings,
+    evaluateProactiveEligibility,
+    pruneStaleProactiveMessages,
     syncThreadToStory,
     pushPhoneSyncToStory,
     getUnreadCount,
@@ -4932,21 +6750,30 @@
     getBounties,
     acceptBounty,
     claimBountyReward,
-    // App 5: Gacha & Visual Probability Tuning
+    // App 5: Gacha, Wish-Track, Shared Pity & Visual Probability Tuning
     getGachaPools: () => getRegistryGachaPools(),
     getGachaRates,
     saveGachaRates,
     resetGachaRates,
+    resetGachaRateForm,
+    setSharedPityEnabled,
+    setWishTarget,
+    computeNextPullOdds,
     performGachaPull,
     deployGachaCharacter,
-    // App 6: Wallpaper & Dual Desktop
+    // App 6: Wallpaper & Dual Desktop (Free-Drag + Windmill)
     getWallpapers: () => WALLPAPER_PRESETS,
     setWallpaper,
+    setDesktopMode,
+    moveDesktopApp,
+    resetDesktopLayout,
     setDesktopPage,
     setAppDesktopPage,
-    // App 7: Settings & Worldbook Digest
+    // App 7: Settings (4-Mode LLM) & Worldbook Digest
     getSettings: getPublicSettings,
     saveSettings,
+    setLlmMode,
+    listAvailablePresets,
     getActiveWorldbookDigest,
     exportBackupJson,
     resetPhoneState,

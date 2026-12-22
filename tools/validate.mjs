@@ -1,7 +1,7 @@
 /**
  * KinderSurprise（健达奇趣蛋）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
  * 六道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
- *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符）
+ *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 四源版本一致 / 世界 maps 槽位校验）
  *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
  *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 禁止无二级词的单字主键 / 禁止副本兜底函数）
@@ -498,12 +498,158 @@ function compileEjsTemplate(rawTemplate) {
   return js;
 }
 
-function createIdleDemoHubStatData() {
+const ALLOWED_MAP_KINDS = new Set(['clean', 'labeled', 'topology']);
+
+const FORBIDDEN_MAP_ASSET_URL_RULES = [
+  { label: '外部图床 pic.91qubaobao.com', pattern: /pic\.91qubaobao\.com/i },
+  { label: '外部图床 wikia.nocookie', pattern: /wikia\.nocookie/i },
+  { label: '危险协议 javascript:', pattern: /javascript\s*:/i },
+  { label: '危险协议 vbscript:', pattern: /vbscript\s*:/i },
+  { label: '本地 file: 协议', pattern: /^file\s*:/i },
+  { label: '本地盘符绝对路径 (C:\\ / G:\\)', pattern: /[A-Za-z]:[\\/]/ },
+];
+
+/**
+ * 校验注册表中每个世界的 `maps: []` 槽位契约（Stage 1.5 Deliverable 2）。
+ * @param {object} registrySnapshot
+ * @returns {{ errors: string[], worldCount: number, mapCount: number }}
+ */
+export function validateWorldMaps(registrySnapshot) {
+  const errors = [];
+  const worldList = registrySnapshot?.worldList;
+  if (!Array.isArray(worldList) || worldList.length === 0) {
+    errors.push('[地图槽位] KS_REGISTRY.worldList 必须为非空数组');
+    return { errors, worldCount: 0, mapCount: 0 };
+  }
+
+  let mapCount = 0;
+  const mergedMaps = registrySnapshot?.maps && typeof registrySnapshot.maps === 'object' && !Array.isArray(registrySnapshot.maps)
+    ? registrySnapshot.maps
+    : null;
+
+  for (let wi = 0; wi < worldList.length; wi++) {
+    const world = worldList[wi];
+    const wLabel = String(world?.id || `worldList[${wi}]`);
+
+    if (!Array.isArray(world?.maps)) {
+      errors.push(`[地图槽位] 世界 "${wLabel}" 缺少必填数组字段 maps`);
+      continue;
+    }
+
+    const seenMapIds = new Set();
+    for (let mi = 0; mi < world.maps.length; mi++) {
+      const m = world.maps[mi];
+      const mCtx = `世界 "${wLabel}" maps[${mi}]`;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) {
+        errors.push(`[地图槽位] ${mCtx} 必须为普通对象`);
+        continue;
+      }
+
+      mapCount++;
+      const mapId = typeof m.id === 'string' ? m.id.trim() : '';
+      if (!mapId) {
+        errors.push(`[地图槽位] ${mCtx} 缺少非空字符串 id`);
+      } else if (seenMapIds.has(mapId)) {
+        errors.push(`[地图槽位] 世界 "${wLabel}" 出现重复的地图 id: "${mapId}"`);
+      } else {
+        seenMapIds.add(mapId);
+        if (mergedMaps && !Object.prototype.hasOwnProperty.call(mergedMaps, mapId)) {
+          errors.push(`[地图槽位] 地图 "${mapId}" 未同步汇总到 KS_REGISTRY.maps`);
+        }
+      }
+
+      const mapLabel = mapId ? `${mCtx}(${mapId})` : mCtx;
+
+      if (typeof m.name !== 'string' || m.name.trim().length === 0) {
+        errors.push(`[地图槽位] ${mapLabel} 缺少非空字符串 name`);
+      }
+
+      if (typeof m.kind !== 'string' || !ALLOWED_MAP_KINDS.has(m.kind)) {
+        errors.push(
+          `[地图槽位] ${mapLabel} kind 非法: ${JSON.stringify(m.kind)}（仅允许 clean | labeled | topology）`
+        );
+      }
+
+      if (typeof m.assetUrl !== 'string') {
+        errors.push(`[地图槽位] ${mapLabel} assetUrl 必须为字符串`);
+      } else if (m.assetUrl.trim().length > 0) {
+        for (const rule of FORBIDDEN_MAP_ASSET_URL_RULES) {
+          if (rule.pattern.test(m.assetUrl)) {
+            errors.push(`[地图槽位] ${mapLabel} assetUrl 命中禁用规则 ${rule.label}: ${JSON.stringify(m.assetUrl)}`);
+          }
+        }
+      }
+
+      const nodeIds = new Set();
+      if (!Array.isArray(m.nodes)) {
+        errors.push(`[地图槽位] ${mapLabel} nodes 必须为数组`);
+      } else {
+        for (let ni = 0; ni < m.nodes.length; ni++) {
+          const node = m.nodes[ni];
+          const nCtx = `${mapLabel}.nodes[${ni}]`;
+          if (!node || typeof node !== 'object' || Array.isArray(node)) {
+            errors.push(`[地图槽位] ${nCtx} 必须为对象`);
+            continue;
+          }
+          const nodeId = typeof node.id === 'string' ? node.id.trim() : '';
+          const nodeName = typeof node.name === 'string' ? node.name.trim() : '';
+          if (!nodeId) {
+            errors.push(`[地图槽位] ${nCtx} 缺少非空字符串 id`);
+          } else if (nodeIds.has(nodeId)) {
+            errors.push(`[地图槽位] ${mapLabel} 出现重复节点 id: "${nodeId}"`);
+          } else {
+            nodeIds.add(nodeId);
+          }
+          if (!nodeName) {
+            errors.push(`[地图槽位] ${nCtx} 缺少非空字符串 name`);
+          }
+        }
+      }
+
+      if (!Array.isArray(m.edges)) {
+        errors.push(`[地图槽位] ${mapLabel} edges 必须为数组`);
+      } else {
+        for (let ei = 0; ei < m.edges.length; ei++) {
+          const edge = m.edges[ei];
+          const eCtx = `${mapLabel}.edges[${ei}]`;
+          if (!edge || typeof edge !== 'object' || Array.isArray(edge)) {
+            errors.push(`[地图槽位] ${eCtx} 必须为对象`);
+            continue;
+          }
+          const fromId = typeof edge.from === 'string' ? edge.from.trim() : '';
+          const toId = typeof edge.to === 'string' ? edge.to.trim() : '';
+          if (!fromId || !nodeIds.has(fromId)) {
+            errors.push(`[地图槽位] ${eCtx} from 引用了不存在的节点 id: ${JSON.stringify(edge.from)}`);
+          }
+          if (!toId || !nodeIds.has(toId)) {
+            errors.push(`[地图槽位] ${eCtx} to 引用了不存在的节点 id: ${JSON.stringify(edge.to)}`);
+          }
+        }
+      }
+
+      if (typeof m.attribution !== 'string') {
+        errors.push(`[地图槽位] ${mapLabel} attribution 必须为字符串`);
+      }
+    }
+  }
+
+  return { errors, worldCount: worldList.length, mapCount };
+}
+
+function extractInitVarCardVersion(initVarContent) {
+  const m = String(initVarContent || '').match(
+    /^[ \t]*卡版本\s*[:：]\s*(?:'([^'\r\n]+)'|"([^"\r\n]+)"|([^\s#\r\n]+))/m
+  );
+  if (!m) return '';
+  return String(m[1] ?? m[2] ?? m[3] ?? '').trim();
+}
+
+function createIdleDemoHubStatData(cardVersion = '0.1.1') {
   return {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.1.0',
+      卡版本: cardVersion,
       身份锁定: true,
       最后更新: '0001-01-01 08:00',
       跨界嘉宾配置: {},
@@ -675,8 +821,9 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     await buildCard({ srcDir });
   }
 
-  // ==================== Gate A: Manifest & Structure Gate ====================
+  // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
+  let resolvedCardVersion = '0.1.1';
   {
     const errors = [];
     let summary = '';
@@ -693,8 +840,13 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       if (card?.data?.name !== 'KinderSurprise') {
         errors.push(`data.name 应为 "KinderSurprise"，实际为 ${JSON.stringify(card?.data?.name)}`);
       }
-      if (!card?.data?.character_version || typeof card.data.character_version !== 'string') {
+      const cardVersion = typeof card?.data?.character_version === 'string'
+        ? card.data.character_version.trim()
+        : '';
+      if (!cardVersion) {
         errors.push('缺少有效的 data.character_version');
+      } else {
+        resolvedCardVersion = cardVersion;
       }
 
       const extWorld = card?.data?.extensions?.world;
@@ -735,7 +887,75 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      summary = `CCv3 v${card?.data?.character_version || '?'} | 世界书 ${stats.worldbookEntries} 条 | 正则 ${stats.regexScripts} 条 | 脚本 ${stats.tavernHelperScripts} 条`;
+      // A2: Shift-Left Version Parity Gate (package.json === card.json === KS_REGISTRY.meta === 0004_InitVar)
+      const pkgPath = path.join(ROOT_DIR, 'package.json');
+      let pkgVersion = '';
+      if (!fs.existsSync(pkgPath)) {
+        errors.push('[版本一致] 找不到根目录 package.json');
+      } else {
+        try {
+          const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          pkgVersion = typeof pkgJson?.version === 'string' ? pkgJson.version.trim() : '';
+          if (!pkgVersion) {
+            errors.push('[版本一致] package.json 缺少有效的 version 字段');
+          }
+        } catch (err) {
+          errors.push(`[版本一致] 解析 package.json 失败: ${err.message}`);
+        }
+      }
+
+      let registrySnapshot = null;
+      let registryVersion = '';
+      try {
+        const registryPath = path.join(srcDir, 'registry', 'index.mjs');
+        const registryMod = await import(pathToFileURL(registryPath).href);
+        registrySnapshot = typeof registryMod.getCompiledRegistrySnapshot === 'function'
+          ? registryMod.getCompiledRegistrySnapshot()
+          : registryMod.KS_REGISTRY;
+        registryVersion = typeof registrySnapshot?.meta?.version === 'string'
+          ? registrySnapshot.meta.version.trim()
+          : '';
+        if (!registryVersion) {
+          errors.push('[版本一致] KS_REGISTRY.meta.version 缺失或为空');
+        }
+      } catch (err) {
+        errors.push(`[注册表加载] 读取 src/registry/index.mjs 失败: ${err.message}`);
+      }
+
+      const initVarEntry = (card?.data?.character_book?.entries ?? []).find(
+        (e) => e.id === 4 || String(e.comment || '').includes('[InitVar]')
+      );
+      let initVarVersion = '';
+      if (!initVarEntry) {
+        errors.push('[版本一致] 找不到世界书条目 id=4 ([InitVar]世界初始设定)');
+      } else {
+        initVarVersion = extractInitVarCardVersion(initVarEntry.content);
+        if (!initVarVersion) {
+          errors.push('[版本一致] 0004_id4_世界初始设定.md ([InitVar]) 缺少可解析的「卡版本」字段');
+        }
+      }
+
+      if (pkgVersion && cardVersion && registryVersion && initVarVersion) {
+        if (
+          pkgVersion !== cardVersion ||
+          cardVersion !== registryVersion ||
+          cardVersion !== initVarVersion
+        ) {
+          errors.push(
+            `[版本漂移] 四源版本号不一致！package.json=${pkgVersion} | card.json=${cardVersion} | KS_REGISTRY.meta=${registryVersion} | 0004_InitVar=${initVarVersion}`
+          );
+        }
+      }
+
+      // A3: World `maps: []` Slot Validation (Deliverable 2)
+      let mapCount = 0;
+      if (registrySnapshot) {
+        const mapAudit = validateWorldMaps(registrySnapshot);
+        mapCount = mapAudit.mapCount;
+        errors.push(...mapAudit.errors);
+      }
+
+      summary = `CCv3 v${cardVersion || '?'} (4源一致) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount}`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';
@@ -1186,7 +1406,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       errors.push(`[世界书加载失败] ${wbLoadError}`);
     }
 
-    const statData = createIdleDemoHubStatData();
+    const statData = createIdleDemoHubStatData(resolvedCardVersion);
     const ejsContext = vm.createContext({
       console,
       Math,

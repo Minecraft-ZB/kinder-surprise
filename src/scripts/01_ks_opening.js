@@ -21,7 +21,7 @@
   // ---------------------------------------------------------------------------
   // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
   // ---------------------------------------------------------------------------
-  const CARD_VERSION = '0.1.0';
+  const CARD_VERSION = '0.1.1';
   const STYLE_ID = 'ks-opening-style';
   const MOUNT_ID = 'ks-opening-mount';
   const ROOT_ID = 'ks-opening-root';
@@ -1663,7 +1663,7 @@
       await bridge.replaceMvuDataSafe(nextMvuPayload, targetOption);
 
       const configSnapshot = {
-        version: CARD_VERSION,
+        version: getRegistryMeta().version,
         locked: true,
         lockedAt: nextStatData.元数据.最后更新,
         worldId: nextStatData.世界.作品ID,
@@ -3143,7 +3143,7 @@
     const locked = isOpeningLocked();
     const statData = readCurrentMvuStatData();
     return {
-      version: CARD_VERSION,
+      version: getRegistryMeta().version,
       mounted: Boolean(activeRoot && activeMount),
       destroyed,
       locked,
@@ -3178,7 +3178,7 @@
   }
 
   const publicApi = {
-    version: CARD_VERSION,
+    version: getRegistryMeta().version,
     mount,
     refresh,
     destroy,

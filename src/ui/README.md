@@ -11,9 +11,9 @@
    - 送给 AI 时由正则 #5 整块剥离，进入 2 层以上对话后由正则 #9 在前端自净（兼容内部嵌套 `<div>`）。
 2. **楼层内嵌模板（`src/ui/`，共 6 个 HTML 文件）**：
    - 单一权威状态栏外壳 `src/ui/templates/status-bar-shell.html`：同时供正则 #1（`状态栏界面`）与 `02_ks_console.js`（构建期 `/* __KS_INJECT_STATUS_SHELL__ */` 注入）复用。
-   - 5 个轻量级纯 CSS 演出/美化模板 `src/ui/regex/*.html`：不依赖额外 JS，支持 1440px 桌面端与 390px 移动端零横向溢出。
+   - 5 个轻量级纯 CSS 演出/美化模板 `src/ui/regex/*.html`：不依赖额外 JS，支持 1440px 桌面端与 390px / 360px 移动端零横向溢出。
 3. **宿主 SPA 控制台与便携终端脚本（`src/scripts/`）**：
-   - `01_ks_opening.js`（开局自选大厅）、`02_ks_console.js`（状态栏补液引擎 / 剧情控制台 / 世界书控制台 / 快捷选项抽屉 / 自定义视觉库）、`04_ks_phone.js`（7 应用奇趣便携终端）。全部采用纯 DOM API（零 `innerHTML`）。
+   - `01_ks_opening.js`（开局自选大厅）、`02_ks_console.js`（状态栏补液引擎 / 全屏灯箱 / 剧情控制台 / 世界书控制台 / 快捷选项抽屉 / 自定义视觉库）、`04_ks_phone.js`（7 应用奇趣便携终端）。全部采用纯 DOM API（零 `innerHTML`）。
 
 ---
 
@@ -38,15 +38,22 @@
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js` 逐字段交叉对齐：
+已与 `src/scripts/02_ks_console.js`（v0.1.1）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
-- **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-swipe-ignore="true">`
-- **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）
+- **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">`
+- **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`
 - **交互动作钩子（`data-ks-status-action`）**：
-  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`toggle-ui`、`toggle-collapse`
+  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-source="avatar"|"portrait"` 挂载在 `[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏缩放按钮与纯立绘模式缩放按钮）、`toggle-ui`、`toggle-collapse`
 - **原地微编辑钩子（`data-ks-micro-edit`）**：`location`、`time`、`goal`、`money`、`affection`、`trust`、`attitude`
+- **背包搜索/筛选与原地操作钩子（`data-ks-pane="inventory"`）**：
+  - 搜索框：`[data-ks-inv-search="1"]`（`.ks-inv-search`）
+  - 筛选胶囊：`[data-ks-inv-filter]`（`all` / `equipped` / `starred` / `equipment` / `backpack` / `materials`，激活态配对 `[aria-pressed="true"]`）
+  - 动态行操作按钮契约：`[data-ks-item-action="toggle-equip"]`（`.ks-inv-equip-btn`）、`[data-ks-item-action="toggle-star"]`（`.ks-inv-star-btn`）、`[data-ks-starred="true"]`（`.ks-inv-item`），均以 `[aria-pressed="true"]` / `[data-*]` 驱动高亮
+- **历史楼层只读守卫**：
+  - 根节点状态：`data-ks-readonly="true"`（置灰并标示 `[data-ks-micro-edit]`、`[data-ks-item-action]`、`[data-ks-form-target]` 为只读，同时保持分区切换、物品搜索/筛选与灯箱预览畅通）
+  - 提示徽章：`[data-field="readonlyBadge"]`（`.ks-status-readonly-badge`，默认 `hidden`，历史楼层由控制台显示）
 - **核心数据补液钩子（`data-field`）**：
-  - 顶栏与立绘舞台：`portraitStage`、`portraitPrev`、`portrait`、`uiToggleLabel`、`worldName`、`location`、`time`、`mode`、`actionOptionsCount`、`phoneUnreadBadge`
+  - 顶栏与立绘舞台：`portraitStage`、`portraitPrev`、`portrait`、`uiToggleLabel`、`worldName`、`location`、`time`、`mode`、`readonlyBadge`、`actionOptionsCount`、`phoneUnreadBadge`
   - 概览区（`overview`）：`playerName`、`playerGender`、`playerAge`、`playerRaceOrigin`、`playerIdentityOrigin`、`playerLocation`、`playerGoal`、`playerSummary`、`currencies`、`playerHoldings`
   - 角色区（`roles`，完整对接角色标准格式 v1）：`relationRail`、`avatarFrame`、`avatar`、`monogram`、`name`、`roleCodename`、`characterRoles`、`characterSubtitle`、`roleFormBar`、`characterAffection`、`characterRelationshipStage`、`characterTrust`、`characterDesire`、`presence`、`intimacy`、`innerThought`、`characterAttitude`、`combatPower`、`affinity`、`exclusiveGear`、`specialMark`、`roleExtensions`、`roleAppearance`、`roleOutfit`、`outfitTop`、`outfitBottom`、`outfitAccessory`、`outfitOther`、`roleGearList`、`roleAbilities`、`roleRelationships`
   - 持有区（`inventory`）：`currencies`、`inventoryItems`
@@ -57,5 +64,6 @@
 ## 四、样式与正则安全红线
 
 - **命名空间隔离**：禁止使用无前缀通用类（如 `.loading-details`、`.thinking-description`、`.shimmer-effect`）或裸动画名（如 `@keyframes shimmer`），动画统一使用 `@keyframes ks-*`。
+- **ST `custom-` 前缀防穿透**：所有状态切换样式均成对绑定 `[aria-selected="true"]`、`[aria-pressed="true"]` 或 `[data-*]` 属性选择器，并把状态覆写规则统一置于基础规则之后。
 - **线性时间正则**：全部 12 条正则均避免嵌套量词与无界回溯，单条在 5,000 字符畸形对抗输入下耗时远低于 10ms。
-- **响应式保护**：所有内嵌块均使用 `max-width: 100%; box-sizing: border-box; overflow-x: hidden;` 与 `min-width: 0`，确保桌面端 1440×900 与移动端 390×844 均无横向滚动条。
+- **响应式保护**：所有内嵌块均使用 `max-width: 100%; box-sizing: border-box; overflow-x: hidden;` 与 `min-width: 0`，确保桌面端 1440×900 与移动端 390×844 / 360×800 均无横向滚动条。

@@ -18,6 +18,23 @@ export const DEMO_HUB_WORLD = Object.freeze({
     id: 'DEMO-LOC-001',
     name: '奇趣试验场-星穹中转站-迎宾广场',
   }),
+  maps: Object.freeze([
+    Object.freeze({
+      id: 'DEMO-MAP-001',
+      worldId: 'demo-hub',
+      name: '星穹中转站拓扑简图',
+      kind: 'topology', // allowed: 'clean' | 'labeled' | 'topology'
+      assetUrl: '',
+      nodes: Object.freeze([
+        Object.freeze({ id: 'DEMO-LOC-001', name: '星穹中转站·迎宾广场', x: 30, y: 50, tags: Object.freeze(['枢纽', '安全区']) }),
+        Object.freeze({ id: 'DEMO-LOC-002', name: '奇趣集市·虹桥商业区', x: 72, y: 48, tags: Object.freeze(['商业', '补给']) }),
+      ]),
+      edges: Object.freeze([
+        Object.freeze({ id: 'DEMO-EDGE-001', from: 'DEMO-LOC-001', to: 'DEMO-LOC-002', label: '虹桥通道', bidirectional: true }),
+      ]),
+      attribution: 'KinderSurprise built-in copyright-free topology placeholder',
+    }),
+  ]),
   chapters: Object.freeze([
     Object.freeze({
       num: 1,
@@ -264,11 +281,26 @@ export const DEMO_HUB_WORLD = Object.freeze({
       currencyName: '奇趣盲盒券',
       cost: 1,
       tenPullCost: 10,
-      pityHard: 50,
+      pityGroup: 'demo_shared_standard',
+      softPityStart: 7,
+      hardPity: 10,
+      pityHard: 10,
       defaultRates: Object.freeze({
         SSR: 5,
         SR: 20,
         R: 75,
+      }),
+      wishConfig: Object.freeze({
+        enabled: true,
+        defaultDirectRate: 55,
+      }),
+      duplicateConversion: Object.freeze({
+        currencyId: 'primary',
+        rates: Object.freeze({
+          SSR: 800,
+          SR: 300,
+          R: 100,
+        }),
       }),
       items: Object.freeze([
         Object.freeze({
@@ -354,7 +386,142 @@ export const DEMO_HUB_WORLD = Object.freeze({
         }),
       ]),
     }),
+    Object.freeze({
+      id: 'demo_companion_box',
+      worldId: 'demo-hub',
+      name: '星穹同行盲盒',
+      subtitle: '星穹中转站伙伴心愿定轨盲盒（共享标准保底组）',
+      currencyId: 'wish_ticket',
+      currencyName: '奇趣盲盒券',
+      cost: 1,
+      tenPullCost: 10,
+      pityGroup: 'demo_shared_standard',
+      softPityStart: 7,
+      hardPity: 10,
+      pityHard: 10,
+      defaultRates: Object.freeze({
+        SSR: 5,
+        SR: 20,
+        R: 75,
+      }),
+      wishConfig: Object.freeze({
+        enabled: true,
+        defaultDirectRate: 55,
+      }),
+      duplicateConversion: Object.freeze({
+        currencyId: 'primary',
+        rates: Object.freeze({
+          SSR: 800,
+          SR: 300,
+          R: 100,
+        }),
+      }),
+      items: Object.freeze([
+        Object.freeze({
+          id: 'DEMO-COMP-LUNA',
+          type: 'character',
+          rarity: 'SSR',
+          charId: 'DEMO-CHAR-LUNA-001',
+          name: '露娜 · 星轨领航员',
+          displayName: '露娜',
+          faction: '星穹航务署',
+          tier: 'T4 常规战斗级·中阶',
+          multiForm: false,
+          defaultForm: '',
+          forms: Object.freeze([]),
+          wbProId: 105,
+          wbLiteId: null,
+          description: '星穹航务署一线领航员露娜响应同行定轨，擅长星轨指引与光弧护盾支援。',
+        }),
+        Object.freeze({
+          id: 'DEMO-COMP-KAI',
+          type: 'character',
+          rarity: 'SSR',
+          charId: 'DEMO-CHAR-KAI-001',
+          name: '凯尔 · 奇趣工坊长',
+          displayName: '凯尔',
+          faction: '奇趣工坊',
+          tier: 'T3 战场王牌级·初阶',
+          multiForm: true,
+          defaultForm: '常服形态',
+          forms: Object.freeze(['常服形态', '星装形态']),
+          wbProId: 106,
+          wbLiteId: 107,
+          description: '奇趣工坊长凯尔响应同行定轨，可在常服形态与星装形态间自由切换。',
+        }),
+        Object.freeze({
+          id: 'DEMO-COMP-ASTROLABE',
+          type: 'equipment',
+          rarity: 'SR',
+          slot: '装备',
+          itemType: '饰品',
+          quality: '精良',
+          name: '星轨微缩校准盘',
+          value: 550,
+          quantity: 1,
+          description: '航务署制式便携校准饰品，可微幅稳定同行队伍的信号同步精度。',
+          effects: Object.freeze({ 协调效率: '+18%' }),
+        }),
+        Object.freeze({
+          id: 'DEMO-COMP-STAR-CELL',
+          type: 'material',
+          rarity: 'SR',
+          slot: '素材',
+          itemType: '素材',
+          quality: '稀有',
+          name: '稳态星流电池组',
+          value: 420,
+          quantity: 2,
+          description: '封装完好的星流供能模块，常用于便携终端扩容或装备维护。',
+          effects: Object.freeze({}),
+        }),
+        Object.freeze({
+          id: 'DEMO-COMP-TEA',
+          type: 'item',
+          rarity: 'R',
+          slot: '背包',
+          itemType: '补给',
+          quality: '普通',
+          name: '迎宾广场星芒花茶',
+          value: 120,
+          quantity: 2,
+          description: '迎宾广场茶摊出品的清香花茶，适合与同行伙伴歇脚小憩时分享。',
+          effects: Object.freeze({ 舒缓心绪: '小幅' }),
+        }),
+        Object.freeze({
+          id: 'DEMO-COMP-QP-TICKET',
+          type: 'currency',
+          rarity: 'R',
+          currencyId: 'primary',
+          amount: 250,
+          quality: '普通',
+          name: '星穹航务补给券',
+          value: 250,
+          quantity: 1,
+          description: '由星穹航务署签发的 250 奇趣点补给兑换券。',
+          effects: Object.freeze({}),
+        }),
+      ]),
+    }),
   ]),
+  /**
+   * 角色专属事件与里程碑插件表（默认空，保持 0007 导演闲时 0-Token）。
+   * 单个条目契约：
+   * @type {{
+   *   roleEvents: Record<string, Array<{
+   *     key: string,
+   *     title: string,
+   *     condition: { minAffection?: number, minTrust?: number, minDesire?: number, requirePresent?: boolean },
+   *     promptHint: string
+   *   }>>,
+   *   milestones: Array<{
+   *     key: string,
+   *     title: string,
+   *     condition: { minAffection?: number, minTrust?: number, minDesire?: number, requirePresent?: boolean },
+   *     promptHint: string
+   *   }>
+   * }}
+   */
   eventTables: Object.freeze({
     roleEvents: Object.freeze({}),
     milestones: Object.freeze([]),

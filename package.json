@@ -1,6 +1,6 @@
 {
   "name": "kinder-surprise-card",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Kinder Surprise (健达奇趣蛋) - Multi-world pluggable SillyTavern V3 rolecard framework and zero-dependency build/validation pipeline",

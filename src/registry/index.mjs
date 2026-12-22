@@ -46,7 +46,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '健达奇趣蛋',
-  version: '0.1.0',
+  version: '0.1.1',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -54,6 +54,7 @@ export const KS_META = deepFreeze({
 });
 
 const worldsMap = {};
+const mapsMap = {};
 const protagonistsList = [];
 const charactersMap = {};
 const currencyById = {};
@@ -70,6 +71,14 @@ const mergedMilestones = [];
 
 for (const world of REGISTERED_WORLDS) {
   worldsMap[world.id] = world;
+
+  if (Array.isArray(world.maps)) {
+    for (const m of world.maps) {
+      if (m && typeof m === 'object' && m.id) {
+        mapsMap[m.id] = { ...m, worldId: m.worldId || world.id };
+      }
+    }
+  }
 
   if (Array.isArray(world.protagonists)) {
     for (const p of world.protagonists) {
@@ -147,6 +156,7 @@ for (const world of REGISTERED_WORLDS) {
 
 export const KS_WORLDS = deepFreeze(worldsMap);
 export const KS_WORLD_LIST = deepFreeze([...REGISTERED_WORLDS]);
+export const KS_MAPS = deepFreeze(mapsMap);
 export const KS_PROTAGONISTS = deepFreeze(protagonistsList);
 export const KS_CHARACTERS = deepFreeze(charactersMap);
 export const KS_CURRENCIES = deepFreeze({
@@ -301,6 +311,26 @@ export const KS_COMBAT_TIERS = deepFreeze({
 
 export const KS_COMBAT_TIER_RANKS = deepFreeze(['初阶', '中阶', '高阶', '巅峰']);
 
+/**
+ * @typedef {Object} KsMilestoneCondition
+ * @property {number} [minAffection]
+ * @property {number} [minTrust]
+ * @property {number} [minDesire]
+ * @property {boolean} [requirePresent]
+ *
+ * @typedef {Object} KsMilestoneEntry
+ * @property {string} key
+ * @property {string} title
+ * @property {KsMilestoneCondition} condition
+ * @property {string} promptHint
+ *
+ * @typedef {Object} KsEventTables
+ * @property {Record<string, KsMilestoneEntry[]>} roleEvents
+ * @property {KsMilestoneEntry[]} milestones
+ * @property {Record<string, { roleEvents: Record<string, KsMilestoneEntry[]>, milestones: KsMilestoneEntry[] }>} byWorld
+ */
+
+/** @type {Readonly<KsEventTables>} */
 export const KS_EVENT_TABLES = deepFreeze({
   roleEvents: mergedRoleEvents,
   milestones: mergedMilestones,
@@ -311,6 +341,7 @@ export const KS_REGISTRY = deepFreeze({
   meta: KS_META,
   worlds: KS_WORLDS,
   worldList: KS_WORLD_LIST,
+  maps: KS_MAPS,
   protagonists: KS_PROTAGONISTS,
   characters: KS_CHARACTERS,
   currencies: KS_CURRENCIES,

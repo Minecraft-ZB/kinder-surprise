@@ -1,6 +1,6 @@
 # 健达奇趣蛋（Kinder Surprise）框架模式蓝图
 
-> **定位**：面向工程维护者与新世界卡带作者的长期架构参考手册。  
+> **定位**：面向工程维护者与新世界卡带作者的长期架构参考手册（当前框架基线版本：**`v0.1.1` / Stage 1.5**）。  
 > **来源与边界**：提炼自蓝本工程 `XenobladeWorld v0.23.3` 的 6 大成熟高能工程模式，全面泛化并重构至健达奇趣蛋 `ks` 命名空间（`KinderSurprise`），同时在架构层根除蓝本审计暴露的 13 项已知缺陷（`D-01`~`D-13`）与安全/性能隐患。  
 > **验收红线**：离线构建、静态校验与自动化测试通过 **≠** 真实 SillyTavern 宿主运行验收；任何涉及导入、EJS 渲染、MVU/Zod 写回、状态栏与小手机交互的改动，最终均须在真实酒馆环境实测闭环。
 
@@ -30,10 +30,12 @@ src/scripts/shared/mvu-bridge.js ────┤      ├─▶ 01_ks_opening.js
 src/scripts/shared/character-parser.js      ├─▶ 02_ks_console.js (中枢控制台 + 状态栏水合)
 src/ui/templates/status-bar-shell.html      ├─▶ 03_zod_schema.js (9 大域 Zod 契约)
                                             └─▶ 04_ks_phone.js   (7-App 便携终端)
-src/worldbook/core/ (16 条系统条目) ─────────┼──▶ dist/KinderSurprise-v<ver>.json
-src/worldbook/worlds/<world-id>/ (卡带世界书) ┤   dist/KinderSurprise-v<ver>.png
+src/worldbook/core/ (16 条系统条目) ─────────┼──▶ dist/KinderSurprise-v0.1.1.json
+src/worldbook/worlds/<world-id>/ (卡带世界书) ┤   dist/KinderSurprise-v0.1.1.png
 src/regex/manifest.json (12 条局部正则) ─────┘
 ```
+
+> **Shift-Left 版本一致性门禁（`v0.1.1+`）**：`tools/validate.mjs`（Gate A）强制校验 `package.json.version === src/card/card.json data.character_version === KS_REGISTRY.meta.version === 0004_id4_世界初始设定.md 卡版本`，阻断发版时局部版本号漂移。
 
 ### 命名空间与存储隔离铁律
 
@@ -293,13 +295,24 @@ AI 判定满足 [章节终止条件]
 | `0007_id7_角色专属事件导演.md` | 通过可插拔 `ksEventRegistry` 按 `作品ID`/`人物ID` 查表触发角色里程碑事件（替代蓝本 45.8 KB 硬编码巨无霸） | `""`（0 Token） | 对应世界卡带已注册事件且满足条件、未完成时激活 |
 | `0008_id8_小手机与盲盒同步.md` | 同步终端私信/群聊/委托/盲盒新伙伴到着陆剧情，以及可选内联联动标签 | `""`（0 Token） | `待处理事件`、终端待同步队列或已连通通讯录非空时输出 |
 
-### 5.3 `待处理事件` 回执核销与单回合防碰撞
+### 5.3 `待处理事件` 排队、回执核销闭环与单回合防碰撞（Stage 1.5 闭环）
 
-1. **单回合防碰撞（One-Event-Per-Turn）**：`0007` 角色专属事件导演在扫描待处理键与阈值触发时，一旦命中 1 条可执行事件立即 `break`，保证单轮回复最多演出 1 幕高优先里程碑，避免多个重大桥段在同一轮互相抢戏。
-2. **强制回执核销（Receipt Clearing）**：导演激活时，会在输出末尾附带精确的 `<JSONPatch>` 核销指令，要求 AI 在演出完成后第一时间移除回执键：
-   - 清理待处理事件：`{ "op": "remove", "path": "/剧情状态/待处理事件/<event_key>" }`
-   - 或登记已完成里程碑：`{ "op": "insert", "path": "/剧情状态/已完成角色事件/<role_id>::<event_key>", "value": true }`
-3. **同回合离场竞态兜底（消除 `D-11`）**：若角色在同一回合既完成事件演出又把 `当前在场` 改为 `false`，结算逻辑先核对本轮回执变化并完成计数/完成标记落盘，再清理失效待处理键，防止吞掉结算记录。
+为了确保 `0006` / `0007` 导演既不会漏触发、也不会在同回合撞车或被离场吞掉结算，`02_ks_console.js` 实现了完整的事件对账闭环 `reconcileLiveHostStatDataInPlace(statData, options)`（并挂载于 `HOST.__KS_CONSOLE__` 供测试与排查直接调用），与世界书导演的键格式（`高潮事件::<charId>`、`角色事件::<charId>::<eventKey>` 及 `已完成角色事件['<charId>::<eventKey>']`）严格咬合：
+
+1. **生成前实时自动排队（Pre-Generation Live Alignment，`settleReceipts: false`）**：
+   - 挂钩 `GENERATION_AFTER_COMMANDS`、`GENERATION_STARTED`、`MESSAGE_SENT`、`MESSAGE_UPDATED`，在 AI 真正生成前对当前 `stat_data` 做一轮无副作用排队对齐：
+   - **高潮绝对优先**：扫描在场（`当前在场 === true && !即时状态?.据点待命`）且未受情欲保护（`!isDesireProtected`）的角色，凡 `情欲度 >= 100` 立即压入 `剧情状态.待处理事件['高潮事件::' + id] = true`。
+   - **单回合防碰撞（One-Event-Per-Turn）**：仅当当前无待处理高潮事件时，读取 `eventTables`（优先 `options.eventTables || HOST.__KS_EVENT_TABLES__ || KS_REGISTRY.eventTables`），过滤 `剧情状态.已完成角色事件[id + '::' + key] === true` 后按条件（`minAffection` / `minTrust` / `minDesire` / `requirePresent`）**每回合至多压入 1 条** `剧情状态.待处理事件['角色事件::' + id + '::' + key] = true`；同时 `0007` 导演扫描命中首条后亦立即 `break`，双层防止多个重大桥段同回合抢戏。
+   - **手动调低静默剪枝**：若玩家在生成前手动把 `情欲度` 调回 `< 100`、开启保护锁或条件不再满足，生成前自动移除对应待处理键，且**绝不误递增 `_总高潮次数`**。
+2. **MVU 更新后强制回执核销与结算（Post-MVU Receipt Settlement，`settleReceipts: true`）**：
+   - 导演激活时要求 AI 在 `<JSONPatch>` 开头输出精确核销指令（`remove /剧情状态/待处理事件/<event_key>` 或 `insert /剧情状态/已完成角色事件/<role_id>::<event_key>`）。
+   - 挂钩 `VARIABLE_UPDATE_ENDED`（在重新排队下一回合之前），以回合前快照 `prevStatData` 对比本轮 `statData`：
+     - **高潮结算**：凡 `prevPending` 中存在的 `高潮事件::<id>` 已被本轮移除（或兜底命中 `prevDesire >= 100 && currDesire <= 50`，或较 `prevStatData` 新增 `高潮次数 > 0` 的 `性爱日志`），自动执行 `私密档案._总高潮次数 += 1`（或取新增日志增量之大者），并将 `情欲度` 回落至低位（`性爱进行中` 或 `世界.模式 === '性爱场景'` 时回落 `25`，其余回落 `10`）同步 `_情欲阶段`。
+     - **角色专属事件结算**：凡 `prevPending` 中存在的 `角色事件::<id>::<key>` 已被本轮移除，自动将 `剧情状态.已完成角色事件[id + '::' + key] = true` 永久落盘。
+3. **D-11 同回合离场竞态根治（Same-Turn Departure Race Fix）**：
+   - 即使某角色在同一回合既完成高潮/专属事件演出又将 `当前在场` 改成了 `false`，`02_ks_console.js` 仍基于 `prevStatData` 完整执行 `_总高潮次数` 递增、情欲回落与 `已完成角色事件` 登记，绝不被离场或 `finalizeState` 清理吞掉结算。
+4. **单调情欲防偷降护栏（Monotonic Desire Anti-Drop Guard）**：
+   - 在 `settleReceipts === true && !isManualEdit` 路径下，对所有未发生本轮高潮结算、未受保护锁限制的角色，若 AI 擅自调低 `情欲度`（`prevDesire > currDesire`），结算层自动将其回弹至 `prevDesire` 并重算 `_情欲阶段`，仅允许高潮结算或玩家在状态栏/控制台手动微调降低情欲。
 
 ### 5.4 ST-Prompt-Template「宏先于 EJS」陷阱警示
 
@@ -390,6 +403,20 @@ AI 判定满足 [章节终止条件]
   3. **贴底悬浮球与 Toast**：禁用裸 `bottom: Xpx`，改用 `top: calc(100vh - <offset>); top: calc(100dvh - <offset>); bottom: auto;`（自适应高度元素可配 `transform: translateY(-100%)`）。
   4. **Shift-Left 离线防线**：`tools/tests/test-regex-and-security.mjs` 静态扫描 `01_ks_opening.js`、`02_ks_console.js`、`04_ks_phone.js` 中全部 `position: fixed` CSS 规则块，自动阻断任何回退至 `inset: 0`、裸 `bottom:` 或无 `vh`/`dvh` 的纵向百分比定位。
 
+### 6.8 Stage 1.5（`v0.1.1`）状态栏与便携终端体验升级
+
+在不破坏零 `innerHTML`、零外部版权图与移动端 `dvh` 约束的前提下，`v0.1.1` 补齐了以下高频交互闭环：
+
+| 模块 | Stage 1.5 升级特性 | 关键工程约束 |
+|---|---|---|
+| **状态栏灯箱（`02_ks_console.js`）** | 点击头像（`[data-field="avatarFrame"]`）、立绘舞台（`[data-field="portraitStage"]`）或缩放按钮（`[data-ks-status-action="open-lightbox"]`）唤起全屏灯箱 `#ks-lightbox-overlay`，支持 `0.5x~3.0x` 按钮/滚轮缩放、前后切图、ESC 与背景点击关闭 | 始终含内置 SVG 首字图兜底（无自定义图也不破图）；浮层严格遵循 `100vw × 100dvh` 并在 `destroy()` 回收 |
+| **就地穿戴/标星与历史只读（`02_ks_console.js` + `status-bar-shell.html`）** | 持有页签新增关键字检索（`data-ks-inv-search`）与分组过滤芯片（`all/equipped/starred/equipment/backpack/materials`）；物品行标星置顶，支持就地点击切换 `已装备` / `标星` 并经统一 MVU 桥持久化；历史旧楼层自动打标 `data-ks-readonly="true"` 显示「历史楼层只读」并禁用写入按钮，同时保留页签切换、搜索与灯箱预览 | 高亮态绑定 `[aria-pressed="true"]` 与 `[data-ks-readonly="true"]`，免疫 ST `custom-` 类名前缀 |
+| **盲盒定轨与共享保底（`04_ks_phone.js`）** | 多卡池按 `pityGroup` 共享保底（支持单档切换 `sharedPityEnabled`）；支持心愿定轨（`wishTargetId` + `wishDirectRate` 0–100%）并实时展示下一抽命中率（`computeNextPullOdds`）；重复或满池角色按 `duplicateConversion` 自动折算主货币写入 `持有.金钱` 与 `_收支账本`；调率面板「恢复默认」仅填表标脏不立即落盘，结算期间锁死控件防误触 | 仍严格遵守 `D-02`/`D-06`/`D-07`/`D-08`/`D-09` Zod 契约 |
+| **650ms 长按转账与会话记忆（`04_ks_phone.js`）** | 转账新增确认审查单，强制连续按住 **650ms**（`HOLD_CONFIRM_MS = 650`，支持鼠标/触屏/键盘，附余额快照防过期拦截，零生物特征采集）；普通私聊/群聊消息（排除转账卡与系统消息）支持长按 500ms / 右键 / `⋯` 触发 **「记住这条」**，独立管理星标记忆（上限 8）与自动摘录（上限 24），删源消息自动级联删关联记忆 | 转账继续走 `_终端托管` 与 `_收支账本` 原子托管/幂等退款 |
+| **精细化主动来信（`04_ks_phone.js`）** | 在 `消息 → 来信设置` 与 `设置 → 主动来信` 双入口管理全局总开关 + 单档检查周期、触发概率、冷却回合、跳过未读、好感加权、支持**跨午夜区间**的免打扰时段与联系人白/黑名单；挂钩删改/Swipe/切聊事件自动清理指向失效楼层的过期主动消息并重算未读数 | 避免主动来信刷屏或残留幽灵未读红点 |
+| **双桌面形态（`04_ks_phone.js`）** | 支持一键切换 `自由桌面（free）`（鼠标拖拽、触屏长按移位、键盘方向重排 + 一键重置默认布局）与 `风车桌面（windmill）`（围绕中心枢轴均匀辐射 7 枚 `>= 42×42px` 无重叠应用扇叶，适配 `1440×900` / `390×844` / `360×800` 且遵循 `prefers-reduced-motion`） | 桌面模式与自定义坐标持久化在 `localStorage` 与 `chatMetadata.ks_phone_state` |
+| **4 模式独立 LLM 驱动（`04_ks_phone.js`）** | `设置 → AI 连接` 提供 `raw_main`（主接口直连 `generateRaw`）、`preset_main`（指定酒馆预设 `generate` + 自动拉取 `getPresetNames()` 下拉选单）、`custom_api`（自定义副 API，保留 HTTPS/localhost 校验与本地安全警告）与 `offline`（离线本地模式），自动兼容迁移旧版 `'host'` → `'raw_main'` | 绝不静默把副 API Key 写入酒馆服务端 `settings.json` |
+
 ---
 
 ## 七、模式六：新世界卡带标准接入指南（Step-by-Step）
@@ -405,7 +432,7 @@ export const MY_WORLD = {
   id: 'my-world',                         // 全小写英文/连字符，与世界书 作品ID 一致
   name: '世界全称',
   shortName: '简称',
-  version: '世界全称 / v0.1',
+  version: '世界全称 / v0.1.1',
   tagline: '一句话简介（展示在开局大厅世界卡片上）',
   themeColor: '#38bdf8',
   accentColor: '#f59e0b',
@@ -434,14 +461,45 @@ export const MY_WORLD = {
   },
   protagonists: [ /* 开局可选原著主角预设 */ ],
   characters: [ /* 角色元数据：id, wbProId, wbLiteId(可为 null), forms, faction, tier, protectedDesire, avatarBg, monogram */ ],
+  maps: [ /* Stage 1.5 标准地图资产槽位（见下方「世界注册表 maps: [] 契约」，无地图时保留空数组 []） */ ],
   forumBoards: [ /* 社区论坛版块与初始帖 */ ],
   bountyPools: [ /* 委托板任务池 */ ],
-  gachaPools: [ /* 可选盲盒/抽卡池（如不需要可留空数组 []） */ ],
-  eventTables: { roleEvents: {}, milestones: [] }, // 挂入 0007 导演的可插拔事件表
+  gachaPools: [ /* 可选盲盒/抽卡池（支持 pityGroup / softPityStart / hardPity / wishConfig / duplicateConversion；不需要可留 []） */ ],
+  eventTables: {
+    // 挂入 0007 导演与 02_ks_console.js 事件排队的单一事件表；默认留空保持 0007 闲时 0 Token
+    // 里程碑条目标准结构：{ key, title, condition: { minAffection?, minTrust?, minDesire?, requirePresent? }, promptHint }
+    roleEvents: {},
+    milestones: [],
+  },
 };
 ```
 
-随后在 `src/registry/index.mjs` 导入并加入 `WORLDS` 列表即可自动汇入 `KS_REGISTRY`、开局大厅、控制台与小手机。
+随后在 `src/registry/index.mjs` 导入并加入 `WORLDS` 列表即可自动汇入 `KS_REGISTRY`（含合并后的 `KS_MAPS`）、开局大厅、控制台与小手机。
+
+#### 世界注册表 `maps: []` 地图资产槽位契约（Stage 1.5 预留，Stage 2+ 零重构直挂）
+
+从 `v0.1.1` 起，每个已注册世界对象必须声明 `maps` 数组（无地图时传 `[]`），并在 `src/registry/index.mjs` 汇总为 `KS_MAPS` 注入运行时快照。Stage 2+ 接入真实作品资料库时，只需将 `work-libraries/<world>/assets/maps/` 下的自制/授权底图或拓扑节点填入 `maps` 数组，**无需改动任何框架核心代码**：
+
+```javascript
+maps: [
+  {
+    id: 'MYW-MAP-001',                          // 本世界唯一非空字符串 ID
+    name: '区域拓扑简图',                        // 非空显示名
+    kind: 'topology',                           // 仅允许：'clean'（无标注底图）| 'labeled'（带地标图）| 'topology'（纯拓扑节点图）
+    assetUrl: '',                               // 可选图片路径/安全 DataURL；禁止第三方盗链图床、javascript:/vbscript: 或本机绝对路径
+    nodes: [
+      { id: 'MYW-LOC-001', name: '起始枢纽', x: 30, y: 50, tags: ['枢纽', '安全区'] },
+      { id: 'MYW-LOC-002', name: '前沿街区', x: 72, y: 48, tags: ['探索', '补给'] },
+    ],
+    edges: [
+      { id: 'MYW-EDGE-001', from: 'MYW-LOC-001', to: 'MYW-LOC-002', label: '主干道', bidirectional: true },
+    ],
+    attribution: '地图来源与版权/自制声明（字符串，必填）',
+  },
+]
+```
+
+> **自动化门禁（`tools/validate.mjs` Gate A / D）**：校验所有已注册世界的 `maps` 为数组，检查 `id` 唯一性、`kind` 合法枚举、`assetUrl` 安全性（禁外链黑名单/脚本协议/本机隐私路径）、`nodes` 非空 `id`/`name`、`edges` 的 `from`/`to` 必须指向同一张地图已声明的合法节点 ID，以及 `attribution` 字段类型。
 
 ### Step 2：编写卡带世界书正文
 
@@ -494,9 +552,9 @@ npm test
 ```
 
 **真实酒馆宿主烟测清单（离线通过后必做）**：
-1. 导入 `dist/KinderSurprise-v<ver>.png` 至 SillyTavern，确认随卡世界书 `KinderSurprise`、12 条局部正则（需用户手动放行）与 5 条酒馆助手脚本全部就位。
-2. 确认开局大厅能选中新世界、切换主线/自由模式与 4 种主角模式，锁 0 楼后状态栏 v3 正确水合且角色装备按轨自动载入。
-3. 触发 1 轮 AI 回复，检查浏览器控制台无未捕获错误、EJS 正常编译（未泄露 `<%` 源码）、`<JSONPatch>` 正常更新状态栏、小手机 7 个 App 与世界书摘要均工作正常。
+1. 导入 `dist/KinderSurprise-v0.1.1.png`（或当前版本产物）至 SillyTavern，确认随卡世界书 `KinderSurprise`、12 条局部正则（需用户手动放行）与 5 条酒馆助手脚本全部就位。
+2. 确认开局大厅能选中新世界、切换主线/自由模式与 4 种主角模式，锁 0 楼后状态栏 v3 正确水合、灯箱与就地穿戴/标星工作正常、角色装备按轨自动载入。
+3. 触发 1 轮 AI 回复，检查浏览器控制台无未捕获错误、EJS 正常编译（未泄露 `<%` 源码）、`<JSONPatch>` 与事件回执结算正常更新状态栏、小手机 7 个 App（含双桌面/定轨盲盒/650ms 转账/4 模式连接）与世界书摘要均工作正常。
 
 ---
 
@@ -516,7 +574,7 @@ npm test
 | **D-08** | 小手机抽卡建档写入的 `当前态度` 缺失 5 段结构（缺 `边界：` 等），被 Zod `ATTITUDE_FORMAT_RE` 否决覆盖 | 全链路统一从 `KS_REGISTRY` 5 段标准模板生成 `当前态度`（`称呼：…；语气：…；行为：…；边界：…；变化原因：…`） | `test-opening-and-zod.mjs` & `test-phone-apps.mjs` 正则校验 |
 | **D-09** | `持有.金钱` 兜底初值在 Phone 为 `0`、其余为 `1500`；开局保护开关缺失时误用 `Boolean(...)` 导致默认 `true` 被翻成 `false` | 统一引用 `KS_REGISTRY.meta.defaultMoney`（`1500`）；保护开关 `控制.特殊角色情欲保护` 全链路严格采用 `!== false` 判定 | `test-opening-and-zod.mjs` & `test-phone-apps.mjs` |
 | **D-10** | `控制.自由模式 === true` 时，`finalizeState` 无条件把 `世界.模式` 覆回 `'自由模式'`，导致自由模式里切 `'性爱场景'` 失效 | `03_zod_schema.js` 的 `finalizeState` 仅在 `state.世界.模式 !== '性爱场景'` 时收口为 `'自由模式'` | `test-opening-and-zod.mjs` D-10 专项回归 |
-| **D-11** | 角色同回合演完高潮/专属事件又离场时，待处理键被直接删掉导致计数或完成标记漏登记 | 先执行回执状态结算与完成登记，再清理离场角色的失效待处理键 | `03_zod_schema.js` & `02_ks_console.js` 结算顺序保证 |
+| **D-11** | 角色同回合演完高潮/专属事件又离场时，待处理键被直接删掉导致 `_总高潮次数` 漏加、情欲不回落或 `已完成角色事件` 漏登记 | Stage 1.5（`v0.1.1`）在 `02_ks_console.js` 落地 `reconcileLiveHostStatDataInPlace` 完整事件对账闭环：生成前自动排队 + `VARIABLE_UPDATE_ENDED` 对比回合前快照 `prevStatData` 先行结算（即使同回合 `当前在场` 翻为 `false` 也不吞结算），并配套单调情欲防 AI 偷降护栏 | `test-console-ui.mjs` D-11 同回合离场结算、手动调低剪枝与单调情欲防偷降专项回归 |
 | **D-12** | 硬编码角色高潮/专属事件表多处副本不对称（某女主缺幕与别名查空串） | 彻底删除硬编码 45.8 KB 事件巨表，改为按世界卡带注册的 `eventTables` / `ksEventRegistry` 单源挂接 | `validate.mjs` 离线 EJS 与注册表校验 |
 | **D-13** | 10 条核心 EJS 各自复制粘贴 `_read` / `_visible` 兜底代码导致行为漂移 | 严禁在非 `0010_id10_公共函数.md` 条目中拷贝兜底实现，全部直接调用公共函数 | `validate.mjs` 静态扫描零兜底副本 |
 | **安全：白名单篡改** | `Console.ensureCardRegexAllowed()` 静默改写 SillyTavern 全局 `character_allowed_regex` | **彻底删除该函数**；检测未渲染时仅展示可关闭的用户引导提示 | `validate.mjs` & `test-regex-and-security.mjs` 静态拦截 |

@@ -370,3 +370,320 @@ test('04_ks_phone.js (D-01 消费端): getActiveWorldbookDigest 读取 Console �
     env.cleanupAllTimers();
   }
 });
+
+test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/重复折算/防误触恢复默认与结算锁定', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+  const ownedBothStat = makePhoneBaseStatData();
+  // Add Kai alongside Luna so demo_companion_box has ALL SSR characters owned (100% deterministic duplicate conversion!)
+  ownedBothStat.角色状态['DEMO-CHAR-KAI-001'] = {
+    ...ownedBothStat.角色状态['DEMO-CHAR-LUNA-001'],
+    显示名: '凯尔',
+    代号: '奇趣工坊长',
+    性别: '男',
+    当前形态: '常服形态',
+    可用形态: ['常服形态', '星装形态'],
+    多形态支持: true,
+    阵营: '奇趣工坊',
+  };
+  ownedBothStat.持有.多币种.wish_ticket = 20;
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: ownedBothStat },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(6);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.1.1');
+
+    // 1. Multi-pool registry loaded (demo_surprise_box + demo_companion_box sharing pityGroup)
+    const pools = phone.getGachaPools();
+    assert.ok(pools.some(p => p.id === 'demo_surprise_box'), '应载入奇趣试验盲盒');
+    assert.ok(pools.some(p => p.id === 'demo_companion_box'), '应载入星穹同行盲盒');
+
+    // 2. Wish-track + wishDirectRate (default 55, 2-decimal validation) + computeNextPullOdds
+    const defaultOdds = phone.computeNextPullOdds('demo_companion_box');
+    assert.equal(defaultOdds.wishDirectRate, 55, '默认定轨直达率应为 55%');
+    const wishRes = phone.setWishTarget('demo_companion_box', 'DEMO-CHAR-KAI-001', 62.55);
+    assert.equal(wishRes.ok, true);
+    assert.equal(wishRes.wishTargetId, 'DEMO-CHAR-KAI-001');
+    assert.equal(wishRes.wishDirectRate, 62.55, '定轨直达率应保留 2 位小数精度');
+    const wishOdds = phone.computeNextPullOdds('demo_companion_box');
+    assert.equal(wishOdds.wishTargetId, 'DEMO-CHAR-KAI-001');
+    assert.ok(wishOdds.wishTargetHitPct > 0, '设定定轨目标后下一抽目标命中率必须 > 0');
+
+    // 3. Multi-pool shared pity across pityGroup 'demo_shared_standard'
+    phone.setSharedPityEnabled(true);
+    phone.saveGachaRates({ SSR: 0, SR: 0, R: 100 }, 'demo_surprise_box');
+    const rPull = await phone.performGachaPull(1, { poolId: 'demo_surprise_box' });
+    assert.equal(rPull.ok, true);
+    assert.equal(rPull.pulls[0].rarity, 'R');
+    const companionOddsShared = phone.computeNextPullOdds('demo_companion_box');
+    assert.equal(companionOddsShared.sharedPityEnabled, true);
+    assert.equal(companionOddsShared.currentPity, 1, '开启共享保底后，在 A 池抽卡必须推进同 pityGroup B 池保底计数');
+
+    phone.setSharedPityEnabled(false);
+    const companionOddsIsolated = phone.computeNextPullOdds('demo_companion_box');
+    assert.equal(companionOddsIsolated.sharedPityEnabled, false);
+    assert.equal(companionOddsIsolated.currentPity, 0, '关闭共享保底后各池保底应独立计数');
+    phone.setSharedPityEnabled(true);
+
+    // 4. Duplicate / full-pool conversion: all SSR characters in demo_companion_box are owned -> SSR pull credits +800 primary!
+    phone.saveGachaRates({ SSR: 100, SR: 0, R: 0 }, 'demo_companion_box');
+    const moneyBeforeDup = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱;
+    const dupPull = await phone.performGachaPull(1, { poolId: 'demo_companion_box' });
+    assert.equal(dupPull.ok, true);
+    assert.equal(dupPull.pulls[0].rarity, 'SSR');
+    const statAfterDup = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(statAfterDup.持有.金钱, moneyBeforeDup + 800, '重复/满池 SSR 角色必须按 800 主货币折算入账');
+    assert.ok(statAfterDup.持有._收支账本.some(line => line.includes('800')), '重复折算必须写入 _收支账本');
+
+    // 5. Anti-misclick: resetGachaRateForm ONLY fills draft (dirty=true, persisted=false) until explicit Save!
+    phone.saveGachaRates({ SSR: 40, SR: 30, R: 30 }, 'demo_surprise_box');
+    const resetDraft = phone.resetGachaRateForm('demo_surprise_box');
+    assert.equal(resetDraft.ok, true);
+    assert.equal(resetDraft.dirty, true);
+    assert.equal(resetDraft.persisted, false, '点击恢复默认严禁直接持久化');
+    assert.equal(phone.getGachaRates('demo_surprise_box').SSR, 40, '未点击保存前已持久化的概率必须保持原值 40');
+
+    // 6. Settling lock: gachaSettling === true blocks saveGachaRates mid-settlement
+    let releaseReplace;
+    const bridge = env.HOST.__KS_MVU_BRIDGE__;
+    const origReplaceSafe = bridge.replaceMvuDataSafe.bind(bridge);
+    let intercepted = false;
+    bridge.replaceMvuDataSafe = async (data, opts) => {
+      if (!intercepted) {
+        intercepted = true;
+        await new Promise(resolve => { releaseReplace = resolve; });
+      }
+      return origReplaceSafe(data, opts);
+    };
+    const pendingPull = phone.performGachaPull(1, { poolId: 'demo_surprise_box' });
+    await flushMicrotasks(3);
+    assert.equal(phone.getState().gachaSettling, true, '盲盒结算期间 gachaSettling 必须为 true');
+    const lockedSave = phone.saveGachaRates({ SSR: 10, SR: 20, R: 70 }, 'demo_surprise_box');
+    assert.equal(lockedSave.ok, false, '盲盒结算期间必须锁定概率保存');
+    assert.equal(lockedSave.locked, true);
+    releaseReplace();
+    await pendingPull;
+    bridge.replaceMvuDataSafe = origReplaceSafe;
+    assert.equal(phone.getState().gachaSettling, false, '结算完成后 gachaSettling 应自动解锁');
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage 1.5 Deliverable 4): 650ms 长按防误触转账、记住这条记忆管理与精细化主动来信规则', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+  const env = createMockHost({
+    initialMvuData: { stat_data: makePhoneBaseStatData() },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '楼层0', variables: [{ stat_data: makePhoneBaseStatData() }], swipe_id: 0 },
+      { name: '旅人', is_user: true, mes: '楼层1', variables: [{ stat_data: makePhoneBaseStatData() }], swipe_id: 0 },
+      { name: 'KinderSurprise', is_user: false, mes: '楼层2', variables: [{ stat_data: makePhoneBaseStatData() }], swipe_id: 0 },
+    ],
+  });
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(6);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.setLlmMode('offline');
+    phone.open();
+
+    // 1. 650ms Hold-to-Transfer: early cancel leaves balance untouched
+    const rev1 = phone.openTransferReview({ toId: 'DEMO-CHAR-LUNA-001', currencyId: 'primary', amount: 250, note: '防误触取消测试' });
+    assert.equal(rev1.ok, true);
+    const hold1 = phone.startTransferHold();
+    assert.equal(hold1.ok, true);
+    assert.equal(hold1.holdMs, 650, '长按确认阈值必须为 650ms');
+    assert.equal(hold1.holding, true);
+    const cancel1 = phone.cancelTransferHold();
+    assert.equal(cancel1.ok, true);
+    assert.equal(cancel1.cancelled, true);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }).stat_data.持有.金钱, 1500, '松手取消不得扣款');
+
+    // 2. Balance drift between opening review & confirm blocks submit
+    phone.openTransferReview({ toId: 'DEMO-CHAR-LUNA-001', currencyId: 'primary', amount: 250, note: '余额漂移测试' });
+    const mutatedStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }).stat_data;
+    mutatedStat.持有.金钱 = 1100;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mutatedStat }, { type: 'message', message_id: 2 });
+    const driftRes = await phone.confirmTransferNow();
+    assert.equal(driftRes.ok, false, '余额发生漂移时必须阻断确认转账');
+    assert.equal(driftRes.balanceChanged, true);
+
+    // 3. Fresh review + confirm succeeds with _终端托管 escrow & refund
+    phone.openTransferReview({ toId: 'DEMO-CHAR-LUNA-001', currencyId: 'primary', amount: 200, note: '正式确认转账' });
+    const okTx = await phone.confirmTransferNow();
+    assert.equal(okTx.ok, true, '无漂移确认转账应成功');
+    const statAfterTx = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }).stat_data);
+    assert.equal(statAfterTx.持有.金钱, 900);
+    assert.ok(statAfterTx.持有._终端托管?.[okTx.txId]);
+    const refRes = await phone.refundTransfer(okTx.chatKey, okTx.txId);
+    assert.equal(refRes.ok, true);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }).stat_data.持有.金钱, 1100);
+
+    // 4. "记住这条" chat memory: regular messages OK, transfer messages rejected, cap 8 starred / 24 auto, cascade delete!
+    const txMsgId = okTx.message?.id || okTx.messageId;
+    if (txMsgId) {
+      const badRem = phone.rememberMessage('DEMO-CHAR-LUNA-001', txMsgId);
+      assert.equal(badRem.ok, false, '转账卡片必须被禁止加入记住这条记忆');
+    }
+
+    const sentMsgIds = [];
+    for (let i = 1; i <= 10; i++) {
+      const mRes = await phone.sendMessage('DEMO-CHAR-LUNA-001', `重要约定条目 #${i}`);
+      assert.equal(mRes.ok, true);
+      const userMsgId = mRes.userMessage?.id || mRes.message?.id;
+      if (userMsgId) sentMsgIds.push(userMsgId);
+    }
+    assert.ok(sentMsgIds.length >= 9, '应成功发送测试消息');
+    for (const mid of sentMsgIds) {
+      phone.rememberMessage('DEMO-CHAR-LUNA-001', mid);
+    }
+    const memAfterCap = phone.getThreadMemories('DEMO-CHAR-LUNA-001');
+    assert.ok(memAfterCap.starred.length <= 8 && memAfterCap.starred.length >= 1, '星标记忆必须严格受上限 8 条约束');
+
+    // Cascade delete: deleting source message removes linked memory entry!
+    const linkedMem = memAfterCap.starred.find(m => m.sourceMessageId);
+    assert.ok(linkedMem, '星标记忆应记录 sourceMessageId');
+    const delRes = phone.deleteMessage('DEMO-CHAR-LUNA-001', linkedMem.sourceMessageId);
+    assert.equal(delRes.ok, true);
+    assert.ok(delRes.removedMemoryCount >= 1, '删除源消息必须级联删除关联记忆');
+    assert.equal(
+      phone.getThreadMemories('DEMO-CHAR-LUNA-001').starred.some(m => m.sourceMessageId === linkedMem.sourceMessageId),
+      false,
+      '关联记忆必须已从星标列表移除',
+    );
+
+    // Pause auto-extract & clear memory
+    phone.setAutoMemoryPaused('DEMO-CHAR-LUNA-001', true);
+    assert.equal(phone.getThreadMemories('DEMO-CHAR-LUNA-001').autoMemoryPaused, true);
+
+    // 5. Fine-grained proactive messaging rules (global toggle, cross-midnight DND 23..7, filter exclude/allow, floor prune)
+    phone.saveProactiveSettings({
+      globalEnabled: false,
+      checkInterval: 1,
+      triggerProbability: 100,
+      contactCooldownTurns: 2,
+      skipUnreadThreads: false,
+      dndEnabled: true,
+      dndStartHour: 23,
+      dndEndHour: 7,
+      contactFilterMode: 'exclude',
+      contactFilterIds: [],
+    });
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 12, currentTurn: 5, ignoreInterval: true }).reason, 'global_disabled');
+
+    phone.saveProactiveSettings({ globalEnabled: true });
+    // Cross-midnight DND 23..7 blocks 23:00, 02:00, 06:00 and allows 12:00!
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 23, currentTurn: 5, ignoreInterval: true }).reason, 'dnd_window', '跨午夜免打扰 23..7 必须拦截 23:00');
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 2, currentTurn: 5, ignoreInterval: true }).reason, 'dnd_window', '跨午夜免打扰 23..7 必须拦截 02:00');
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 6, currentTurn: 5, ignoreInterval: true }).reason, 'dnd_window', '跨午夜免打扰 23..7 必须拦截 06:00');
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 12, currentTurn: 5, ignoreInterval: true }).eligible, true, '12:00 不在免打扰时段应允许主动来信');
+
+    // Contact filter exclude vs allow
+    phone.saveProactiveSettings({ contactFilterMode: 'exclude', contactFilterIds: ['DEMO-CHAR-LUNA-001'] });
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 12, currentTurn: 5, ignoreInterval: true }).reason, 'filtered_out');
+    phone.saveProactiveSettings({ contactFilterMode: 'allow', contactFilterIds: ['DEMO-CHAR-LUNA-001'] });
+    assert.equal(phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 12, currentTurn: 5, ignoreInterval: true }).eligible, true);
+
+    // Enable skipUnreadThreads & trigger proactive message tied to floor 2 -> unread skip blocks immediate repeat, then prune on floor delete (lastFloor=1)
+    phone.saveProactiveSettings({ skipUnreadThreads: true });
+    const proRes = await phone.triggerProactiveMessage('DEMO-CHAR-LUNA-001', { sourceFloor: 2, respectRules: false });
+    assert.equal(proRes.ok, true);
+    const evalUnread = phone.evaluateProactiveEligibility({ roleId: 'DEMO-CHAR-LUNA-001', hour: 12, currentTurn: 10, ignoreInterval: true });
+    assert.equal(evalUnread.eligible, false, '存在未读来信且开启 skipUnreadThreads 时应跳过重复骚扰');
+
+    const pruneRes = phone.pruneStaleProactiveMessages(1);
+    assert.equal(pruneRes.ok, true);
+    assert.ok(pruneRes.prunedCount >= 1, '楼层回退至 1 后应自动清理 sourceFloor=2 的过时主动来信');
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持久化 与 4 模式独立 LLM 驱动', async () => {
+  const env = createMockHost({
+    initialMvuData: { stat_data: makePhoneBaseStatData() },
+  });
+  // Pre-seed legacy 'host' mode to verify auto-migration -> 'raw_main'
+  env.HOST.localStorage.setItem('kinder-surprise:phone:api:v1', JSON.stringify({ llmMode: 'host' }));
+  // Provide SillyTavern host preset names for preset_main dropdown test
+  env.HOST.getPresetNames = () => ['默认预设', '奇趣剧情预设'];
+  const extBefore = JSON.stringify(env.stContext.extensionSettings);
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(6);
+    const phone = env.HOST.__KS_PHONE__;
+
+    // 1. Legacy 'host' migrated -> 'raw_main'
+    assert.equal(phone.getSettings().llmMode, 'raw_main', '旧版 host 模式必须自动迁移为 raw_main');
+
+    // 2. Dual Desktop: Windmill mode renders 7 blades & persists; Free-Drag reorder persists & resets
+    phone.open();
+    phone.switchApp('home');
+    const wmRes = phone.setDesktopMode('windmill');
+    assert.equal(wmRes.ok, true);
+    assert.equal(phone.getState().desktopMode, 'windmill');
+    const blades = env.document.querySelectorAll('.ks-p-windmill-blade');
+    assert.equal(blades.length, 7, '风车桌面必须渲染全部 7 枚独立应用叶片按钮');
+
+    phone.reloadState();
+    assert.equal(phone.getState().desktopMode, 'windmill', '风车桌面模式必须持久化保留');
+
+    phone.setDesktopMode('free');
+    const layoutBefore = [...phone.getState().desktopLayout.appOrder];
+    phone.moveDesktopApp('gacha', 0);
+    const layoutMoved = [...phone.getState().desktopLayout.appOrder];
+    assert.equal(layoutMoved[0], 'gacha', '自由桌面移动应用顺序应立即生效');
+    assert.notDeepEqual(layoutMoved, layoutBefore);
+
+    phone.resetDesktopLayout();
+    assert.deepEqual([...phone.getState().desktopLayout.appOrder], layoutBefore, '重置默认布局应恢复原始应用顺序');
+
+    // 3. 4-Mode Independent LLM Driver
+    // Mode 1: raw_main -> generateRaw
+    env.spies.generateCalls.length = 0;
+    assert.equal(phone.setLlmMode('raw_main').ok, true);
+    await phone.sendMessage('DEMO-CHAR-LUNA-001', '测试主接口直连');
+    assert.ok(env.spies.generateCalls.some(c => c.type === 'generateRaw'), 'raw_main 必须调用 TavernHelper.generateRaw');
+
+    // Mode 2: preset_main -> listAvailablePresets() + generate
+    const presets = phone.listAvailablePresets();
+    assert.equal(presets.supported, true);
+    assert.deepEqual([...presets.names], ['默认预设', '奇趣剧情预设'], '应正确拉取宿主预设列表');
+    env.spies.generateCalls.length = 0;
+    assert.equal(phone.setLlmMode('preset_main', { presetName: '奇趣剧情预设' }).ok, true);
+    await phone.sendMessage('DEMO-CHAR-LUNA-001', '测试指定酒馆预设');
+    assert.ok(env.spies.generateCalls.some(c => c.type === 'generate'), 'preset_main 必须调用 TavernHelper.generate');
+
+    // Mode 3: custom_api -> enforces HTTPS / localhost, never writes key to ST extensionSettings or backup
+    assert.equal(phone.sanitizeApiEndpoint('http://evil.example.com/v1').ok, false, 'custom_api 必须拒绝非本地 http://');
+    assert.equal(phone.sanitizeApiEndpoint('https://api.example.com/v1').ok, true, 'custom_api 应放行 https://');
+    assert.equal(phone.sanitizeApiEndpoint('http://127.0.0.1:11434/v1').ok, true, 'custom_api 应放行 localhost/127.0.0.1');
+    const customSave = phone.setLlmMode('custom_api', {
+      customEndpoint: 'https://api.example.com/v1/chat/completions',
+      customModel: 'test-model',
+      customApiKey: 'test-dummy-token-value',
+    });
+    assert.equal(customSave.ok, true);
+    assert.equal(JSON.stringify(env.stContext.extensionSettings), extBefore, '严禁将副 API 密钥写入酒馆全局 extensionSettings');
+    const backupText = phone.exportBackupJson();
+    assert.equal(backupText.includes('test-dummy-token-value'), false, '导出备份 JSON 严禁明文包含副 API 密钥');
+
+    // Mode 4: offline -> zero external generate/generateRaw calls
+    env.spies.generateCalls.length = 0;
+    assert.equal(phone.setLlmMode('offline').ok, true);
+    const offRes = await phone.sendMessage('DEMO-CHAR-LUNA-001', '离线测试');
+    assert.equal(offRes.ok, true);
+    assert.equal(env.spies.generateCalls.length, 0, 'offline 模式不得触发任何外部 LLM 调用');
+
+    assert.equal(env.document._innerHtmlWriteCount, 0, '全程零 innerHTML 写入');
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});

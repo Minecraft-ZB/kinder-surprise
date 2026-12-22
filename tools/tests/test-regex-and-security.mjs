@@ -371,8 +371,63 @@ test('Shift-Left 回归 (#50/#51): 全部脚本 position:fixed 规则严禁依�
   }
 
   assert.ok(
-    allBlocks.length >= 5,
-    `应扫描到至少 5 个 position:fixed 规则块（Console 3 + Phone 2），实际仅扫描到 ${allBlocks.length} 个`,
+    allBlocks.length >= 6,
+    `应扫描到至少 6 个 position:fixed 规则块（Console 4 含 #ks-lightbox-overlay + Phone >=2），实际仅扫描到 ${allBlocks.length} 个`,
+  );
+  assert.ok(
+    allBlocks.some(b => b.selector.includes('ks-lightbox-overlay')),
+    '应覆盖 Stage 1.5 全屏缩放灯箱 #ks-lightbox-overlay 的 position:fixed 检查',
   );
   assert.deepEqual(allViolations, [], `发现违反 ST 移动端 position:fixed 规范的样式：\n${allViolations.join('\n')}`);
+});
+
+test('Shift-Left 回归 (#87/#88): 灯箱与弹窗层级高于悬浮球、物品行横向级联优先于列表行、定轨概率徽章使用 is-wide 防截断', () => {
+  const consoleSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '02_ks_console.js'), 'utf8');
+  const phoneSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '04_ks_phone.js'), 'utf8');
+
+  const extractZIndex = (src, selectorPattern) => {
+    const m = src.match(new RegExp(`${selectorPattern}\\s*\\{[^}]*?z-index\\s*:\\s*(\\d+)`, 'i'));
+    return m ? Number(m[1]) : null;
+  };
+
+  // (a) Z-index hierarchy: Console overlay & Lightbox strictly above #ks-phone-fab
+  const fabZ = extractZIndex(phoneSrc, '#\\$\\{FAB_ID\\}');
+  const phoneOverlayZ = extractZIndex(phoneSrc, '#\\$\\{OVERLAY_ID\\}');
+  const consoleOverlayZ = extractZIndex(consoleSrc, '\\.ks-overlay');
+  const popoverZ = extractZIndex(consoleSrc, '\\.ks-popover');
+  const lightboxZ = extractZIndex(consoleSrc, '\\.ks-lightbox-overlay');
+
+  assert.ok(Number.isFinite(fabZ) && fabZ > 0, '应解析出 #ks-phone-fab 的 z-index');
+  assert.ok(Number.isFinite(phoneOverlayZ) && phoneOverlayZ > fabZ, '#ks-phone-overlay 层级应高于 #ks-phone-fab');
+  assert.ok(Number.isFinite(consoleOverlayZ) && consoleOverlayZ > fabZ, 'Shift-Left #87-2: .ks-overlay 控制台弹窗层级必须高于 #ks-phone-fab');
+  assert.ok(Number.isFinite(popoverZ) && popoverZ > consoleOverlayZ, '.ks-popover 微编辑浮层层级必须高于 .ks-overlay');
+  assert.ok(
+    Number.isFinite(lightboxZ) && lightboxZ > fabZ && lightboxZ > phoneOverlayZ,
+    `Shift-Left #87-2: .ks-lightbox-overlay (${lightboxZ}) 必须严格高于 #ks-phone-fab (${fabZ}) 与 #ks-phone-overlay (${phoneOverlayZ})`,
+  );
+
+  // (b) Inventory .ks-inv-item horizontal row layout after & higher-specificity than .ks-list-row
+  const listRowIdx = consoleSrc.search(/\.ks-list-row\s*\{[^}]*flex-direction\s*:\s*column/i);
+  const invItemIdx = consoleSrc.search(/\.ks-list-row\.ks-inv-item[^{]*\{[^}]*flex-direction\s*:\s*row/i);
+  assert.ok(listRowIdx > 0, '应定位到 .ks-list-row 的 column 规则');
+  assert.ok(
+    invItemIdx > listRowIdx,
+    'Shift-Left #87-1: .ks-list-row.ks-inv-item{flex-direction:row} 必须位于 .ks-list-row 之后且具备更高优先级，防止物品卡被拉高留白',
+  );
+
+  // (c) Wish-Track odds badge uses .is-wide & zero 140px truncation on base .ks-p-pill
+  assert.ok(
+    /\.ks-p-pill\.is-wide\s*\{[^}]*max-width\s*:\s*100%[^}]*white-space\s*:\s*normal/i.test(phoneSrc),
+    'Shift-Left #87-3: .ks-p-pill.is-wide 必须声明 max-width:100% 与 white-space:normal',
+  );
+  assert.ok(
+    /className\s*:\s*['"][^'"]*\bks-p-pill\b[^'"]*\bis-wide\b[^'"]*['"][\s\S]{0,160}ksWishOddsPill/.test(phoneSrc)
+      || /ksWishOddsPill[\s\S]{0,160}className\s*:\s*['"][^'"]*\bks-p-pill\b[^'"]*\bis-wide\b[^'"]*['"]/.test(phoneSrc),
+    'Shift-Left #87-3: 定轨下一抽直达率徽章必须携带 ks-p-pill 与 is-wide 类名',
+  );
+  assert.equal(
+    /#\$\{OVERLAY_ID\}\s+\.ks-p-pill\s*\{[^}]*max-width\s*:\s*140px/i.test(phoneSrc),
+    false,
+    'Shift-Left #87-3: 基础 .ks-p-pill 不得全局硬限 max-width:140px（仅状态栏内徽章允许紧凑省略）',
+  );
 });

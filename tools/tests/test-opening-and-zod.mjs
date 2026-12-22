@@ -16,6 +16,12 @@ import {
   installKsMvuHostBridge,
   uninstallKsMvuHostBridge,
 } from '../../src/scripts/shared/mvu-bridge.js';
+import {
+  KS_REGISTRY,
+  KS_MAPS,
+  getCompiledRegistrySnapshot,
+} from '../../src/registry/index.mjs';
+import { validateWorldMaps } from '../validate.mjs';
 
 const ATTITUDE_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
 
@@ -456,4 +462,58 @@ test('01_ks_opening.js (Shift-Left 回归 #43): 真实酒馆 custom- 类前缀�
     env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
   }
+});
+
+test('Stage 1.5 (v0.1.1): 4 源版本一致校验、世界 maps[] 槽位注册与 validateWorldMaps 异常拦截', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
+  const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
+  const initVarMd = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'variables', '0004_id4_世界初始设定.md'),
+    'utf8',
+  );
+  const initVerMatch = initVarMd.match(/卡版本\s*:\s*['"]?([0-9]+\.[0-9]+\.[0-9]+)['"]?/);
+  const { Schema } = await loadZodSchemaInMock();
+  const parsedEmpty = Schema.parse({});
+
+  assert.equal(pkg.version, '0.1.1', 'package.json 版本必须为 0.1.1');
+  assert.equal(cardJson.data.character_version, '0.1.1', 'card.json 版本必须为 0.1.1');
+  assert.equal(KS_REGISTRY.meta.version, '0.1.1', 'KS_REGISTRY.meta.version 必须为 0.1.1');
+  assert.equal(initVerMatch?.[1], '0.1.1', '0004 [InitVar] 卡版本必须为 0.1.1');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.1.1', 'Zod 元数据.卡版本 prefault 必须为 0.1.1');
+
+  // Deliverable 2: World maps[] slot & KS_MAPS
+  const demoMaps = KS_REGISTRY.worlds['demo-hub']?.maps;
+  assert.ok(Array.isArray(demoMaps) && demoMaps.length >= 1, 'demo-hub 必须包含 maps[] 数组槽位');
+  const map0 = demoMaps.find(m => m.id === 'DEMO-MAP-001');
+  assert.ok(map0, 'demo-hub.maps 应包含 DEMO-MAP-001');
+  assert.equal(map0.kind, 'topology');
+  assert.ok(Array.isArray(map0.nodes) && map0.nodes.length >= 2);
+  assert.ok(Array.isArray(map0.edges) && map0.edges.length >= 1);
+  assert.ok(KS_MAPS['DEMO-MAP-001'], 'KS_MAPS 必须汇总 DEMO-MAP-001');
+
+  const snapshot = getCompiledRegistrySnapshot();
+  const validRes = validateWorldMaps(snapshot);
+  assert.deepEqual(validRes.errors, [], '官方注册表地图必须通过 validateWorldMaps');
+  assert.ok(validRes.mapCount >= 1);
+
+  // Invalid map scenarios must all be blocked
+  const missingMaps = structuredClone(snapshot);
+  delete missingMaps.worldList[0].maps;
+  assert.ok(validateWorldMaps(missingMaps).errors.length >= 1, '缺少 maps 数组必须报错');
+
+  const badKind = structuredClone(snapshot);
+  badKind.worldList[0].maps[0].kind = 'unsupported_kind';
+  assert.ok(validateWorldMaps(badKind).errors.length >= 1, '非法地图 kind 必须报错');
+
+  const badUrl = structuredClone(snapshot);
+  badUrl.worldList[0].maps[0].assetUrl = 'https://pic.91qubaobao.com/leak.png';
+  assert.ok(validateWorldMaps(badUrl).errors.length >= 1, '禁链 assetUrl 必须报错');
+
+  const badLocalPath = structuredClone(snapshot);
+  badLocalPath.worldList[0].maps[0].assetUrl = 'G:/local/secret.png';
+  assert.ok(validateWorldMaps(badLocalPath).errors.length >= 1, '本地盘符路径 assetUrl 必须报错');
+
+  const danglingEdge = structuredClone(snapshot);
+  danglingEdge.worldList[0].maps[0].edges[0].to = 'NON-EXISTENT-NODE';
+  assert.ok(validateWorldMaps(danglingEdge).errors.length >= 1, '连线引用不存在节点必须报错');
 });

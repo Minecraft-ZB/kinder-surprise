@@ -1,13 +1,17 @@
-<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-swipe-ignore="true">
-  <div class="ks-status-portrait-stage" data-field="portraitStage" aria-hidden="true">
+<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">
+  <div class="ks-status-portrait-stage" data-field="portraitStage" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" role="button" tabindex="0" title="点击放大查看立绘" aria-label="放大查看角色立绘">
     <img class="ks-status-portrait-image ks-portrait-layer-prev" data-field="portraitPrev" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
     <img class="ks-status-portrait-image ks-portrait-layer" data-field="portrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-    <span class="ks-status-portrait-scrim"></span>
+    <span class="ks-status-portrait-scrim" aria-hidden="true"></span>
+    <span class="ks-status-zoom-hint ks-status-portrait-zoom-hint" aria-hidden="true">🔍 点击放大</span>
   </div>
-  <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
-    <span>UI</span>
-    <span data-field="uiToggleLabel">显示界面</span>
-  </button>
+  <div class="ks-status-art-controls">
+    <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
+      <span>UI</span>
+      <span data-field="uiToggleLabel">显示界面</span>
+    </button>
+    <button type="button" class="ks-status-quick-button ks-status-art-zoom" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍 放大</button>
+  </div>
   <div class="ks-status-topbar">
     <div class="ks-status-location-wrap">
       <span class="ks-status-world-tag" data-field="worldName">奇趣试验场</span>
@@ -21,6 +25,7 @@
         <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="time" title="编辑当前时间" aria-label="编辑当前时间">✎</button>
       </span>
       <span class="ks-status-mode" data-field="mode">主线</span>
+      <span class="ks-status-readonly-badge" data-field="readonlyBadge" hidden>历史楼层只读</span>
       <div class="ks-status-quick-actions" role="toolbar" aria-label="快捷控制台工具栏">
         <button type="button" class="ks-status-quick-button ks-status-plot-btn" data-ks-status-action="open-plot" title="打开剧情控制台" aria-label="打开剧情控制台">剧情</button>
         <button type="button" class="ks-status-quick-button ks-status-wb-btn" data-ks-status-action="open-worldbook" title="打开世界书控制台" aria-label="打开世界书控制台">世界书</button>
@@ -33,6 +38,7 @@
           <span class="ks-status-dock-badge" data-field="phoneUnreadBadge" hidden>0</span>
         </button>
         <button type="button" class="ks-status-quick-button ks-status-visual-entry" data-ks-status-action="open-visuals" title="自定义头像、立绘与状态栏背景" aria-label="自定义头像、立绘与状态栏背景">视觉</button>
+        <button type="button" class="ks-status-quick-button ks-status-zoom-btn" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍</button>
         <button type="button" class="ks-status-quick-button ks-status-ui-toggle" data-ks-status-action="toggle-ui" aria-pressed="false" title="隐藏状态栏界面，仅欣赏立绘" aria-label="隐藏状态栏界面，仅欣赏立绘">
           <span>UI</span>
           <span data-field="uiToggleLabel">隐藏界面</span>
@@ -83,9 +89,10 @@
         </div>
         <div class="ks-status-status-content" data-field="roleContent">
           <div class="ks-status-current">
-            <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame">
+            <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame" data-ks-status-action="open-lightbox" data-ks-lightbox-source="avatar" role="button" tabindex="0" title="点击放大查看头像与立绘" aria-label="放大查看角色头像与立绘">
               <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
               <span data-field="monogram">?</span>
+              <span class="ks-status-zoom-hint ks-status-avatar-zoom-hint" aria-hidden="true">🔍</span>
             </div>
             <div class="ks-status-identity-col">
               <div class="ks-status-name-row">
@@ -173,7 +180,18 @@
           </section>
           <section class="ks-status-section">
             <h4>装备、背包与资产</h4>
-            <div class="ks-status-list" data-field="inventoryItems"></div>
+            <div class="ks-inv-toolbar">
+              <input type="search" class="ks-inv-search" data-ks-inv-search="1" placeholder="搜索装备 / 背包 / 素材…" aria-label="搜索物品">
+              <div class="ks-inv-filters" role="group" aria-label="物品筛选">
+                <button type="button" class="ks-inv-chip is-active" data-ks-inv-filter="all" aria-pressed="true">全部</button>
+                <button type="button" class="ks-inv-chip" data-ks-inv-filter="equipped" aria-pressed="false">已装备</button>
+                <button type="button" class="ks-inv-chip" data-ks-inv-filter="starred" aria-pressed="false">已标星</button>
+                <button type="button" class="ks-inv-chip" data-ks-inv-filter="equipment" aria-pressed="false">装备</button>
+                <button type="button" class="ks-inv-chip" data-ks-inv-filter="backpack" aria-pressed="false">背包</button>
+                <button type="button" class="ks-inv-chip" data-ks-inv-filter="materials" aria-pressed="false">素材</button>
+              </div>
+            </div>
+            <div class="ks-status-list ks-inv-list" data-field="inventoryItems"></div>
           </section>
         </div>
       </section>
@@ -223,41 +241,70 @@
 .ks-status-portrait-stage{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:inherit}
 .ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top;opacity:.22}
 .ks-status-portrait-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,17,32,.72),rgba(11,17,32,.92))}
+.ks-status-art-controls{display:none;position:relative;z-index:2;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}
 .ks-status-topbar,.ks-status-scroll,.ks-status-footer{position:relative;z-index:1}
 .ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}
 .ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-inline-edit,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
 .ks-status-sec-head{justify-content:space-between;margin-bottom:6px}
 .ks-status-sec-head h4{margin:0}
 .ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}
+.ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}
 .ks-status-codename:empty{display:none}
 .ks-status-location{overflow-wrap:anywhere;word-break:break-word}
 .ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
+.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
 .ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}
-.ks-status-identity-col{flex:1 1 180px;min-width:0}
-.ks-status-avatar-frame{flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700}
+.ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}
+.ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}
 .ks-status-avatar-image{width:100%;height:100%;object-fit:cover}
-.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);min-width:130px}
-.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56)}
+.ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
+.ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
+.ks-status-portrait-zoom-hint{right:10px;bottom:10px;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
+.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 130px;min-width:0;max-width:100%}
+.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}
 .ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}
 .ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}
 .ks-status-attitude{font-size:12.5px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word}
-.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}
+.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}
 .ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}
 .ks-status-detail span{display:block;font-size:11px;color:#94a3b8}
 .ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-detail--wide{grid-column:1/-1}
-.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
 .ks-status-rail-items{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;max-width:100%}
 .ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}
+.ks-inv-toolbar{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0;max-width:100%}
+.ks-inv-search{width:100%;max-width:100%;min-width:0;padding:6px 10px;border:1px solid rgba(148,163,184,.32);border-radius:8px;background:rgba(15,23,42,.82);color:#f1f5f9;font:inherit;font-size:12px}
+.ks-inv-search::placeholder{color:#94a3b8}
+.ks-inv-search:focus-visible{outline:2px solid #38bdf8;outline-offset:1px;border-color:#38bdf8}
+.ks-inv-filters{display:flex;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}
+.ks-inv-chip{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid rgba(148,163,184,.28);border-radius:999px;background:rgba(30,41,59,.72);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-inv-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}
+.ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}
+.ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.ks-inv-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
+.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}
-.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:2;margin:10px}
+.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:2;margin:0}
+.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:2;margin:0}
 .ks-status-root[data-ui-visible="false"]{min-height:240px}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-stage{pointer-events:auto;cursor:zoom-in}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-image{opacity:1}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-scrim{opacity:.12}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-zoom-hint{display:inline-flex;opacity:.85}
 .ks-status-root[data-ui-visible="false"] .ks-status-topbar,.ks-status-root[data-ui-visible="false"] .ks-status-scroll,.ks-status-root[data-ui-visible="false"] .ks-status-footer{display:none}
+.ks-status-root[data-ui-visible="false"] .ks-status-art-controls{display:flex}
 .ks-status-root[data-ui-visible="false"] .ks-status-ui-restore{display:inline-flex}
+.ks-status-root[data-ui-visible="false"] .ks-status-art-zoom{display:inline-flex}
 .ks-status-root[data-collapsed="true"] .ks-status-scroll,.ks-status-root[data-collapsed="true"] .ks-status-footer{display:none}
+.ks-status-root[data-ks-readonly="true"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly="true"] [data-ks-item-action],.ks-status-root[data-ks-readonly="true"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
 .ks-status-tab.is-active,.ks-status-tab[aria-selected="true"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}
-@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+.ks-inv-chip.is-active,.ks-inv-chip[aria-pressed="true"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}
+.ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
+.ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-equip"][aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
+@media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
+@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr))}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+@media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){.ks-status-zoom-hint{transition:none!important}}
 </style>

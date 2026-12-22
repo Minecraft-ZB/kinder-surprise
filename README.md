@@ -1,4 +1,4 @@
-# 健达奇趣蛋（Kinder Surprise）`v0.1.0`
+# 健达奇趣蛋（Kinder Surprise）`v0.1.1`
 
 **Kinder Surprise** 是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架（零第三方 npm 依赖，纯 Node.js ESM 构建与校验流水线）。
 
@@ -9,10 +9,13 @@
 ## 核心特性 / Highlights
 
 - **多世界卡带解耦架构**：核心底座（MVU + Zod、EJS 导演引擎、状态栏、控制台、便携奇趣终端）与具体作品世界完全解耦，内置可整组卸载的验证世界 `demo-hub`（**奇趣试验场**），新增任意作品只需挂载一份世界卡带与世界书目录。
-- **单一权威注册表（Single Registry）+ 构建期注入**：`src/registry/` 集中定义世界、章节、币种、主角预设、角色索引、论坛板块、委托池与盲盒卡池，`tools/build.mjs` 在打包时自动编译注入脚本，彻底杜绝多文件手工复制漂移。
+- **单一权威注册表（Single Registry）+ 构建期注入**：`src/registry/` 集中定义世界、章节、币种、主角预设、角色索引、世界地图槽位（`maps: []`，支持 `clean` / `labeled` / `topology`）、论坛板块、委托池与盲盒卡池，`tools/build.mjs` 在打包时自动编译注入脚本，彻底杜绝多文件手工复制漂移。
+- **事件编排对账与回执结算闭环（D-11 根治）**：生成前自动入队高潮/角色里程碑事件，`VARIABLE_UPDATE_ENDED` 阶段基于回合前快照核销回执并完成结算（彻底消除同回合离场竞态 **D-11**，内置情欲值单调防误降护栏），所有条件导演空闲时仍保持 0 Token。
 - **世界书角色标准格式 v1 原生解析**：支持 `元信息` 机读头、多行 `- ` 列表、二级嵌套人际关系、`阶段差异` 防剧透剥离、可选扩展属性映射、松弛配对（`detail || brief` 单详档可用、补齐略档自动开启详略切换），以及 **双轨初始装备解析**（结构化 `初始装备与背包:` YAML 优先，缺省自动从 `武器` / `工具` / `物品` 推演）。
-- **低 Token 消耗架构**：EJS 公共函数单一真源 + 4 个空闲 0-Token 条件导演引擎 + 3 级变量压缩投影 + 英文 `<JSONPatch>` 精简更新协议。
-- **零 `innerHTML` 与强安全门禁**：前端 UI 100% 使用 `createElement` / `textContent` 构建；所有局部 CSS 严格使用 `.ks-*` 前缀隔离；不篡改宿主 `character_allowed_regex`；全量 12 条局部正则均经过线性时间 ReDoS 防护审计。
+- **可视化状态栏与 7 应用便携奇趣终端（Stage 1.5 完整版）**：
+  - 状态栏支持头像/立绘 **Lightbox 大图鉴赏**、背包/装备 **原位搜索、筛选、穿戴切换与标星**，以及 **历史楼层只读保护**；
+  - 奇趣终端支持 **定轨许愿 / 跨池共享保底 / 重复转化** 盲盒系统、**650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动消息触发规则**、**自由拖拽 + 风车双桌面**，以及 **4 模式独立 LLM 生成配置**。
+- **低 Token 消耗与零 `innerHTML` 强安全门禁**：EJS 公共函数单一真源 + 4 个空闲 0-Token 条件导演 + 3 级变量压缩投影 + 英文 `<JSONPatch>` 精简更新协议；前端 UI 100% 使用 `createElement` / `textContent` 构建，局部 CSS 严格使用 `.ks-*` 前缀与移动端 `dvh` 视口定位，不篡改宿主 `character_allowed_regex`，全量 12 条局部正则均通过线性时间 ReDoS 防护审计。
 
 ---
 
@@ -37,8 +40,8 @@ flowchart LR
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.1.0.json"]
-    PNG["KinderSurprise-v0.1.0.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.1.1.json"]
+    PNG["KinderSurprise-v0.1.1.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -64,7 +67,7 @@ flowchart LR
 # 重新生成无版权占位封面 src/card/cover.png（600x800 24-bit RGB）
 npm run cover
 
-# 组装并原子输出 dist/KinderSurprise-v0.1.0.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.1.1.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、离线 EJS 与 ReDoS 全量门禁
@@ -80,7 +83,7 @@ npm test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.1.0.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.1.1.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -120,9 +123,9 @@ npm run check
 │       ├── manifest.json            # 5 条 Tavern Helper 脚本清单
 │       ├── 00_mvu_loader.js         # 单源 MagVarUpdate 加载器（铁律）
 │       ├── 01_ks_opening.js         # 开局大厅与捏人建档
-│       ├── 02_ks_console.js         # 状态栏水合、剧情/世界书控制台与快捷选项
+│       ├── 02_ks_console.js         # 状态栏水合（含 Lightbox/原位装备标星）、事件回执闭环、控制台与快捷选项
 │       ├── 03_zod_schema.js         # 9 域 Zod 状态 Schema 与后处理
-│       ├── 04_ks_phone.js           # 7 应用便携奇趣终端（含盲盒概率调参）
+│       ├── 04_ks_phone.js           # 7 应用便携奇趣终端（定轨盲盒/650ms转账/聊天记忆/主动规则/双桌面/4模式LLM）
 │       └── shared/
 │           ├── mvu-bridge.js        # 统一非阻塞 MVU 宿主桥
 │           └── character-parser.js  # 世界书角色标准格式 v1 解析器
@@ -140,7 +143,7 @@ npm run check
 
 ## 如何挂载新世界卡带 / Plugging In a New World
 
-1. **创建世界注册模块**：在 `src/registry/worlds/<world-id>.mjs` 导出世界定义对象（包含 `id`、名称、章节列表、默认地点/时间、多币种、主角预设、角色列表、论坛板块、委托池、盲盒池与可选事件钩子）。
+1. **创建世界注册模块**：在 `src/registry/worlds/<world-id>.mjs` 导出世界定义对象（包含 `id`、名称、章节列表、默认地点/时间、多币种、主角预设、角色列表、世界地图槽位 `maps: []`、论坛板块、委托池、盲盒池与可选事件钩子）。
 2. **注册到单一真源**：在 `src/registry/index.mjs` 中导入并挂载该世界模块（如需卸载示例世界，只需移除 `demo-hub` 注册与对应世界书条目）。
 3. **编写世界书卡带**：在 `src/worldbook/worlds/<world-id>/` 下按统一模板存放章节（`<章节>`）、地点（`<地点>`）、连线（`<连线>`）、规则（`<规则>`）、资源（`<资源>`）以及符合 **角色标准格式 v1** 的角色档案（`<角色档案_详>` / `<角色档案_略>`），并将条目登记到 `src/worldbook/manifest.json`（注意：单字主关键词必须配置 `selective: true` 与非空 `secondary_keys`）。
 4. **构建并验证**：运行 `npm run check`，确认打包、门禁、往返校验与 5 组单测全部通过。

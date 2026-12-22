@@ -18,7 +18,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.1.0';
+  const KS_CONSOLE_VERSION = '0.1.1';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -27,11 +27,14 @@
   const PLOT_BACKUP_KEY = `${STORAGE_PREFIX}plot-backup:v1`;
   const TRANS_PROMPT_KEY = `${STORAGE_PREFIX}trans-prompt:v1`;
   const TRANS_PROMPT_INJECT_ID = '_ks_trans_prompt';
+  const PENDING_CLIMAX_PREFIX = '高潮事件::';
+  const PENDING_CHAR_EVENT_PREFIX = '角色事件::';
   const VISUAL_IDB_NAME = 'ks_custom_visuals_db_v1';
   const VISUAL_IDB_STORE = 'images';
 
   const STYLE_ID = 'ks-console-style';
   const OVERLAY_ID = 'ks-console-overlay';
+  const LIGHTBOX_ID = 'ks-lightbox-overlay';
   const POPOVER_ID = 'ks-micro-edit-popover';
   const REGEX_TOAST_ID = 'ks-regex-hint-toast';
   const STATUS_ROOT_SELECTOR = '[data-ks-status="1"], .ks-status-root, .custom-ks-status-root';
@@ -106,7 +109,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.1.0',
+        version: '0.1.1',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultMoney: 1500,
@@ -557,7 +560,7 @@
       元数据: {
         schema版本: 1,
         框架: 'kinder-surprise',
-        卡版本: safeText(REG?.meta?.version, '0.1.0'),
+        卡版本: safeText(REG?.meta?.version, KS_CONSOLE_VERSION),
         身份锁定: false,
         最后更新: '',
         跨界嘉宾配置: {},
@@ -672,6 +675,39 @@
     try { return new Date().toISOString(); } catch { return ''; }
   }
 
+  let lastCommittedStatData = null;
+
+  function findPreviousFloorStatData() {
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const mvu = HOST.Mvu || globalThis.Mvu || null;
+    let foundLatest = false;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const msg = chat[i];
+      if (!msg || msg.is_system) continue;
+      let stat = null;
+      const swipe = Number(msg.swipe_id ?? 0);
+      const slot = Array.isArray(msg.variables) ? msg.variables[swipe] : msg.variables;
+      if (slot?.stat_data && typeof slot.stat_data === 'object') {
+        stat = slot.stat_data;
+      } else if (mvu && typeof mvu.getMvuData === 'function') {
+        try {
+          const got = mvu.getMvuData({ type: 'message', message_id: i });
+          if (got?.stat_data && typeof got.stat_data === 'object' && !got.__ksFallback) {
+            stat = got.stat_data;
+          }
+        } catch {}
+      }
+      if (!stat) continue;
+      if (!foundLatest) {
+        foundLatest = true;
+        continue;
+      }
+      return cloneJson(stat);
+    }
+    return lastCommittedStatData ? cloneJson(lastCommittedStatData) : null;
+  }
+
   async function commitMvuChanges(mutator, opts = {}) {
     const env = cloneJson(readMvuEnvelope()) || { stat_data: createDefaultStatData() };
     if (!env.stat_data || typeof env.stat_data !== 'object') {
@@ -691,8 +727,382 @@
     } else if (HOST.Mvu?.replaceMvuData) {
       await HOST.Mvu.replaceMvuData(env, writeOpts);
     }
+    lastCommittedStatData = cloneJson(env.stat_data);
     dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
     return { ok: true, data: env };
+  }
+
+  // =========================================================================
+  // 3b. P0 Event Auto-Queueing, Receipt Settlement, D-11 Fix & Desire Guard
+  // =========================================================================
+  function isUnavailableRoleRecord(rec) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return true;
+    const life = safeText(rec.生死状态).trim();
+    return Boolean(life && /(?:已死|死亡|阵亡|殒命|失踪|退场|不可用)/.test(life));
+  }
+
+  function isPresentForEvent(rec) {
+    return !isUnavailableRoleRecord(rec) && rec.当前在场 === true && rec.即时状态?.据点待命 !== true;
+  }
+
+  function normalizeDesireScore(val) {
+    return Math.round(clampNumber(val, 0, 100, 0));
+  }
+
+  function sumSexLogClimaxes(rec) {
+    const logs = rec?.性爱日志;
+    if (!logs || typeof logs !== 'object' || Array.isArray(logs)) return 0;
+    let sum = 0;
+    Object.entries(logs).forEach(([k, item]) => {
+      if (!k || k.startsWith('$') || !item || typeof item !== 'object') return;
+      const n = Math.trunc(Number(item.高潮次数) || 0);
+      if (n > 0) sum += n;
+    });
+    return sum;
+  }
+
+  function resolveEventTables(overrideTables = null) {
+    if (overrideTables && typeof overrideTables === 'object') return overrideTables;
+    if (HOST.__KS_EVENT_TABLES__ && typeof HOST.__KS_EVENT_TABLES__ === 'object') return HOST.__KS_EVENT_TABLES__;
+    if (REG.eventTables && typeof REG.eventTables === 'object') return REG.eventTables;
+    return { roleEvents: {}, milestones: [] };
+  }
+
+  function collectRoleEventDefinitions(eventTables, roleId) {
+    const out = [];
+    const seenKeys = new Set();
+    const pushDef = def => {
+      if (!def || typeof def !== 'object') return;
+      const key = safeText(def.key || def.id).trim();
+      if (!key || seenKeys.has(key)) return;
+      seenKeys.add(key);
+      out.push({ ...def, key });
+    };
+    const roleMap = eventTables?.roleEvents;
+    if (roleMap && typeof roleMap === 'object' && Array.isArray(roleMap[roleId])) {
+      roleMap[roleId].forEach(pushDef);
+    }
+    const milestones = Array.isArray(eventTables?.milestones) ? eventTables.milestones : [];
+    milestones.forEach(m => {
+      if (!m || typeof m !== 'object') return;
+      if (m.roleId && m.roleId !== roleId) return;
+      if (Array.isArray(m.roleIds) && m.roleIds.length && !m.roleIds.includes(roleId)) return;
+      pushDef(m);
+    });
+    return out;
+  }
+
+  function isRoleEventEligible(def, roleId, rec, stat, desireLocked, completedMap) {
+    if (!def || !def.key) return false;
+    const doneKey = `${roleId}::${def.key}`;
+    if (completedMap && completedMap[doneKey] === true) return false;
+    const cond = def.condition && typeof def.condition === 'object' ? def.condition : def;
+    const requirePresent = cond.requirePresent !== undefined
+      ? cond.requirePresent !== false
+      : def.requirePresent !== false;
+    if (requirePresent && !isPresentForEvent(rec)) return false;
+    if (isUnavailableRoleRecord(rec)) return false;
+
+    const minAff = cond.minAffection !== undefined ? cond.minAffection : def.minAffection;
+    const minTrust = cond.minTrust !== undefined ? cond.minTrust : def.minTrust;
+    const minDesire = cond.minDesire !== undefined ? cond.minDesire : def.minDesire;
+    const isDesireEvent = def.key.startsWith('des_')
+      || def.metric === '情欲度'
+      || (minDesire !== undefined && Number(minDesire) > 0);
+    if (isDesireEvent && desireLocked) return false;
+
+    if (minAff !== undefined && Number(rec.好感度 ?? 0) < Number(minAff)) return false;
+    if (minTrust !== undefined && Number(rec.信任度 ?? 0) < Number(minTrust)) return false;
+    if (minDesire !== undefined && normalizeDesireScore(rec.情欲度) < Number(minDesire)) return false;
+    if (def.metric && def.min !== undefined) {
+      const score = def.metric === '情欲度'
+        ? normalizeDesireScore(rec.情欲度)
+        : Number(rec[def.metric] ?? 0);
+      if (score < Number(def.min)) return false;
+    }
+    return true;
+  }
+
+  function settleClimaxOnRecord(roleId, rec, prevRec, stat, pendingMap, settledSet) {
+    const key = `${PENDING_CLIMAX_PREFIX}${roleId}`;
+    if (Object.prototype.hasOwnProperty.call(pendingMap, key)) {
+      delete pendingMap[key];
+    }
+    if (!rec.私密档案 || typeof rec.私密档案 !== 'object' || Array.isArray(rec.私密档案)) {
+      rec.私密档案 = { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 };
+    }
+    const prevCount = Math.max(0, Math.trunc(Number(rec.私密档案._总高潮次数) || 0));
+    const logDelta = Math.max(0, sumSexLogClimaxes(rec) - sumSexLogClimaxes(prevRec));
+    const inc = Math.max(1, logDelta);
+    rec.私密档案._总高潮次数 = Math.min(9999, prevCount + inc);
+    const inSex = rec.即时状态?.性爱进行中 === true || stat?.世界?.模式 === '性爱场景';
+    const afterglow = inSex ? 25 : 10;
+    rec.情欲度 = afterglow;
+    rec._情欲阶段 = desireStageFor(afterglow).name;
+    settledSet.add(roleId);
+  }
+
+  function reconcileLiveHostStatDataInPlace(statData, options = {}) {
+    const targetStat = statData && typeof statData === 'object' ? statData : currentState();
+    if (!targetStat || typeof targetStat !== 'object') {
+      return {
+        changed: false,
+        settledClimaxIds: [],
+        settledRoleEvents: [],
+        enqueuedClimaxIds: [],
+        enqueuedRoleEvents: [],
+        restoredDesireIds: [],
+        prunedKeys: [],
+        statData: null,
+      };
+    }
+
+    let changed = false;
+    const settleReceipts = options?.settleReceipts === true;
+    const isManualEdit = options?.isManualEdit === true;
+    const prevStat = options?.prevStatData !== undefined
+      ? options.prevStatData
+      : (settleReceipts ? (findPreviousFloorStatData() || lastCommittedStatData) : null);
+    const eventTables = resolveEventTables(options?.eventTables || null);
+
+    if (!targetStat.剧情状态 || typeof targetStat.剧情状态 !== 'object' || Array.isArray(targetStat.剧情状态)) {
+      targetStat.剧情状态 = {};
+      changed = true;
+    }
+    const plot = targetStat.剧情状态;
+    if (!plot.待处理事件 || typeof plot.待处理事件 !== 'object' || Array.isArray(plot.待处理事件)) {
+      plot.待处理事件 = {};
+      changed = true;
+    }
+    if (!plot.已完成角色事件 || typeof plot.已完成角色事件 !== 'object' || Array.isArray(plot.已完成角色事件)) {
+      plot.已完成角色事件 = {};
+      changed = true;
+    }
+    const pending = plot.待处理事件;
+    const completed = plot.已完成角色事件;
+    const roles = targetStat.角色状态 && typeof targetStat.角色状态 === 'object' && !Array.isArray(targetStat.角色状态)
+      ? targetStat.角色状态
+      : {};
+
+    const settledClimaxSet = new Set();
+    const settledRoleEvents = [];
+    const enqueuedClimaxIds = [];
+    const enqueuedRoleEvents = [];
+    const restoredDesireIds = [];
+    const prunedKeys = [];
+
+    // -----------------------------------------------------------------------
+    // Phase 1: Post-MVU Receipt Settlement + D-11 Same-Turn Departure Closure
+    //          + Monotonic Desire Anti-Drop Guard (runs BEFORE absence prune!)
+    // -----------------------------------------------------------------------
+    if (settleReceipts && prevStat && typeof prevStat === 'object') {
+      const prevPending = prevStat.剧情状态?.待处理事件 && typeof prevStat.剧情状态.待处理事件 === 'object'
+        ? prevStat.剧情状态.待处理事件
+        : {};
+      const prevRoles = prevStat.角色状态 && typeof prevStat.角色状态 === 'object'
+        ? prevStat.角色状态
+        : {};
+
+      Object.keys(prevPending).forEach(key => {
+        if (!prevPending[key]) return;
+        // 1a. Role event receipt removed -> mark completed (D-11: even if 当前在场 flipped false!)
+        if (key.startsWith(PENDING_CHAR_EVENT_PREFIX)) {
+          const removed = !Object.prototype.hasOwnProperty.call(pending, key) || pending[key] === false;
+          if (!removed) return;
+          const rest = key.slice(PENDING_CHAR_EVENT_PREFIX.length);
+          const sep = rest.indexOf('::');
+          if (sep <= 0) return;
+          const roleId = rest.slice(0, sep);
+          const eventKey = rest.slice(sep + 2);
+          const rec = roles[roleId];
+          if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+          if (eventKey.startsWith('des_') && isDesireProtected(roleId, rec, targetStat)) return;
+          const doneKey = `${roleId}::${eventKey}`;
+          if (completed[doneKey] !== true) {
+            completed[doneKey] = true;
+            changed = true;
+          }
+          if (Object.prototype.hasOwnProperty.call(pending, key)) {
+            delete pending[key];
+            changed = true;
+          }
+          settledRoleEvents.push(doneKey);
+          return;
+        }
+
+        // 1b. Climax receipt removed or cooled -> settle climax (D-11: even if 当前在场 flipped false!)
+        if (key.startsWith(PENDING_CLIMAX_PREFIX)) {
+          const roleId = key.slice(PENDING_CLIMAX_PREFIX.length);
+          if (!roleId || roleId === '__player__') return;
+          const rec = roles[roleId];
+          if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+          if (isDesireProtected(roleId, rec, targetStat)) return;
+          const prevRec = prevRoles[roleId] || null;
+          const receiptRemoved = !Object.prototype.hasOwnProperty.call(pending, key) || pending[key] === false;
+          const currDesire = normalizeDesireScore(rec.情欲度);
+          const logDelta = Math.max(0, sumSexLogClimaxes(rec) - sumSexLogClimaxes(prevRec));
+          const cooledByModel = currDesire <= 50;
+          if (receiptRemoved || cooledByModel || logDelta > 0) {
+            settleClimaxOnRecord(roleId, rec, prevRec, targetStat, pending, settledClimaxSet);
+            changed = true;
+          }
+        }
+      });
+
+      // 1c. Fallback climax settlement (no pending key, but prevDesire>=100 -> <=50 OR new sex log climax)
+      Object.entries(roles).forEach(([roleId, rec]) => {
+        if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
+        if (settledClimaxSet.has(roleId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+        if (isDesireProtected(roleId, rec, targetStat)) return;
+        const prevRec = prevRoles[roleId];
+        if (!prevRec || typeof prevRec !== 'object' || Array.isArray(prevRec)) return;
+        const prevDesire = normalizeDesireScore(prevRec.情欲度);
+        const currDesire = normalizeDesireScore(rec.情欲度);
+        const logDelta = Math.max(0, sumSexLogClimaxes(rec) - sumSexLogClimaxes(prevRec));
+        const climaxFromFull = prevDesire >= 100 && currDesire <= 50;
+        if (climaxFromFull || logDelta > 0) {
+          settleClimaxOnRecord(roleId, rec, prevRec, targetStat, pending, settledClimaxSet);
+          changed = true;
+        }
+      });
+
+      // 1d. Monotonic Desire Anti-Drop Guard (restore unauthorized AI desire drop when no climax settled)
+      if (!isManualEdit) {
+        Object.entries(roles).forEach(([roleId, rec]) => {
+          if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
+          if (settledClimaxSet.has(roleId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+          if (isDesireProtected(roleId, rec, targetStat)) return;
+          const prevRec = prevRoles[roleId];
+          if (!prevRec || typeof prevRec !== 'object' || Array.isArray(prevRec)) return;
+          const prevDesire = normalizeDesireScore(prevRec.情欲度);
+          const currDesire = normalizeDesireScore(rec.情欲度);
+          if (prevDesire > currDesire) {
+            rec.情欲度 = prevDesire;
+            rec._情欲阶段 = desireStageFor(prevDesire).name;
+            restoredDesireIds.push(roleId);
+            changed = true;
+          }
+        });
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 2: Prune Invalid / Absent / Protected / Manually-Lowered Pending
+    // -----------------------------------------------------------------------
+    Object.keys(pending).forEach(key => {
+      if (key.startsWith(PENDING_CLIMAX_PREFIX)) {
+        const roleId = key.slice(PENDING_CLIMAX_PREFIX.length);
+        const rec = roles[roleId];
+        const invalid = !roleId
+          || roleId === '__player__'
+          || !isPresentForEvent(rec)
+          || isDesireProtected(roleId, rec, targetStat)
+          || settledClimaxSet.has(roleId)
+          || (!settleReceipts && normalizeDesireScore(rec?.情欲度) < 100);
+        if (invalid) {
+          delete pending[key];
+          prunedKeys.push(key);
+          changed = true;
+        }
+        return;
+      }
+
+      if (key.startsWith(PENDING_CHAR_EVENT_PREFIX)) {
+        const rest = key.slice(PENDING_CHAR_EVENT_PREFIX.length);
+        const sep = rest.indexOf('::');
+        const roleId = sep > 0 ? rest.slice(0, sep) : '';
+        const eventKey = sep > 0 ? rest.slice(sep + 2) : '';
+        const rec = roles[roleId];
+        const doneKey = `${roleId}::${eventKey}`;
+        let invalid = !roleId
+          || !eventKey
+          || roleId === '__player__'
+          || !isPresentForEvent(rec)
+          || completed[doneKey] === true
+          || (eventKey.startsWith('des_') && isDesireProtected(roleId, rec, targetStat));
+        if (!invalid && !settleReceipts) {
+          const defs = collectRoleEventDefinitions(eventTables, roleId);
+          const def = defs.find(d => d.key === eventKey);
+          if (def && !isRoleEventEligible(def, roleId, rec, targetStat, isDesireProtected(roleId, rec, targetStat), completed)) {
+            invalid = true;
+          }
+        }
+        if (invalid) {
+          delete pending[key];
+          prunedKeys.push(key);
+          changed = true;
+        }
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // Phase 3: Auto-Queue Climax (Absolute Priority) or <=1 Role Event / Turn
+    // -----------------------------------------------------------------------
+    Object.entries(roles).forEach(([roleId, rec]) => {
+      if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
+      if (settledClimaxSet.has(roleId)) return;
+      if (!isPresentForEvent(rec) || isDesireProtected(roleId, rec, targetStat)) return;
+      if (normalizeDesireScore(rec.情欲度) >= 100) {
+        const key = `${PENDING_CLIMAX_PREFIX}${roleId}`;
+        if (pending[key] !== true) {
+          pending[key] = true;
+          changed = true;
+        }
+        const climaxStage = desireStageFor(100).name;
+        if (rec._情欲阶段 !== climaxStage) {
+          rec._情欲阶段 = climaxStage;
+          changed = true;
+        }
+        enqueuedClimaxIds.push(roleId);
+      }
+    });
+
+    const hasActiveClimax = Object.keys(pending).some(k => k.startsWith(PENDING_CLIMAX_PREFIX) && Boolean(pending[k]));
+    const hasActiveRoleEvent = Object.keys(pending).some(k => k.startsWith(PENDING_CHAR_EVENT_PREFIX) && Boolean(pending[k]));
+    if (!hasActiveClimax && !hasActiveRoleEvent) {
+      let queuedOne = false;
+      for (const [roleId, rec] of Object.entries(roles)) {
+        if (queuedOne) break;
+        if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) continue;
+        if (isUnavailableRoleRecord(rec)) continue;
+        const defs = collectRoleEventDefinitions(eventTables, roleId);
+        if (!defs.length) continue;
+        const desireLocked = isDesireProtected(roleId, rec, targetStat);
+        for (const def of defs) {
+          if (isRoleEventEligible(def, roleId, rec, targetStat, desireLocked, completed)) {
+            const pKey = `${PENDING_CHAR_EVENT_PREFIX}${roleId}::${def.key}`;
+            pending[pKey] = true;
+            enqueuedRoleEvents.push(pKey);
+            changed = true;
+            queuedOne = true;
+            break;
+          }
+        }
+      }
+    }
+
+    return {
+      changed,
+      settledClimaxIds: [...settledClimaxSet],
+      settledRoleEvents,
+      enqueuedClimaxIds,
+      enqueuedRoleEvents,
+      restoredDesireIds,
+      prunedKeys,
+      statData: targetStat,
+    };
+  }
+
+  async function reconcileAndCommitLiveState(options = {}) {
+    let report = null;
+    const res = await commitMvuChanges(stat => {
+      report = reconcileLiveHostStatDataInPlace(stat, options);
+      return report.changed;
+    }, { source: options.source || (options.settleReceipts ? 'reconcile-settle' : 'reconcile-pregen') });
+    if (res?.data?.stat_data) {
+      lastCommittedStatData = cloneJson(res.data.stat_data);
+    }
+    return report || { changed: false, statData: res?.data?.stat_data || null };
   }
 
   function affectionStageFor(value) {
@@ -2006,6 +2416,7 @@
         stageName = desireStageFor(applied).name;
         rec.情欲度 = applied;
         rec._情欲阶段 = stageName;
+        reconcileLiveHostStatDataInPlace(stat, { settleReceipts: false, isManualEdit: true });
       }
       return true;
     }, { source: `micro-edit-${metric}` });
@@ -2565,7 +2976,7 @@
     return list;
   }
 
-  function renderCurrenciesInto(container, state) {
+  function renderCurrenciesInto(container, state, readOnly = false) {
     if (!container) return;
     clearNode(container);
     const workId = state?.世界?.作品ID || getWorldEntry().id;
@@ -2580,9 +2991,20 @@
         type: 'button',
         className: 'ks-micro-edit-btn',
         text: '✎',
-        title: `编辑${curCfg.primaryName}`,
+        title: readOnly ? '历史楼层只读' : `编辑${curCfg.primaryName}`,
+        disabled: readOnly,
         dataset: { ksMicroEdit: 'money', ksCurrencyId: '金钱' },
-        on: { click: ev => { ev.stopPropagation(); openMicroEditPopover('money', ev.currentTarget, { currencyId: '金钱', label: curCfg.primaryName }); } },
+        attrs: { 'aria-disabled': readOnly ? 'true' : 'false' },
+        on: {
+          click: ev => {
+            ev.stopPropagation();
+            if (readOnly) {
+              showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+              return;
+            }
+            openMicroEditPopover('money', ev.currentTarget, { currencyId: '金钱', label: curCfg.primaryName });
+          },
+        },
       }),
     ]));
 
@@ -2603,35 +3025,569 @@
     });
   }
 
-  function renderItemBucketList(container, bucketsObj, emptyText = '暂无记录') {
+  // =========================================================================
+  // 13b. Historical-Floor Read-Only Guard, In-Place Equip/Star & Lightbox
+  // =========================================================================
+  const invFilterByRoot = typeof WeakMap === 'function' ? new WeakMap() : new Map();
+
+  function getInvFilterState(root) {
+    if (!root) return { query: '', filter: 'all' };
+    let st = invFilterByRoot.get(root);
+    if (!st) {
+      st = { query: '', filter: 'all' };
+      invFilterByRoot.set(root, st);
+    }
+    return st;
+  }
+
+  function getStatusRootFloorIndex(root) {
+    if (!root) return -1;
+    const floorMes = findAncestor(root, n => typeof n.getAttribute === 'function' && n.getAttribute('mesid') !== null);
+    if (!floorMes) return -1;
+    const num = Number(floorMes.getAttribute('mesid'));
+    return Number.isInteger(num) && num >= 0 ? num : -1;
+  }
+
+  function getLatestChatFloorIndex() {
+    let latest = -1;
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+      if (chat[i] && !chat[i].is_system) {
+        latest = i;
+        break;
+      }
+    }
+    if (latest < 0 && chat.length > 0) latest = chat.length - 1;
+    if (DOC) {
+      queryAll(DOC, '.mes[mesid]').forEach(node => {
+        const n = Number(node.getAttribute?.('mesid'));
+        if (Number.isInteger(n) && n > latest) latest = n;
+      });
+    }
+    return latest;
+  }
+
+  function isHistoricalFloor(root) {
+    const floorIdx = getStatusRootFloorIndex(root);
+    if (floorIdx < 0) return false;
+    const latestIdx = getLatestChatFloorIndex();
+    if (latestIdx < 0) return false;
+    return floorIdx < latestIdx;
+  }
+
+  function resolveItemBucketMap(stat, ownerType, ownerId, bucketName) {
+    if (!stat || typeof stat !== 'object') return null;
+    if (ownerType === 'role' && ownerId && isSafeKey(ownerId)) {
+      const rec = stat.角色状态?.[ownerId];
+      if (!rec || typeof rec !== 'object') return null;
+      if (!rec.背包 || typeof rec.背包 !== 'object' || Array.isArray(rec.背包)) {
+        rec.背包 = { 装备: {}, 背包: {}, 素材: {} };
+      }
+      const buckets = ['装备', '背包', '素材'];
+      if (bucketName && buckets.includes(bucketName)) {
+        if (!rec.背包[bucketName] || typeof rec.背包[bucketName] !== 'object') rec.背包[bucketName] = {};
+        return { bucket: bucketName, map: rec.背包[bucketName] };
+      }
+      return { buckets, container: rec.背包 };
+    }
+    stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
+    const buckets = ['装备', '背包', '素材'];
+    if (bucketName && buckets.includes(bucketName)) {
+      if (!stat.持有[bucketName] || typeof stat.持有[bucketName] !== 'object') stat.持有[bucketName] = {};
+      return { bucket: bucketName, map: stat.持有[bucketName] };
+    }
+    return { buckets, container: stat.持有 };
+  }
+
+  function locateItemInOwner(stat, itemKey, opts = {}) {
+    const ownerType = opts.ownerType === 'role' ? 'role' : 'player';
+    const ownerId = safeText(opts.ownerId || '').trim();
+    const reqBucket = safeText(opts.bucket || '').trim();
+    const resolved = resolveItemBucketMap(stat, ownerType, ownerId, reqBucket);
+    if (!resolved) return null;
+    if (resolved.map) {
+      if (Object.prototype.hasOwnProperty.call(resolved.map, itemKey)) {
+        return { ownerType, ownerId, bucket: resolved.bucket, map: resolved.map };
+      }
+    }
+    const fallback = resolveItemBucketMap(stat, ownerType, ownerId, '');
+    if (fallback?.container) {
+      for (const b of fallback.buckets) {
+        const m = fallback.container[b];
+        if (m && typeof m === 'object' && Object.prototype.hasOwnProperty.call(m, itemKey)) {
+          return { ownerType, ownerId, bucket: b, map: m };
+        }
+      }
+    }
+    return null;
+  }
+
+  function ensureObjectHeldItem(map, key) {
+    const cur = map[key];
+    if (cur && typeof cur === 'object' && !Array.isArray(cur)) return cur;
+    const obj = {
+      显示名: key,
+      数量: 1,
+      位置: '',
+      描述: safeText(cur || ''),
+      品质: '普通',
+      类型: '物品',
+      标签: [],
+      效果: {},
+      估值: 0,
+      已装备: false,
+      标星: false,
+      来源: '',
+      剧情关键: false,
+    };
+    map[key] = obj;
+    return obj;
+  }
+
+  async function toggleItemEquip(itemKey, opts = {}) {
+    const key = safeText(itemKey).trim();
+    if (!isSafeKey(key)) return { ok: false, reason: '物品键名无效' };
+    let resultInfo = null;
+    const res = await commitMvuChanges(stat => {
+      const found = locateItemInOwner(stat, key, opts);
+      if (!found) return false;
+      const item = ensureObjectHeldItem(found.map, key);
+      item.已装备 = !Boolean(item.已装备);
+      resultInfo = {
+        ownerType: found.ownerType,
+        ownerId: found.ownerId,
+        bucket: found.bucket,
+        itemKey: key,
+        equipped: item.已装备,
+      };
+      return true;
+    }, { source: 'toggle-item-equip' });
+    if (!resultInfo) return { ok: false, reason: '未找到目标物品' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, ...resultInfo };
+  }
+
+  async function toggleItemStar(itemKey, opts = {}) {
+    const key = safeText(itemKey).trim();
+    if (!isSafeKey(key)) return { ok: false, reason: '物品键名无效' };
+    let resultInfo = null;
+    const res = await commitMvuChanges(stat => {
+      const found = locateItemInOwner(stat, key, opts);
+      if (!found) return false;
+      const item = ensureObjectHeldItem(found.map, key);
+      item.标星 = !Boolean(item.标星);
+      resultInfo = {
+        ownerType: found.ownerType,
+        ownerId: found.ownerId,
+        bucket: found.bucket,
+        itemKey: key,
+        starred: item.标星,
+      };
+      return true;
+    }, { source: 'toggle-item-star' });
+    if (!resultInfo) return { ok: false, reason: '未找到目标物品' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, ...resultInfo };
+  }
+
+  const BUCKET_TO_FILTER = Object.freeze({
+    装备: 'equipment',
+    背包: 'backpack',
+    素材: 'materials',
+    资产: 'assets',
+  });
+
+  function renderItemBucketList(container, bucketsObj, emptyText = '暂无记录', renderOpts = {}) {
     if (!container) return;
     clearNode(container);
-    let total = 0;
+    const interactive = renderOpts.interactive === true;
+    const readOnly = renderOpts.readOnly === true;
+    const ownerType = renderOpts.ownerType === 'role' ? 'role' : 'player';
+    const ownerId = safeText(renderOpts.ownerId || '').trim();
+    const filterState = renderOpts.filterState || { query: '', filter: 'all' };
+    const queryNeedle = safeText(filterState.query).trim().toLowerCase();
+    const activeFilter = safeText(filterState.filter || 'all').trim().toLowerCase();
+
+    const rows = [];
     Object.entries(bucketsObj || {}).forEach(([bucketLabel, map]) => {
       if (!map || typeof map !== 'object') return;
       Object.entries(map).forEach(([key, item]) => {
         if (!isSafeKey(key)) return;
-        total += 1;
         const isObj = item && typeof item === 'object';
         const name = isObj ? safeText(item.名称 || item.显示名 || key) : key;
         const desc = isObj ? safeText(item.描述 || item.说明 || item.备注 || '') : safeText(item);
+        const typeStr = isObj ? safeText(item.类型 || '') : '';
+        const tagsStr = isObj && Array.isArray(item.标签) ? item.标签.join(' ') : '';
         const qty = isObj && item.数量 !== undefined ? `×${item.数量}` : '';
         const qual = isObj && item.品质 ? `[${item.品质}]` : '';
-        const equipped = isObj && item.已装备 === true ? '已装备' : '';
-        container.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('div', { className: 'ks-list-row-head' }, [
-            el('span', { className: 'ks-tag', text: bucketLabel }),
-            el('strong', { text: `${qual}${name}` }),
-            qty ? el('span', { className: 'ks-muted', text: qty }) : null,
-            equipped ? el('span', { className: 'ks-tag ks-tag-accent', text: equipped }) : null,
-          ]),
-          desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
-        ]));
+        const equipped = isObj && item.已装备 === true;
+        const starred = isObj && item.标星 === true;
+        const filterCat = BUCKET_TO_FILTER[bucketLabel] || 'other';
+        rows.push({
+          bucketLabel,
+          filterCat,
+          key,
+          name,
+          desc,
+          typeStr,
+          tagsStr,
+          qty,
+          qual,
+          equipped,
+          starred,
+          canMutate: bucketLabel === '装备' || bucketLabel === '背包' || bucketLabel === '素材',
+        });
       });
     });
-    if (total === 0) {
-      container.appendChild(el('div', { className: 'ks-empty', text: emptyText }));
+
+    const filtered = rows.filter(row => {
+      if (activeFilter && activeFilter !== 'all') {
+        if (activeFilter === 'equipped' && !row.equipped) return false;
+        if (activeFilter === 'starred' && !row.starred) return false;
+        if (['equipment', 'backpack', 'materials'].includes(activeFilter) && row.filterCat !== activeFilter) {
+          return false;
+        }
+      }
+      if (queryNeedle) {
+        const hay = `${row.key} ${row.name} ${row.desc} ${row.typeStr} ${row.tagsStr} ${row.qual} ${row.bucketLabel}`.toLowerCase();
+        if (!hay.includes(queryNeedle)) return false;
+      }
+      return true;
+    });
+
+    // Sort: starred pinned first, then equipped, then name order
+    filtered.sort((a, b) => (
+      Number(b.starred) - Number(a.starred)
+      || Number(b.equipped) - Number(a.equipped)
+      || a.name.localeCompare(b.name, 'zh-CN')
+    ));
+
+    if (!filtered.length) {
+      const msg = rows.length > 0 && (queryNeedle || (activeFilter && activeFilter !== 'all'))
+        ? '没有符合当前搜索或筛选条件的物品'
+        : emptyText;
+      container.appendChild(el('div', { className: 'ks-empty', text: msg }));
+      return;
     }
+
+    filtered.forEach(row => {
+      const headChildren = [
+        el('span', { className: 'ks-tag', text: row.bucketLabel }),
+        row.starred ? el('span', { className: 'ks-tag ks-tag-star', text: '★' }) : null,
+        el('strong', { text: `${row.qual}${row.name}` }),
+        row.qty ? el('span', { className: 'ks-muted', text: row.qty }) : null,
+        row.equipped ? el('span', { className: 'ks-tag ks-tag-accent', text: '已装备' }) : null,
+      ];
+
+      const mainCol = el('div', { className: 'ks-inv-item-main' }, [
+        el('div', { className: 'ks-list-row-head' }, headChildren),
+        row.desc ? el('div', { className: 'ks-list-row-desc', text: row.desc }) : null,
+      ]);
+
+      let actionsCol = null;
+      if (interactive && row.canMutate) {
+        const equipBtn = el('button', {
+          type: 'button',
+          className: `ks-inv-btn ks-inv-equip-btn${row.equipped ? ' is-active' : ''}`,
+          text: row.equipped ? '卸下' : '穿戴',
+          title: readOnly ? '历史楼层只读' : (row.equipped ? '点击卸下装备' : '点击穿戴装备'),
+          disabled: readOnly,
+          dataset: {
+            ksItemAction: 'toggle-equip',
+            ksOwnerType: ownerType,
+            ksOwnerId: ownerId,
+            ksBucket: row.bucketLabel,
+            ksItemKey: row.key,
+          },
+          attrs: {
+            'aria-pressed': row.equipped ? 'true' : 'false',
+            'aria-disabled': readOnly ? 'true' : 'false',
+          },
+          on: {
+            click: async ev => {
+              ev.stopPropagation?.();
+              if (readOnly) {
+                showToast('info', '历史楼层只读，无法变更装备状态。');
+                return;
+              }
+              await toggleItemEquip(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
+            },
+          },
+        });
+
+        const starBtn = el('button', {
+          type: 'button',
+          className: `ks-inv-btn ks-inv-star-btn${row.starred ? ' is-active' : ''}`,
+          text: row.starred ? '★' : '☆',
+          title: readOnly ? '历史楼层只读' : (row.starred ? '取消标星' : '标星置顶'),
+          disabled: readOnly,
+          dataset: {
+            ksItemAction: 'toggle-star',
+            ksOwnerType: ownerType,
+            ksOwnerId: ownerId,
+            ksBucket: row.bucketLabel,
+            ksItemKey: row.key,
+          },
+          attrs: {
+            'aria-pressed': row.starred ? 'true' : 'false',
+            'aria-disabled': readOnly ? 'true' : 'false',
+            'aria-label': row.starred ? `取消标星 ${row.name}` : `标星 ${row.name}`,
+          },
+          on: {
+            click: async ev => {
+              ev.stopPropagation?.();
+              if (readOnly) {
+                showToast('info', '历史楼层只读，无法修改标星状态。');
+                return;
+              }
+              await toggleItemStar(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
+            },
+          },
+        });
+
+        actionsCol = el('div', { className: 'ks-inv-item-actions' }, [equipBtn, starBtn]);
+      }
+
+      const rowNode = el('div', {
+        className: 'ks-list-row ks-inv-item',
+        dataset: {
+          ksItemKey: row.key,
+          ksStarred: row.starred ? 'true' : 'false',
+          ksEquipped: row.equipped ? 'true' : 'false',
+        },
+      }, actionsCol ? [mainCol, actionsCol] : [mainCol]);
+
+      container.appendChild(rowNode);
+    });
+  }
+
+  // --- Fullscreen Zoomable Lightbox (#ks-lightbox-overlay) ---
+  let lightboxKeyHandler = null;
+
+  function closeLightbox() {
+    if (lightboxKeyHandler) {
+      try { DOC?.removeEventListener?.('keydown', lightboxKeyHandler); } catch {}
+      try { HOST?.removeEventListener?.('keydown', lightboxKeyHandler); } catch {}
+      lightboxKeyHandler = null;
+    }
+    if (!DOC) return;
+    const existing = DOC.getElementById ? DOC.getElementById(LIGHTBOX_ID) : queryOne(DOC, `#${LIGHTBOX_ID}`);
+    removeNode(existing);
+  }
+
+  function buildLightboxGallery(sourceHint = '', focusRoleId = '', stateOverride = null) {
+    const state = stateOverride || currentState();
+    const roles = collectMergedRoles(state);
+    const items = [];
+    const seenUrls = new Set();
+
+    const pushItem = (src, title, kind) => {
+      if (!src || seenUrls.has(src)) return;
+      seenUrls.add(src);
+      items.push({ src, title: safeText(title, '视觉预览'), kind });
+    };
+
+    const orderedRoles = [...roles].sort((a, b) => (
+      Number(b.id === (focusRoleId || selectedRoleId)) - Number(a.id === (focusRoleId || selectedRoleId))
+    ));
+
+    orderedRoles.forEach(role => {
+      const vis = resolveCharacterVisual(role.id, role.profile);
+      if (vis.hasCustomPortrait && vis.portraitUrl) {
+        pushItem(vis.portraitUrl, `${role.displayName} · 立绘`, 'portrait');
+      }
+      if (vis.avatarUrl) {
+        pushItem(vis.avatarUrl, `${role.displayName} · 头像`, 'avatar');
+      }
+    });
+
+    // Include custom status-bar background if configured
+    const bgLocal = customVisualConfig.backgroundLocalId ? blobUrlMap.get(customVisualConfig.backgroundLocalId) : '';
+    const bgUrl = bgLocal || (normalizeCustomImageUrl(customVisualConfig.backgroundUrl).ok ? customVisualConfig.backgroundUrl : '');
+    if (bgUrl) {
+      pushItem(bgUrl, '状态栏背景', 'background');
+    }
+
+    // Guarantee at least 1 valid non-broken inline SVG fallback artwork!
+    if (!items.length) {
+      const playerName = safeText(state.身份?.姓名 || '旅人');
+      const worldCfg = getWorldEntry(state.世界?.作品ID);
+      const fallbackUri = REG.visualFallbacks?.defaultAvatarSvg
+        || buildMonogramSvgDataUri(playerName.slice(0, 1) || '奇', worldCfg.themeColor || '#0ea5e9', worldCfg.accentColor || '#f59e0b');
+      pushItem(fallbackUri, `${playerName} · 身份徽章`, 'avatar');
+    }
+
+    let initialIndex = 0;
+    const hint = safeText(sourceHint).trim().toLowerCase();
+    if (hint) {
+      const idx = items.findIndex(it => it.kind === hint);
+      if (idx >= 0) initialIndex = idx;
+    }
+    return { items, initialIndex };
+  }
+
+  function openLightbox(options = {}) {
+    if (!DOC || !DOC.body) return null;
+    ensureStyles();
+    closeLightbox();
+
+    const { items, initialIndex } = buildLightboxGallery(
+      options.source || '',
+      options.roleId || selectedRoleId,
+      options.state || null,
+    );
+    let currentIndex = initialIndex;
+    let zoom = 1;
+
+    const captionEl = el('div', { className: 'ks-lightbox-caption' });
+    const zoomLabel = el('span', { className: 'ks-lightbox-zoom-label', text: '100%' });
+    const imgEl = el('img', {
+      className: 'ks-lightbox-img',
+      attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
+    });
+
+    const applyZoom = nextZoom => {
+      zoom = Math.round(clampNumber(nextZoom, 0.5, 3, 1) * 100) / 100;
+      zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+      if (imgEl.style) {
+        imgEl.style.transform = `scale(${zoom})`;
+      }
+      writeDataAttr(overlay, 'data-ks-zoom', 'ksZoom', String(zoom));
+    };
+
+    const renderCurrent = () => {
+      const cur = items[currentIndex] || items[0];
+      if (!cur) return;
+      imgEl.src = cur.src;
+      imgEl.alt = cur.title;
+      captionEl.textContent = `${cur.title} (${currentIndex + 1} / ${items.length})`;
+      applyZoom(1);
+    };
+
+    const step = delta => {
+      if (items.length <= 1) return;
+      currentIndex = (currentIndex + delta + items.length) % items.length;
+      renderCurrent();
+    };
+
+    const prevBtn = el('button', {
+      type: 'button',
+      className: 'ks-btn ks-btn-sm ks-lightbox-nav',
+      text: '‹ 上一张',
+      hidden: items.length <= 1,
+      dataset: { ksLightboxAction: 'prev' },
+      on: { click: ev => { ev.stopPropagation?.(); step(-1); } },
+    });
+    const nextBtn = el('button', {
+      type: 'button',
+      className: 'ks-btn ks-btn-sm ks-lightbox-nav',
+      text: '下一张 ›',
+      hidden: items.length <= 1,
+      dataset: { ksLightboxAction: 'next' },
+      on: { click: ev => { ev.stopPropagation?.(); step(1); } },
+    });
+
+    const toolbar = el('div', {
+      className: 'ks-lightbox-toolbar',
+      on: { click: ev => ev.stopPropagation?.() },
+    }, [
+      captionEl,
+      el('div', { className: 'ks-btn-row' }, [
+        prevBtn,
+        nextBtn,
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '-',
+          title: '缩小',
+          dataset: { ksLightboxAction: 'zoom-out' },
+          on: { click: ev => { ev.stopPropagation?.(); applyZoom(zoom - 0.25); } },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          dataset: { ksLightboxAction: 'zoom-reset' },
+          title: '重置为 100%',
+          on: { click: ev => { ev.stopPropagation?.(); applyZoom(1); } },
+        }, [zoomLabel]),
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '+',
+          title: '放大',
+          dataset: { ksLightboxAction: 'zoom-in' },
+          on: { click: ev => { ev.stopPropagation?.(); applyZoom(zoom + 0.25); } },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: '关闭',
+          attrs: { 'aria-label': '关闭全屏预览' },
+          dataset: { ksLightboxAction: 'close' },
+          on: { click: ev => { ev.stopPropagation?.(); closeLightbox(); } },
+        }),
+      ]),
+    ]);
+
+    const stage = el('div', {
+      className: 'ks-lightbox-stage',
+      on: {
+        click: ev => { if (ev.target === stage) closeLightbox(); },
+        wheel: ev => {
+          ev.preventDefault?.();
+          const dir = Number(ev.deltaY) > 0 ? -0.2 : 0.2;
+          applyZoom(zoom + dir);
+        },
+      },
+    }, [imgEl]);
+
+    const overlay = el('div', {
+      id: LIGHTBOX_ID,
+      className: 'ks-lightbox-overlay',
+      attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': '全屏视觉缩放灯箱' },
+      on: { click: ev => { if (ev.target === overlay) closeLightbox(); } },
+    }, [toolbar, stage]);
+
+    lightboxKeyHandler = ev => {
+      const k = safeText(ev?.key);
+      if (k === 'Escape') {
+        ev.preventDefault?.();
+        closeLightbox();
+      } else if (k === 'ArrowLeft') {
+        ev.preventDefault?.();
+        step(-1);
+      } else if (k === 'ArrowRight') {
+        ev.preventDefault?.();
+        step(1);
+      } else if (k === '+' || k === '=') {
+        ev.preventDefault?.();
+        applyZoom(zoom + 0.25);
+      } else if (k === '-') {
+        ev.preventDefault?.();
+        applyZoom(zoom - 0.25);
+      } else if (k === '0') {
+        ev.preventDefault?.();
+        applyZoom(1);
+      }
+    };
+    try { DOC.addEventListener?.('keydown', lightboxKeyHandler); } catch {}
+    if (HOST && HOST !== DOC && HOST.document !== DOC) {
+      try { HOST.addEventListener?.('keydown', lightboxKeyHandler); } catch {}
+    }
+
+    DOC.body.appendChild(overlay);
+    renderCurrent();
+    return {
+      ok: true,
+      overlay,
+      count: items.length,
+      getZoom: () => zoom,
+      setZoom: applyZoom,
+      next: () => step(1),
+      prev: () => step(-1),
+      close: closeLightbox,
+    };
   }
 
   function hydrateRoleSection(root, state, roles) {
@@ -2720,6 +3676,7 @@
     setFieldText(root, 'innerThought', activeRole.innerThought || '本轮心里话尚未更新');
 
     // Dual-Form / Alias Switcher (D-07 canonical display names!)
+    const roleReadOnly = isHistoricalFloor(root);
     const formBars = queryAll(root, '[data-field="roleFormBar"], [data-field="formSwitchSlot"]');
     formBars.forEach(bar => {
       clearNode(bar);
@@ -2732,11 +3689,19 @@
             type: 'button',
             className: `ks-form-btn${isCurrent ? ' is-active' : ''}`,
             text: formName,
+            disabled: roleReadOnly,
             dataset: { ksFormTarget: formName, ksRoleId: activeRole.id },
-            attrs: { 'aria-pressed': isCurrent ? 'true' : 'false' },
+            attrs: {
+              'aria-pressed': isCurrent ? 'true' : 'false',
+              'aria-disabled': roleReadOnly ? 'true' : 'false',
+            },
             on: {
               click: async ev => {
                 ev.stopPropagation();
+                if (isHistoricalFloor(root)) {
+                  showToast('info', '历史楼层为只读快照，无法切换形态。');
+                  return;
+                }
                 await switchCharacterForm(activeRole.id, formName);
               },
             },
@@ -2825,14 +3790,53 @@
       });
     });
 
-    // Gear & Carried Items (Track 1 / Track 2 backfilled!)
+    // Gear & Carried Items (Track 1 / Track 2 backfilled + interactive equip/star!)
     queryAll(root, '[data-field="roleGearList"], [data-field="carriedItems"]').forEach(box => {
-      renderItemBucketList(box, activeRole.gear, '暂无已记录装备或携带物品');
+      renderItemBucketList(box, activeRole.gear, '暂无已记录装备或携带物品', {
+        interactive: true,
+        readOnly: roleReadOnly,
+        ownerType: 'role',
+        ownerId: activeRole.id,
+      });
+    });
+
+    // Dual-form buttons read-only guard on historical floors
+    queryAll(root, '[data-ks-form-target]').forEach(btn => {
+      btn.disabled = roleReadOnly;
+      btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
     });
 
     // Bind inline micro-edit buttons for selected character
-    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="attitude"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="attitude"]').forEach(btn => {
+    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="desire"], [data-ks-micro-edit="attitude"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="desire"], [data-micro-edit="attitude"]').forEach(btn => {
       writeDataAttr(btn, 'data-ks-role-id', 'ksRoleId', activeRole.id);
+    });
+  }
+
+  function renderRootPlayerInventory(root, state, readOnly) {
+    const holdings = state?.持有 || {};
+    const filterState = getInvFilterState(root);
+    const playerBuckets = {
+      装备: holdings.装备 || {},
+      背包: holdings.背包 || {},
+      素材: holdings.素材 || {},
+      资产: holdings.资产 || holdings.不动产资产 || {},
+    };
+    queryAll(root, '[data-field="inventoryItems"]').forEach(box => {
+      renderItemBucketList(box, playerBuckets, '背包与持有物为空', {
+        interactive: true,
+        readOnly,
+        ownerType: 'player',
+        ownerId: '',
+        filterState,
+      });
+    });
+    queryAll(root, '[data-field="playerHoldings"]').forEach(box => {
+      renderItemBucketList(box, playerBuckets, '背包与持有物为空', {
+        interactive: true,
+        readOnly,
+        ownerType: 'player',
+        ownerId: '',
+      });
     });
   }
 
@@ -2850,24 +3854,67 @@
       });
     });
 
-    // Action buttons
+    // Action buttons & accessible role="button" triggers (incl. Lightbox!)
     queryAll(root, '[data-ks-action], [data-ks-status-action]').forEach(btn => {
-      bindOnce(btn, 'click', ev => {
+      const invoke = ev => {
         ev.stopPropagation?.();
         const action = readDataAttr(btn, 'data-ks-action', 'ksAction')
           || readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction');
         handleStatusBarAction(action, root, btn);
-      });
+      };
+      bindOnce(btn, 'click', invoke);
+      if (btn.tagName !== 'BUTTON') {
+        bindOnce(btn, 'keydown', ev => {
+          if (ev?.key === 'Enter' || ev?.key === ' ') {
+            ev.preventDefault?.();
+            invoke(ev);
+          }
+        });
+      }
     });
 
-    // Micro-edit buttons
+    // Micro-edit buttons (respects historical-floor read-only guard!)
     queryAll(root, '[data-ks-micro-edit], [data-micro-edit]').forEach(btn => {
       bindOnce(btn, 'click', ev => {
         ev.stopPropagation?.();
+        if (isHistoricalFloor(root)) {
+          showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+          return;
+        }
         const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
           || readDataAttr(btn, 'data-micro-edit', 'microEdit');
         const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || selectedRoleId;
         openMicroEditPopover(kind, btn, { roleId });
+      });
+    });
+
+    // Inventory Search Input (allowed even on historical floors!)
+    queryAll(root, '[data-ks-inv-search]').forEach(inputEl => {
+      bindOnce(inputEl, 'input', () => {
+        const st = getInvFilterState(root);
+        st.query = safeText(inputEl.value).trim();
+        const floorIdx = getStatusRootFloorIndex(root);
+        const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
+        renderRootPlayerInventory(root, state, isHistoricalFloor(root));
+      });
+    });
+
+    // Inventory Filter Chips (allowed even on historical floors!)
+    queryAll(root, '[data-ks-inv-filter]').forEach(chip => {
+      bindOnce(chip, 'click', ev => {
+        ev.stopPropagation?.();
+        const nextFilter = readDataAttr(chip, 'data-ks-inv-filter', 'ksInvFilter') || 'all';
+        const st = getInvFilterState(root);
+        st.filter = nextFilter;
+        queryAll(root, '[data-ks-inv-filter]').forEach(c => {
+          const active = (readDataAttr(c, 'data-ks-inv-filter', 'ksInvFilter') || 'all') === nextFilter;
+          c.setAttribute?.('aria-pressed', active ? 'true' : 'false');
+          c.classList?.toggle?.('is-active', active);
+          c.classList?.toggle?.('custom-is-active', active);
+        });
+        const floorIdx = getStatusRootFloorIndex(root);
+        const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
+        renderRootPlayerInventory(root, state, isHistoricalFloor(root));
       });
     });
   }
@@ -2878,6 +3925,12 @@
     if (action === 'open-options' || action === 'open-options-drawer') return openQuickOptions();
     if (action === 'open-phone') return HOST.__KS_PHONE__?.open?.();
     if (action === 'open-visuals') return openVisualsConsole();
+    if (action === 'open-lightbox') {
+      const source = btn ? readDataAttr(btn, 'data-ks-lightbox-source', 'ksLightboxSource') : '';
+      const floorIdx = getStatusRootFloorIndex(root);
+      const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
+      return openLightbox({ source, roleId: selectedRoleId, state });
+    }
     if (action === 'toggle-ui') {
       const cur = readDataAttr(root, 'data-ui-visible', 'uiVisible') !== 'false';
       const next = !cur;
@@ -2908,8 +3961,17 @@
     ensureStyles();
     bindStatusRootInteractions(root);
 
-    const floorMes = findAncestor(root, n => typeof n.getAttribute === 'function' && n.getAttribute('mesid') !== null);
-    const floorIdx = floorMes ? Number(floorMes.getAttribute('mesid')) : -1;
+    const floorIdx = getStatusRootFloorIndex(root);
+    const readOnly = isHistoricalFloor(root);
+    writeDataAttr(root, 'data-ks-readonly', 'ksReadonly', readOnly ? 'true' : 'false');
+    queryAll(root, '[data-field="readonlyBadge"]').forEach(badge => {
+      badge.hidden = !readOnly;
+    });
+    queryAll(root, '[data-ks-micro-edit], [data-micro-edit]').forEach(btn => {
+      btn.disabled = readOnly;
+      btn.setAttribute?.('aria-disabled', readOnly ? 'true' : 'false');
+    });
+
     const state = overrideState
       || (Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null)
       || currentState();
@@ -2967,17 +4029,10 @@
     setFieldText(root, 'playerSummary', safeText(identity.开局设定摘要 || '未记录'));
 
     // Currencies (Overview & Inventory)
-    queryAll(root, '[data-field="currencies"]').forEach(box => renderCurrenciesInto(box, state));
+    queryAll(root, '[data-field="currencies"]').forEach(box => renderCurrenciesInto(box, state, readOnly));
 
-    // Inventory tab buckets (Zod canonical holdings.资产, tolerating legacy 不动产资产)
-    queryAll(root, '[data-field="inventoryItems"], [data-field="playerHoldings"]').forEach(box => {
-      renderItemBucketList(box, {
-        装备: holdings.装备 || {},
-        背包: holdings.背包 || {},
-        素材: holdings.素材 || {},
-        资产: holdings.资产 || holdings.不动产资产 || {},
-      }, '背包与持有物为空');
-    });
+    // Inventory tab buckets (interactive search/filter + in-place equip/star + read-only guard!)
+    renderRootPlayerInventory(root, state, readOnly);
 
     // Plot tab lists
     queryAll(root, '[data-field="storyTriggers"]').forEach(box => {
@@ -3794,7 +4849,7 @@
     const style = DOC.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
-.ks-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:9990;background:rgba(9,13,24,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}
+.ks-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99985;background:rgba(9,13,24,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}
 .ks-modal{width:min(760px,100%);max-height:86vh;max-height:86dvh;display:flex;flex-direction:column;background:#111827;color:#e5edf7;border:1px solid rgba(56,189,248,.28);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden;box-sizing:border-box}
 .ks-modal-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(148,163,184,.18);background:rgba(15,23,42,.92)}
 .ks-modal-title{margin:0;font-size:16px;font-weight:700;color:#f8fafc}
@@ -3820,11 +4875,18 @@
 .ks-wb-row-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
 .ks-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(148,163,184,.18);color:#cbd5e1}
 .ks-tag-accent{background:rgba(56,189,248,.22);color:#7dd3fc}
+.ks-tag-star{background:rgba(245,158,11,.24);color:#fde68a;font-weight:700}
+.ks-lightbox-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99995;background:rgba(6,10,20,.9);backdrop-filter:blur(8px);display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}
+.ks-lightbox-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:rgba(15,23,42,.88);border-bottom:1px solid rgba(148,163,184,.2);color:#f8fafc;flex:0 0 auto}
+.ks-lightbox-caption{font-size:13px;font-weight:600;color:#e2e8f0;overflow-wrap:anywhere}
+.ks-lightbox-zoom-label{min-width:36px;display:inline-block;text-align:center}
+.ks-lightbox-stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;min-height:0}
+.ks-lightbox-img{max-width:92vw;max-height:80vh;max-height:80dvh;border-radius:12px;object-fit:contain;box-shadow:0 20px 54px rgba(0,0,0,.6);transition:transform .14s ease;transform-origin:center center}
 .ks-muted{font-size:11px;color:#94a3b8}
 .ks-empty{font-size:12px;color:#94a3b8;padding:6px 0}
 .ks-error-text{font-size:12px;color:#fca5a5}
 .ks-hint-text{font-size:11px;color:#94a3b8}
-.ks-popover{position:fixed;top:50vh;top:50dvh;left:50vw;right:auto;bottom:auto;transform:translate(-50%,-50%);z-index:9995;width:min(400px,calc(100vw - 24px));background:#0f172a;color:#f1f5f9;border:1px solid rgba(56,189,248,.4);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 40px rgba(0,0,0,.6);box-sizing:border-box}
+.ks-popover{position:fixed;top:50vh;top:50dvh;left:50vw;right:auto;bottom:auto;transform:translate(-50%,-50%);z-index:99992;width:min(400px,calc(100vw - 24px));background:#0f172a;color:#f1f5f9;border:1px solid rgba(56,189,248,.4);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 40px rgba(0,0,0,.6);box-sizing:border-box}
 .ks-popover-title{font-size:14px;font-weight:700;color:#f8fafc}
 .ks-popover-actions{display:flex;justify-content:flex-end;gap:8px}
 .ks-regex-toast{position:fixed;right:16px;top:calc(100vh - 16px);top:calc(100dvh - 16px);bottom:auto;transform:translateY(-100%);z-index:9980;width:min(360px,calc(100vw - 32px));background:#1e293b;color:#f8fafc;border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box}
@@ -3841,6 +4903,13 @@
 .ks-list-row{padding:6px 8px;border-radius:8px;background:rgba(15,23,42,.5);border:1px solid rgba(148,163,184,.12);display:flex;flex-direction:column;gap:3px;font-size:12px}
 .ks-list-row-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ks-list-row-desc{font-size:11px;color:#94a3b8;line-height:1.45}
+.ks-list-row.ks-inv-item,.ks-inv-item{display:flex;flex-wrap:wrap;flex-direction:row;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}
+.ks-list-row.ks-inv-item[data-ks-starred="true"],.ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.44);background:rgba(45,35,16,.44)}
+.ks-inv-item-main{flex:1 1 140px;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere;word-break:break-word}
+.ks-inv-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
+.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-inv-star-btn[aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
+.ks-inv-equip-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
 .ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
 .ks-micro-edit-btn:hover{color:#38bdf8}
 @media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}}
@@ -3946,13 +5015,27 @@
         onTavernEvent(mvu.events.VARIABLE_INITIALIZED, async vars => {
           await refreshParsedCharacters(false);
           const bf = await backfillCharacterLoadouts(false);
-          refreshStatusBars(bf?.statData || vars?.stat_data || null);
+          const initStat = bf?.statData || vars?.stat_data || null;
+          if (initStat) lastCommittedStatData = cloneJson(initStat);
+          refreshStatusBars(initStat);
         });
       }
       if (mvu.events.VARIABLE_UPDATE_ENDED) {
-        onTavernEvent(mvu.events.VARIABLE_UPDATE_ENDED, async vars => {
+        onTavernEvent(mvu.events.VARIABLE_UPDATE_ENDED, async (vars, varsBefore) => {
+          const prevStat = varsBefore?.stat_data && typeof varsBefore.stat_data === 'object'
+            ? varsBefore.stat_data
+            : (findPreviousFloorStatData() || lastCommittedStatData);
+          const committed = await commitMvuChanges(stat => {
+            const report = reconcileLiveHostStatDataInPlace(stat, {
+              settleReceipts: true,
+              prevStatData: prevStat,
+            });
+            return report.changed;
+          }, { source: 'mvu-update-settlement' });
+          const settledStat = committed?.data?.stat_data || vars?.stat_data || null;
+          if (settledStat) lastCommittedStatData = cloneJson(settledStat);
           const bf = await backfillCharacterLoadouts(false);
-          refreshStatusBars(bf?.statData || vars?.stat_data || null);
+          refreshStatusBars(bf?.statData || settledStat || null);
           await syncWorldbook(false);
         });
       }
@@ -3965,20 +5048,41 @@
         refreshStatusBars();
         detectRawStatusPlaceholder();
       }, 60);
+      const onPreGenAlign = (_type, _options, dryRun) => {
+        if (dryRun) return;
+        reconcileAndCommitLiveState({ settleReceipts: false, source: 'pregen-align' }).catch(() => {});
+      };
       if (te.CHAT_CHANGED) {
         onTavernEvent(te.CHAT_CHANGED, async () => {
           invalidateWorldbookCache();
+          lastCommittedStatData = null;
           selectedRoleId = '';
           regexToastDismissed = false;
+          closeLightbox();
           syncTransPromptInjection();
           await refreshParsedCharacters(true);
           const bf = await backfillCharacterLoadouts(false);
-          refreshStatusBars(bf?.statData || null);
+          const chatStat = bf?.statData || currentState();
+          if (chatStat) lastCommittedStatData = cloneJson(chatStat);
+          refreshStatusBars(chatStat);
           await syncWorldbook(false);
         });
       }
+      if (te.GENERATION_AFTER_COMMANDS) onTavernEvent(te.GENERATION_AFTER_COMMANDS, onPreGenAlign);
+      if (te.GENERATION_STARTED) onTavernEvent(te.GENERATION_STARTED, onPreGenAlign);
+      if (te.MESSAGE_SENT) {
+        onTavernEvent(te.MESSAGE_SENT, () => {
+          reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-sent-align' }).catch(() => {});
+          onRender();
+        });
+      }
       if (te.CHARACTER_MESSAGE_RENDERED) onTavernEvent(te.CHARACTER_MESSAGE_RENDERED, onRender);
-      if (te.MESSAGE_UPDATED) onTavernEvent(te.MESSAGE_UPDATED, onRender);
+      if (te.MESSAGE_UPDATED) {
+        onTavernEvent(te.MESSAGE_UPDATED, () => {
+          reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-updated-align' }).catch(() => {});
+          onRender();
+        });
+      }
       if (te.MESSAGE_SWIPED) onTavernEvent(te.MESSAGE_SWIPED, onRender);
       if (te.MESSAGE_EDITED) onTavernEvent(te.MESSAGE_EDITED, onRender);
       if (te.GENERATION_ENDED) {
@@ -4010,6 +5114,7 @@
     });
     blobUrlMap.clear();
     closeOverlay();
+    closeLightbox();
     closeMicroEditPopover();
     if (DOC) {
       removeNode(DOC.getElementById ? DOC.getElementById(REGEX_TOAST_ID) : queryOne(DOC, `#${REGEX_TOAST_ID}`));
@@ -4024,7 +5129,7 @@
   // 18. Public API Surface & Bootstrap
   // =========================================================================
   const publicApi = {
-    version: KS_CONSOLE_VERSION,
+    version: safeText(REG?.meta?.version, KS_CONSOLE_VERSION),
     // Worldbook (D-01 fixed)
     resolveActiveWorldbookName,
     readWorldbookCached,
@@ -4036,6 +5141,8 @@
     getParsedCharacter,
     backfillCharacterLoadouts,
     switchCharacterForm,
+    // Event Reconciliation & D-11 Closure (Stage 1.5)
+    reconcileLiveHostStatDataInPlace,
     // Transition Prompt (D-03 fixed)
     activateTransPrompt,
     tickTransPromptTurn,
@@ -4049,17 +5156,22 @@
     toggleEpilogueMode,
     switchWorldCartridge,
     setScatteredLocation,
-    // Micro-Edits
+    // Micro-Edits & In-Place Inventory Controls (Stage 1.5)
     microEditWorldField,
     microEditPlayerMoney,
     microEditCharacterMetric,
     validateAttitudeFormat,
-    // Custom Visuals & CSS url() Hardening
+    toggleItemEquip,
+    toggleItemStar,
+    isHistoricalFloor,
+    // Custom Visuals, Lightbox & CSS url() Hardening (Stage 1.5)
     normalizeCustomImageUrl,
     safeCssBackgroundUrl,
     getCustomVisualConfig,
     setCustomVisualUrl,
     uploadCustomVisualBlob,
+    openLightbox,
+    closeLightbox,
     // Quick Options
     parseQuickOptions,
     getLatestQuickOptions,
@@ -4091,7 +5203,9 @@
     registerTavernButtons();
     await preloadVisualBlobs();
     await refreshParsedCharacters(false);
-    await backfillCharacterLoadouts(false);
+    const bf = await backfillCharacterLoadouts(false);
+    const bootStat = bf?.statData || currentState();
+    if (bootStat) lastCommittedStatData = cloneJson(bootStat);
     syncTransPromptInjection();
     refreshStatusBars();
     detectRawStatusPlaceholder();

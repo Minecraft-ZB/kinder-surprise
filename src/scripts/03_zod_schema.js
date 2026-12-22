@@ -16,9 +16,9 @@ const 布尔值 = z.preprocess(value => {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value > 0 : false;
   const text = String(value ?? '').trim().toLowerCase();
-  if (/未同行|不同行|未随行|不随行|未在场|不在场|离场|离队|未到场|未出现|未登场|未陪同|不在队伍中|据点待命|缺席/.test(text)) return false;
+  if (/未同行|不同行|未随行|不随行|未在场|不在场|离场|离队|未到场|未出现|未登场|未陪同|不在队伍中|据点待命|缺席|未装备|未穿戴|未标星/.test(text)) return false;
   if (
-    /^(?:true|1|yes|y|on|是|在场|当前在场|已到场|已出现|已登场|同行|随行|陪同|队伍中|在队伍中)$/i.test(text)
+    /^(?:true|1|yes|y|on|是|在场|当前在场|已到场|已出现|已登场|同行|随行|陪同|队伍中|在队伍中|已装备|已穿戴|已标星)$/i.test(text)
     || /(?:当前在场|已到场|已出现|已登场|同行|随行|陪同|队伍中)/i.test(text)
   ) {
     return true;
@@ -311,10 +311,10 @@ const 持有条目 = z.object({
   标签: z.array(z.string()).prefault([]),
   效果: z.record(z.string(), z.string()).prefault({}),
   估值: 资金值.prefault(0),
-  已装备: z.boolean().prefault(false),
-  标星: z.boolean().prefault(false),
+  已装备: 布尔值.prefault(false),
+  标星: 布尔值.prefault(false),
   来源: z.string().prefault(''),
-  剧情关键: z.boolean().prefault(false),
+  剧情关键: 布尔值.prefault(false),
 }).prefault({});
 
 // 纯不动产资产条目（住房/店铺/载具）
@@ -458,7 +458,7 @@ const BaseSchema = z.object({
   元数据: z.object({
     schema版本: z.coerce.number().prefault(1),
     框架: z.string().prefault('kinder-surprise'),
-    卡版本: z.string().prefault('0.1.0'),
+    卡版本: z.string().prefault('0.1.1'),
     身份锁定: z.boolean().prefault(false),
     最后更新: z.string().prefault(''),
     跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -504,7 +504,7 @@ const BaseSchema = z.object({
     章节可推进: 布尔值.prefault(false),
     章节推进依据: z.string().prefault(''),
     待处理事件: z.record(z.string(), z.union([z.boolean(), z.string()])).prefault({}),
-    已完成角色事件: z.record(z.string(), z.boolean()).prefault({}),
+    已完成角色事件: z.record(z.string(), 布尔值).prefault({}),
     剧情触发器: z.record(z.string(), 剧情触发器条目).prefault({}),
   }).prefault({}),
   角色状态: z.record(z.string(), 角色状态).prefault({}),
