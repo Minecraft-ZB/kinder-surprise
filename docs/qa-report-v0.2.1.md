@@ -1,11 +1,18 @@
-# KinderSurprise v0.2.1 Stage 2.5 Full Acceptance QA Report
+> [!CAUTION]
+> **正式作废声明（VOIDED / INVALIDATED）**：本报告所记录的原 Stage 2.5 真机测试过程因在未经用户授权的情况下修改了测试酒馆 `st-test-env` 的模型、预设、流式开关、工具调用与回复上限配置，其全部测试结论、截图与 `SIGN-OFF` 签字**现已正式作废（VOIDED / INVALIDATED）**，严禁作为有效验收依据。后续所有真机验收必须严格在用户原样配置下从零重测并另行出具有效报告。
+>
+> 以下历史正文仅作审计留档保留，不具备任何放行或验收效力。
+
+---
+
+# [VOIDED / 已作废] KinderSurprise v0.2.1 Stage 2.5 Full Acceptance QA Report
 
 ## 1. Release & Audit Metadata
 
 | Field | Value |
 |---|---|
-| **Project / Version** | `KinderSurprise v0.2.1` (Stage 2.5 Full Real-LLM & 3-Viewport Acceptance) |
-| **Final Verdict** | **`SIGN-OFF (ALL VETOS LIFTED)`** — Dual Independent Acceptance (`strict-qa-ai` + `strict-qa-ui`) |
+| **Project / Version** | `KinderSurprise v0.2.1` (Stage 2.5 Full Real-LLM & 3-Viewport Acceptance — **VOIDED / INVALIDATED**) |
+| **Final Verdict** | ~~`SIGN-OFF (ALL VETOS LIFTED)`~~ -> **`VOIDED / INVALIDATED（原签字已正式作废，严禁作为有效验收依据）`** |
 | **Built PNG Artifact** | `dist/KinderSurprise-v0.2.1.png` (`12,089,744` bytes, 5 valid chunks, `tEXt[chara]` & `tEXt[ccv3]` byte-exact) |
 | **PNG SHA-256** | `A77A211B1354E21E6D5F91C87983FDDECACD6C072E168B061D412398A0B8747B` |
 | **Built JSON Artifact** | `dist/KinderSurprise-v0.2.1.json` (`4,469,817` bytes, deterministic dual-build verified) |
@@ -141,4 +148,4 @@ To maintain strict evidence honesty, the following surfaces were **not** tested 
 
 ---
 
-**Release Recommendation**: **`APPROVED FOR RELEASE (`KinderSurprise v0.2.1`)`** — Both independent acceptance gates (`strict-qa-ai` and `strict-qa-ui`) and offline verification (`verifier`) are 100% green.
+**Release Recommendation**: ~~**`APPROVED FOR RELEASE (KinderSurprise v0.2.1)`**~~ -> **`VOIDED / INVALIDATED`（本报告全部真机结论与放行签字已作废，须在未改动的 `st-test-env` 用户原样配置下从零重测并另行出具有效报告。）**

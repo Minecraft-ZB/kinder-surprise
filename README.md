@@ -108,7 +108,8 @@ npm run check
 ├── docs/                            # 长期架构蓝图、角色格式规范与独立验收报告
 │   ├── framework-patterns-blueprint.md
 │   ├── character-format-spec.md
-│   └── qa-report-v0.2.1.md
+│   ├── qa-report-v0.2.1-pristine.md # 有效原样配置独立验收签字报告
+│   └── qa-report-v0.2.1.md          # 已正式作废的历史审计留痕（VOIDED）
 ├── src/
 │   ├── card/                        # CCv3 元数据、简介、开场白与无版权封面
 │   │   ├── card.json
@@ -172,7 +173,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
-- [独立严厉验收与修复复审报告（`docs/qa-report-v0.2.1.md`）](docs/qa-report-v0.2.1.md) — Stage 2.5 真模型实机游玩、三视口视觉审计、缺陷根治、Shift-Left 护栏与复审签字记录。
+- [独立严厉验收签字报告（原样配置从零重测，`docs/qa-report-v0.2.1-pristine.md`）](docs/qa-report-v0.2.1-pristine.md) — Stage 2.5 用户原样零改动配置下的真模型流式实机游玩、三视口 23 张全量视觉审计与双验收官最终签字报告（注：旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。
 
 ---

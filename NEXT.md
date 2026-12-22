@@ -2,26 +2,27 @@
 
 > 唯一进度账本（A0 L3） · 最后更新：2026-12-22
 
+> [!NOTE]
+> **有效验收口径声明**：此前因未经授权改动 `st-test-env` 配置产生的历史报告 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废（**VOIDED / INVALIDATED**），所有旧截图与旧结论均已隔离弃用。当前唯一有效真机验收依据为在用户原样零改动配置下从零重测签字的 **[`docs/qa-report-v0.2.1-pristine.md`](docs/qa-report-v0.2.1-pristine.md)**。
+
 ## 当前阶段
-- **状态**：**Stage 2.5（`v0.2.1`）真模型实机严审与根因修复全面签字收口** — 离线 8 道硬门禁与 46/46 自动化单测 100% 通过，独立双验收官（`strict-qa-ai` + `strict-qa-ui`）三轮真模型 × 三视口（`1440×900` / `390×844` / `360×800`）实机复审全部解除否决并签字通过，已推送发布。
+- **状态**：**Stage 2.5（`v0.2.1`）用户原样配置从零重测与双独立严厉验收官 `SIGN-OFF` 全部通过（0 P0 / 0 P1）** — 在零改动用户既定测试酒馆配置、零修改 `v0.2.1` 源码（`PNG SHA-256: A77A211B1354E21E6D5F91C87983FDDECACD6C072E168B061D412398A0B8747B`）前提下，离线 `8/8` 硬门禁（`High=0`）、`46/46` 自动化单测与双世界 × 三视口真实流式实机重测全部通过并已推送发布。
 - **公开仓库**：[`Minecraft-ZB/kinder-surprise`](https://github.com/Minecraft-ZB/kinder-surprise)（默认分支 `main`，公开仓库）
-- **完整验收报告**：[`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md)
+- **权威有效验收报告**：[`docs/qa-report-v0.2.1-pristine.md`](docs/qa-report-v0.2.1-pristine.md)（历史作废报告 `docs/qa-report-v0.2.1.md` 仅作审计留痕，严禁作为验收依据）
 - **只读蓝本快照**：`blueprint-snapshot/XenobladeWorld-v0.23.2-blueprint.png`（本地只读副本，已被 `.gitignore` 排除不入库，SHA-256：`56B83A8B750FBF6493E8313722B01B07A03308D528F0C886B74D2D82EFF46D35`，全程未改动）
 - **只读源码参考**：`../xenoblade-world/`（严格只读不可改动）
 - **外部原作资料库**：`../../other/work-libraries/`（本地外部参考，不随本仓库提交：`arknights-endfield`、`mushoku-tensei`、`eminence-in-shadow`、`silver-palace`）
 
-## Stage 2.5（`v0.2.1`）核心治理与修复摘要
-- **常驻独立严厉验收官制度入规（`AGENTS.md`）**：按 A0 L1/L5 正式确立严厉验收官制度——强制开发与验收权责分离、必须逐张审看三视口真图与真模型原始输出/世界书激活/MVU 差分、按五维评分并行使一票否决权（`P0 = 0` 且阻塞级 `P1 = 0` 方可放行）。
-- **三轮真模型实机严审闭环（Round 1 否决 -> Round 2 复审否决 -> Round 3 全部解禁签字）**：
-  - 修复 **全部 Round 1（`AI-01`..`AI-09`、`UI-01`..`UI-12`）与 Round 2（`R2-AI-01`..`R2-AI-04`、`UI-R2-01`..`UI-R2-03`）P0/P1/P2 缺陷**，包括：
-    - **P0 机制闭环**：解决 `02_ks_console.js` 异步订阅 `MagVarUpdate` 事件与 `VARIABLE_UPDATE_ENDED` 写盘前时序竞态（`AI-02` / `R2-AI-01`），实机验证 `0006` 高潮回执核销使 `私密档案._总高潮次数` 准确 `0 -> 1`、无重复累加且下回合 `0006` 归零；
-    - **P0 防剧透与世界书防误触**：全链路隔离内部 `buildTags` 与玩家可见 `publicCodename`/`publicIdentityTag`/`phoneGreeting`，强制执行主线 `formUnlockChapters` 锁态、白银之城 Ch2 前两幕 EJS 剧透门控与未选双子/序章亡君隔离，根除单字名「努」被日常词「努力」误触发，并使常规回合提示词降重约 35–42%（`11.1k–13.0k` tok）；
-    - **P0/P1 视觉与双端手感**：修复状态栏角色轨胶囊塌陷、移动端 `#ks-phone-fab` 与酒馆底栏避让、`.ks-p-toast` 悬停于顶栏与底栏之间零遮挡、`.ks-p-memory-dock` 顶部停靠不截断对话、全立绘 `data-ks-crop="fullbody"` 头像聚焦裁剪、自由桌面单页隐藏空翻页器、`<call_tool:*>` 与原始 ID 清洗、主角开局自带装备、终端 UI 发送锁/收款托管自动结清及 `autoSyncToStory` 默认同步；
-  - 全部修复均沉淀为 **Shift-Left 自动化护栏**（`validate.mjs` Gate D/E/G + `test-*` 46/46 用例）。
+## Stage 2.5（`v0.2.1`）治理制度与零越权原样重测摘要
+- **常驻独立严厉验收官制度入规（`AGENTS.md`）**：按 A0 L1/L5 确立权责分离、真图+真模型五维审计与一票否决权（`P0 = 0` 且阻塞级 `P1 = 0` 方可放行）。
+- **测试酒馆配置零越权红线入规（`AGENTS.md`）**：严禁擅自改动 `st-test-env` 模型、预设、`prompts/prompt_order`、`SPreset`、`stream_openai`、`function_calling`、`openai_max_tokens`、`top_p`/`top_k`；遇异常必须立即 Fail-Fast 停步请示；事前快照 + 退出前 `oai_settings` 100% 还原核验作为 **Dimension 5 硬门禁 / P0 VETO**。
+- **零越权原样配置核验（`9/9` 生命周期校对 + 独立 `verifier` 复核 = 100% 一致）**：
+  - 实测前已将 `st-test-env` `settings.json` 的 `oai_settings` 无损还原至测试前备份 `settings_default-user_20261222-171348.json`（SHA-256 `AD34205DB70110540B1E7EF0BD9666A23F1A5581B4461E59BF4AF4872105F695`），全程 `preStart` / `7` 次 `midTest` / `postShutdown` 共 `9/9` 检查点与停机后独立复核均与该 SHA-256 逐字节一致，`OpenAI Settings/` 源预设零改动；
+  - 实测完整保持用户原样配置：`custom_model="gemini-4-argon-low"`、`preset_settings_openai="咩咩预设 - ver 6.1.2(小猫之神x我即浪潮) - Single"`、`stream_openai=true`、`function_calling=true`（`tools=["mie_reply"]`）、`openai_max_tokens=65535`、`top_p_openai=1`、`top_k_openai=0`；测试结束后确认 `LISTEN_8123=0`、`LISTEN_9333=0`。
 
 ## 验证证据汇总
 
-### 1. 离线构建、门禁、往返与单测（`npm run check`）
+### 1. 离线构建、门禁、往返与单测（`npm run check`，`v0.2.1` 零源码改动复核）
 - **构建产物（`dist/`，本地生成不入库）**：
   - `dist/KinderSurprise-v0.2.1.json`：`4,469,817 bytes`，SHA-256 `73D7D01E7E9CE8C437322AFF3CA5EEE8AF95188F6E263DD1F5C36E4436A136D8`
   - `dist/KinderSurprise-v0.2.1.png`：`12,089,744 bytes`，5 chunks（CRC32 通过，无损 `dist JSON === PNG chara === PNG ccv3`），SHA-256 `A77A211B1354E21E6D5F91C87983FDDECACD6C072E168B061D412398A0B8747B`
@@ -29,32 +30,29 @@
 - **无损往返与确定性校验（`npm run verify`）**：**PASS**（双构建 JSON/PNG SHA-256 100% 一致，三方深比较 0 差异，只读蓝本 SHA-256 `56B83A8B...` 完整未动）。
 - **自动化单测（`npm test`）**：**5/5 套件、46/46 用例 PASS**（`0` 失败、`0` 跳过）。
 
-### 2. 独立双验收官三轮真模型 × 三视口实机签字结果（`st-test-env` `8123`）
-- **实机环境与模型**：隔离测试实例 `SillyTavern 1.19.1`（`8123`，每轮测完均彻底关闭，`LISTEN_8123=0`、`LISTEN_9333=0`）、`JS-Slash-Runner 4.13.0`、`ST-Prompt-Template 1.17.10.1`；实测真模型 `gemini-3.8-flash-low`（R1）与 `gemini-3-flash-preview`（R2–R3），覆盖 **16 轮主线真模型对话 + 4 轮终端真模型私信 + 44 张三视口（`1440×900` / `390×844` / `360×800`）逐像素实机截图**。
-- **五维最终签字评分（Round 1 -> Round 2 -> Round 3）**：
-  - **Dim 1（AI 扮演、防剧透与提示词质量）**：`6.6 -> 7.8 -> 9.1 / 10`（`strict-qa-ai` 解除否决）
-  - **Dim 2（MVU + Zod 变量更新与机制闭环）**：`5.2 -> 7.0 -> 9.2 / 10`（`strict-qa-ai` 解除否决）
-  - **Dim 3（视觉设计、审美与排版）**：`5.8 -> 8.6 -> 9.2 / 10`（`strict-qa-ui` 解除否决）
-  - **Dim 4（真实交互手感与容错）**：`6.2 -> 8.8 -> 9.1 / 10`（`strict-qa-ui` 解除否决）
-  - **Dim 5（工程健康与红线合规）**：**`PASS`**（`0` 控制台报错、`0` 未捕获异常、`0` 原始 EJS 泄露、`0` 断图、`0` 横向溢出、`0` 固定浮层塌陷、`0` 私密路径/密钥）。
+### 2. 原样配置从零重测与双验收官最终签字评分（[`docs/qa-report-v0.2.1-pristine.md`](docs/qa-report-v0.2.1-pristine.md)）
+- **覆盖范围**：在零改动用户原样配置下全新导入 `v0.2.1`（`PNG SHA-256: A77A211B...`），完成双世界（《白银之城》Ch2 3 轮流式主线 + `白银讯机` 实时私信/650ms 转账收款托管结清/反向跨界抽中 SSR 欧罗拉；《想要成为影之实力者！》Ch2 3 轮流式主线含「努力」零误触发、暗影切换「吾」台词、`0006` 高潮与 `0008` 同步双核销 `私密档案._总高潮次数 0 -> 1` 且 `+2500ms` 零双算 + `四越讯网` 7 叶风车桌面）与 **23/23 张**精确分辨率三视口（`1440×900` / `390×844` / `360×800`）全新截图逐像素审计，无需修改任何 `v0.2.1` 源码。
+- **五维最终签字评分（`SIGN-OFF` — `0 P0 / 0 P1`）**：
+  - **Dim 1（AI 扮演、防剧透与提示词质量）**：**`9.4 / 10`**（`strict-qa-ai` 签字通过）
+  - **Dim 2（MVU + Zod 变量更新与机制闭环）**：**`9.5 / 10`**（`strict-qa-ai` 签字通过）
+  - **Dim 3（视觉设计、审美与排版）**：**`9.2 / 10`**（`strict-qa-ui` 签字通过）
+  - **Dim 4（真实交互手感与容错）**：**`9.0 / 10`**（`strict-qa-ui` 签字通过）
+  - **Dim 5（工程健康、红线合规与零越权校对）**：**`PASS`**（`9/9` SHA-256 一致、`0` 报错、`0` 断图、`0` 横向溢出、`0` 固定浮层塌陷、`0` 原始 EJS / `<call_tool:*>` 泄露、`LISTEN_8123=0`、`LISTEN_9333=0`）。
 
-### 3. 非阻塞 P2 后续打磨项（`v0.2.2+` 待办）
-1. **跨条目提示词剧透洁癖清理**：进一步门控或清理 `uid:238`（阿芙备注）与 `uid:215`（`SP-RULE-003`）中的间接剧透交叉引用，使白银 Ch2 线缆级提示词剧透引用降至字面 `0`。
-2. **角色正文折叠区按阶段拆分**：将 `萝丝·奥里亚纳` 基础 `外貌`/`服装` 中提及后期剪发/666 态装束的描述迁入 `阶段差异`，实现滚动展开区同样完全贴合前期章节。
-3. **室内高潮子地点精细化**：引导 AI 在进入室内子场景触发高潮时同步更新 `/世界/地点/显示名` 子房间后缀。
-4. **终端自由桌面图标统一化**：将彩色系统 Emoji（`🌐` / `📋` / `🎨`）统一为单色线性几何图标，进一步收紧整体视觉一致性。
-5. **瞬时 Toast 与记忆停靠栏叠加微调**：记忆面板展开期间触发瞬时 `.ks-p-toast` 时会短暂掠过标题行（`pointer-events: none` 自动消失，非阻塞），后续可按停靠栏高度做动态避让。
+### 3. 非阻塞 P2 后续打磨项（`v0.2.2+` 待办，共 6 项）
+1. **`PRISTINE-UI-01`（`parseQuickOptions` CoT/反引号清洗）**：`咩咩预设` 的 `<story_driver>` 偶尔在行内反引号中引用 `` `<ks_options>` `` 且无闭合标签，导致状态栏 `parseQuickOptions()` 跨段匹配显示 `选项 8`（楼层内折叠胶囊正则 #11 未受影响）；后续在 `02_ks_console.js` 中先剥离行内反引号与常见预设思维链标签（`story_driver`/`lore_search`/`parallel_line_drive`），再仅匹配最内层 `<ks_options>`。
+2. **`PRISTINE-UI-02`（终端记忆停靠栏固定底栏）**：星标记忆达到 `2+` 条时 `.ks-p-memory-dock` 按 40% 限高滚动，将 `[保存摘要]` / `[清空全部记忆]` 固定在停靠栏底部 sticky 区即可在 `5–8` 条记忆时依然一键可点。
+3. **`PRISTINE-UI-03`（视觉图标与折叠区细节）**：将自由/风车桌面彩色系统 Emoji（`🌐`/`📋`/`🎨`）统一为单色几何图标；记忆栏展开时微调瞬时 `top: 96px` Toast 避让；将 `萝丝·奥里亚纳` 基础 `外貌`/`服装` 中 `666态` 描述迁入 `阶段差异`。
+4. **`PRISTINE-AI-01`（手动同步防重复入队）**：在 `04_ks_phone.js` 中对同一会话连续双击 `🔄 同步` 产生的重复 `[消息同步]` 载荷做去重。
+5. **`PRISTINE-AI-02`（重型预设思维链世界书扇出优化）**：`咩咩预设` 的长思维链回放会带动 26–28 条世界书触发（在 `gemini-4-argon-low` 窗口内充裕，后续如需面向小上下文模型可补充历史思维链裁剪选项）。
+6. **`PRISTINE-AI-03`（子地点精细化与跨条目洁癖清理）**：引导室内/塔楼等场景及时补充子地点名，并进一步清理 `uid:238` / `uid:215` 中的间接剧透交叉引用。
 
 ### 4. 明确标注的未实测边界
-1. **未在用户个人主力 SillyTavern 实例（`8000`）中实测**：全部实机验证均在独立隔离测试实例 `st-test-env`（`8123`）完成。
-2. **未在实体 iOS / Android 手机真机浏览器实测**：移动端与窄屏验证基于 Chromium `390×844` / `360×800` 视口模拟。
-3. **未执行 20+ 回合跨章节长程耐力跑（Soak Test）**：本轮真模型验证覆盖 16 轮精选关键场景，尚无 20+ 轮超长连续对话记忆与状态膨胀实测。
-4. **未覆盖非 Gemini 模型与流式输出（`stream=true`）服务商**：当前真模型实测使用非流式 Gemini 预设，Claude / OpenAI / DeepSeek 与流式实时渲染场景待后续按需实测。
-
-### 5. 2026-12-22 紧急补救与测试酒馆零越权铁律固化
-- **测试环境配置无损还原**：已将隔离测试酒馆 `st-test-env` `settings.json` 中的 `oai_settings` 整体无损恢复至测试前备份快照 `settings_default-user_20261222-171348.json`，完整复原用户既定配置（`custom_model="gemini-4-argon-low"`、`preset_settings_openai="咩咩预设 - ver 6.1.2(小猫之神x我即浪潮) - Single"`、`stream_openai=true`、`function_calling=true`、`openai_max_tokens=65535`、`top_p_openai=1`、`top_k_openai=0`），现有认证/密钥与其余顶层字段原样保留。
-- **Shift-Left 制度永久入规**：已在 `AGENTS.md` 新增强制性条款 **「测试酒馆配置零越权红线（Shift-Left 强制铁律）」**，明确禁止擅自改动测试酒馆模型/预设/流式/工具调用/采样参数，遇异常必须立即 Fail-Fast 停步请示，且任何经书面批准的临时调整必须事前留存快照并在停机前完成 `oai_settings` 100% 还原比对（未通过直接触发 **Dimension 5 FAIL / P0 VETO**）。
+1. **未在用户个人主力 SillyTavern 实例（`port 8000`）中实测**：全部实机验证严格隔离在 `st-test-env`（`port 8123`）。
+2. **未在实体 iOS / Android 手机真机浏览器实测**：移动端（`390×844`）与窄屏（`360×800`）验证基于无头 Chromium 视口模拟，实体手机软键盘 `visualViewport` 与刘海安全区待真机体验。
+3. **未执行 20+ 回合超长上下文与跨章节手动推进耐力跑**：本轮原样重测覆盖双世界各 3 轮完整流式主线 + 实时私信/抽卡/高潮闭环，20+ 轮长程记忆与 `Ch2 -> Ch3 -> Ch7` 跨章推进留待正式游玩验证。
+4. **未覆盖其他第三方模型与社区预设**：本次权威验收专门证明用户既定原样配置（`gemini-4-argon-low` + `咩咩预设 - ver 6.1.2(小猫之神x我即浪潮) - Single` + 流式 + 工具调用 + `65535`）；Claude、GPT、DeepSeek、本地模型及其他预设未在本次原样实测范围内。
 
 ## Stage 3 下一步计划
-1. **接入第 3、第 4 张正式作品世界卡带**：基于 `../../other/work-libraries/` 中的 `arknights-endfield`（明日方舟：终末地）与 `mushoku-tensei`（无职转生），按现有分片流程与角色标准格式 v1 扩展世界池，并继续执行常驻独立严厉验收官制度。
-2. **随版本顺带收口 `v0.2.2` P2 打磨项与主力环境联调**：视需要替换定制精绘封面 `src/card/cover.png`，并在个人主力酒馆与真机移动端开展长程游玩验收。
+1. **接入第 3、第 4 张正式作品世界卡带**：基于 `../../other/work-libraries/` 中的 `arknights-endfield`（明日方舟：终末地）与 `mushoku-tensei`（无职转生），按现有分片流程与角色标准格式 v1 扩展世界池，并继续严格执行「常驻独立严厉验收官制度」与「测试酒馆配置零越权红线」。
+2. **随版本顺带收口 `v0.2.2` 6 项 P2 打磨项**：优先补齐 `PRISTINE-UI-01`（`parseQuickOptions` CoT/反引号剥离）与 `PRISTINE-UI-02`/`03` 等细节体验，并按需替换定制精绘封面 `src/card/cover.png`。
