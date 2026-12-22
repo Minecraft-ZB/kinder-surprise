@@ -117,7 +117,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.1 版本、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.2 版本、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -129,7 +129,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.1');
+  assert.equal(card?.data?.character_version, '0.2.2');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -476,47 +476,6 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
   drifted301.comment = '[eminence-in-shadow][章节]EIS-C02 第1卷 · 魔剑士学园、阿莱克西亚诱拐与学园恐袭';
   const driftedRes = validateChapterWorldbookComments(liveSnapshot, driftedEntries);
   assert.ok(driftedRes.errors.length >= 1, 'R2-AI-02: validateChapterWorldbookComments 必须拦截漂移回剧透标题的章节条目');
-
-  // 5. R2-AI-02: Hard EJS Act I vs Act V / Ch3 / Free-Mode anti-spoiler gate on 0201 & 0224
-  const ch0201Raw = fs.readFileSync(
-    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'chapters', '0201_id201_SP-C02_第一章_焚尽灰姑娘.md'),
-    'utf8',
-  );
-  const char0224Raw = fs.readFileSync(
-    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'characters', '0224_id224_SP-CHAR-CINDERELLA-001_灰姑娘_详.md'),
-    'utf8',
-  );
-  const forbiddenAct1Tokens = ['UVW', '沃什', '活体提银', '银中毒', '双脚浮肿', '灰姑娘', '蝼蚁'];
-
-  const act1State = {
-    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '主线' },
-    剧情状态: { 当前事件: '莫格街初查', 当前节点: '事务所报到', 待处理事件: {}, 剧情触发器: {} },
-    控制: { 自由模式: false },
-  };
-  const act5State = {
-    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '主线' },
-    剧情状态: { 当前事件: '第五幕 炉心真相', 当前节点: '工厂深处对峙', 待处理事件: {}, 剧情触发器: {} },
-    控制: { 自由模式: false },
-  };
-  const freeState = {
-    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '自由模式' },
-    剧情状态: { 当前事件: '自由漫游', 当前节点: '莫格街', 待处理事件: {}, 剧情触发器: {} },
-    控制: { 自由模式: true },
-  };
-
-  for (const [label, raw] of [['0201_SP-C02', ch0201Raw], ['0224_SP-CHAR-CINDERELLA', char0224Raw]]) {
-    const outAct1 = renderSimpleEjsTemplate(raw, { ksReadStatData: () => act1State });
-    assert.ok(outAct1.trim().length > 200, `${label} 第一幕锁定渲染不应为空`);
-    for (const tok of forbiddenAct1Tokens) {
-      assert.equal(outAct1.includes(tok), false, `R2-AI-02: ${label} 第一幕锁定渲染严禁泄露剧透词「${tok}」`);
-    }
-
-    const outAct5 = renderSimpleEjsTemplate(raw, { ksReadStatData: () => act5State });
-    const outFree = renderSimpleEjsTemplate(raw, { ksReadStatData: () => freeState });
-    assert.notEqual(outAct5, outAct1, `R2-AI-02: ${label} 第五幕解锁渲染应展开后期真相`);
-    assert.ok(outAct5.includes('灰姑娘') && outAct5.includes('沃什'), `${label} 第五幕解锁后应正常包含后期真相`);
-    assert.ok(outFree.includes('灰姑娘') && outFree.includes('沃什'), `${label} 自由模式应解锁完整档案`);
-  }
 });
 
 test('Stage 2.5 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {

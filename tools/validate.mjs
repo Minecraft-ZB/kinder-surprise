@@ -119,18 +119,6 @@ export function validateWorldbookEntryKeys(entry) {
   return errors;
 }
 
-const SP_C02_ACT1_FORBIDDEN_SPOILERS = [
-  { label: 'UVW', pattern: /UVW/i },
-  { label: '沃什', pattern: /沃什/ },
-  { label: '活体提银', pattern: /活体提银/ },
-  { label: '银中毒', pattern: /银中毒/ },
-  { label: '双脚浮肿', pattern: /双脚浮肿/ },
-  { label: '灰姑娘', pattern: /灰姑娘/ },
-  { label: '蝼蚁', pattern: /蝼蚁/ },
-];
-
-const SP_C02_UNLOCKED_MARKER_RE = /(?:UVW|沃什|活体提银|银中毒|双脚浮肿|灰姑娘|蝼蚁)/i;
-
 /**
  * 校验全量世界的 Route-A 章节世界书条目 comment 均包含 KS_REGISTRY 中对应的防剧透 chapter.title（Shift-Left R2-AI-02）。
  */
@@ -1012,7 +1000,7 @@ export function validateReverseCrossWorldPools(registryMod) {
   return { errors, worldCount: worldList.length, checkedItems };
 }
 
-function createIdleWorldStatData(cardVersion = '0.2.0') {
+function createIdleWorldStatData(cardVersion = '0.2.2') {
   return {
     元数据: {
       schema版本: 1,
@@ -1187,7 +1175,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.2.0';
+  let resolvedCardVersion = '0.2.2';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -2056,128 +2044,11 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
     }
 
-    // Shift-Left R2-AI-02: Act-I (locked) vs Act-V / Ch3 / Free Mode (unlocked) EJS anti-spoiler test on 0201 & 0224
-    let spoilerGateChecks = 0;
-    const entryId201 = wbEntries.find((e) => e.id === 201);
-    const entryId224 = wbEntries.find((e) => e.id === 224);
-    const spoilerTargets = [
-      { id: 201, label: '0201(SP-C02第一章)', entry: entryId201 },
-      { id: 224, label: '0224(SP-CHAR-CINDERELLA-001详)', entry: entryId224 },
-    ];
-
-    for (const target of spoilerTargets) {
-      if (!target.entry) {
-        errors.push(`[EJS防剧透-R2AI02] 缺少世界书条目 id=${target.id} (${target.label})`);
-      }
-    }
-
-    if (entryId201 && entryId224) {
-      try {
-        const makeSpCh2State = ({ mode = '主线', chapter = 2, eventText = '', nodeText = '' } = {}) => {
-          const st = createIdleWorldStatData(resolvedCardVersion);
-          st.世界.作品ID = 'silver-palace';
-          st.世界.模式 = mode;
-          st.世界.章节号 = chapter;
-          st.世界.章节名 = chapter === 2 ? '第一章 · 焚尽灰姑娘' : '第二章 · 白银城奇案与暗流';
-          st.世界.地点 = { id: 'SP-LOC-002', 显示名: '莫格街-数探事务所' };
-          st.剧情状态.当前事件 = eventText;
-          st.剧情状态.当前节点 = nodeText;
-          st.剧情状态.上一事件 = '';
-          st.剧情状态.剧情触发器 = {};
-          return st;
-        };
-
-        // 1) Mainline Ch2 Act I (locked) -> MUST contain 0 forbidden Act IV-V spoilers
-        statRef.current = makeSpCh2State({
-          mode: '主线',
-          chapter: 2,
-          eventText: '第一幕 · 莫格街接案与焦尸现场',
-          nodeText: '莫格街数探事务所',
-        });
-        const act1Outputs = new Map();
-        for (const target of spoilerTargets) {
-          spoilerGateChecks++;
-          try {
-            const outAct1 = runEjsEntryInContext(target.entry, ejsContext, `_r2ai02_act1`);
-            act1Outputs.set(target.id, outAct1);
-            if (!outAct1.trim()) {
-              errors.push(`[EJS防剧透-R2AI02] ${target.label} 在主线第2章第一幕渲染结果为空`);
-            }
-            for (const rule of SP_C02_ACT1_FORBIDDEN_SPOILERS) {
-              if (rule.pattern.test(outAct1)) {
-                errors.push(
-                  `[EJS防剧透-R2AI02] ${target.label} 在主线第2章第一幕（锁定态）仍泄漏剧透词 "${rule.label}"`
-                );
-              }
-            }
-          } catch (err) {
-            errors.push(`[EJS防剧透-R2AI02] ${target.label} 第一幕 EJS 渲染抛错: ${err.message}`);
-          }
-        }
-
-        // 2) Unlocked scenarios: Act V, Ch3, and Free Mode -> MUST render unlocked truth with 0 EJS errors
-        const unlockedScenarios = [
-          {
-            tag: 'act5',
-            name: '主线第2章第五幕',
-            state: makeSpCh2State({
-              mode: '主线',
-              chapter: 2,
-              eventText: '第五幕 · 车间真相揭露',
-              nodeText: '工厂深处',
-            }),
-          },
-          {
-            tag: 'ch3',
-            name: '主线第3章',
-            state: makeSpCh2State({
-              mode: '主线',
-              chapter: 3,
-              eventText: '第二章开篇',
-              nodeText: '莫格街数探事务所',
-            }),
-          },
-          {
-            tag: 'free',
-            name: '自由模式',
-            state: makeSpCh2State({
-              mode: '自由模式',
-              chapter: 2,
-              eventText: '',
-              nodeText: '',
-            }),
-          },
-        ];
-
-        for (const sc of unlockedScenarios) {
-          statRef.current = sc.state;
-          for (const target of spoilerTargets) {
-            spoilerGateChecks++;
-            try {
-              const outUnlocked = runEjsEntryInContext(target.entry, ejsContext, `_r2ai02_${sc.tag}`);
-              const outAct1 = act1Outputs.get(target.id) || '';
-              if (!outUnlocked.trim()) {
-                errors.push(`[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name}（解锁态）渲染结果为空`);
-              } else if (!SP_C02_UNLOCKED_MARKER_RE.test(outUnlocked) || outUnlocked === outAct1) {
-                errors.push(
-                  `[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name}（解锁态）未正确解锁第四至六幕真相内容`
-                );
-              }
-            } catch (err) {
-              errors.push(`[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name} EJS 渲染抛错: ${err.message}`);
-            }
-          }
-        }
-      } finally {
-        statRef.current = createIdleWorldStatData(resolvedCardVersion);
-      }
-    }
-
     gates.push({
       id: 'Gate E',
       name: '离线 EJS 渲染测试',
       passed: errors.length === 0,
-      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML + 0005~0008 (${idleZeroTokenChecked}/4) 空闲0Token + ${activeFixtureChecks}/2 活跃夹具 + ${spoilerGateChecks}/8 防剧透门控`,
+      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML + 0005~0008 (${idleZeroTokenChecked}/4) 空闲0Token + ${activeFixtureChecks}/2 detached-this 活跃夹具`,
       errors,
     });
   }

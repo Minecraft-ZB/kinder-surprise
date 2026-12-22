@@ -38,7 +38,7 @@
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js`（v0.2.1）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
+已与 `src/scripts/02_ks_console.js`（v0.2.2）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
 - **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">`
 - **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`

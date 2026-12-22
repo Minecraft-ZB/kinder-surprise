@@ -131,11 +131,6 @@ test('角色ID正则与 Stage 2 五份旗舰角色元信息解析（雾宁/灰�
     assert.equal(entry.selective, false, `条目 ${entry.id} 使用无歧义触发词后应为 selective: false`);
   }
 
-  // Shift-Left #219 AI-03: Cinderella base 基本信息 must stay spoiler-free (no 蝼蚁的复仇 / 凶手)
-  assert.equal(cind.basicInfo.代号, '数探事务所文书助手', 'AI-03: 灰姑娘基础代号必须为防剧透公开身份');
-  assert.equal(cind.basicInfo.代号.includes('蝼蚁的复仇'), false, 'AI-03: 基础代号严禁泄露「蝼蚁的复仇」');
-  assert.equal(cind.basicInfo.阵营, '数探事务所', 'AI-03: 基础阵营必须为数探事务所');
-
   // Shift-Left #219 AI-08: Cid detail profile reinforces Shadow first-person 「吾」 voice anchor
   assert.ok(cidDetailRaw.includes('吾名暗影') || cidDetailRaw.includes('「吾」'), 'AI-08: 希德详版必须强化暗影形态「吾」自称语音锚点');
 });

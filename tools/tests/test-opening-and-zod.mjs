@@ -55,7 +55,7 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.deepEqual(state.持有.多币种, { cross_beacon: 10 }, 'Stage 2 默认多币种应包含 10 枚跨界信标 cross_beacon');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.2.1');
+  assert.equal(state.元数据.卡版本, '0.2.2');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.equal(state.控制.特殊角色情欲保护, true, '特殊角色情欲保护默认开启');
   assert.equal(state.控制.跨作品启用, true);
@@ -544,7 +544,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.2.1');
+    assert.equal(validated.元数据.卡版本, '0.2.2');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -778,7 +778,7 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
   }
 });
 
-test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填充、死去女王禁现、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
+test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
   const { Schema } = await loadZodSchemaInMock();
   const JARGON_RE = /详略配对|单详条目|Route\s*A|双子严格互斥|前四幕严禁|后期登基|多马甲|凶手/;
@@ -789,7 +789,7 @@ test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.2', 身份锁定: false } },
     },
   });
   try {
@@ -872,7 +872,7 @@ test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.2.1');
+    assert.equal(spValidated.元数据.卡版本, '0.2.2');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -901,7 +901,7 @@ test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.2', 身份锁定: false } },
     },
   });
   try {
@@ -953,7 +953,7 @@ test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填�
   }
 });
 
-test('Stage 2.5 (v0.2.1): 5 源版本一致校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
+test('Stage 2.6 (v0.2.2): 5 源版本一致校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
   const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
   const initVarMd = fs.readFileSync(
@@ -964,11 +964,11 @@ test('Stage 2.5 (v0.2.1): 5 源版本一致校验、双世界 maps[] 槽位注�
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  assert.equal(pkg.version, '0.2.1', 'package.json 版本必须为 0.2.1');
-  assert.equal(cardJson.data.character_version, '0.2.1', 'card.json 版本必须为 0.2.1');
-  assert.equal(KS_REGISTRY.meta.version, '0.2.1', 'KS_REGISTRY.meta.version 必须为 0.2.1');
-  assert.equal(initVerMatch?.[1], '0.2.1', '0004 [InitVar] 卡版本必须为 0.2.1');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.2.1', 'Zod 元数据.卡版本 prefault 必须为 0.2.1');
+  assert.equal(pkg.version, '0.2.2', 'package.json 版本必须为 0.2.2');
+  assert.equal(cardJson.data.character_version, '0.2.2', 'card.json 版本必须为 0.2.2');
+  assert.equal(KS_REGISTRY.meta.version, '0.2.2', 'KS_REGISTRY.meta.version 必须为 0.2.2');
+  assert.equal(initVerMatch?.[1], '0.2.2', '0004 [InitVar] 卡版本必须为 0.2.2');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.2.2', 'Zod 元数据.卡版本 prefault 必须为 0.2.2');
 
   // Dual-world maps[] slot & KS_MAPS
   const spMaps = KS_REGISTRY.worlds['silver-palace']?.maps;

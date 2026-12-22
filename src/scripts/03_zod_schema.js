@@ -458,7 +458,7 @@ const BaseSchema = z.object({
   元数据: z.object({
     schema版本: z.coerce.number().prefault(1),
     框架: z.string().prefault('kinder-surprise'),
-    卡版本: z.string().prefault('0.2.1'),
+    卡版本: z.string().prefault('0.2.2'),
     身份锁定: z.boolean().prefault(false),
     最后更新: z.string().prefault(''),
     跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),

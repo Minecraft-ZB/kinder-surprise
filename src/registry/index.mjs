@@ -93,7 +93,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.2.1',
+  version: '0.2.2',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
