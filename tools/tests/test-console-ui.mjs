@@ -38,14 +38,14 @@ function loadManifestWorldbookEntries(ids) {
 function buildStage2WorldbookEntries() {
   // Real Stage 2.5 dual-world subset:
   // Silver Palace: C01(200), C02(201), LOC-001(203), Munin 详/略(220,221), Cinderella 详/略(224,225), Kaboom 详(250), Bunsen 详(256, defaultDisabled)
-  // Eminence in Shadow: C02(301), LOC-001(308), Cid 详/略(330,331), Alpha 详/略(332,333), Nu 详/略(348,349), Rose 详/略(350,351)
+  // Eminence in Shadow: C02(301), LOC-001(308), Cid 详/略(330,331), Alpha 详/略(332,333), Rose 详/略(346,347), Nu 详/略(348,349), Victoria 详/略(350,351)
   const entries = loadManifestWorldbookEntries([
     200, 201, 203, 220, 221, 224, 225, 250, 256,
-    301, 308, 330, 331, 332, 333, 348, 349, 350, 351,
+    301, 308, 330, 331, 332, 333, 346, 347, 348, 349, 350, 351,
   ]);
   for (const e of entries) {
     if ([200, 203, 220, 225, 250, 301].includes(e.id)) e.enabled = true;
-    if (e.id === 256 || e.id === 348 || e.id === 349) e.enabled = false;
+    if (e.id === 256 || e.id === 346 || e.id === 347 || e.id === 348 || e.id === 349) e.enabled = false;
   }
   return entries;
 }
@@ -102,7 +102,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.2',
+      卡版本: '0.2.3',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -303,7 +303,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.2.2');
+    assert.equal(api.version, '0.2.3');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -424,7 +424,7 @@ test('02_ks_console.js (Stage 2 新增): 多马甲立绘同步、多世界 syncW
     可用形态: ['萝丝·奥里亚纳', '编号666'],
     多形态支持: true,
     初始装备已载入: true,
-    已知信息: { wbProId: '350', wbLiteId: '351', 跨界来源世界: 'eminence-in-shadow' },
+    已知信息: { wbProId: '346', wbLiteId: '347', 跨界来源世界: 'eminence-in-shadow' },
   });
   stat.角色状态['EIS-CHAR-ALPHA-001'] = makeRoleStub({
     显示名: '阿尔法',
@@ -692,7 +692,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.2');
+    assert.equal(api.version, '0.2.3');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -922,7 +922,7 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
   }
 });
 
-test('02_ks_console.js (Stage 2.6 QA P0/P1 回归 v0.2.2): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
+test('02_ks_console.js (Stage 2.7 QA P0/P1 回归 v0.2.3): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
@@ -959,7 +959,7 @@ test('02_ks_console.js (Stage 2.6 QA P0/P1 回归 v0.2.2): 异步延迟 Mvu 高�
       情欲度: 100,
       初始装备已载入: true,
       私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
-      已知信息: { wbProId: '350', wbLiteId: '351' },
+      已知信息: { wbProId: '346', wbLiteId: '347' },
     }),
   };
   eisStat.剧情状态.待处理事件 = { '高潮事件::EIS-CHAR-ROSE-001': true };
@@ -1192,7 +1192,7 @@ test('02_ks_console.js (Stage 2.5 Round 2 QA P0 R2-AI-01): MagVarUpdate 双时�
         情欲度: 100,
         初始装备已载入: true,
         私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
-        已知信息: { wbProId: '350', wbLiteId: '351' },
+        已知信息: { wbProId: '346', wbLiteId: '347' },
       }),
     };
     s.剧情状态.待处理事件 = { '高潮事件::EIS-CHAR-ROSE-001': true };
@@ -1320,5 +1320,661 @@ test('02_ks_console.js (Stage 2.5 Round 2 QA P0 R2-AI-01): MagVarUpdate 双时�
   } finally {
     envB.HOST.__KS_CONSOLE__?.destroy?.();
     envB.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Stage 2.7 (v0.2.3) Console Upgrades & Pure UI Fixes (Task 2)
+// ============================================================================
+test('02_ks_console.js (Stage 2.7 v0.2.3): 世界书一键批量切换（auto/detail/brief）、本世界作用域隔离、详版确认弹窗与单详版降级', async () => {
+  const entries = buildStage2WorldbookEntries();
+  // Ensure EIS entries start disabled while SP entries are mixed
+  for (const e of entries) {
+    if (e.id >= 300) e.enabled = false;
+  }
+  const stat = buildInitialStatData();
+  // Add Munin as present in SP so we test multiple paired SP chars (Munin 220/221, Cinderella 224/225) + detail-only Kaboom (250) + defaultDisabled Bunsen (256)
+  stat.角色状态['SP-CHAR-MUNIN-001'] = makeRoleStub({
+    显示名: '雾宁',
+    代号: '乌鸦的利爪',
+    当前在场: true,
+    初始装备已载入: true,
+    已知信息: { wbProId: '220', wbLiteId: '221' },
+  });
+
+  const env = createMockHost({
+    worldbookEntries: entries,
+    initialMvuData: { stat_data: stat },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(typeof api.batchSetWorldbookMode, 'function');
+
+    // 1. batchSetWorldbookMode('brief'): paired SP chars -> detail:false, brief:true; detail-only Kaboom(250) stays enabled;
+    //    defaultDisabled Bunsen(256) stays disabled; inactive world EIS (330/331/346/347) completely untouched!
+    const briefRes = await api.batchSetWorldbookMode('brief');
+    assert.equal(briefRes.ok, true);
+    assert.equal(briefRes.mode, 'brief');
+    assert.equal(briefRes.workId, 'silver-palace');
+    assert.ok(briefRes.affectedCharIds.includes('SP-CHAR-MUNIN-001'));
+    assert.ok(briefRes.affectedCharIds.includes('SP-CHAR-CINDERELLA-001'));
+    assert.equal(briefRes.affectedCharIds.some(id => id.startsWith('EIS-CHAR-')), false, '批量切换严禁影响非当前世界角色');
+    assert.equal(briefRes.affectedCharIds.includes('SP-CHAR-BUNSEN-001'), false, '未召唤的 defaultDisabled 前瞻角色不得被批量纳入');
+
+    const wbAfterBrief = Object.fromEntries((await env.HOST.getWorldbook('KinderSurprise')).map(e => [e.id, e]));
+    assert.equal(wbAfterBrief[220].enabled, false, '雾宁详版(220)在全部简略后必须关闭');
+    assert.equal(wbAfterBrief[221].enabled, true, '雾宁略版(221)在全部简略后必须启用');
+    assert.equal(wbAfterBrief[224].enabled, false, '灰姑娘详版(224)在全部简略后必须关闭');
+    assert.equal(wbAfterBrief[225].enabled, true, '灰姑娘略版(225)在全部简略后必须启用');
+    assert.equal(wbAfterBrief[250].enabled, true, '单详版角色咯噔队长(250)在全部简略时必须平滑保留启用，不误关');
+    assert.equal(wbAfterBrief[256].enabled, false, '前瞻角色绊生(256)必须保持关闭');
+    assert.equal(wbAfterBrief[330].enabled, false, '非当前世界希德详版(330)必须保持隔离关闭');
+    assert.equal(wbAfterBrief[331].enabled, false, '非当前世界希德略版(331)必须保持隔离关闭');
+    assert.equal(wbAfterBrief[346].enabled, false, '非当前世界萝丝详版(346)必须保持隔离关闭');
+
+    // 2. Worldbook Console UI toolbar: click [data-ks-wb-batch="detail"] -> in-modal confirm -> accept -> paired SP detail:true, brief:false!
+    api.openWorldbookConsole();
+    await flushMicrotasks(8);
+    const batchBar = env.document.querySelector('[data-ks-wb-batch-bar="1"]');
+    assert.ok(batchBar, '世界书控制台必须渲染批量切换工具栏 [data-ks-wb-batch-bar="1"]');
+    const detailBtn = batchBar.querySelector('[data-ks-wb-batch="detail"]');
+    assert.ok(detailBtn);
+    detailBtn.click();
+
+    const confirmDialog = env.document.querySelector('[data-ks-confirm-dialog="wb-batch-detail"]');
+    assert.ok(confirmDialog, '点击「本世界全部详版」必须弹出弹窗内二次确认框（禁止 window.confirm）');
+    assert.ok(confirmDialog.textContent.includes('上下文长度'), '详版二次确认框必须提示上下文长度风险');
+
+    confirmDialog.querySelector('[data-ks-confirm-accept="1"]').click();
+    await flushMicrotasks(10);
+
+    const wbAfterDetail = Object.fromEntries((await env.HOST.getWorldbook('KinderSurprise')).map(e => [e.id, e]));
+    assert.equal(wbAfterDetail[220].enabled, true, '确认全部详版后雾宁详版(220)必须启用');
+    assert.equal(wbAfterDetail[221].enabled, false, '确认全部详版后雾宁略版(221)必须关闭');
+    assert.equal(wbAfterDetail[224].enabled, true, '确认全部详版后灰姑娘详版(224)必须启用');
+    assert.equal(wbAfterDetail[225].enabled, false, '确认全部详版后灰姑娘略版(225)必须关闭');
+    assert.equal(wbAfterDetail[250].enabled, true, '单详版咯噔队长(250)保持启用');
+    assert.equal(wbAfterDetail[256].enabled, false, '未召唤前瞻角色绊生(256)仍保持关闭');
+    assert.equal(wbAfterDetail[330].enabled, false, '非当前世界希德(330)严禁被「本世界全部详版」开启');
+    assert.equal(wbAfterDetail[346].enabled, false, '非当前世界萝丝(346)严禁被「本世界全部详版」开启');
+
+    // 3. Click [data-ks-wb-batch="auto"] -> clears active-world overrides & restores automatic management
+    const autoBtn = env.document.querySelector('[data-ks-wb-batch="auto"]');
+    assert.ok(autoBtn);
+    autoBtn.click();
+    await flushMicrotasks(10);
+
+    const overridesAfterAuto = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.控制.世界书条目覆盖 || {};
+    assert.equal(overridesAfterAuto['SP-CHAR-MUNIN-001'], undefined, '全部自动后应清除本世界角色手动覆盖');
+    assert.equal(overridesAfterAuto['SP-CHAR-CINDERELLA-001'], undefined);
+    api.closeOverlay();
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.7 v0.2.3): 图床配置导入导出（安全白名单/不含本地二进制）与本机缓存/外链双独立清空', async () => {
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: buildInitialStatData() },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+
+    for (const fn of ['exportVisualsConfig', 'importVisualsConfig', 'clearLocalVisualCache', 'clearCustomVisualUrls']) {
+      assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须暴露 ${fn}()`);
+    }
+
+    // Seed BOTH custom external URLs AND local IndexedDB blobs!
+    assert.equal(api.setCustomVisualUrl('background', 'https://cdn.example.com/sp-bg.png').ok, true);
+    assert.equal(api.setCustomVisualUrl('portrait', 'https://cdn.example.com/cind.png', 'SP-CHAR-CINDERELLA-001').ok, true);
+    const bgBlobRes = await api.uploadCustomVisualBlob('background', new Blob(['fake-bg-bytes'], { type: 'image/png' }));
+    const muninBlobRes = await api.uploadCustomVisualBlob('SP-CHAR-MUNIN-001::portrait', new Blob(['fake-munin-bytes'], { type: 'image/png' }));
+    assert.equal(bgBlobRes.ok, true);
+    assert.equal(muninBlobRes.ok, true);
+
+    // 1. exportVisualsConfig(): exports ONLY external URLs (ZERO blob:, ZERO data:, ZERO LocalId binary data!)
+    const exported = api.exportVisualsConfig();
+    assert.equal(exported.schemaVersion, 1);
+    assert.equal(exported.format, 'ks-visuals-config');
+    assert.equal(exported.backgroundUrl, 'https://cdn.example.com/sp-bg.png');
+    assert.equal(exported.characters['SP-CHAR-CINDERELLA-001']?.portraitUrl, 'https://cdn.example.com/cind.png');
+    const serializedExport = JSON.stringify(exported);
+    assert.equal(/blob:|data:image|LocalId|fake-bg-bytes|fake-munin-bytes/.test(serializedExport), false, '导出图床配置严禁包含本地 IndexedDB 二进制或 blob: 链接');
+
+    // 2. importVisualsConfig(): rejects unsafe protocols (javascript:, data:, file:, non-local http:, CSS injection)
+    const allUnsafe = api.importVisualsConfig(JSON.stringify({
+      backgroundUrl: 'javascript:alert(1)',
+      characters: {
+        'SP-CHAR-CINDERELLA-001': {
+          avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
+          portraitUrl: 'file:///C:/secret.png',
+        },
+        'SP-CHAR-KABOOM-001': {
+          avatarUrl: 'http://evil.example.com/a.png',
+          portraitUrl: 'https://good.example.com/a")b.png',
+        },
+      },
+    }));
+    assert.equal(allUnsafe.ok, false, '全量非法协议/注入链接导入必须被拦截');
+    assert.equal(allUnsafe.appliedCount, 0);
+    assert.equal(allUnsafe.rejectedCount, 5);
+
+    // Mixed import: accepts https://, http://localhost, http://127.0.0.1 while rejecting javascript:
+    const mixedImport = api.importVisualsConfig(JSON.stringify({
+      scrim: 55,
+      backgroundUrl: 'https://safe.example.com/new-bg.webp',
+      characters: {
+        'SP-CHAR-CINDERELLA-001': {
+          avatarUrl: 'http://localhost:8000/cind-avatar.png',
+          portraitUrl: 'http://127.0.0.1:8000/cind-portrait.png',
+        },
+        'SP-CHAR-KABOOM-001': {
+          portraitUrl: 'javascript:void(0)',
+        },
+      },
+    }));
+    assert.equal(mixedImport.ok, true, '混合导入应放行合法 https/localhost/127.0.0.1 并仅拦截非法链接');
+    assert.equal(mixedImport.appliedCount, 3);
+    assert.equal(mixedImport.rejectedCount, 1);
+    assert.equal(api.getCustomVisualConfig().backgroundUrl, 'https://safe.example.com/new-bg.webp');
+    assert.equal(api.getCustomVisualConfig().characters['SP-CHAR-CINDERELLA-001'].avatarUrl, 'http://localhost:8000/cind-avatar.png');
+    assert.equal(api.getCustomVisualConfig().characters['SP-CHAR-CINDERELLA-001'].portraitUrl, 'http://127.0.0.1:8000/cind-portrait.png');
+    assert.equal(api.getCustomVisualConfig().characters['SP-CHAR-KABOOM-001'], undefined);
+
+    // 3. Open Visuals Console UI toolbar -> clearLocalVisualCache clears IndexedDB ONLY, preserving external URLs!
+    api.openVisualsConsole();
+    const toolbar = env.document.querySelector('[data-ks-visuals-toolbar="1"]');
+    assert.ok(toolbar, '自定义立绘弹窗必须渲染 [data-ks-visuals-toolbar="1"] 工具栏');
+    toolbar.querySelector('[data-ks-visuals-action="clear-local"]').click();
+    const clearLocalDialog = env.document.querySelector('[data-ks-confirm-dialog="visuals-clear-local"]');
+    assert.ok(clearLocalDialog, '清空本机图片缓存必须弹出弹窗内二次确认框');
+    clearLocalDialog.querySelector('[data-ks-confirm-accept="1"]').click();
+    await flushMicrotasks(8);
+
+    const cfgAfterClearLocal = api.getCustomVisualConfig();
+    assert.equal(cfgAfterClearLocal.backgroundLocalId, '', '清空本机缓存后 backgroundLocalId 必须清空');
+    assert.equal(cfgAfterClearLocal.characters['SP-CHAR-MUNIN-001']?.portraitLocalId, undefined, '清空本机缓存后角色本地 blob ID 必须清空');
+    assert.equal(cfgAfterClearLocal.backgroundUrl, 'https://safe.example.com/new-bg.webp', '清空本机缓存绝不能误删自定义外链');
+    assert.equal(cfgAfterClearLocal.characters['SP-CHAR-CINDERELLA-001']?.portraitUrl, 'http://127.0.0.1:8000/cind-portrait.png', '清空本机缓存必须保留角色自定义外链');
+
+    // 4. Re-upload a local blob, then clearCustomVisualUrls via UI -> clears external URLs ONLY, preserving local blob & built-in defaults!
+    const muninAvatarBlob = await api.uploadCustomVisualBlob('SP-CHAR-MUNIN-001::avatar', new Blob(['keep-me'], { type: 'image/png' }));
+    assert.equal(muninAvatarBlob.ok, true);
+    api.openVisualsConsole();
+    env.document.querySelector('[data-ks-visuals-action="clear-urls"]').click();
+    const clearUrlsDialog = env.document.querySelector('[data-ks-confirm-dialog="visuals-clear-urls"]');
+    assert.ok(clearUrlsDialog, '清空所有自定义外链必须弹出弹窗内二次确认框');
+    clearUrlsDialog.querySelector('[data-ks-confirm-accept="1"]').click();
+    await flushMicrotasks(8);
+
+    const cfgAfterClearUrls = api.getCustomVisualConfig();
+    assert.equal(cfgAfterClearUrls.backgroundUrl, '', '清空自定义外链后背景外链必须归空');
+    assert.equal(cfgAfterClearUrls.characters['SP-CHAR-CINDERELLA-001'], undefined, '清空自定义外链后角色外链记录必须清除');
+    assert.ok(cfgAfterClearUrls.characters['SP-CHAR-MUNIN-001']?.avatarLocalId, '清空自定义外链绝不能误删本机 IndexedDB 图片缓存');
+
+    // Built-in dual-domain registry portrait remains intact after clearing custom URLs
+    const cindVisual = api.resolveCharacterVisual('SP-CHAR-CINDERELLA-001', { displayName: '灰姑娘', workId: 'silver-palace' }, '厄什栗');
+    assert.ok(cindVisual.registryPortraitUrl.startsWith('https://pic.91qubaobao.com/i/'), '清空自定义外链后内置双域名默认立绘必须完整保留');
+    api.closeOverlay();
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 0346 萝丝折叠区纯 UI 遮罩与零数据篡改 + V022-UI-02 咩咩预设 CoT/反引号快捷选项过滤', async () => {
+  const verbatim0224 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'characters', '0224_id224_SP-CHAR-CINDERELLA-001_灰姑娘_详.md'),
+    'utf8',
+  );
+  const verbatim0346 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'eminence-in-shadow', 'characters', '0346_id346_EIS-CHAR-ROSE-001_萝丝·奥里亚纳_详.md'),
+    'utf8',
+  );
+
+  // --------------------------------------------------------------------------
+  // Part 1: V022-UI-01 on real verbatim 0224 Cinderella (Silver Palace Mainline Ch2 vs Ch3)
+  // --------------------------------------------------------------------------
+  const spCh2Stat = buildInitialStatData();
+  spCh2Stat.世界.章节号 = 2;
+  spCh2Stat.世界.章节名 = '第一章 焚尽灰姑娘';
+  const envSp = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: spCh2Stat },
+  });
+  try {
+    mountHtml(envSp.document.body, STATUS_SHELL_HTML);
+    envSp.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envSp);
+    await flushMicrotasks(10);
+    const api = envSp.HOST.__KS_CONSOLE__;
+    await api.backfillCharacterLoadouts(true);
+    await flushMicrotasks(6);
+
+    // Pre-check: MVU stat_data genuinely contains Cinderella's real Track 1 gear & worldbook 224 is verbatim
+    const statBeforeMask = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.ok(statBeforeMask.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['石中流火之谜'], '前置条件：MVU 应回填灰姑娘真实装备「石中流火之谜」');
+    const statSnapshotBefore = JSON.stringify(statBeforeMask);
+
+    assert.equal(api.isCharacterSpoilerMasked('SP-CHAR-CINDERELLA-001'), true, 'V022-UI-01: 白银 Ch2 主线灰姑娘必须触发折叠区剧透遮罩');
+
+    const statusRoot = envSp.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+
+    const extText = statusRoot.querySelector('[data-field="roleExtensions"]').textContent;
+    const appText = statusRoot.querySelector('[data-field="roleAppearance"]').textContent;
+    const outfitText = statusRoot.querySelector('[data-field="roleOutfit"]').textContent;
+    const abText = statusRoot.querySelector('[data-field="roleAbilities"]').textContent;
+    const gearText = statusRoot.querySelector('[data-field="roleGearList"]').textContent;
+    const relText = statusRoot.querySelector('[data-field="roleRelationships"]').textContent;
+    const belowFoldCombined = [extText, appText, outfitText, abText, gearText, relText].join('\n');
+
+    assert.ok(extText.includes('反应釜属性'), 'V022-UI-01: 应保留安全的「反应釜属性」芯片');
+    for (const forbidden of ['动机身份', '凶手', '5★限定', '石中流火之谜', '觉醒形态', '红蔷薇', '前四幕严禁']) {
+      assert.equal(belowFoldCombined.includes(forbidden), false, `V022-UI-01: 白银 Ch2 主线折叠区严禁泄露剧透词「${forbidden}」`);
+    }
+    const lockedBadges = statusRoot.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]');
+    assert.ok(lockedBadges.length >= 1, 'V022-UI-01: 存在被遮罩项时必须渲染柔和的「随剧情推进解锁」提示徽章');
+    assert.ok(lockedBadges.some(b => b.textContent.includes('随剧情推进解锁')));
+
+    // Zero mutation proof: MVU stat_data AND verbatim 0224 worldbook are 100% untouched!
+    const statAfterMask = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(JSON.stringify(statAfterMask), statSnapshotBefore, 'V022-UI-01: 纯 UI 遮罩严禁修改任何 MVU statData');
+    const wb224After = (await envSp.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 224);
+    assert.equal(wb224After.content, verbatim0224, 'V022-UI-01: 纯 UI 遮罩严禁篡改世界书 0224 原文');
+
+    // Unlock in Ch3 -> full content renders unmasked!
+    const ch3Stat = structuredClone(statAfterMask);
+    ch3Stat.世界.章节号 = 3;
+    await envSp.HOST.Mvu.replaceMvuData({ stat_data: ch3Stat }, { type: 'message', message_id: 0 });
+    assert.equal(api.isCharacterSpoilerMasked('SP-CHAR-CINDERELLA-001'), false, 'V022-UI-01: 推进至第 3 章后灰姑娘应自动解除折叠区遮罩');
+    api.hydrateStatusBar(statusRoot);
+    const unlockedCombined = [
+      statusRoot.querySelector('[data-field="roleAbilities"]').textContent,
+      statusRoot.querySelector('[data-field="roleGearList"]').textContent,
+      statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
+    ].join('\n');
+    assert.ok(unlockedCombined.includes('石中流火之谜'), 'V022-UI-01: 解锁后应完整展示「石中流火之谜」');
+    assert.ok(unlockedCombined.includes('红蔷薇'), 'V022-UI-01: 解锁后应完整展示「红蔷薇」关系线索');
+    assert.equal(envSp.document._innerHtmlWriteCount, 0);
+  } finally {
+    envSp.HOST.__KS_CONSOLE__?.destroy?.();
+    envSp.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Part 2: V022-UI-01 on real verbatim 0346 Rose (Eminence Mainline Ch2 vs Free Mode)
+  //         + V022-UI-02 parseQuickOptions CoT & Backtick Filter (咩咩预设 fixture -> exact 4 options!)
+  // --------------------------------------------------------------------------
+  const eisCh2Stat = buildInitialStatData();
+  eisCh2Stat.世界 = {
+    作品ID: 'eminence-in-shadow',
+    大版本: '想要成为影之实力者！',
+    小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+    章节号: 2,
+    章节名: '第1卷 · 米德加尔魔剑士学园篇',
+    地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都-魔剑士学园-正门广场' },
+    时间点: '入学第1年-春季 08:30',
+    模式: '主线',
+  };
+  eisCh2Stat.角色状态 = {
+    'EIS-CHAR-ROSE-001': makeRoleStub({
+      显示名: '萝丝·奥里亚纳',
+      代号: '学园学生会长',
+      当前形态: '萝丝·奥里亚纳',
+      可用形态: ['萝丝·奥里亚纳'],
+      多形态支持: true,
+      初始装备已载入: false,
+      已知信息: { wbProId: '346', wbLiteId: '347' },
+    }),
+  };
+
+  // Real 咩咩预设-style AI message with CoT tags (<story_driver>, <lore_search>, <parallel_line_drive>, <thinking>),
+  // fenced code block, and inline backticked `<ks_options>` citations BEFORE the single real 4-option block!
+  const miemiePresetMessage = [
+    '<story_driver>',
+    '本轮推进检查：注意文末按协议输出 `<ks_options>` 供玩家选择，不要遗漏。',
+    '内部草稿模拟（严禁当成正式选项抽出）：',
+    '<ks_options>',
+    '1. 假草稿选项A：内部CoT推演草稿',
+    '2. 假草稿选项B：绝不能拼入快捷抽屉',
+    '</ks_options>',
+    '</story_driver>',
+    '<lore_search>',
+    '检索到世界书条款提及 `<ks_options>` 规范与示例：',
+    '<ks_options>',
+    '1. 假检索选项C：世界书引用示例',
+    '</ks_options>',
+    '</lore_search>',
+    '<parallel_line_drive>',
+    '后台暗线推进：暂不触发。',
+    '</parallel_line_drive>',
+    '<thinking>',
+    '检查输出清单：正文 -> `<ks_options>` -> `<UpdateVariable>`。',
+    '</thinking>',
+    '```xml',
+    '<ks_options>',
+    '1. 假代码块选项D：Markdown示例',
+    '</ks_options>',
+    '```',
+    '正午的微风吹过米德加尔学园演武场（正文里偶发提及 `<ks_options>` 格式字样也不应干扰）。',
+    '<ks_options>',
+    '1. 与萝丝会长约定放学后切磋细剑术',
+    '2. 前往学园图书塔查阅奥里亚纳王国文献',
+    '3. 去四越商会分店打听最新巧克力上架消息',
+    '4. 打开四越讯网查看今日悬赏委托',
+    '</ks_options>',
+    '<UpdateVariable>[{"op":"replace","path":"/世界/时间点","value":"入学第1年-春季 12:30"}]</UpdateVariable>',
+  ].join('\n');
+
+  const envEis = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: eisCh2Stat },
+    chat: [
+      {
+        name: 'KinderSurprise',
+        is_user: false,
+        mes: miemiePresetMessage,
+        variables: [{ stat_data: structuredClone(eisCh2Stat) }],
+        swipe_id: 0,
+      },
+    ],
+  });
+  try {
+    mountHtml(envEis.document.body, STATUS_SHELL_HTML);
+    envEis.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envEis);
+    await flushMicrotasks(10);
+    const api = envEis.HOST.__KS_CONSOLE__;
+    await api.backfillCharacterLoadouts(true);
+    await flushMicrotasks(6);
+
+    const roseStatSnapshot = JSON.stringify(envEis.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(api.isCharacterSpoilerMasked('EIS-CHAR-ROSE-001'), true, 'V022-UI-01: 影实 Ch2 主线萝丝必须触发折叠区剧透遮罩');
+
+    const statusRoot = envEis.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EIS-CHAR-ROSE-001"]').click();
+
+    const roseBelowFold = [
+      statusRoot.querySelector('[data-field="roleExtensions"]').textContent,
+      statusRoot.querySelector('[data-field="roleAppearance"]').textContent,
+      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleAbilities"]').textContent,
+      statusRoot.querySelector('[data-field="roleGearList"]').textContent,
+      statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
+    ].join('\n');
+
+    assert.ok(roseBelowFold.includes('米德加尔') || roseBelowFold.includes('王室细身刺剑'), 'V022-UI-01: 萝丝前期学园公开信息应正常显示');
+    for (const forbidden of ['666态', '编号666', '后期流亡', '入庭后', '559', '664号']) {
+      assert.equal(roseBelowFold.includes(forbidden), false, `V022-UI-01: 影实 Ch2 主线萝丝折叠区严禁泄露剧透词「${forbidden}」`);
+    }
+    assert.ok(statusRoot.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]').length >= 1, 'V022-UI-01: 萝丝被遮罩区应渲染「随剧情推进解锁」徽章');
+    assert.equal(JSON.stringify(envEis.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data), roseStatSnapshot, 'V022-UI-01: 萝丝纯 UI 遮罩严禁修改 MVU statData');
+    const wb346After = (await envEis.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 346);
+    assert.equal(wb346After.content, verbatim0346, 'V022-UI-01: 纯 UI 遮罩严禁篡改世界书 0346 原文');
+
+    // Free Mode disables masking and reveals full Rose profile!
+    const freeStat = envEis.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    freeStat.控制.自由模式 = true;
+    freeStat.世界.模式 = '自由模式';
+    await envEis.HOST.Mvu.replaceMvuData({ stat_data: freeStat }, { type: 'message', message_id: 0 });
+    assert.equal(api.isCharacterSpoilerMasked('EIS-CHAR-ROSE-001'), false, 'V022-UI-01: 自由模式下应解除萝丝折叠区遮罩');
+    api.hydrateStatusBar(statusRoot);
+    const roseFreeText = [
+      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
+    ].join('\n');
+    assert.ok(roseFreeText.includes('666态') || roseFreeText.includes('664号'), 'V022-UI-01: 自由模式下应完整展示萝丝全量档案');
+
+    // V022-UI-02: parseQuickOptions & getLatestQuickOptions extract EXACTLY 4 real options (NEVER 8!)
+    const directParsed = [...api.parseQuickOptions(miemiePresetMessage)];
+    const latestParsed = [...api.getLatestQuickOptions()];
+    const expectedFour = [
+      '与萝丝会长约定放学后切磋细剑术',
+      '前往学园图书塔查阅奥里亚纳王国文献',
+      '去四越商会分店打听最新巧克力上架消息',
+      '打开四越讯网查看今日悬赏委托',
+    ];
+    assert.deepEqual(directParsed, expectedFour, 'V022-UI-02: parseQuickOptions 必须过滤全部 CoT/代码块/反引号引用，仅提取真实 4 条选项');
+    assert.deepEqual(latestParsed, expectedFour, 'V022-UI-02: getLatestQuickOptions 必须返回精确 4 条选项（绝不能膨胀为 8 条）');
+
+    // Linear-time ReDoS safety on 12,000-char adversarial CoT + nested tags payload
+    const adversarialCot = '<story_driver>' + '`<ks_options>` '.repeat(400) + '</story_driver>'
+      + '<ks_options>'.repeat(200) + 'a'.repeat(4000)
+      + '<ks_options>\n1. 线性时间真实选项一\n2. 线性时间真实选项二\n</ks_options>';
+    const t0 = performance.now();
+    const advOut = [...api.parseQuickOptions(adversarialCot)];
+    const elapsed = performance.now() - t0;
+    assert.ok(elapsed < 50, `V022-UI-02: parseQuickOptions 对抗输入耗时 ${elapsed.toFixed(2)}ms 不得超过 50ms`);
+    assert.deepEqual(advOut, ['线性时间真实选项一', '线性时间真实选项二']);
+
+    assert.equal(envEis.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEis.HOST.__KS_CONSOLE__?.destroy?.();
+    envEis.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.7 Round 2 Shift-Left 回归): V023-UI-02/03/04/05/07 与 V023-AI-01 弹窗防剧透、关闭按钮防换行、能力去重、Markdown 剥离、萝丝后期关系遮罩与本世界置顶排序', async () => {
+  // 1. V023-UI-03: Static CSS guard preventing modal header 「关闭」 button vertical wrapping on 390px/360px
+  assert.ok(
+    /\.ks-modal-header\s+\.ks-btn\s*\{[^}]*white-space\s*:\s*nowrap[^}]*flex-shrink\s*:\s*0/is.test(CONSOLE_SOURCE)
+      || /\.ks-modal-header\s+\.ks-btn\s*\{[^}]*flex-shrink\s*:\s*0[^}]*white-space\s*:\s*nowrap/is.test(CONSOLE_SOURCE),
+    'V023-UI-03: .ks-modal-header .ks-btn 必须声明 white-space:nowrap 与 flex-shrink:0 防止移动端关闭按钮竖向换行',
+  );
+  assert.ok(
+    /\.ks-modal-titles\s*\{[^}]*min-width\s*:\s*0[^}]*flex\s*:\s*1\s+1\s+auto/is.test(CONSOLE_SOURCE),
+    'V023-UI-03: .ks-modal-titles 必须声明 min-width:0 与 flex:1 1 auto 防止挤占关闭按钮',
+  );
+
+  // 2. V023-UI-02 (masking in BOTH openWorldbookConsole & openVisualsConsole) + V023-UI-07 (active-world-first sorting) + V023-UI-04 (ability dedupe)
+  // Intentionally place inactive EIS entries BEFORE active SP entries so active-world-first sorting is genuinely proven!
+  const mixedWbEntries = buildStage2WorldbookEntries().sort((a, b) => b.id - a.id);
+  const spCh2Stat = buildInitialStatData();
+  spCh2Stat.世界.章节号 = 2;
+  spCh2Stat.世界.章节名 = '第一章 焚尽灰姑娘';
+  spCh2Stat.能力.能力条目 = {
+    微尘痕迹辨析: {
+      说明: '通过鞋底灰尘与墨渍反推来访者近三小时行踪',
+      现实作用: '通过鞋底灰尘与墨渍反推来访者近三小时行踪',
+      使用条件: '',
+      当前损耗: '',
+    },
+  };
+
+  const envSp = createMockHost({
+    worldbookEntries: mixedWbEntries,
+    initialMvuData: { stat_data: spCh2Stat },
+  });
+  try {
+    mountHtml(envSp.document.body, STATUS_SHELL_HTML);
+    envSp.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envSp);
+    await flushMicrotasks(10);
+    const api = envSp.HOST.__KS_CONSOLE__;
+    assert.equal(typeof api.resolveConsoleMaskedDisplayName, 'function');
+
+    // (a) V023-UI-02 + V023-UI-07 in openWorldbookConsole (SP Ch2 Mainline)
+    api.openWorldbookConsole();
+    await flushMicrotasks(8);
+    const wbOverlay = envSp.document.querySelector('.ks-overlay');
+    const cindWbRow = wbOverlay?.querySelector('.ks-wb-row[data-ks-wb-char="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindWbRow, '世界书控制台应渲染厄什栗角色配对行');
+    assert.ok(cindWbRow.textContent.includes('厄什栗'), 'V023-UI-02: 世界书控制台在白银 Ch2 主线必须显示防剧透名「厄什栗」');
+    assert.equal(cindWbRow.textContent.includes('灰姑娘'), false, 'V023-UI-02: 世界书控制台角色行在白银 Ch2 主线严禁泄露「灰姑娘」');
+    assert.equal(cindWbRow.textContent.includes('SP-CHAR-CINDERELLA-001'), false, 'V023-UI-02: 世界书控制台角色行在白银 Ch2 主线严禁泄露剧透 ID');
+    assert.ok(cindWbRow.textContent.includes('角色档案'), 'V023-UI-02: 被遮罩角色副标应替换为中性「角色档案」');
+    const wbModalWithoutChTitle = (wbOverlay?.textContent || '').replaceAll('焚尽灰姑娘', '');
+    assert.equal(wbModalWithoutChTitle.includes('灰姑娘'), false, 'V023-UI-02: 世界书控制台除章节名「焚尽灰姑娘」外严禁泄露「灰姑娘」');
+    assert.equal(wbModalWithoutChTitle.includes('SP-CHAR-CINDERELLA-001'), false, 'V023-UI-02: 世界书控制台全文严禁泄露剧透 ID SP-CHAR-CINDERELLA-001');
+
+    const wbCharRows = wbOverlay.querySelectorAll('.ks-wb-row[data-ks-wb-char]');
+    assert.ok(wbCharRows.length >= 6, '世界书控制台应渲染双世界角色配对行');
+    let seenInactiveWorld = false;
+    let activeRowCount = 0;
+    let inactiveRowCount = 0;
+    for (const row of wbCharRows) {
+      const cid = row.getAttribute('data-ks-wb-char') || '';
+      if (cid.startsWith('SP-CHAR-')) {
+        activeRowCount++;
+        assert.equal(seenInactiveWorld, false, `V023-UI-07: 本世界角色「${cid}」必须排在所有非当前世界角色之前`);
+      } else if (cid.startsWith('EIS-CHAR-')) {
+        inactiveRowCount++;
+        seenInactiveWorld = true;
+      }
+    }
+    assert.ok(activeRowCount >= 3 && inactiveRowCount >= 3, '应同时验证本世界与异世界角色排序');
+    api.closeOverlay();
+
+    // (b) V023-UI-02 + V023-UI-07 in openVisualsConsole (SP Ch2 Mainline)
+    api.openVisualsConsole();
+    await flushMicrotasks(6);
+    const visualsOverlay = envSp.document.querySelector('.ks-overlay');
+    const cindVisualRow = visualsOverlay?.querySelector('[data-ks-visual-char="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindVisualRow, '立绘管理弹窗应渲染厄什栗配置行');
+    assert.ok(cindVisualRow.textContent.includes('厄什栗'), 'V023-UI-02: 立绘管理弹窗必须显示「厄什栗」');
+    assert.equal(cindVisualRow.textContent.includes('灰姑娘'), false, 'V023-UI-02: 立绘管理弹窗在白银 Ch2 主线严禁泄露「灰姑娘」');
+
+    const visualCharIds = visualsOverlay.querySelectorAll('[data-ks-visual-char]').map(n => n.getAttribute('data-ks-visual-char'));
+    let seenEisVisual = false;
+    for (const cid of visualCharIds) {
+      if (cid.startsWith('SP-CHAR-')) {
+        assert.equal(seenEisVisual, false, `V023-UI-07: 立绘管理弹窗中本世界角色 ${cid} 必须排在异世界角色之前`);
+      } else if (cid.startsWith('EIS-CHAR-')) {
+        seenEisVisual = true;
+      }
+    }
+    api.closeOverlay();
+
+    // (c) Unlock in Free Mode -> BOTH openWorldbookConsole & openVisualsConsole reveal 「灰姑娘」!
+    const freeSp = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    freeSp.控制.自由模式 = true;
+    freeSp.世界.模式 = '自由模式';
+    await envSp.HOST.Mvu.replaceMvuData({ stat_data: freeSp }, { type: 'message', message_id: 0 });
+
+    api.openWorldbookConsole();
+    await flushMicrotasks(8);
+    const wbFreeText = envSp.document.querySelector('.ks-overlay')?.textContent || '';
+    assert.ok(wbFreeText.includes('灰姑娘') && wbFreeText.includes('SP-CHAR-CINDERELLA-001'), 'V023-UI-02: 自由模式下世界书控制台应恢复完整显示「灰姑娘」与原 ID');
+    api.closeOverlay();
+
+    api.openVisualsConsole();
+    await flushMicrotasks(6);
+    const cindVisualFree = envSp.document.querySelector('[data-ks-visual-char="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindVisualFree?.textContent.includes('灰姑娘'), 'V023-UI-02: 自由模式下立绘管理弹窗应恢复显示「灰姑娘」');
+    api.closeOverlay();
+
+    // (d) V023-UI-04: Deduplicate identical abData.现实作用 === abData.说明 in Status Bar abilities!
+    const statusRoot = envSp.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    const roleStat = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    roleStat.角色状态['SP-CHAR-KABOOM-001'].能力 = {
+      极锥故障听诊: {
+        说明: '敲击管壁即可辨别气压阀卡滞位置',
+        现实作用: '敲击管壁即可辨别气压阀卡滞位置',
+      },
+    };
+    await envSp.HOST.Mvu.replaceMvuData({ stat_data: roleStat }, { type: 'message', message_id: 0 });
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-KABOOM-001"]').click();
+    const roleAbText = statusRoot.querySelector('[data-field="roleAbilities"]')?.textContent || '';
+    const dupPhrase = '敲击管壁即可辨别气压阀卡滞位置';
+    assert.ok(roleAbText.includes(dupPhrase), 'V023-UI-04: 应渲染测试能力说明文本');
+    assert.equal(roleAbText.split(dupPhrase).length - 1, 1, 'V023-UI-04: 相同文本的「说明」与「现实作用」严禁重复拼接显示两次');
+    assert.equal(roleAbText.includes(`${dupPhrase} · ${dupPhrase}`), false, 'V023-UI-04: 严禁出现「说明 · 相同现实作用」重复串');
+    assert.equal(envSp.document._innerHtmlWriteCount, 0);
+  } finally {
+    envSp.HOST.__KS_CONSOLE__?.destroy?.();
+    envSp.cleanupAllTimers();
+  }
+
+  // 3. V023-UI-05 (strip literal ** on display) + V023-AI-01 (mask Rose Ch2 late-arc relations to 随剧情推进解锁, 0346 unmutated)
+  const verbatim0346 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'eminence-in-shadow', 'characters', '0346_id346_EIS-CHAR-ROSE-001_萝丝·奥里亚纳_详.md'),
+    'utf8',
+  );
+  assert.ok(verbatim0346.includes('**完全未将希德与暗影串联为同一人**'), '前置条件：真实 0346 原文含 Markdown 加粗标记 **');
+  assert.ok(verbatim0346.includes('赐予新生与力量、拯救王国的至高救赎者'), '前置条件：真实 0346 原文含后期暗影救赎关系');
+
+  const eisCh2Stat = buildInitialStatData();
+  eisCh2Stat.世界 = {
+    作品ID: 'eminence-in-shadow',
+    大版本: '想要成为影之实力者！',
+    小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+    章节号: 2,
+    章节名: '第1卷 · 米德加尔魔剑士学园篇',
+    地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都-魔剑士学园-正门广场' },
+    时间点: '入学第1年-春季 08:30',
+    模式: '主线',
+  };
+  eisCh2Stat.角色状态 = {
+    'EIS-CHAR-ROSE-001': makeRoleStub({
+      显示名: '萝丝·奥里亚纳',
+      代号: '学园学生会长',
+      当前形态: '萝丝·奥里亚纳',
+      可用形态: ['萝丝·奥里亚纳'],
+      多形态支持: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '346', wbLiteId: '347' },
+    }),
+  };
+
+  const envRose = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: eisCh2Stat },
+  });
+  try {
+    mountHtml(envRose.document.body, STATUS_SHELL_HTML);
+    envRose.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envRose);
+    await flushMicrotasks(10);
+    const api = envRose.HOST.__KS_CONSOLE__;
+
+    const statusRoot = envRose.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EIS-CHAR-ROSE-001"]').click();
+
+    const relBox = statusRoot.querySelector('[data-field="roleRelationships"]');
+    const relText = relBox?.textContent || '';
+    assert.equal(relText.includes('**'), false, 'V023-UI-05: 渲染后的关系线索文本严禁出现裸露的 Markdown ** 加粗符号');
+    for (const spoilerToken of ['赐予新生', '拯救王国', '至高救赎者', '暗影大人', '宗教般的感恩', '截至第6卷']) {
+      assert.equal(relText.includes(spoilerToken), false, `V023-AI-01: 影实 Ch2 萝丝人际关系线索严禁泄露后期剧透「${spoilerToken}」`);
+    }
+    const maskedBadges = relBox.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]');
+    assert.ok(maskedBadges.length >= 1 && maskedBadges.some(b => b.textContent.includes('随剧情推进解锁')), 'V023-AI-01: 萝丝后期关系线索必须遮罩为「随剧情推进解锁」');
+
+    // Even in Free Mode (unmasked), literal ** must STILL be stripped cleanly on display while 0346 stays 100% untouched!
+    const freeRose = envRose.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    freeRose.控制.自由模式 = true;
+    freeRose.世界.模式 = '自由模式';
+    await envRose.HOST.Mvu.replaceMvuData({ stat_data: freeRose }, { type: 'message', message_id: 0 });
+    api.hydrateStatusBar(statusRoot);
+    const relFreeText = statusRoot.querySelector('[data-field="roleRelationships"]')?.textContent || '';
+    assert.equal(relFreeText.includes('**'), false, 'V023-UI-05: 自由模式展示完整文本时同样必须剥离裸 Markdown ** 标记');
+    assert.ok(relFreeText.includes('完全未将希德与暗影串联为同一人'), 'V023-UI-05: 剥离 ** 后正文语义必须完整保留');
+
+    const wb346After = (await envRose.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 346);
+    assert.equal(wb346After.content, verbatim0346, 'V023-UI-05/V023-AI-01: 纯展示层处理严禁篡改世界书 0346 原文');
+    assert.equal(envRose.document._innerHtmlWriteCount, 0);
+  } finally {
+    envRose.HOST.__KS_CONSOLE__?.destroy?.();
+    envRose.cleanupAllTimers();
   }
 });

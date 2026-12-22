@@ -117,7 +117,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.2 版本、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.3 版本、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -129,7 +129,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.2');
+  assert.equal(card?.data?.character_version, '0.2.3');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -478,7 +478,7 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
   assert.ok(driftedRes.errors.length >= 1, 'R2-AI-02: validateChapterWorldbookComments 必须拦截漂移回剧透标题的章节条目');
 });
 
-test('Stage 2.5 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {
+test('Stage 2.7 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {
   const allSrcFiles = walkTextFiles(SRC_DIR);
   assert.ok(allSrcFiles.length >= 160, `应扫描 src/ 下全部文本源文件，实际 ${allSrcFiles.length} 个`);
 
@@ -495,6 +495,7 @@ test('Stage 2.5 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO-/银镑 
   const rules = [
     { name: 'innerHTML/outerHTML/insertAdjacentHTML', re: /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write\s*\(/, exts: new Set(['.js', '.mjs']) },
     { name: 'eval/new Function', re: /\beval\s*\(|\bnew\s+Function\s*\(/, exts: new Set(['.js', '.mjs']) },
+    { name: 'native window/HOST confirm/prompt', re: /\b(?:window|HOST|globalThis)\.(?:confirm|prompt)\s*\(/, exts: new Set(['.js', '.mjs']) },
     { name: 'ensureCardRegexAllowed/character_allowed_regex', re: /ensureCardRegexAllowed|character_allowed_regex/, exts: null },
     { name: 'Xenoblade/unapproved image leak', re: /xbw-|__XBW_|xenoblade-world:|wikia\.nocookie|诺彭金币|核心水晶|御刃者契合度|aegis_whisper|monado_vision/i, exts: null },
     { name: 'Stage 1 legacy branding/demo/currency leak', re: /奇趣|银镑|demo-hub|\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT|ITEM|CURIO|POOL)/, exts: null },
@@ -599,8 +600,12 @@ test('Shift-Left 回归 (#50/#51): 全部脚本 position:fixed 规则严禁依�
   }
 
   assert.ok(
-    allBlocks.length >= 6,
-    `应扫描到至少 6 个 position:fixed 规则块（Console 4 含 #ks-lightbox-overlay + Phone >=2），实际仅扫描到 ${allBlocks.length} 个`,
+    allBlocks.length >= 7,
+    `应扫描到至少 7 个 position:fixed 规则块（Opening 弹窗 + Console 4 含 #ks-lightbox-overlay + Phone >=2），实际仅扫描到 ${allBlocks.length} 个`,
+  );
+  assert.ok(
+    allBlocks.some(b => b.selector.includes('ks-opening-modal-overlay')),
+    '应覆盖 Stage 2.7 开局大厅自定义弹窗 #ks-opening-modal-overlay 的 position:fixed 检查',
   );
   assert.ok(
     allBlocks.some(b => b.selector.includes('ks-lightbox-overlay')),

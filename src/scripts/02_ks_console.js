@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.2.2';
+  const KS_CONSOLE_VERSION = '0.2.3';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -46,6 +46,9 @@
   const SPOILER_CODENAME_RE = /(?:蝼蚁的复仇|前期公开身份|后期登基|暗影庭园盟主|前四幕严禁)/;
   const STABLE_CHAR_ID_RE = /^[A-Z]{2,6}-CHAR-[A-Z0-9-]+$/;
   const SPOILER_ROLE_TAGS = new Set(['凶手', '幕后黑手', '详略配对', '单详条目', '多马甲', '前瞻席位', '5★限定', '5★', '4★', '教团', '暗影庭园盟主']);
+  const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异)/;
+  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷)/;
+  const MASKED_UNLOCK_LABEL = '随剧情推进解锁';
   const DEFAULT_AFFECTION_STAGES = Object.freeze([
     { min: -100, max: -80, name: '死敌', attitude: '称呼：连名带姓冷斥；语气：冰冷决绝；行为：蓄意敌对与防备；边界：拒绝任何私下接触；变化原因：积怨已深' },
     { min: -79, max: -50, name: '敌视', attitude: '称呼：生硬冷漠称呼；语气：尖锐疏离；行为：刻意回避并警惕动向；边界：只保留必要交涉；变化原因：矛盾未解' },
@@ -113,7 +116,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.2.2',
+        version: '0.2.3',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -881,6 +884,80 @@
     if (/^[\u4e00-\u9fff]$/.test(s)) return false;
     if (/^[A-Za-z0-9_-]{1,2}$/.test(s)) return false;
     return s.length >= 2;
+  }
+
+  function isCharacterSpoilerMasked(roleId, statData = null) {
+    const id = safeText(roleId).trim();
+    if (!id) return false;
+    const state = statData || currentState();
+    if (!isMainlineSpoilerGuarded(state)) return false;
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+
+    if (id === 'SP-CHAR-CINDERELLA-001' && activeWorkId === 'silver-palace' && activeChapter <= 2) return true;
+    if (id === 'EIS-CHAR-ROSE-001' && activeWorkId === 'eminence-in-shadow' && activeChapter <= 2) return true;
+
+    const regChar = REG.characters?.[id];
+    const profile = parsedCharactersById.get(id);
+    const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+    if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return false;
+
+    if (regChar?.openingMask === true || profile?.openingMask === true) {
+      const untilCh = Number(regChar?.openingMaskUntilChapter || profile?.openingMaskUntilChapter || 2);
+      if (activeChapter <= untilCh) return true;
+    }
+
+    const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
+      ? regChar.formUnlockChapters
+      : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
+    if (unlockMap) {
+      const hasLockedForm = Object.values(unlockMap).some(ch => Number.isFinite(Number(ch)) && Number(ch) > activeChapter);
+      if (hasLockedForm) return true;
+    }
+    return false;
+  }
+
+  function maskBelowFoldText(rawText, { fallbackLabel = MASKED_UNLOCK_LABEL } = {}) {
+    const text = safeText(rawText).trim();
+    if (!text) return text;
+    // Strip parenthetical author/stage spoiler notes first so surrounding clean prose stays intact
+    const strippedParens = text
+      .replace(/[（(][^）)]*?(?:阶段差异|前四幕严禁|觉醒形态|后期流亡|后期入庭后|入庭后|666态|666号)[^）)]*?[）)]/g, '')
+      .trim();
+    if (!strippedParens) return fallbackLabel;
+    if (!MASKED_SPOILER_TEXT_RE.test(strippedParens)) return strippedParens;
+    const parts = strippedParens.split(/[；;\n]+/).map(s => s.trim()).filter(Boolean);
+    const safeParts = [];
+    parts.forEach(part => {
+      if (!MASKED_SPOILER_TEXT_RE.test(part)) {
+        safeParts.push(part);
+        return;
+      }
+      const clauses = part.split(/[，,]+/).map(c => c.trim()).filter(Boolean);
+      const safeClauses = clauses.filter(c => !MASKED_SPOILER_TEXT_RE.test(c));
+      if (safeClauses.length > 0 && safeClauses.length < clauses.length) {
+        safeParts.push(safeClauses.join('，'));
+      }
+    });
+    if (!safeParts.length) return fallbackLabel;
+    return safeParts.join('；');
+  }
+
+  function stripDisplayMarkdown(raw) {
+    return safeText(raw).replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\*\*/g, '');
+  }
+
+  function resolveConsoleMaskedDisplayName(charId, profile = null, statData = null) {
+    const id = safeText(charId).trim();
+    if (!id) return '';
+    const state = statData || currentState();
+    const prof = profile || parsedCharactersById.get(id) || null;
+    const regChar = REG.characters?.[id] || null;
+    const openingName = safeText(prof?.openingDisplayName || regChar?.openingDisplayName || '').trim();
+    if (openingName && isCharacterSpoilerMasked(id, state)) {
+      return openingName;
+    }
+    return safeText(prof?.displayName || regChar?.name || id).trim();
   }
 
   function resolveCharacterPublicDisplayName(charId, stateOverride = null) {
@@ -1937,8 +2014,9 @@
 
   function normalizeOverrideMode(val) {
     const s = safeText(val).trim().toLowerCase();
-    if (s === 'on' || s === '强制开' || s === 'detail' || s === '详') return 'on';
-    if (s === 'off' || s === '强制关' || s === 'brief' || s === '略') return 'off';
+    if (s === 'on' || s === '强制开' || s === 'detail' || s === '详' || s === '详版') return 'on';
+    if (s === 'brief' || s === '略' || s === '简略' || s === '略版') return 'brief';
+    if (s === 'off' || s === '强制关') return 'off';
     return 'auto';
   }
 
@@ -2069,7 +2147,7 @@
         return;
       }
 
-      // Detail-only character: NEVER disabled just for lacking brief; disabled if inactive world & un-summoned
+      // Detail-only character: NEVER disabled just for lacking brief; 'brief' keeps visible detail gracefully
       if (pair.hasDetail && !pair.hasBrief) {
         const uid = getEntryUid(pair.detailEntry, -1);
         const enableDetail = override === 'off' ? false : (override === 'on' || isPinned ? true : visible);
@@ -2080,7 +2158,7 @@
       // Brief-only character: keep brief enabled when visible unless forced off
       if (!pair.hasDetail && pair.hasBrief) {
         const uid = getEntryUid(pair.briefEntry, -1);
-        const enableBrief = override === 'off' ? false : (override === 'on' || isPinned ? true : visible);
+        const enableBrief = override === 'off' ? false : (override === 'on' || override === 'brief' || isPinned ? true : visible);
         desiredByUid.set(uid, enableBrief);
         return;
       }
@@ -2092,6 +2170,11 @@
         if (override === 'on' || isPinned) {
           desiredByUid.set(detailUid, true);
           desiredByUid.set(briefUid, false);
+          return;
+        }
+        if (override === 'brief') {
+          desiredByUid.set(detailUid, false);
+          desiredByUid.set(briefUid, visible);
           return;
         }
         if (override === 'off' || !visible) {
@@ -2220,6 +2303,74 @@
     }
 
     return { ok: true, worldbookName: wbName, changedCount, detailSlotsUsed, limit };
+  }
+
+  async function batchSetWorldbookMode(mode) {
+    const raw = safeText(mode).trim().toLowerCase();
+    const canonicalMode = (raw === 'detail' || raw === 'on' || raw === '详' || raw === '详版')
+      ? 'detail'
+      : ((raw === 'brief' || raw === '略' || raw === '简略' || raw === '略版')
+        ? 'brief'
+        : ((raw === 'auto' || raw === '自动') ? 'auto' : ''));
+    if (!canonicalMode) {
+      return { ok: false, reason: '无效的批量模式（仅支持 auto / detail / brief）' };
+    }
+    if (lastPairingIndex.size === 0) {
+      await refreshParsedCharacters(false);
+    }
+    const state = currentState();
+    const activeWorkId = safeText(state.世界?.作品ID || getWorldEntry().id).trim();
+    const playedProtagId = state.世界线?.是否是原著主角 === true
+      ? safeText(state.世界线?.扮演原著主角ID || '').trim()
+      : '';
+    const affectedCharIds = [];
+
+    lastPairingIndex.forEach((_pair, charId) => {
+      const profile = parsedCharactersById.get(charId);
+      const regChar = REG.characters?.[charId];
+      const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
+      const sameWork = !charWorkId || charWorkId === activeWorkId;
+      if (!sameWork) return;
+      const isDefaultDisabled = Boolean(profile?.defaultDisabled || regChar?.defaultDisabled);
+      const inState = Boolean(state.角色状态?.[charId]);
+      if (canonicalMode !== 'auto') {
+        if (isDefaultDisabled && !inState) return;
+        if (playedProtagId && charId === playedProtagId) return;
+      }
+      affectedCharIds.push(charId);
+    });
+
+    await commitMvuChanges(stat => {
+      stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
+      stat.控制.世界书条目覆盖 = stat.控制.世界书条目覆盖 && typeof stat.控制.世界书条目覆盖 === 'object'
+        ? stat.控制.世界书条目覆盖
+        : {};
+      stat.控制.手动固定详细角色 = stat.控制.手动固定详细角色 && typeof stat.控制.手动固定详细角色 === 'object'
+        ? stat.控制.手动固定详细角色
+        : {};
+      affectedCharIds.forEach(charId => {
+        if (canonicalMode === 'auto') {
+          delete stat.控制.世界书条目覆盖[charId];
+          delete stat.控制.手动固定详细角色[charId];
+        } else if (canonicalMode === 'detail') {
+          stat.控制.世界书条目覆盖[charId] = 'detail';
+        } else if (canonicalMode === 'brief') {
+          stat.控制.世界书条目覆盖[charId] = 'brief';
+          delete stat.控制.手动固定详细角色[charId];
+        }
+      });
+      return true;
+    }, { source: `wb-batch-${canonicalMode}` });
+
+    const syncResult = await syncWorldbook(true);
+    return {
+      ok: true,
+      mode: canonicalMode,
+      workId: activeWorkId,
+      affectedCount: affectedCharIds.length,
+      affectedCharIds,
+      syncResult,
+    };
   }
 
   // =========================================================================
@@ -3096,14 +3247,216 @@
     return cloneJson(customVisualConfig);
   }
 
+  function validateImportedVisualUrl(raw) {
+    const text = safeText(raw).trim();
+    if (!text) return { ok: true, url: '' };
+    if (text.length > 2048) return { ok: false, error: '链接过长（超过 2048 字符）' };
+    if (/["'()\\\s<>`{}]/.test(text)) {
+      return { ok: false, error: '链接包含危险字符（引号、括号、反斜杠或空白）' };
+    }
+    if (/^(?:javascript|vbscript|file|data|blob):/i.test(text)) {
+      return { ok: false, error: '仅允许导入 https:// 或 http://localhost / http://127.0.0.1 链接' };
+    }
+    try {
+      const parsed = new URL(text);
+      const isHttps = parsed.protocol === 'https:';
+      const isLocalHttp = parsed.protocol === 'http:'
+        && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+      if (!isHttps && !isLocalHttp) {
+        return { ok: false, error: '仅允许 https:// 或本机 localhost / 127.0.0.1 链接' };
+      }
+      if (/["'()\\\s<>`{}]/.test(parsed.href)) {
+        return { ok: false, error: '解析后的链接包含危险字符' };
+      }
+      return { ok: true, url: parsed.href };
+    } catch {
+      return { ok: false, error: '图片链接格式无效' };
+    }
+  }
+
+  function exportVisualsConfig() {
+    const cleanChars = {};
+    Object.entries(customVisualConfig.characters || {}).forEach(([charId, cfg]) => {
+      if (!isSafeKey(charId) || !cfg || typeof cfg !== 'object') return;
+      const entry = {};
+      if (cfg.avatarUrl && validateImportedVisualUrl(cfg.avatarUrl).ok) {
+        entry.avatarUrl = cfg.avatarUrl;
+      }
+      if (cfg.portraitUrl && validateImportedVisualUrl(cfg.portraitUrl).ok) {
+        entry.portraitUrl = cfg.portraitUrl;
+      }
+      if (Object.keys(entry).length > 0) cleanChars[charId] = entry;
+    });
+    const bgCheck = validateImportedVisualUrl(customVisualConfig.backgroundUrl || '');
+    return {
+      schemaVersion: 1,
+      format: 'ks-visuals-config',
+      exportedAt: new Date().toISOString(),
+      scrim: clampNumber(customVisualConfig.scrim, 0, 85, 42),
+      backgroundUrl: bgCheck.ok ? bgCheck.url : '',
+      characters: cleanChars,
+    };
+  }
+
+  function importVisualsConfig(rawInput) {
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      try {
+        parsed = JSON.parse(rawInput);
+      } catch {
+        return { ok: false, error: 'JSON 格式解析失败', appliedCount: 0, rejectedCount: 0, rejectedUrls: [] };
+      }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '配置对象格式无效', appliedCount: 0, rejectedCount: 0, rejectedUrls: [] };
+    }
+
+    const rejectedUrls = [];
+    let appliedCount = 0;
+    let attemptedUrls = 0;
+
+    if (Object.prototype.hasOwnProperty.call(parsed, 'backgroundUrl')) {
+      const rawBg = safeText(parsed.backgroundUrl).trim();
+      if (rawBg) {
+        attemptedUrls += 1;
+        const chk = validateImportedVisualUrl(rawBg);
+        if (chk.ok) {
+          customVisualConfig.backgroundUrl = chk.url;
+          appliedCount += 1;
+        } else {
+          rejectedUrls.push({ slot: 'backgroundUrl', url: rawBg, reason: chk.error });
+        }
+      }
+    }
+
+    if (Number.isFinite(Number(parsed.scrim))) {
+      customVisualConfig.scrim = clampNumber(parsed.scrim, 0, 85, 42);
+    }
+
+    if (parsed.characters && typeof parsed.characters === 'object' && !Array.isArray(parsed.characters)) {
+      Object.entries(parsed.characters).forEach(([charId, cfg]) => {
+        if (!isSafeKey(charId) || !cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return;
+        ['avatarUrl', 'portraitUrl'].forEach(field => {
+          if (!Object.prototype.hasOwnProperty.call(cfg, field)) return;
+          const rawUrl = safeText(cfg[field]).trim();
+          if (!rawUrl) return;
+          attemptedUrls += 1;
+          const chk = validateImportedVisualUrl(rawUrl);
+          if (chk.ok) {
+            customVisualConfig.characters[charId] = customVisualConfig.characters[charId] || {};
+            customVisualConfig.characters[charId][field] = chk.url;
+            appliedCount += 1;
+          } else {
+            rejectedUrls.push({ slot: `${charId}.${field}`, url: rawUrl, reason: chk.error });
+          }
+        });
+      });
+    }
+
+    if (attemptedUrls > 0 && appliedCount === 0 && rejectedUrls.length > 0) {
+      return {
+        ok: false,
+        error: `导入被拦截：全部 ${rejectedUrls.length} 条链接均未通过安全协议校验`,
+        appliedCount: 0,
+        rejectedCount: rejectedUrls.length,
+        rejectedUrls,
+      };
+    }
+
+    saveCustomVisualConfig();
+    refreshStatusBars();
+    return {
+      ok: true,
+      appliedCount,
+      rejectedCount: rejectedUrls.length,
+      rejectedUrls,
+      config: exportVisualsConfig(),
+    };
+  }
+
+  async function clearLocalVisualCache() {
+    let clearedBlobs = blobUrlMap.size;
+    const urlApi = HOST.URL || URL;
+    blobUrlMap.forEach(url => {
+      try { urlApi?.revokeObjectURL?.(url); } catch {}
+    });
+    blobUrlMap.clear();
+
+    const db = await openVisualIdb();
+    if (db) {
+      await new Promise(resolve => {
+        try {
+          const tx = db.transaction(VISUAL_IDB_STORE, 'readwrite');
+          const store = tx.objectStore(VISUAL_IDB_STORE);
+          const countReq = typeof store.count === 'function' ? store.count() : null;
+          if (countReq) {
+            countReq.onsuccess = () => {
+              const n = Number(countReq.result) || 0;
+              if (n > clearedBlobs) clearedBlobs = n;
+            };
+          }
+          store.clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    const indexCount = Object.keys(customVisualLocalIndex.items || {}).length;
+    if (indexCount > clearedBlobs) clearedBlobs = indexCount;
+    customVisualLocalIndex.items = {};
+    customVisualConfig.backgroundLocalId = '';
+    Object.values(customVisualConfig.characters || {}).forEach(cfg => {
+      if (cfg && typeof cfg === 'object') {
+        delete cfg.avatarLocalId;
+        delete cfg.portraitLocalId;
+      }
+    });
+    saveCustomVisualConfig();
+    refreshStatusBars();
+    return { ok: true, clearedBlobs };
+  }
+
+  function clearCustomVisualUrls() {
+    let clearedCount = 0;
+    if (customVisualConfig.backgroundUrl) {
+      customVisualConfig.backgroundUrl = '';
+      clearedCount += 1;
+    }
+    Object.entries(customVisualConfig.characters || {}).forEach(([charId, cfg]) => {
+      if (!isSafeKey(charId) || !cfg || typeof cfg !== 'object') return;
+      if (cfg.avatarUrl) {
+        delete cfg.avatarUrl;
+        clearedCount += 1;
+      }
+      if (cfg.portraitUrl) {
+        delete cfg.portraitUrl;
+        clearedCount += 1;
+      }
+      if (!cfg.avatarLocalId && !cfg.portraitLocalId && !cfg.avatarUrl && !cfg.portraitUrl) {
+        delete customVisualConfig.characters[charId];
+      }
+    });
+    saveCustomVisualConfig();
+    refreshStatusBars();
+    return { ok: true, clearedCount };
+  }
+
   // =========================================================================
   // 11. Quick Options Extraction & Composer Fill
   // =========================================================================
   function parseQuickOptions(rawText) {
-    const cleaned = safeText(rawText)
-      .replace(/```[\s\S]*?```/g, '\n')
-      .replace(/<(UpdateVariable|update|thinking|think|ks_whisper|ks_omen|ks_forum_seed)[^>]*>[\s\S]*?<\/\1>/gi, '\n')
-      .replace(/<(?:ks_bounty_done|StatusPlaceHolderImpl)[^>]*\/?>/gi, '\n');
+    // V022-UI-02: Strip fenced code blocks, preset CoT tags (incl. 咩咩预设 story_driver/lore_search/parallel_line_drive),
+    // and inline backtick spans BEFORE matching innermost <ks_options> / <selection>!
+    let cleaned = safeText(rawText)
+      .replace(/```[\s\S]*?```/g, '\n');
+    const cotTagRe = /<(story_driver|lore_search|parallel_line_drive|thinking|thought|think|UpdateVariable|update|ks_whisper|ks_omen|ks_forum_seed)\b[^>]*>[\s\S]*?<\/\1>/gi;
+    cleaned = cleaned.replace(cotTagRe, '\n').replace(cotTagRe, '\n');
+    cleaned = cleaned
+      .replace(/`[^`\r\n]+`/g, '')
+      .replace(/<(?:ks_bounty_done|StatusPlaceHolderImpl)\b[^>]*\/?>/gi, '\n');
 
     const results = [];
     const seen = new Set();
@@ -3119,8 +3472,9 @@
       results.push(text);
     };
 
-    const ksMatches = [...cleaned.matchAll(/<ks_options\b[^>]*>([\s\S]*?)<\/ks_options>/gi)];
-    const selMatches = [...cleaned.matchAll(/<(selection|options)\b[^>]*>([\s\S]*?)<\/\1>/gi)];
+    // Match innermost <ks_options>...</ks_options> (using the last real block when multiple exist)
+    const ksMatches = [...cleaned.matchAll(/<ks_options\b[^>]*>((?:(?!<\/?ks_options\b)[\s\S])*?)<\/ks_options>/gi)];
+    const selMatches = [...cleaned.matchAll(/<(selection|options)\b[^>]*>((?:(?!<\/?(?:selection|options)\b)[\s\S])*?)<\/\1>/gi)];
     const blockInner = ksMatches.length
       ? ksMatches[ksMatches.length - 1][1]
       : (selMatches.length ? selMatches[selMatches.length - 1][2] : '');
@@ -4215,10 +4569,23 @@
     setFieldText(root, 'characterTrust', `${activeRole.trust} (${activeRole.trustStage})`);
     setFieldText(root, 'characterDesire', activeRole.desireProtected ? '受保护锁' : `${activeRole.desire} (${activeRole.desireStage})`);
     setFieldText(root, 'characterAttitude', activeRole.attitudeDisplay || activeRole.attitude);
+    // V022-UI-01: Pure UI-layer presentation masking for Mainline pre-unlock spoiler protection (ZERO statData/WB mutation!)
+    const spoilerMasked = isCharacterSpoilerMasked(activeRole.id, state);
+    const maskFieldText = val => (spoilerMasked ? maskBelowFoldText(val) : val);
+    const appendSpoilerLockedRow = box => {
+      box.appendChild(el('div', { className: 'ks-list-row ks-spoiler-mask-row' }, [
+        el('span', {
+          className: 'ks-tag ks-tag-locked',
+          text: MASKED_UNLOCK_LABEL,
+          dataset: { ksSpoilerMasked: '1' },
+        }),
+      ]));
+    };
+
     setFieldText(root, 'combatPower', activeRole.power);
     setFieldText(root, 'affinity', activeRole.bondAffinity);
-    setFieldText(root, 'exclusiveGear', activeRole.exclusiveGear || '无');
-    setFieldText(root, 'specialMark', activeRole.specialMark || '无');
+    setFieldText(root, 'exclusiveGear', activeRole.exclusiveGear ? maskFieldText(activeRole.exclusiveGear) : '无');
+    setFieldText(root, 'specialMark', activeRole.specialMark ? maskFieldText(activeRole.specialMark) : '无');
     setFieldText(root, 'innerThought', activeRole.innerThought || '本轮心里话尚未更新');
 
     // Dual-Form / Alias Switcher (D-07 canonical display names!)
@@ -4258,10 +4625,16 @@
       }
     });
 
-    // World-specific Extension Attributes chips
+    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking when spoilerMasked)
     queryAll(root, '[data-field="roleExtensions"]').forEach(extBox => {
       clearNode(extBox);
-      const entries = Object.entries(activeRole.extensions || {}).filter(([, v]) => safeText(v).trim());
+      let entries = Object.entries(activeRole.extensions || {}).filter(([, v]) => safeText(v).trim());
+      if (spoilerMasked) {
+        entries = entries.filter(([k, v]) => {
+          const valStr = safeText(v);
+          return !MASKED_EXT_KEY_RE.test(k) && !MASKED_EXT_KEY_RE.test(valStr) && !MASKED_SPOILER_TEXT_RE.test(valStr);
+        });
+      }
       if (!entries.length) {
         extBox.hidden = true;
         return;
@@ -4275,23 +4648,23 @@
       });
     });
 
-    // Appearance & Outfit (Character Format v1 multi-line clean, 阶段差异 stripped!)
-    const appText = activeRole.appearanceLines.length
+    // Appearance & Outfit (Character Format v1 multi-line clean, 阶段差异 stripped + V022-UI-01 pure DOM masking!)
+    const rawAppText = activeRole.appearanceLines.length
       ? activeRole.appearanceLines.join('；')
       : activeRole.appearance.外貌;
-    const outfitText = activeRole.outfitLines.length
+    const rawOutfitText = activeRole.outfitLines.length
       ? activeRole.outfitLines.join('；')
       : [activeRole.appearance.上装, activeRole.appearance.下装, activeRole.appearance.饰品, activeRole.appearance.其他]
           .filter(s => s && s !== '未记录').join('；') || '未记录';
-    setFieldText(root, 'roleAppearance', appText || '未记录');
-    setFieldText(root, 'roleOutfit', outfitText);
-    setFieldText(root, 'outfitAppearance', activeRole.appearance.外貌);
-    setFieldText(root, 'outfitTop', activeRole.appearance.上装);
-    setFieldText(root, 'outfitBottom', activeRole.appearance.下装);
-    setFieldText(root, 'outfitAccessory', activeRole.appearance.饰品);
-    setFieldText(root, 'outfitOther', activeRole.appearance.其他);
+    setFieldText(root, 'roleAppearance', stripDisplayMarkdown(maskFieldText(rawAppText || '未记录')));
+    setFieldText(root, 'roleOutfit', stripDisplayMarkdown(maskFieldText(rawOutfitText)));
+    setFieldText(root, 'outfitAppearance', stripDisplayMarkdown(maskFieldText(activeRole.appearance.外貌)));
+    setFieldText(root, 'outfitTop', stripDisplayMarkdown(maskFieldText(activeRole.appearance.上装)));
+    setFieldText(root, 'outfitBottom', stripDisplayMarkdown(maskFieldText(activeRole.appearance.下装)));
+    setFieldText(root, 'outfitAccessory', stripDisplayMarkdown(maskFieldText(activeRole.appearance.饰品)));
+    setFieldText(root, 'outfitOther', stripDisplayMarkdown(maskFieldText(activeRole.appearance.其他)));
 
-    // Abilities
+    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw **)
     queryAll(root, '[data-field="roleAbilities"], [data-field="abilityList"]').forEach(box => {
       clearNode(box);
       const entries = Object.entries(activeRole.abilities || {});
@@ -4299,28 +4672,67 @@
         box.appendChild(el('div', { className: 'ks-empty', text: '暂无已记录能力' }));
         return;
       }
+      let maskedAbilities = 0;
       entries.forEach(([abName, abData]) => {
-        const desc = typeof abData === 'string'
-          ? abData
-          : [abData?.说明, abData?.现实作用, abData?.使用条件 ? `条件：${abData.使用条件}` : ''].filter(Boolean).join(' · ');
+        let rawDesc = '';
+        if (typeof abData === 'string') {
+          rawDesc = abData;
+        } else {
+          const explain = safeText(abData?.说明).trim();
+          const effect = safeText(abData?.现实作用).trim();
+          const cond = safeText(abData?.使用条件).trim();
+          const parts = [];
+          if (explain) parts.push(explain);
+          if (effect && effect !== explain) parts.push(effect);
+          if (cond) parts.push(`条件：${cond}`);
+          rawDesc = parts.join(' · ');
+        }
+        const desc = stripDisplayMarkdown(rawDesc);
+        const cleanAbName = stripDisplayMarkdown(abName);
+        if (spoilerMasked && (MASKED_SPOILER_TEXT_RE.test(cleanAbName) || MASKED_SPOILER_TEXT_RE.test(desc))) {
+          maskedAbilities += 1;
+          return;
+        }
         box.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('strong', { text: abName }),
+          el('strong', { text: cleanAbName }),
           desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
         ]));
       });
+      if (maskedAbilities > 0) appendSpoilerLockedRow(box);
     });
 
-    // Relationships clues
+    // Relationships clues (V022-UI-01 pure DOM masking + V023-UI-05 strip raw **)
     queryAll(root, '[data-field="roleRelationships"], [data-field="relationshipList"]').forEach(box => {
       clearNode(box);
       if (activeRole.relationships.length) {
+        let maskedRels = 0;
         activeRole.relationships.forEach(rel => {
-          const detailText = [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；');
+          const targetName = stripDisplayMarkdown(rel.target);
+          const detailText = stripDisplayMarkdown(
+            [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；'),
+          );
+          if (spoilerMasked && MASKED_SPOILER_TEXT_RE.test(targetName)) {
+            maskedRels += 1;
+            return;
+          }
+          if (spoilerMasked && MASKED_SPOILER_TEXT_RE.test(detailText)) {
+            const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '' });
+            if (!safeDetail) {
+              maskedRels += 1;
+              return;
+            }
+            box.appendChild(el('div', { className: 'ks-list-row' }, [
+              el('strong', { text: targetName }),
+              el('div', { className: 'ks-list-row-desc', text: safeDetail }),
+            ]));
+            return;
+          }
           box.appendChild(el('div', { className: 'ks-list-row' }, [
-            el('strong', { text: safeText(rel.target) }),
+            el('strong', { text: targetName }),
             detailText ? el('div', { className: 'ks-list-row-desc', text: detailText }) : null,
           ]));
         });
+        if (maskedRels > 0) appendSpoilerLockedRow(box);
         return;
       }
       const clueEntries = Object.entries(activeRole.relationshipClues || {});
@@ -4328,22 +4740,82 @@
         box.appendChild(el('div', { className: 'ks-empty', text: '暂无关系线索' }));
         return;
       }
+      let maskedClues = 0;
       clueEntries.forEach(([target, summary]) => {
+        const cleanTarget = stripDisplayMarkdown(target);
+        const sumText = stripDisplayMarkdown(summary);
+        if (spoilerMasked && (MASKED_SPOILER_TEXT_RE.test(cleanTarget) || MASKED_SPOILER_TEXT_RE.test(sumText))) {
+          maskedClues += 1;
+          return;
+        }
         box.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('strong', { text: target }),
-          el('div', { className: 'ks-list-row-desc', text: safeText(summary) }),
+          el('strong', { text: cleanTarget }),
+          el('div', { className: 'ks-list-row-desc', text: sumText }),
         ]));
       });
+      if (maskedClues > 0) appendSpoilerLockedRow(box);
     });
 
-    // Gear & Carried Items (Track 1 / Track 2 backfilled + interactive equip/star!)
+    // Gear & Carried Items (Track 1 / Track 2 backfilled + interactive equip/star + V022-UI-01 pure DOM display copy!)
     queryAll(root, '[data-field="roleGearList"], [data-field="carriedItems"]').forEach(box => {
-      renderItemBucketList(box, activeRole.gear, '暂无已记录装备或携带物品', {
+      if (!spoilerMasked) {
+        renderItemBucketList(box, activeRole.gear, '暂无已记录装备或携带物品', {
+          interactive: true,
+          readOnly: roleReadOnly,
+          ownerType: 'role',
+          ownerId: activeRole.id,
+        });
+        return;
+      }
+      const displayGear = {};
+      let visibleGearCount = 0;
+      let maskedGearCount = 0;
+      Object.entries(activeRole.gear || {}).forEach(([bucketLabel, map]) => {
+        if (!map || typeof map !== 'object') return;
+        const safeMap = {};
+        Object.entries(map).forEach(([itemKey, itemVal]) => {
+          if (!isSafeKey(itemKey)) return;
+          const isObj = itemVal && typeof itemVal === 'object';
+          const itemName = isObj ? safeText(itemVal.名称 || itemVal.显示名 || itemKey) : itemKey;
+          const itemDesc = isObj ? safeText(itemVal.描述 || itemVal.说明 || itemVal.备注 || '') : safeText(itemVal);
+          const itemQual = isObj ? safeText(itemVal.品质 || '') : '';
+          const itemTags = isObj && Array.isArray(itemVal.标签) ? itemVal.标签.join(' ') : '';
+          const headHay = `${itemKey} ${itemName} ${itemQual} ${itemTags}`;
+          if (MASKED_SPOILER_TEXT_RE.test(headHay)) {
+            maskedGearCount += 1;
+            return;
+          }
+          if (MASKED_SPOILER_TEXT_RE.test(itemDesc)) {
+            const safeDesc = maskBelowFoldText(itemDesc, { fallbackLabel: '' });
+            if (!safeDesc) {
+              maskedGearCount += 1;
+              return;
+            }
+            if (isObj) {
+              safeMap[itemKey] = { ...itemVal, 描述: safeDesc, 说明: safeDesc };
+            } else {
+              safeMap[itemKey] = safeDesc;
+            }
+            visibleGearCount += 1;
+            return;
+          }
+          safeMap[itemKey] = itemVal;
+          visibleGearCount += 1;
+        });
+        displayGear[bucketLabel] = safeMap;
+      });
+      if (visibleGearCount === 0 && maskedGearCount > 0) {
+        clearNode(box);
+        appendSpoilerLockedRow(box);
+        return;
+      }
+      renderItemBucketList(box, displayGear, '暂无已记录装备或携带物品', {
         interactive: true,
         readOnly: roleReadOnly,
         ownerType: 'role',
         ownerId: activeRole.id,
       });
+      if (maskedGearCount > 0) appendSpoilerLockedRow(box);
     });
 
     // Dual-form buttons read-only guard on historical floors
@@ -4885,6 +5357,55 @@
     return backdrop;
   }
 
+  function openInModalConfirm(container, {
+    title = '操作确认',
+    message = '',
+    confirmText = '确认',
+    cancelText = '取消',
+    confirmActionKey = '',
+    onConfirm = null,
+  } = {}) {
+    if (!container) return null;
+    queryAll(container, '.ks-confirm-box').forEach(node => removeNode(node));
+    let box = null;
+    const closeBox = () => { removeNode(box); };
+    box = el('div', {
+      className: 'ks-confirm-box',
+      attrs: { role: 'alertdialog', 'aria-label': title },
+      dataset: confirmActionKey ? { ksConfirmDialog: confirmActionKey } : {},
+    }, [
+      el('div', { className: 'ks-confirm-title', text: title }),
+      el('div', { className: 'ks-confirm-message', text: safeText(message) }),
+      el('div', { className: 'ks-btn-row ks-confirm-actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: cancelText,
+          dataset: { ksConfirmCancel: '1' },
+          on: { click: closeBox },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: confirmText,
+          dataset: { ksConfirmAccept: '1' },
+          on: {
+            click: async () => {
+              closeBox();
+              if (typeof onConfirm === 'function') await onConfirm();
+            },
+          },
+        }),
+      ]),
+    ]);
+    if (container.firstChild) {
+      container.insertBefore(box, container.firstChild);
+    } else {
+      container.appendChild(box);
+    }
+    return box;
+  }
+
   // --- Modal 1: Plot Console (/ks-plot-console) ---
   function openPlotConsole() {
     return openOverlay('剧情控制台', '管理章节推演、模式切换、世界切换与散落线索（推进前自动备份，可一键撤销）。', body => {
@@ -5148,17 +5669,91 @@
           ]),
         ]));
 
-        // Paired Character Section (detail || brief)
+        // Paired Character Section (detail || brief) + One-Click Active-World Batch Mode Switcher
+        const activeWorldObj = getWorldEntry(state.世界?.作品ID);
+        const batchBar = el('div', {
+          className: 'ks-btn-row ks-wb-batch-bar',
+          dataset: { ksWbBatchBar: '1' },
+        }, [
+          el('span', { className: 'ks-muted', text: `批量切换（${activeWorldObj.name}）：` }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '本世界全部自动',
+            dataset: { ksWbBatch: 'auto' },
+            on: {
+              click: async () => {
+                const res = await batchSetWorldbookMode('auto');
+                showToast('success', `已将本世界 ${res.affectedCount || 0} 名角色切换为自动模式`);
+                openWorldbookConsole();
+              },
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '本世界全部详版',
+            dataset: { ksWbBatch: 'detail' },
+            on: {
+              click: () => {
+                openInModalConfirm(body, {
+                  title: '全部切换为详版确认',
+                  message: '全部切换为详版可能增加上下文长度，确认对本世界全部角色启用详版吗？',
+                  confirmText: '确认启用详版',
+                  cancelText: '取消',
+                  confirmActionKey: 'wb-batch-detail',
+                  onConfirm: async () => {
+                    const res = await batchSetWorldbookMode('detail');
+                    showToast('success', `已将本世界 ${res.affectedCount || 0} 名角色切换为详版`);
+                    openWorldbookConsole();
+                  },
+                });
+              },
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '本世界全部简略',
+            dataset: { ksWbBatch: 'brief' },
+            on: {
+              click: async () => {
+                const res = await batchSetWorldbookMode('brief');
+                showToast('success', `已将本世界 ${res.affectedCount || 0} 名角色切换为简略模式`);
+                openWorldbookConsole();
+              },
+            },
+          }),
+        ]);
+
         const charListBox = el('div', { className: 'ks-section-box' }, [
           el('h4', { text: `角色档案配对（${lastPairingIndex.size} 名）` }),
+          batchBar,
         ]);
         if (lastPairingIndex.size === 0) {
           charListBox.appendChild(el('div', { className: 'ks-empty', text: '未在世界书中检测到角色档案条目' }));
         } else {
-          lastPairingIndex.forEach((pair, charId) => {
+          // V023-UI-07: Sort active-world characters FIRST above inactive-world entries
+          const activeWorkId = safeText(state.世界?.作品ID || activeWorldObj.id).trim();
+          const sortedPairs = Array.from(lastPairingIndex.entries()).map(([charId, pair], orderIdx) => {
             const profile = parsedCharactersById.get(charId);
+            const regChar = REG.characters?.[charId];
+            const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
+            const isSameWork = !charWorkId || charWorkId === activeWorkId;
+            const isInState = Boolean(state.角色状态?.[charId]);
+            return { charId, pair, profile, isSameWork, isInState, orderIdx };
+          }).sort((a, b) => (
+            Number(b.isSameWork) - Number(a.isSameWork)
+            || Number(b.isInState) - Number(a.isInState)
+            || (a.orderIdx - b.orderIdx)
+          ));
+
+          sortedPairs.forEach(({ charId, pair, profile }) => {
             const curMode = normalizeOverrideMode(overrides[charId]);
             const isPinned = Boolean(pinned[charId]);
+            const spoilerMasked = isCharacterSpoilerMasked(charId, state);
+            const displayName = resolveConsoleMaskedDisplayName(charId, profile, state);
+            const idSubtitle = spoilerMasked ? '角色档案' : charId;
             const pairBadge = pair.canSwitch
               ? '详/略双档'
               : (pair.hasDetail ? '标准单档' : '简略单档');
@@ -5172,6 +5767,9 @@
                 stat.控制.世界书条目覆盖 = stat.控制.世界书条目覆盖 || {};
                 if (nextMode === 'auto') delete stat.控制.世界书条目覆盖[charId];
                 else stat.控制.世界书条目覆盖[charId] = nextMode;
+                if (nextMode === 'brief' && stat.控制.手动固定详细角色) {
+                  delete stat.控制.手动固定详细角色[charId];
+                }
                 return true;
               }, { source: 'wb-char-override' });
               await syncWorldbook(true);
@@ -5192,16 +5790,16 @@
 
             charListBox.appendChild(el('div', { className: 'ks-wb-row', dataset: { ksWbChar: charId } }, [
               el('div', { className: 'ks-wb-row-info' }, [
-                el('strong', { text: profile?.displayName || charId }),
+                el('strong', { text: displayName }),
                 el('span', { className: 'ks-tag', text: pairBadge }),
                 el('span', { className: 'ks-tag ks-tag-accent', text: activeBadge }),
-                el('span', { className: 'ks-muted', text: charId }),
+                el('span', { className: 'ks-muted', text: idSubtitle }),
               ]),
               el('div', { className: 'ks-btn-row' }, [
-                ...(['auto', 'on', 'off'].map(m => el('button', {
+                ...(['auto', 'on', 'brief', 'off'].map(m => el('button', {
                   type: 'button',
                   className: `ks-btn ks-btn-sm${curMode === m ? ' ks-btn-primary' : ''}`,
-                  text: m === 'auto' ? '自动' : (m === 'on' ? '强制开' : '强制关'),
+                  text: m === 'auto' ? '自动' : (m === 'on' ? '强制开' : (m === 'brief' ? '简略' : '强制关')),
                   dataset: { ksWbOverride: m, ksWbChar: charId },
                   on: { click: () => setCharMode(m) },
                 }))),
@@ -5322,6 +5920,150 @@
   // --- Modal 4: Custom Visuals Manager (/ks-visuals) ---
   function openVisualsConsole() {
     return openOverlay('自定义立绘与状态栏背景', '支持安全的 https:// 图床直链或本地选图（保存在本机 IndexedDB：ks_custom_visuals_db_v1）。', body => {
+      // Visuals Config Export / Import + One-Click Clear Toolbar
+      const importStatusEl = el('div', { className: 'ks-hint-text', hidden: true });
+      const readJsonFileText = file => new Promise((resolve, reject) => {
+        if (!file) { reject(new Error('未选择文件')); return; }
+        if (typeof file.text === 'function') {
+          file.text().then(resolve, reject);
+          return;
+        }
+        const FR = HOST.FileReader || globalThis.FileReader;
+        if (typeof FR === 'function') {
+          const reader = new FR();
+          reader.onload = () => resolve(safeText(reader.result));
+          reader.onerror = () => reject(new Error('读取文件失败'));
+          reader.readAsText(file);
+          return;
+        }
+        reject(new Error('当前环境不支持读取文件'));
+      });
+
+      const importFileInput = el('input', {
+        type: 'file',
+        hidden: true,
+        attrs: { accept: '.json,application/json', 'aria-label': '导入图床配置 JSON 文件' },
+        dataset: { ksVisualsImportInput: '1' },
+        on: {
+          change: async () => {
+            const file = importFileInput.files?.[0];
+            importFileInput.value = '';
+            if (!file) return;
+            try {
+              const rawText = await readJsonFileText(file);
+              const res = importVisualsConfig(rawText);
+              if (!res.ok) {
+                importStatusEl.className = 'ks-error-text';
+                importStatusEl.textContent = res.error || '导入失败';
+                importStatusEl.hidden = false;
+                showToast('warning', res.error || '导入失败');
+              } else {
+                const msg = res.rejectedCount > 0
+                  ? `已导入 ${res.appliedCount} 条安全链接，拦截 ${res.rejectedCount} 条不安全链接`
+                  : `已导入 ${res.appliedCount} 条图床配置链接`;
+                showToast('success', msg);
+                openVisualsConsole();
+              }
+            } catch (err) {
+              importStatusEl.className = 'ks-error-text';
+              importStatusEl.textContent = err?.message || '读取配置文件失败';
+              importStatusEl.hidden = false;
+            }
+          },
+        },
+      });
+
+      body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksVisualsToolbar: '1' } }, [
+        el('h4', { text: '图床配置导入导出与缓存管理' }),
+        el('div', { className: 'ks-btn-row' }, [
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm ks-btn-primary',
+            text: '导出图床配置',
+            dataset: { ksVisualsAction: 'export' },
+            on: {
+              click: () => {
+                const cfg = exportVisualsConfig();
+                const jsonText = JSON.stringify(cfg, null, 2);
+                try {
+                  const BlobCtor = HOST.Blob || globalThis.Blob;
+                  const urlApi = HOST.URL || globalThis.URL;
+                  if (typeof BlobCtor === 'function' && typeof urlApi?.createObjectURL === 'function') {
+                    const blob = new BlobCtor([jsonText], { type: 'application/json;charset=utf-8' });
+                    const dlUrl = urlApi.createObjectURL(blob);
+                    const anchor = el('a', {
+                      hidden: true,
+                      attrs: { href: dlUrl, download: 'ks-visuals-config.json' },
+                    });
+                    DOC.body.appendChild(anchor);
+                    anchor.click?.();
+                    removeNode(anchor);
+                    scheduleTimeout(() => { try { urlApi.revokeObjectURL?.(dlUrl); } catch {} }, 1000);
+                  }
+                } catch {}
+                importStatusEl.className = 'ks-hint-text';
+                importStatusEl.textContent = `已导出图床配置（${Object.keys(cfg.characters || {}).length} 名角色外链，不含本机图片缓存）。`;
+                importStatusEl.hidden = false;
+                showToast('success', '已导出图床配置 JSON（仅含自定义外链）');
+              },
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '导入图床配置',
+            dataset: { ksVisualsAction: 'import' },
+            on: { click: () => { try { importFileInput.click?.(); } catch {} } },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '清空本机图片缓存',
+            dataset: { ksVisualsAction: 'clear-local' },
+            on: {
+              click: () => {
+                openInModalConfirm(body, {
+                  title: '清空本机图片缓存确认',
+                  message: '将清空本机 IndexedDB（ks_custom_visuals_db_v1）中保存的所有上传图片，自定义外链与内置立绘不受影响。确认继续吗？',
+                  confirmText: '确认清空缓存',
+                  cancelText: '取消',
+                  confirmActionKey: 'visuals-clear-local',
+                  onConfirm: async () => {
+                    const res = await clearLocalVisualCache();
+                    showToast('success', `已清空本机图片缓存（共清理 ${res.clearedBlobs || 0} 项）`);
+                    openVisualsConsole();
+                  },
+                });
+              },
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '清空所有自定义外链',
+            dataset: { ksVisualsAction: 'clear-urls' },
+            on: {
+              click: () => {
+                openInModalConfirm(body, {
+                  title: '清空所有自定义外链确认',
+                  message: '将清除全部自定义背景与角色外链，恢复内置默认立绘（本机上传图片缓存不受影响）。确认继续吗？',
+                  confirmText: '确认清空外链',
+                  cancelText: '取消',
+                  confirmActionKey: 'visuals-clear-urls',
+                  onConfirm: () => {
+                    const res = clearCustomVisualUrls();
+                    showToast('success', `已清除 ${res.clearedCount || 0} 条自定义外链配置`);
+                    openVisualsConsole();
+                  },
+                });
+              },
+            },
+          }),
+        ]),
+        importFileInput,
+        importStatusEl,
+      ]));
+
       const bgInput = el('input', {
         className: 'ks-input',
         placeholder: '输入安全背景图片直链（https://...）',
@@ -5380,8 +6122,23 @@
         bgFile,
       ]));
 
-      // Character portrait/avatar customization
-      const charList = Array.from(parsedCharactersById.values());
+      // Character portrait/avatar customization (V023-UI-02 masked display names + active-world-first sorting!)
+      const visualsState = currentState();
+      const visualsWorkId = safeText(visualsState.世界?.作品ID || getWorldEntry().id).trim();
+      const charList = Array.from(parsedCharactersById.values())
+        .map((profile, orderIdx) => {
+          const regChar = REG.characters?.[profile.id];
+          const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
+          const isSameWork = !charWorkId || charWorkId === visualsWorkId;
+          const isInState = Boolean(visualsState.角色状态?.[profile.id]);
+          return { profile, isSameWork, isInState, orderIdx };
+        })
+        .sort((a, b) => (
+          Number(b.isSameWork) - Number(a.isSameWork)
+          || Number(b.isInState) - Number(a.isInState)
+          || (a.orderIdx - b.orderIdx)
+        ))
+        .map(item => item.profile);
       const charBox = el('div', { className: 'ks-section-box' }, [
         el('h4', { text: '角色自定义头像 / 立绘' }),
       ]);
@@ -5390,14 +6147,15 @@
       } else {
         charList.forEach(profile => {
           const curCfg = customVisualConfig.characters?.[profile.id] || {};
+          const displayName = resolveConsoleMaskedDisplayName(profile.id, profile, visualsState);
           const pInput = el('input', {
             className: 'ks-input',
-            placeholder: `${profile.displayName} 立绘直链 (https://...)`,
+            placeholder: `${displayName} 立绘直链 (https://...)`,
             value: curCfg.portraitUrl || '',
           });
           const errLine = el('div', { className: 'ks-error-text', hidden: true });
-          charBox.appendChild(el('div', { className: 'ks-list-row' }, [
-            el('strong', { text: profile.displayName }),
+          charBox.appendChild(el('div', { className: 'ks-list-row', dataset: { ksVisualChar: profile.id } }, [
+            el('strong', { text: displayName }),
             el('div', { className: 'ks-form-row' }, [
               pInput,
               el('button', {
@@ -5412,7 +6170,7 @@
                       errLine.hidden = false;
                     } else {
                       errLine.hidden = true;
-                      showToast('success', `已更新 ${profile.displayName} 立绘`);
+                      showToast('success', `已更新 ${displayName} 立绘`);
                     }
                   },
                 },
@@ -5439,6 +6197,8 @@
 .ks-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99985;background:rgba(9,13,24,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box}
 .ks-modal{width:min(760px,100%);max-height:86vh;max-height:86dvh;display:flex;flex-direction:column;background:#111827;color:#e5edf7;border:1px solid rgba(56,189,248,.28);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden;box-sizing:border-box}
 .ks-modal-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(148,163,184,.18);background:rgba(15,23,42,.92)}
+.ks-modal-titles{min-width:0;flex:1 1 auto}
+.ks-modal-header .ks-btn{white-space:nowrap;flex-shrink:0}
 .ks-modal-title{margin:0;font-size:16px;font-weight:700;color:#f8fafc}
 .ks-modal-subtitle{margin:4px 0 0;font-size:12px;color:#94a3b8}
 .ks-modal-body{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
@@ -5451,7 +6211,7 @@
 .ks-form-row,.ks-btn-row,.ks-row-between,.ks-limit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ks-row-between{justify-content:space-between}
 .ks-input{flex:1 1 160px;min-width:0;background:#0f172a;color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:7px 10px;font-size:13px;box-sizing:border-box}
-.ks-btn{appearance:none;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.88);color:#e2e8f0;border-radius:8px;padding:7px 12px;font-size:12px;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.ks-btn{appearance:none;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.88);color:#e2e8f0;border-radius:8px;padding:7px 12px;font-size:12px;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .ks-btn:hover{border-color:#38bdf8;background:rgba(56,189,248,.16)}
 .ks-btn-primary{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#38bdf8;color:#fff;font-weight:600}
 .ks-btn-sm{padding:4px 9px;font-size:12px}
@@ -5463,6 +6223,13 @@
 .ks-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(148,163,184,.18);color:#cbd5e1}
 .ks-tag-accent{background:rgba(56,189,248,.22);color:#7dd3fc}
 .ks-tag-star{background:rgba(245,158,11,.24);color:#fde68a;font-weight:700}
+.ks-tag-locked{background:rgba(100,116,139,.22);border:1px dashed rgba(148,163,184,.42);color:#94a3b8;font-style:italic}
+.ks-spoiler-mask-row{background:rgba(15,23,42,.36);border:1px dashed rgba(148,163,184,.24);align-items:flex-start}
+.ks-confirm-box{background:rgba(30,41,59,.96);border:1px solid rgba(245,158,11,.55);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 28px rgba(0,0,0,.4)}
+.ks-confirm-title{font-size:13px;font-weight:700;color:#fcd34d}
+.ks-confirm-message{font-size:12px;line-height:1.5;color:#e2e8f0}
+.ks-confirm-actions{justify-content:flex-end}
+.ks-wb-batch-bar{padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.45);border:1px solid rgba(148,163,184,.14)}
 .ks-lightbox-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99995;background:rgba(5,8,16,.96);backdrop-filter:blur(14px);display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}
 .ks-lightbox-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:rgba(15,23,42,.92);border-bottom:1px solid rgba(148,163,184,.2);color:#f8fafc;flex:0 0 auto}
 .ks-lightbox-caption{font-size:13px;font-weight:600;color:#e2e8f0;overflow-wrap:anywhere}
@@ -6085,17 +6852,20 @@
   // =========================================================================
   const publicApi = {
     version: safeText(REG?.meta?.version, KS_CONSOLE_VERSION),
-    // Worldbook (D-01 fixed)
+    // Worldbook (D-01 fixed + Stage 2.7 batch switcher)
     resolveActiveWorldbookName,
     readWorldbookCached,
     getActiveWorldbookEntries,
     syncWorldbook,
+    batchSetWorldbookMode,
     // Characters & Format v1
     refreshParsedCharacters,
     getParsedCharacters,
     getParsedCharacter,
     backfillCharacterLoadouts,
     switchCharacterForm,
+    isCharacterSpoilerMasked,
+    resolveConsoleMaskedDisplayName,
     // Event Reconciliation & D-11 Closure (Stage 1.5)
     reconcileLiveHostStatDataInPlace,
     // Transition Prompt (D-03 fixed)
@@ -6119,12 +6889,16 @@
     toggleItemEquip,
     toggleItemStar,
     isHistoricalFloor,
-    // Custom Visuals, Dual-Domain Media, Lightbox & CSS url() Hardening (Stage 1.5 / Stage 2)
+    // Custom Visuals, Dual-Domain Media, Lightbox & CSS url() Hardening (Stage 1.5 / Stage 2 / Stage 2.7)
     normalizeCustomImageUrl,
     safeCssBackgroundUrl,
     getCustomVisualConfig,
     setCustomVisualUrl,
     uploadCustomVisualBlob,
+    exportVisualsConfig,
+    importVisualsConfig,
+    clearLocalVisualCache,
+    clearCustomVisualUrls,
     resolveCharacterVisual,
     getPrimaryCurrencyName,
     openLightbox,

@@ -55,7 +55,7 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.deepEqual(state.持有.多币种, { cross_beacon: 10 }, 'Stage 2 默认多币种应包含 10 枚跨界信标 cross_beacon');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.2.2');
+  assert.equal(state.元数据.卡版本, '0.2.3');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.equal(state.控制.特殊角色情欲保护, true, '特殊角色情欲保护默认开启');
   assert.equal(state.控制.跨作品启用, true);
@@ -544,7 +544,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.2.2');
+    assert.equal(validated.元数据.卡版本, '0.2.3');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -778,7 +778,7 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
   }
 });
 
-test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
+test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
   const { Schema } = await loadZodSchemaInMock();
   const JARGON_RE = /详略配对|单详条目|Route\s*A|双子严格互斥|前四幕严禁|后期登基|多马甲|凶手/;
@@ -789,7 +789,7 @@ test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.2', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
     },
   });
   try {
@@ -872,7 +872,7 @@ test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.2.2');
+    assert.equal(spValidated.元数据.卡版本, '0.2.3');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -901,7 +901,7 @@ test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.2', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
     },
   });
   try {
@@ -953,7 +953,7 @@ test('01_ks_opening.js (Stage 2.6 QA 回归 v0.2.2): 未指定性别填充、死
   }
 });
 
-test('Stage 2.6 (v0.2.2): 5 源版本一致校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
+test('Stage 2.7 (v0.2.3): 4 源版本一致 + 0004 冻结基线校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
   const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
   const initVarMd = fs.readFileSync(
@@ -964,11 +964,22 @@ test('Stage 2.6 (v0.2.2): 5 源版本一致校验、双世界 maps[] 槽位注�
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  assert.equal(pkg.version, '0.2.2', 'package.json 版本必须为 0.2.2');
-  assert.equal(cardJson.data.character_version, '0.2.2', 'card.json 版本必须为 0.2.2');
-  assert.equal(KS_REGISTRY.meta.version, '0.2.2', 'KS_REGISTRY.meta.version 必须为 0.2.2');
-  assert.equal(initVerMatch?.[1], '0.2.2', '0004 [InitVar] 卡版本必须为 0.2.2');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.2.2', 'Zod 元数据.卡版本 prefault 必须为 0.2.2');
+  // Gate A (v0.2.3): 4 non-worldbook sources must match 0.2.3 exactly; frozen 0004 stays at valid semver baseline <= 0.2.3
+  assert.equal(pkg.version, '0.2.3', 'package.json 版本必须为 0.2.3');
+  assert.equal(cardJson.data.character_version, '0.2.3', 'card.json 版本必须为 0.2.3');
+  assert.equal(KS_REGISTRY.meta.version, '0.2.3', 'KS_REGISTRY.meta.version 必须为 0.2.3');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.2.3', 'Zod 元数据.卡版本 prefault 必须为 0.2.3');
+  assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
+  const compareSemver = (a, b) => {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pa[i] - pb[i];
+    }
+    return 0;
+  };
+  assert.ok(compareSemver(initVerMatch[1], '0.2.3') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.2.3`);
+  assert.equal(initVerMatch[1], '0.2.2', 'Stage 2.7 冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
 
   // Dual-world maps[] slot & KS_MAPS
   const spMaps = KS_REGISTRY.worlds['silver-palace']?.maps;
@@ -1006,4 +1017,448 @@ test('Stage 2.6 (v0.2.2): 5 源版本一致校验、双世界 maps[] 槽位注�
   const danglingEdge = structuredClone(snapshot);
   danglingEdge.worldList[0].maps[0].edges[0].to = 'NON-EXISTENT-NODE';
   assert.ok(validateWorldMaps(danglingEdge).errors.length >= 1, '连线引用不存在节点必须报错');
+});
+
+// ============================================================================
+// Part 5: Stage 2.7 (v0.2.3) Opening Lobby Upgrades — Presets, Auto-Send,
+//         Read-Only Dependency Self-Check & 4 Custom Character Creation Blocks
+// ============================================================================
+test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出净化、跨新对话套用上次开局与只读依赖自检栏', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '预设测试旅人',
+  });
+  const sharedLocalStorage = env.HOST.localStorage;
+  const extBefore = JSON.stringify(env.stContext.extensionSettings);
+
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+
+    const api = env.HOST.__KS_OPENING__;
+    assert.equal(api.version, '0.2.3', 'HOST.__KS_OPENING__.version 必须为 0.2.3');
+    for (const fnName of [
+      'buildOpeningPromptText',
+      'listPresets',
+      'savePreset',
+      'overwritePreset',
+      'renamePreset',
+      'deletePreset',
+      'applyPreset',
+      'applyLastConfig',
+      'exportPresets',
+      'importPresets',
+      'checkHostDependencies',
+    ]) {
+      assert.equal(typeof api[fnName], 'function', `HOST.__KS_OPENING__ 必须暴露 ${fnName}()`);
+    }
+
+    assert.ok(env.document.getElementById('ks-preset-select'), '开局大厅必须渲染多槽位预设下拉框 #ks-preset-select');
+    assert.ok(env.document.getElementById('ks-preset-apply-last'), '开局大厅必须渲染一键套用上次开局按钮 #ks-preset-apply-last');
+
+    // 1. Read-only Host Dependency Self-Check: 4/4 healthy when MVU present, MVU warning when absent, ZERO host mutations!
+    const healthyDeps = api.checkHostDependencies();
+    assert.equal(healthyDeps.totalCount, 4, '依赖自检栏必须包含精确 4 项检查');
+    assert.equal(healthyDeps.allOk, true, '宿主完整就绪时 4 项自检必须全绿');
+    assert.equal(healthyDeps.passedCount, 4);
+    assert.equal(JSON.stringify(env.stContext.extensionSettings), extBefore, 'checkHostDependencies 必须严格只读，不得修改宿主 extensionSettings');
+
+    const savedMvu = env.HOST.Mvu;
+    env.HOST.Mvu = undefined;
+    const missingMvuDeps = api.checkHostDependencies();
+    assert.equal(missingMvuDeps.allOk, false, '缺少 HOST.Mvu 时自检 allOk 必须为 false');
+    const mvuItem = missingMvuDeps.checks.find(c => c.id === 'mvu');
+    assert.equal(mvuItem?.ok, false, '缺少 HOST.Mvu 时 mvu 检查项必须报警告');
+    assert.ok(mvuItem?.hint.length > 5, '缺少 MVU 时必须给出清晰的人话引导提示');
+    env.HOST.Mvu = savedMvu;
+    assert.equal(JSON.stringify(env.stContext.extensionSettings), extBefore, '只读自检全程不得写入任何宿主设置');
+
+    // 2. Preset Library CRUD: save -> overwrite -> rename -> export -> delete -> import (with dirty input sanitization) -> apply
+    api.setDraft({
+      worldId: 'eminence-in-shadow',
+      playMode: 'mainline',
+      chapterNum: 3,
+      playerName: '夜影见习生',
+      speechStyle: '克制礼貌、常以敬语称呼前辈',
+      customOpeningScenario: '傍晚细雨落进米德加尔剑道馆的走廊。',
+      customAbilities: [{ name: '月影听风', desc: '借呼吸声辨识十步内敌人剑路' }],
+      customItems: [{ name: '银纹剑鞘护符', qty: 2, desc: '家传压阵护符' }],
+      customRelations: [{ target: '萝丝·奥里亚纳', desc: '曾在学园剑术公开课上切磋过一回合' }],
+      autoSendOpening: true,
+    });
+
+    const saveRes = api.savePreset('影实学园开局');
+    assert.equal(saveRes.ok, true, 'savePreset 应成功');
+    const presetId = saveRes.preset.id;
+    assert.equal(api.listPresets().presets.length, 1);
+
+    // Overwrite with updated playerName & playMode
+    api.setDraft({ playerName: '夜影客卿', playMode: 'free' });
+    const ovRes = api.overwritePreset(presetId);
+    assert.equal(ovRes.ok, true, 'overwritePreset 应成功');
+    assert.equal(ovRes.preset.draft.playerName, '夜影客卿');
+    assert.equal(ovRes.preset.draft.playMode, 'free');
+
+    // Rename
+    const renRes = api.renamePreset(presetId, '影实自由漫游预设');
+    assert.equal(renRes.ok, true, 'renamePreset 应成功');
+    assert.equal(renRes.preset.name, '影实自由漫游预设');
+
+    // Export current & all
+    const expOne = api.exportPresets('current', presetId);
+    assert.equal(expOne.ok, true);
+    assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
+    assert.equal(expOne.payload.schemaVersion, 1);
+    assert.equal(expOne.payload.appVersion, '0.2.3');
+    assert.equal(expOne.payload.presets.length, 1);
+
+    const expAll = api.exportPresets('all');
+    assert.equal(expAll.ok, true);
+    assert.equal(expAll.payload.presets.length, 1);
+
+    // Delete
+    const delRes = api.deletePreset(presetId);
+    assert.equal(delRes.ok, true, 'deletePreset 应成功');
+    assert.equal(api.listPresets().presets.length, 0);
+
+    // Import valid exported JSON + dirty/untrusted preset payload -> verify normalizeDraft sanitization!
+    const impValid = api.importPresets(expOne.json);
+    assert.equal(impValid.ok, true, 'importPresets 应成功导入合法备份 JSON');
+    assert.equal(impValid.importedCount, 1);
+
+    const dirtyPayload = JSON.stringify({
+      presets: [
+        {
+          name: '脏数据测试预设',
+          draft: {
+            worldId: 'non-existent-world-xyz',
+            chapterNum: 999,
+            detailLimit: 99,
+            age: 9999,
+            playerName: '净化测试者',
+            customItems: [{ name: '测试物件', qty: -5, desc: '负数数量应被钳制' }],
+          },
+        },
+      ],
+    });
+    const impDirty = api.importPresets(dirtyPayload);
+    assert.equal(impDirty.ok, true, 'importPresets 应接收并经 normalizeDraft 净化异常值');
+    const sanitizedDraft = impDirty.presets[0].draft;
+    assert.equal(sanitizedDraft.worldId, 'silver-palace', '非法 worldId 必须被 normalizeDraft 净化回合法默认世界');
+    assert.ok(sanitizedDraft.detailLimit >= 1 && sanitizedDraft.detailLimit <= 8, '越界 detailLimit 必须被钳制到 1..8');
+    assert.ok(sanitizedDraft.customItems[0].qty >= 1, '非法负数物品数量必须被钳制为 >= 1');
+
+    assert.equal(api.importPresets('{invalid-json').ok, false, '非法 JSON 必须被拒绝');
+
+    // Apply restored valid preset & lock Floor 0 so STORAGE_LAST_CONFIG_KEY captures full draft!
+    const restoredId = impValid.presets[0].id;
+    const applyRes = api.applyPreset(restoredId);
+    assert.equal(applyRes.ok, true);
+    assert.equal(api.getState().draft.worldId, 'eminence-in-shadow');
+    assert.equal(api.getState().draft.playerName, '夜影客卿');
+    assert.equal(api.getState().draft.speechStyle, '克制礼貌、常以敬语称呼前辈');
+
+    const lockRes = await api.lockOpening(null, { autoSend: false });
+    assert.equal(lockRes.ok, true, '锁定开局应成功并写入上次开局快照');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+    api.destroy();
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // 3. Spin up a brand-new chat sharing the SAME localStorage -> verify applyLastConfig() restores full draft!
+  const envNewChat = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '新对话初始名',
+    localStorage: sharedLocalStorage,
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'brand-new-chat-002' },
+  });
+  try {
+    mountHtml(envNewChat.document.body, firstMesHtml);
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', envNewChat);
+    await flushMicrotasks(6);
+
+    const api2 = envNewChat.HOST.__KS_OPENING__;
+    assert.ok(api2.listPresets().presets.length >= 2, '新对话应继承 localStorage 持久化的多槽位预设库');
+
+    const lastRes = api2.applyLastConfig();
+    assert.equal(lastRes.ok, true, '新对话调用 applyLastConfig() 必须成功还原完整上次开局草稿');
+    assert.equal(lastRes.draft.worldId, 'eminence-in-shadow');
+    assert.equal(lastRes.draft.playMode, 'free');
+    assert.equal(lastRes.draft.playerName, '夜影客卿');
+    assert.equal(lastRes.draft.speechStyle, '克制礼貌、常以敬语称呼前辈');
+    assert.equal(lastRes.draft.customOpeningScenario, '傍晚细雨落进米德加尔剑道馆的走廊。');
+    assert.equal(lastRes.draft.customAbilities[0]?.name, '月影听风');
+    assert.equal(lastRes.draft.customItems[0]?.name, '银纹剑鞘护符');
+    assert.equal(lastRes.draft.customRelations[0]?.target, '萝丝·奥里亚纳');
+    assert.equal(envNewChat.document._innerHtmlWriteCount, 0);
+  } finally {
+    envNewChat.HOST.__KS_OPENING__?.destroy?.();
+    envNewChat.cleanupAllTimers();
+  }
+});
+
+test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输入栏弹窗防覆写/0楼补发按钮 与 4 项自定义建卡入库 Zod v0.2.3', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const { Schema } = await loadZodSchemaInMock();
+
+  const attachHostComposer = env => {
+    const textarea = env.document.createElement('textarea');
+    textarea.id = 'send_textarea';
+    textarea.value = '';
+    const events = { input: 0, change: 0, sendClicks: 0 };
+    textarea.addEventListener('input', () => { events.input++; });
+    textarea.addEventListener('change', () => { events.change++; });
+
+    const sendBtn = env.document.createElement('button');
+    sendBtn.id = 'send_but';
+    sendBtn.addEventListener('click', () => { events.sendClicks++; });
+
+    env.document.body.appendChild(textarea);
+    env.document.body.appendChild(sendBtn);
+    return { textarea, sendBtn, events };
+  };
+
+  // --------------------------------------------------------------------------
+  // Scenario A: Non-empty #send_textarea cancel guard -> locked fallback button -> confirm replace & send
+  //             + ALL 4 custom character blocks -> Zod v0.2.3 compliant MVU stat_data!
+  // --------------------------------------------------------------------------
+  const envA = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '白银侦探',
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
+    },
+  });
+  try {
+    mountHtml(envA.document.body, firstMesHtml);
+    const composer = attachHostComposer(envA);
+    envA.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', envA);
+    await flushMicrotasks(6);
+    const api = envA.HOST.__KS_OPENING__;
+
+    // Configure Silver Palace Ch2 Mainline + 厄什栗 + ALL 4 custom character creation blocks
+    const spChSel = envA.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSel.value = '2';
+    spChSel.dispatchEvent(new envA.HOST.Event('change', { bubbles: true }));
+
+    const cindTgl = envA.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
+    if (cindTgl && !cindTgl.checked) cindTgl.click();
+
+    const speechInput = envA.document.getElementById('ks-char-speech');
+    assert.ok(speechInput, '必须渲染语言口音与称呼偏好输入框 #ks-char-speech');
+    speechInput.value = '语气温和、带一点古典推理腔，习惯让助手直呼侦探';
+    speechInput.dispatchEvent(new envA.HOST.Event('input', { bubbles: true }));
+
+    const scenarioInput = envA.document.getElementById('ks-char-custom-scenario');
+    assert.ok(scenarioInput, '必须渲染自定义开场情景输入框 #ks-char-custom-scenario');
+    scenarioInput.value = '细雨敲打莫格街百叶窗，一封未署名的银蜡信函刚刚塞进门缝。';
+    scenarioInput.dispatchEvent(new envA.HOST.Event('input', { bubbles: true }));
+
+    api.setDraft({
+      playerName: '林维尔',
+      customAbilities: [
+        { name: '微痕推理', desc: '通过衣料灰尘与墨迹反推来访者近期行踪' },
+      ],
+      customItems: [
+        { name: '黄铜放大镜', qty: 1, desc: '刻有旧事务所编号的便携放大镜' },
+        { name: '加密密电簿', qty: 2, desc: '记录港口货船班次的暗码本' },
+      ],
+      customRelations: [
+        { target: '劳伦', desc: '三年前合作侦破钟塔失窃案的老交情' },
+      ],
+      autoSendOpening: true,
+    });
+
+    // Verify preview panel toggle & spoiler-free buildOpeningPromptText()
+    const previewToggle = envA.document.getElementById('ks-opening-preview-toggle');
+    assert.ok(previewToggle, '必须渲染预览开场词按钮 #ks-opening-preview-toggle');
+    previewToggle.click();
+    const previewTextEl = envA.document.getElementById('ks-opening-preview-text');
+    assert.ok(previewTextEl, '点击预览按钮应展开 #ks-opening-preview-panel 与 #ks-opening-preview-text');
+    const promptPreview = previewTextEl.value;
+    assert.equal(promptPreview, api.buildOpeningPromptText(), '预览区文本应与 buildOpeningPromptText() 完全一致');
+    assert.ok(promptPreview.includes('林维尔'), '开场引导词应包含主角姓名');
+    assert.ok(promptPreview.includes('厄什栗'), '开场引导词应使用防剧透名「厄什栗」');
+    assert.ok(promptPreview.includes('微痕推理'), '开场引导词应包含自定义初始能力');
+    assert.ok(promptPreview.includes('黄铜放大镜'), '开场引导词应包含自定义随身物品');
+    assert.ok(promptPreview.includes('劳伦'), '开场引导词应包含初始人际关系');
+    assert.ok(promptPreview.includes('银蜡信函'), '开场引导词应包含自定义开场情景');
+    const promptWithoutChTitle = promptPreview.replaceAll('焚尽灰姑娘', '');
+    assert.equal(/灰姑娘|蝼蚁的复仇|凶手|5★限定|详略配对/.test(promptWithoutChTitle), false, '开场引导词严禁泄露后期剧透或作者术语');
+
+    // Pre-fill #send_textarea with user draft to test non-overwrite in-panel confirm modal!
+    composer.textarea.value = '玩家自己提前输入的内容，绝对不要无声覆盖';
+    const lockPromise = api.lockOpening(null, { autoSend: true });
+    await flushMicrotasks(8);
+
+    const modalOverlay = envA.document.getElementById('ks-opening-modal-overlay');
+    assert.ok(modalOverlay, '当 #send_textarea 非空时必须弹出自定义确认弹窗 #ks-opening-modal-overlay（禁用 window.confirm）');
+    const cancelBtn = modalOverlay.querySelector('[data-ks-modal-action="cancel"]');
+    assert.ok(cancelBtn);
+    cancelBtn.click();
+
+    const lockRes = await lockPromise;
+    assert.equal(lockRes.ok, true);
+    assert.equal(lockRes.promptDelivery.cancelled, true, '取消覆写时 promptDelivery.cancelled 应为 true');
+    assert.equal(composer.textarea.value, '玩家自己提前输入的内容，绝对不要无声覆盖', '取消弹窗必须完整保留输入栏原内容');
+    assert.equal(composer.events.sendClicks, 0, '取消覆写时严禁点击 #send_but');
+    assert.ok(envA.document.getElementById('ks-opening-preview-panel'), '取消覆写后应在锁定态展开预览区供玩家手动复制');
+
+    // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
+    const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    const validated = Schema.parse(rawStat);
+    assert.equal(validated.元数据.卡版本, '0.2.3');
+    assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
+    assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
+    assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
+    assert.equal(validated.能力.能力条目['微痕推理'].说明, '通过衣料灰尘与墨迹反推来访者近期行踪');
+    assert.ok(validated.持有.背包['黄铜放大镜'], '自定义随身物品「黄铜放大镜」必须写入 持有.背包');
+    assert.equal(validated.持有.背包['加密密电簿']?.数量, 2, '自定义随身物品数量应精确保留');
+    assert.ok(Object.keys(validated.持有.背包).length >= 3, '自定义随身物品必须与原著默认初始背包共存而非覆盖清空');
+    assert.equal(typeof validated.身份.已知信息['初始关系·劳伦'], 'string', 'D-02: 自定义初始人际关系必须以字符串形式写入 身份.已知信息');
+    assert.ok(validated.身份.已知信息['初始关系·劳伦'].includes('钟塔失窃案'));
+
+    // Locked Floor-0 fallback button (#ks-opening-resend-prompt) when chat.length <= 1 -> confirm replace & send!
+    const resendBtn = envA.document.getElementById('ks-opening-resend-prompt');
+    assert.ok(resendBtn, 'chat.length <= 1 时锁定摘要卡必须渲染补发按钮 #ks-opening-resend-prompt');
+    resendBtn.click();
+    await flushMicrotasks(4);
+
+    const resendModal = envA.document.getElementById('ks-opening-modal-overlay');
+    assert.ok(resendModal, '点击补发按钮且输入栏仍非空时应再次弹出确认弹窗');
+    resendModal.querySelector('[data-ks-modal-action="confirm"]').click();
+    await flushMicrotasks(6);
+
+    assert.ok(composer.textarea.value.includes('林维尔') && composer.textarea.value.includes('银蜡信函'), '确认替换后应将完整开场引导词填入 #send_textarea');
+    assert.ok(composer.events.input >= 1 && composer.events.change >= 1, '填入 #send_textarea 必须派发 input 与 change 事件');
+    assert.equal(composer.events.sendClicks, 1, '确认替换并发送后应精确点击一次 #send_but');
+    assert.equal(envA.document._innerHtmlWriteCount, 0);
+
+    // destroy() must clean modal overlay if any + listeners
+    api.destroy();
+    assert.equal(envA.document.getElementById('ks-opening-modal-overlay'), null);
+  } finally {
+    envA.HOST.__KS_OPENING__?.destroy?.();
+    envA.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Scenario B: Empty #send_textarea with autoSend: false (fills ONLY) vs autoSend: true (fills + clicks #send_but)
+  // --------------------------------------------------------------------------
+  for (const autoSendFlag of [false, true]) {
+    const envB = createMockHost({ firstMes: firstMesHtml, userName: '自动发送测试' });
+    try {
+      mountHtml(envB.document.body, firstMesHtml);
+      const composer = attachHostComposer(envB);
+      await runScriptInMockHost('src/scripts/01_ks_opening.js', envB);
+      await flushMicrotasks(6);
+
+      const autoSwitch = envB.document.getElementById('ks-auto-send-switch');
+      assert.ok(autoSwitch, '开局大厅必须渲染自动发送开关 #ks-auto-send-switch');
+      assert.equal(autoSwitch.checked, true, '自动发送开关默认必须开启');
+      autoSwitch.checked = autoSendFlag;
+      autoSwitch.dispatchEvent(new envB.HOST.Event('change', { bubbles: true }));
+
+      const res = await envB.HOST.__KS_OPENING__.lockOpening(null, {
+        autoSend: autoSendFlag,
+        fillTextarea: true,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.promptDelivery.filled, true, `autoSend=${autoSendFlag} 时应填入 #send_textarea`);
+      assert.ok(composer.textarea.value.includes('请开启本次冒险的序幕'));
+      assert.ok(composer.events.input >= 1 && composer.events.change >= 1);
+      if (autoSendFlag) {
+        assert.equal(res.promptDelivery.sent, true, 'autoSend=true 且输入栏为空、宿主空闲时必须自动点击发送');
+        assert.equal(composer.events.sendClicks, 1);
+      } else {
+        assert.equal(res.promptDelivery.sent, false, 'autoSend=false 时仅填入输入栏，严禁点击发送');
+        assert.equal(composer.events.sendClicks, 0);
+      }
+      assert.equal(envB.document._innerHtmlWriteCount, 0);
+    } finally {
+      envB.HOST.__KS_OPENING__?.destroy?.();
+      envB.cleanupAllTimers();
+    }
+  }
+});
+
+test('01_ks_opening.js (Stage 2.7 Round 2 Shift-Left 回归): V023-UI-01 移动端预设网格单行按钮、V023-UI-06 零裸 MVU 路径与 V023-AI-02 情景句号自动补齐', async () => {
+  const openingSource = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '01_ks_opening.js'), 'utf8');
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+
+  // 1. V023-UI-01: Base .ks-opening-btn white-space: nowrap + @media (max-width: 640px) 2-col grid & flex: 1 1 auto
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-btn\s*\{[^}]*white-space\s*:\s*nowrap/is.test(openingSource),
+    'V023-UI-01: #ks-opening-root .ks-opening-btn 必须声明 white-space: nowrap 防止按钮竖向折行',
+  );
+  const mobileMediaMatch = openingSource.match(/@media\s*\(max-width\s*:\s*640px\)\s*\{([\s\S]*?)\n\}/i);
+  assert.ok(mobileMediaMatch, 'V023-UI-01: 应存在 @media (max-width: 640px) 移动端样式块');
+  const mobileCss = mobileMediaMatch[1];
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-preset-row\s*\{[^}]*grid-template-columns\s*:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/is.test(mobileCss),
+    'V023-UI-01: 移动端 .ks-opening-preset-row 必须使用 2 列均衡网格 repeat(2, minmax(0, 1fr))',
+  );
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-btn\s*\{[^}]*flex\s*:\s*1\s+1\s+auto/is.test(mobileCss),
+    'V023-UI-01: 移动端 .ks-opening-btn 必须使用 flex: 1 1 auto（禁止裸 flex: 1 导致文字换行挤压）',
+  );
+
+  // 2. V023-UI-06 & V023-AI-02: Zero exposed internal MVU paths in mounted Lobby UI + auto-append trailing '。'
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '回归测试旅人',
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+    const api = env.HOST.__KS_OPENING__;
+
+    const lobbyText = env.document.getElementById('ks-opening-root')?.textContent || '';
+    for (const rawPath of [
+      '控制.跨作品启用',
+      '控制.特殊角色情欲保护',
+      '能力.能力条目',
+      '身份.已知信息',
+      '世界线.原著主角处理模式',
+      'MVU 身份、能力与背包域',
+    ]) {
+      assert.equal(lobbyText.includes(rawPath), false, `V023-UI-06: 开局大厅玩家面标签严禁暴露内部字段路径「${rawPath}」`);
+    }
+
+    // V023-AI-02: Auto-append '。' when customOpeningScenario omits trailing punctuation, without doubling when present
+    const promptNoPunct = api.buildOpeningPromptText({
+      ...api.getState().draft,
+      customOpeningScenario: '清晨细雨斜打莫格街玻璃窗，桌案上刚摊开初勘抄件',
+    });
+    assert.ok(
+      promptNoPunct.includes('- 开场情景要求：清晨细雨斜打莫格街玻璃窗，桌案上刚摊开初勘抄件。'),
+      'V023-AI-02: 自定义开场情景缺少结尾标点时必须自动补齐「。」',
+    );
+
+    const promptWithPunct = api.buildOpeningPromptText({
+      ...api.getState().draft,
+      customOpeningScenario: '钟楼恰在此时敲响三下！',
+    });
+    assert.ok(
+      promptWithPunct.includes('- 开场情景要求：钟楼恰在此时敲响三下！'),
+      'V023-AI-02: 已有结尾标点时应原样保留',
+    );
+    assert.equal(promptWithPunct.includes('！。'), false, 'V023-AI-02: 已有结尾标点时严禁重复拼接句号');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
 });

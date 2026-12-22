@@ -1000,7 +1000,30 @@ export function validateReverseCrossWorldPools(registryMod) {
   return { errors, worldCount: worldList.length, checkedItems };
 }
 
-function createIdleWorldStatData(cardVersion = '0.2.2') {
+function extractZodSchemaCardVersion(zodSource) {
+  const m = String(zodSource || '').match(
+    /卡版本\s*:\s*[^,\r\n;]*?\.(?:prefault|default)\(\s*['"]([^'"\r\n]+)['"]\s*\)/
+  );
+  return m ? String(m[1] || '').trim() : '';
+}
+
+function parseSemverTuple(ver) {
+  const m = String(ver || '').trim().match(/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function compareSemver(a, b) {
+  const ta = parseSemverTuple(a);
+  const tb = parseSemverTuple(b);
+  if (!ta || !tb) return null;
+  for (let i = 0; i < 3; i++) {
+    if (ta[i] !== tb[i]) return ta[i] < tb[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+function createIdleWorldStatData(cardVersion = '0.2.3') {
   return {
     元数据: {
       schema版本: 1,
@@ -1164,7 +1187,7 @@ function normalizePairingIndexEntries(pairingResult) {
 }
 
 /**
- * 执行全部 6 道离线质量与安全硬门禁。
+ * 执行全部 8 道离线质量与安全硬门禁。
  */
 export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild = false } = {}) {
   const gates = [];
@@ -1175,7 +1198,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.2.2';
+  let resolvedCardVersion = '0.2.3';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -1240,7 +1263,9 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // A2: Shift-Left Version Parity Gate (package.json === card.json === KS_REGISTRY.meta === 0004_InitVar)
+      // A2: Shift-Left Version Parity Gate
+      // 4 authoritative sources: package.json === card.json === KS_REGISTRY.meta === 03_zod_schema.js (卡版本 prefault)
+      // Plus 0004_InitVar baseline semver guard (valid semver <= cardVersion so UI/script-only releases never force mutating src/worldbook/)
       const pkgPath = path.join(ROOT_DIR, 'package.json');
       let pkgVersion = '';
       if (!fs.existsSync(pkgPath)) {
@@ -1276,30 +1301,57 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         errors.push(`[注册表加载] 读取 src/registry/index.mjs 失败: ${err.message}`);
       }
 
+      const zodSchemaPath = path.join(srcDir, 'scripts', '03_zod_schema.js');
+      let zodVersion = '';
+      if (!fs.existsSync(zodSchemaPath)) {
+        errors.push('[版本一致] 找不到 src/scripts/03_zod_schema.js');
+      } else {
+        try {
+          zodVersion = extractZodSchemaCardVersion(fs.readFileSync(zodSchemaPath, 'utf8'));
+          if (!zodVersion) {
+            errors.push('[版本一致] src/scripts/03_zod_schema.js 缺少可解析的「卡版本」prefault 字段');
+          }
+        } catch (err) {
+          errors.push(`[版本一致] 读取 src/scripts/03_zod_schema.js 失败: ${err.message}`);
+        }
+      }
+
       const initVarEntry = (card?.data?.character_book?.entries ?? []).find(
         (e) => e.id === 4 || String(e.comment || '').includes('[InitVar]')
       );
       let initVarVersion = '';
+      let initVarBaselineOk = false;
       if (!initVarEntry) {
         errors.push('[版本一致] 找不到世界书条目 id=4 ([InitVar]世界初始设定)');
       } else {
         initVarVersion = extractInitVarCardVersion(initVarEntry.content);
         if (!initVarVersion) {
           errors.push('[版本一致] 0004_id4_世界初始设定.md ([InitVar]) 缺少可解析的「卡版本」字段');
+        } else if (!parseSemverTuple(initVarVersion)) {
+          errors.push(`[版本一致] 0004_id4_世界初始设定.md ([InitVar]) 卡版本 "${initVarVersion}" 不是合法 semver`);
+        } else if (cardVersion && parseSemverTuple(cardVersion)) {
+          const cmp = compareSemver(initVarVersion, cardVersion);
+          if (cmp === null || cmp > 0) {
+            errors.push(
+              `[版本漂移] 0004_InitVar 卡版本 (${initVarVersion}) 不得高于当前卡版本 (${cardVersion})`
+            );
+          } else {
+            initVarBaselineOk = true;
+          }
         }
       }
 
       let versionParityOk = false;
-      if (pkgVersion && cardVersion && registryVersion && initVarVersion) {
+      if (pkgVersion && cardVersion && registryVersion && zodVersion) {
         if (
           pkgVersion !== cardVersion ||
           cardVersion !== registryVersion ||
-          cardVersion !== initVarVersion
+          cardVersion !== zodVersion
         ) {
           errors.push(
-            `[版本漂移] 四源版本号不一致！package.json=${pkgVersion} | card.json=${cardVersion} | KS_REGISTRY.meta=${registryVersion} | 0004_InitVar=${initVarVersion}`
+            `[版本漂移] 四源版本号不一致！package.json=${pkgVersion} | card.json=${cardVersion} | KS_REGISTRY.meta=${registryVersion} | 03_zod_schema=${zodVersion}`
           );
-        } else {
+        } else if (initVarBaselineOk) {
           versionParityOk = true;
         }
       }

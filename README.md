@@ -1,8 +1,8 @@
-# Kinder Surprise（`v0.2.2`）
+# Kinder Surprise（`v0.2.3`）
 
-**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.2`** 实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带，已完成完整原样规则与世界书还原并在用户原样配置下通过独立严厉验收官签字。
+**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.3`** 实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带，在完整保留原作规则与世界书的前提下，新增开局锁楼自动出正文、跨聊天开局预设库、自定义捏人拓展、控制台批量/视觉配置管理与纯 UI 防剧透遮罩，并在用户原样配置下通过双独立严厉验收官签字。
 
-> **English Summary**: *Kinder Surprise* (`v0.2.2`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
+> **English Summary**: *Kinder Surprise* (`v0.2.3`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, auto-send Opening Lobby with cross-chat preset library & custom creation blocks, dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
 
 ---
 
@@ -45,8 +45,8 @@ flowchart LR
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.2.2.json"]
-    PNG["KinderSurprise-v0.2.2.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.2.3.json"]
+    PNG["KinderSurprise-v0.2.3.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -76,7 +76,7 @@ npm run cover
 # 合并核心与各世界分片清单生成 src/worldbook/manifest.json
 npm run sync-wb
 
-# 组装并原子输出 dist/KinderSurprise-v0.2.2.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.2.3.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、跨界池隔离、离线 EJS 与 ReDoS 全量门禁
@@ -92,7 +92,7 @@ npm test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.2.2.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.2.3.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -108,7 +108,8 @@ npm run check
 ├── docs/                            # 长期架构蓝图、角色格式规范与独立验收报告
 │   ├── framework-patterns-blueprint.md
 │   ├── character-format-spec.md
-│   ├── qa-report-v0.2.2.md          # 最新有效原样配置独立验收签字报告（v0.2.2）
+│   ├── qa-report-v0.2.3.md          # 最新有效原样配置独立验收签字报告（v0.2.3）
+│   ├── qa-report-v0.2.2.md          # 历史原样配置验收归档（v0.2.2）
 │   ├── qa-report-v0.2.1-pristine.md # 历史原样配置验收归档（v0.2.1）
 │   └── qa-report-v0.2.1.md          # 已正式作废的历史审计留痕（VOIDED）
 ├── src/
@@ -174,7 +175,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
-- [独立严厉验收签字报告（`v0.2.2` 原样配置从零重测，`docs/qa-report-v0.2.2.md`）](docs/qa-report-v0.2.2.md) — Stage 2.6 精准回退后在用户原样零改动配置下的真模型流式实机游玩、三视口 23 张全量视觉审计与双验收官最终签字报告（历史 `v0.2.1` 原样归档见 [`docs/qa-report-v0.2.1-pristine.md`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
+- [独立严厉验收签字报告（`v0.2.3` 原样配置双轮实测，`docs/qa-report-v0.2.3.md`）](docs/qa-report-v0.2.3.md) — Stage 2.7 开局自动出正文、预设库、控制台批量/视觉管理与纯 UI 修复在用户原样零改动配置下的双轮实机审计与双验收官最终签字报告（历史有效原样归档见 [`docs/qa-report-v0.2.2.md`](docs/qa-report-v0.2.2.md) 与 [`docs/qa-report-v0.2.1-pristine.md`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。
 
 ---

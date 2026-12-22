@@ -6,7 +6,7 @@
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.2.2';
+  const VERSION = '0.2.3';
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
   const LLM_TIMEOUT_MS = 35000;
@@ -149,7 +149,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.2.2',
+      version: '0.2.3',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',

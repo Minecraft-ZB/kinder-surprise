@@ -1598,6 +1598,7 @@ function createMockIndexedDB() {
               return makeReq(undefined);
             },
             getAll() { return makeReq([...storeMap.values()].map(v => structuredClone(v))); },
+            count() { return makeReq(storeMap.size); },
             clear() {
               storeMap.clear();
               scheduleComplete();

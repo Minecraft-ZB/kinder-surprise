@@ -22,15 +22,17 @@
   // ---------------------------------------------------------------------------
   // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
   // ---------------------------------------------------------------------------
-  const CARD_VERSION = '0.2.2';
+  const CARD_VERSION = '0.2.3';
   const STYLE_ID = 'ks-opening-style';
   const MOUNT_ID = 'ks-opening-mount';
   const ROOT_ID = 'ks-opening-root';
   const SHELL_ID = 'ks-opening-shell';
+  const MODAL_OVERLAY_ID = 'ks-opening-modal-overlay';
   const SHELL_CLOSE_MARKER = '<!-- /ks-opening-shell -->';
   const CHAT_META_CONFIG_KEY = 'ks_opening_config_v1';
   const STORAGE_DRAFT_PREFIX = 'kinder-surprise:opening:draft:v1:';
   const STORAGE_LAST_CONFIG_KEY = 'kinder-surprise:opening:last-config:v1';
+  const STORAGE_PRESETS_KEY = 'kinder-surprise:opening:presets:v1';
 
   const PROTAGONIST_MODES = Object.freeze([
     Object.freeze({
@@ -1284,6 +1286,14 @@
   let activeRoot = null;
   let activeMount = null;
   let regexNoticeDismissed = false;
+  let previewExpanded = false;
+  let lockedPreviewExpanded = false;
+  let depsPanelExpanded = null; // null = auto (collapsed when all ok, expanded if warnings)
+  let lastOpeningPromptText = '';
+  let activeToastMessage = '';
+  let activeToastError = false;
+  let toastTimerEntry = null;
+  let activeModalClose = null;
   const disposers = [];
   const uiDisposers = [];
   const activeTimers = new Set();
@@ -1505,6 +1515,46 @@
     }
   }
 
+  function normalizeCustomAbilities(raw, keepBlankRows = false) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.slice(0, 24).forEach(entry => {
+      if (!entry || typeof entry !== 'object') return;
+      const name = safeText(entry.name ?? entry.名称).trim();
+      const desc = safeText(entry.desc ?? entry.说明).trim();
+      if (!keepBlankRows && !name && !desc) return;
+      out.push({ name, desc });
+    });
+    return out;
+  }
+
+  function normalizeCustomItems(raw, keepBlankRows = false) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.slice(0, 24).forEach(entry => {
+      if (!entry || typeof entry !== 'object') return;
+      const name = safeText(entry.name ?? entry.显示名 ?? entry.名称).trim();
+      const qty = clampInt(entry.qty ?? entry.count ?? entry.数量, 1, 999999, 1);
+      const desc = safeText(entry.desc ?? entry.描述 ?? entry.说明).trim();
+      if (!keepBlankRows && !name && !desc) return;
+      out.push({ name, qty, desc });
+    });
+    return out;
+  }
+
+  function normalizeCustomRelations(raw, keepBlankRows = false) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.slice(0, 24).forEach(entry => {
+      if (!entry || typeof entry !== 'object') return;
+      const target = safeText(entry.target ?? entry.对象 ?? entry.name).trim();
+      const desc = safeText(entry.desc ?? entry.说明 ?? entry.关系).trim();
+      if (!keepBlankRows && !target && !desc) return;
+      out.push({ target, desc });
+    });
+    return out;
+  }
+
   function createDefaultDraft() {
     const defaultId = getRegistryMeta().defaultWorldId;
     const world = getWorldById(defaultId);
@@ -1524,6 +1574,7 @@
       age: 18,
       raceOrigin: '',
       faction: '',
+      speechStyle: '',
       personality: '',
       appearance: '',
       outfitTop: '',
@@ -1532,9 +1583,14 @@
       outfitOther: '',
       goal: '',
       summary: '',
+      customOpeningScenario: '',
+      customAbilities: [],
+      customItems: [],
+      customRelations: [],
       companions: buildDefaultCompanionsState(world.id, false, defaultChapterNum),
       crossWorldEnabled: true,
       specialDesireProtection: true,
+      autoSendOpening: true,
       detailLimit: 3,
     };
   }
@@ -1599,6 +1655,7 @@
       age: clampInt(raw.age, 0, 9999, base.age),
       raceOrigin: safeText(raw.raceOrigin).trim(),
       faction: safeText(raw.faction).trim(),
+      speechStyle: safeText(raw.speechStyle).trim(),
       personality: safeText(raw.personality).trim(),
       appearance: safeText(raw.appearance).trim(),
       outfitTop: safeText(raw.outfitTop).trim(),
@@ -1607,10 +1664,15 @@
       outfitOther: safeText(raw.outfitOther).trim(),
       goal: safeText(raw.goal).trim(),
       summary: safeText(raw.summary).trim(),
+      customOpeningScenario: safeText(raw.customOpeningScenario).trim(),
+      customAbilities: normalizeCustomAbilities(raw.customAbilities, false),
+      customItems: normalizeCustomItems(raw.customItems, false),
+      customRelations: normalizeCustomRelations(raw.customRelations, false),
       companions,
       crossWorldEnabled: raw.crossWorldEnabled !== false,
       // D-09: strictly default to true unless explicitly false.
       specialDesireProtection: raw.specialDesireProtection !== false,
+      autoSendOpening: raw.autoSendOpening !== false,
       detailLimit: clampInt(raw.detailLimit, 1, 8, 3),
     };
   }
@@ -1620,6 +1682,658 @@
 
   function persistDraft() {
     writeStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, draft);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.5 Multi-Slot Cross-Chat Preset Library & Last Opening Config Snapshot
+  // ---------------------------------------------------------------------------
+  function generatePresetId() {
+    const rand = Math.random().toString(36).slice(2, 8);
+    return `preset-${Date.now()}-${rand}`;
+  }
+
+  function readPresetStore() {
+    const raw = readStorageJson(STORAGE_PRESETS_KEY, null);
+    const list = Array.isArray(raw?.presets) ? raw.presets : [];
+    const seen = new Set();
+    const presets = [];
+    list.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const id = safeText(item.id).trim() || `preset-migrated-${idx + 1}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+      const name = safeText(item.name).trim() || `开局预设 ${idx + 1}`;
+      const normDraft = normalizeDraft(item.draft || item);
+      presets.push({
+        id,
+        name: name.slice(0, 48),
+        createdAt: safeText(item.createdAt || nowIso()),
+        updatedAt: safeText(item.updatedAt || item.createdAt || nowIso()),
+        draft: normDraft,
+      });
+    });
+    let selectedPresetId = safeText(raw?.selectedPresetId).trim();
+    if (selectedPresetId && !presets.some(p => p.id === selectedPresetId)) {
+      selectedPresetId = presets[0]?.id || '';
+    }
+    return {
+      schemaVersion: 1,
+      selectedPresetId,
+      presets,
+    };
+  }
+
+  function writePresetStore(store) {
+    const payload = {
+      schemaVersion: 1,
+      selectedPresetId: safeText(store?.selectedPresetId).trim(),
+      presets: Array.isArray(store?.presets) ? store.presets : [],
+    };
+    writeStorageJson(STORAGE_PRESETS_KEY, payload);
+    return payload;
+  }
+
+  function formatPresetOptionLabel(preset) {
+    const d = preset?.draft || {};
+    const w = getWorldById(d.worldId);
+    const worldName = safeText(w?.name || d.worldId || '未知世界');
+    const chapters = getWorldChapters(w);
+    const ch = chapters.find(c => c.num === d.chapterNum) || chapters[0];
+    const modePart = d.playMode === 'free'
+      ? '自由模式'
+      : safeText(ch?.title || `第 ${d.chapterNum || 1} 章`);
+    return `${safeText(preset?.name || '未命名预设')} · ${worldName} · ${modePart}`;
+  }
+
+  function listPresets() {
+    return cloneJson(readPresetStore());
+  }
+
+  function savePreset(name, sourceDraft = draft) {
+    const cleanName = safeText(name).trim().slice(0, 48);
+    if (!cleanName) return { ok: false, reason: '预设名称不能为空' };
+    const store = readPresetStore();
+    const stamp = nowIso();
+    const preset = {
+      id: generatePresetId(),
+      name: cleanName,
+      createdAt: stamp,
+      updatedAt: stamp,
+      draft: normalizeDraft(sourceDraft || draft),
+    };
+    store.presets.push(preset);
+    store.selectedPresetId = preset.id;
+    writePresetStore(store);
+    return { ok: true, preset: cloneJson(preset), store: cloneJson(store) };
+  }
+
+  function overwritePreset(presetId = '', sourceDraft = draft) {
+    const store = readPresetStore();
+    const targetId = safeText(presetId).trim() || store.selectedPresetId;
+    const idx = store.presets.findIndex(p => p.id === targetId);
+    if (idx < 0) return { ok: false, reason: '未找到要覆盖的预设' };
+    store.presets[idx] = {
+      ...store.presets[idx],
+      updatedAt: nowIso(),
+      draft: normalizeDraft(sourceDraft || draft),
+    };
+    store.selectedPresetId = store.presets[idx].id;
+    writePresetStore(store);
+    return { ok: true, preset: cloneJson(store.presets[idx]), store: cloneJson(store) };
+  }
+
+  function renamePreset(presetId = '', newName = '') {
+    const cleanName = safeText(newName).trim().slice(0, 48);
+    if (!cleanName) return { ok: false, reason: '新的预设名称不能为空' };
+    const store = readPresetStore();
+    const targetId = safeText(presetId).trim() || store.selectedPresetId;
+    const idx = store.presets.findIndex(p => p.id === targetId);
+    if (idx < 0) return { ok: false, reason: '未找到要重命名的预设' };
+    store.presets[idx] = {
+      ...store.presets[idx],
+      name: cleanName,
+      updatedAt: nowIso(),
+    };
+    writePresetStore(store);
+    return { ok: true, preset: cloneJson(store.presets[idx]), store: cloneJson(store) };
+  }
+
+  function deletePreset(presetId = '') {
+    const store = readPresetStore();
+    const targetId = safeText(presetId).trim() || store.selectedPresetId;
+    const idx = store.presets.findIndex(p => p.id === targetId);
+    if (idx < 0) return { ok: false, reason: '未找到要删除的预设' };
+    store.presets.splice(idx, 1);
+    if (store.selectedPresetId === targetId) {
+      store.selectedPresetId = store.presets[0]?.id || '';
+    }
+    writePresetStore(store);
+    return { ok: true, deletedId: targetId, store: cloneJson(store) };
+  }
+
+  function applyPreset(presetId = '') {
+    const store = readPresetStore();
+    const targetId = safeText(presetId).trim() || store.selectedPresetId;
+    const found = store.presets.find(p => p.id === targetId);
+    if (!found) return { ok: false, reason: '未找到指定的预设' };
+    store.selectedPresetId = found.id;
+    writePresetStore(store);
+    draft = normalizeDraft(found.draft);
+    persistDraft();
+    if (!destroyed && activeMount && !isOpeningLocked()) {
+      renderLobby();
+    }
+    return { ok: true, preset: cloneJson(found), draft: cloneJson(draft) };
+  }
+
+  function readLastConfigSnapshot() {
+    const saved = readStorageJson(STORAGE_LAST_CONFIG_KEY, null);
+    if (!saved || typeof saved !== 'object') return null;
+    if (saved.draft && typeof saved.draft === 'object') return saved;
+    if (saved.worldId || saved.playMode || saved.chapterNum) return saved;
+    return null;
+  }
+
+  function hasLastConfigSnapshot() {
+    return Boolean(readLastConfigSnapshot());
+  }
+
+  function applyLastConfig() {
+    const saved = readLastConfigSnapshot();
+    if (!saved) return { ok: false, reason: '暂无上次开局记录可套用' };
+    const source = (saved.draft && typeof saved.draft === 'object')
+      ? saved.draft
+      : {
+        worldId: saved.worldId,
+        playMode: saved.playMode,
+        chapterNum: saved.chapterNum,
+        protagonistMode: saved.protagonistMode,
+        playedProtagonistId: saved.playedProtagonistId,
+        crossWorldEnabled: saved.crossWorldEnabled,
+        specialDesireProtection: saved.specialDesireProtection,
+        autoSendOpening: saved.autoSendOpening,
+        detailLimit: saved.detailLimit,
+        companions: saved.companions,
+      };
+    draft = normalizeDraft(source);
+    persistDraft();
+    if (!destroyed && activeMount && !isOpeningLocked()) {
+      renderLobby();
+    }
+    return { ok: true, draft: cloneJson(draft) };
+  }
+
+  function exportPresets(mode = 'all', presetId = '') {
+    const store = readPresetStore();
+    const stamp = nowIso();
+    const meta = getRegistryMeta();
+    let exportedList = [];
+    if (mode === 'current') {
+      const targetId = safeText(presetId).trim() || store.selectedPresetId;
+      const found = store.presets.find(p => p.id === targetId);
+      if (found) {
+        exportedList = [cloneJson(found)];
+      } else {
+        const w = getWorldById(draft.worldId);
+        exportedList = [{
+          id: generatePresetId(),
+          name: `${safeText(draft.playerName).trim() || '当前开局'} · ${safeText(w?.name || draft.worldId)}`,
+          createdAt: stamp,
+          updatedAt: stamp,
+          draft: normalizeDraft(draft),
+        }];
+      }
+    } else {
+      exportedList = store.presets.length
+        ? cloneJson(store.presets)
+        : [{
+          id: generatePresetId(),
+          name: `${safeText(draft.playerName).trim() || '当前开局'}`,
+          createdAt: stamp,
+          updatedAt: stamp,
+          draft: normalizeDraft(draft),
+        }];
+    }
+    const payload = {
+      format: 'kinder-surprise-opening-presets',
+      schemaVersion: 1,
+      appVersion: meta.version,
+      exportedAt: stamp,
+      presets: exportedList,
+    };
+    const dateTag = stamp.slice(0, 10) || 'backup';
+    const filename = mode === 'current'
+      ? `kinder-surprise-preset-${dateTag}.ks-opening-preset.json`
+      : `kinder-surprise-presets-all-${dateTag}.ks-opening-preset.json`;
+    return {
+      ok: true,
+      filename,
+      payload,
+      json: JSON.stringify(payload, null, 2),
+    };
+  }
+
+  function importPresets(rawInput) {
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      try {
+        parsed = JSON.parse(rawInput);
+      } catch {
+        return { ok: false, reason: '预设文件不是合法的 JSON 格式' };
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, reason: '预设文件内容为空或格式无效' };
+    }
+
+    let incomingItems = [];
+    if (Array.isArray(parsed)) {
+      incomingItems = parsed;
+    } else if (Array.isArray(parsed.presets)) {
+      incomingItems = parsed.presets;
+    } else if (parsed.draft && typeof parsed.draft === 'object') {
+      incomingItems = [parsed];
+    } else if (parsed.worldId || parsed.playerName || parsed.playMode) {
+      incomingItems = [{ name: parsed.name || '导入的开局预设', draft: parsed }];
+    } else {
+      return { ok: false, reason: '未在文件中找到可导入的开局预设条目' };
+    }
+
+    const store = readPresetStore();
+    const existingIds = new Set(store.presets.map(p => p.id));
+    const imported = [];
+    const stamp = nowIso();
+
+    incomingItems.slice(0, 50).forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const rawDraft = (item.draft && typeof item.draft === 'object') ? item.draft : item;
+      const cleanDraft = normalizeDraft(rawDraft);
+      const rawName = safeText(item.name).trim() || `导入预设 ${idx + 1}`;
+      let nextId = safeText(item.id).trim();
+      if (!nextId || existingIds.has(nextId)) {
+        nextId = generatePresetId();
+      }
+      existingIds.add(nextId);
+      const entry = {
+        id: nextId,
+        name: rawName.slice(0, 48),
+        createdAt: safeText(item.createdAt || stamp),
+        updatedAt: stamp,
+        draft: cleanDraft,
+      };
+      store.presets.push(entry);
+      imported.push(entry);
+    });
+
+    if (!imported.length) {
+      return { ok: false, reason: '文件中没有有效的开局预设条目' };
+    }
+
+    store.selectedPresetId = imported[0].id;
+    writePresetStore(store);
+    if (!destroyed && activeMount && !isOpeningLocked()) {
+      renderLobby();
+    }
+    return {
+      ok: true,
+      importedCount: imported.length,
+      presets: cloneJson(imported),
+      store: cloneJson(store),
+      message: '仅导入开局预设，不影响剧情进度',
+    };
+  }
+
+  function triggerJsonDownload(filename, jsonText) {
+    if (!DOC || !HOST) return false;
+    try {
+      const BlobCtor = HOST.Blob || globalThis.Blob;
+      const UrlApi = HOST.URL || globalThis.URL;
+      if (typeof BlobCtor !== 'function' || typeof UrlApi?.createObjectURL !== 'function') return false;
+      const blob = new BlobCtor([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = UrlApi.createObjectURL(blob);
+      const anchor = DOC.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      const parent = DOC.body || DOC.documentElement;
+      if (parent && typeof parent.appendChild === 'function') parent.appendChild(anchor);
+      if (typeof anchor.click === 'function') anchor.click();
+      scheduleTimer(() => {
+        removeNode(anchor);
+        try {
+          UrlApi.revokeObjectURL(url);
+        } catch {}
+      }, 1000);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    const content = safeText(text);
+    if (!content) return false;
+    try {
+      if (HOST?.navigator?.clipboard && typeof HOST.navigator.clipboard.writeText === 'function') {
+        await HOST.navigator.clipboard.writeText(content);
+        return true;
+      }
+    } catch {}
+    try {
+      if (typeof navigator !== 'undefined' && navigator?.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(content);
+        return true;
+      }
+    } catch {}
+    try {
+      if (DOC && typeof DOC.createElement === 'function' && typeof DOC.execCommand === 'function') {
+        const tmp = DOC.createElement('textarea');
+        tmp.value = content;
+        tmp.setAttribute('readonly', 'readonly');
+        if (tmp.style) {
+          tmp.style.position = 'fixed';
+          tmp.style.top = '0';
+          tmp.style.left = '-9999px';
+          tmp.style.bottom = 'auto';
+          tmp.style.height = '1vh';
+        }
+        (DOC.body || DOC.documentElement)?.appendChild(tmp);
+        tmp.select?.();
+        const ok = Boolean(DOC.execCommand('copy'));
+        removeNode(tmp);
+        return ok;
+      }
+    } catch {}
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.6 Natural Spoiler-Free Opening Prompt Builder
+  // ---------------------------------------------------------------------------
+  function buildOpeningPromptText(inputDraft = draft, finalStatData = null) {
+    const d = normalizeDraft(inputDraft || draft);
+    const stat = (finalStatData && typeof finalStatData === 'object') ? finalStatData : null;
+    const world = getWorldById(stat?.世界?.作品ID || d.worldId);
+    const chapters = getWorldChapters(world);
+    const chapterNum = clampInt(stat?.世界?.章节号 ?? d.chapterNum, 1, 999, chapters[0]?.num || 1);
+    const chapter = chapters.find(c => c.num === chapterNum) || chapters[0];
+    const isFreeMode = stat ? Boolean(stat?.控制?.自由模式) : (d.playMode === 'free');
+    const worldName = safeText(stat?.世界?.大版本 || world?.name || d.worldId);
+    const locationName = safeText(
+      stat?.世界?.地点?.显示名
+      || stat?.身份?.所在地点
+      || safeText(d.location).trim()
+      || chapter?.defaultLocation?.name
+      || world?.defaultLocation?.name
+      || '初始地点',
+    ).trim();
+    const startTime = safeText(
+      stat?.世界?.时间点
+      || chapter?.defaultTime
+      || world?.defaultTime
+      || '',
+    ).trim();
+    const playerName = safeText(stat?.身份?.姓名 || d.playerName || getHostUserName()).trim() || '旅人';
+    const gender = safeText(stat?.身份?.性别与代词 || d.gender).trim();
+    const age = stat?.身份?.年龄或外观年龄 ?? d.age;
+    const raceOrigin = safeText(stat?.身份?.种族或出身 || d.raceOrigin).trim();
+    const faction = safeText(stat?.身份?.阵营 || d.faction).trim();
+    const speechStyle = safeText(stat?.身份?.语言口音与称呼偏好 || d.speechStyle).trim();
+    const personality = safeText(stat?.身份?.性格 || d.personality).trim();
+    const goal = safeText(stat?.身份?.当前目标 || d.goal).trim();
+    const appObj = stat?.身份?.外观与衣着 || {
+      外貌: d.appearance,
+      上装: d.outfitTop,
+      下装: d.outfitBottom,
+      饰品: d.outfitAccessory,
+      其他: d.outfitOther,
+    };
+    const appearanceParts = [
+      safeText(appObj.外貌).trim(),
+      safeText(appObj.上装).trim() ? `上装为${safeText(appObj.上装).trim()}` : '',
+      safeText(appObj.下装).trim() ? `下装为${safeText(appObj.下装).trim()}` : '',
+      safeText(appObj.饰品).trim() ? `佩戴${safeText(appObj.饰品).trim()}` : '',
+      safeText(appObj.其他).trim(),
+    ].filter(Boolean);
+
+    const protagMode = safeText(stat?.世界线?.原著主角处理模式 || d.protagonistMode || '存在且顶替').trim();
+    const playedProtag = protagMode === '扮演原著主角'
+      ? getWorldProtagonists(world).find(p => p.id === (stat?.世界线?.扮演原著主角ID || d.playedProtagonistId)) || null
+      : null;
+    const excludedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
+
+    let presentCompanionLabels = [];
+    if (stat?.角色状态 && typeof stat.角色状态 === 'object') {
+      presentCompanionLabels = Object.entries(stat.角色状态)
+        .filter(([, r]) => r && r.当前在场)
+        .map(([roleId, r]) => formatLockedRoleLabel(roleId, r, isFreeMode, false, chapterNum))
+        .filter(Boolean);
+    } else {
+      const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId, chapterNum);
+      presentCompanionLabels = visibleChars
+        .filter(ch => Boolean(d.companions[ch.id]?.present))
+        .map(ch => resolveOpeningCharPresentation(ch, isFreeMode, chapterNum).openingName)
+        .filter(Boolean);
+    }
+
+    const abilities = normalizeCustomAbilities(d.customAbilities, false).filter(a => a.name);
+    const items = normalizeCustomItems(d.customItems, false).filter(i => i.name);
+    const relations = normalizeCustomRelations(d.customRelations, false).filter(r => r.target);
+    const customScenario = safeText(d.customOpeningScenario).trim();
+
+    const lines = [];
+    const stageDesc = isFreeMode
+      ? `《${worldName}》（自由漫游）`
+      : `《${worldName}》· ${safeText(chapter?.title || `第 ${chapterNum} 章`)}`;
+    lines.push(`请开启本次冒险的序幕：`);
+    lines.push(`- 舞台与开局：${stageDesc}${startTime ? `，时间：${startTime}` : ''}，起始地点：${locationName}。`);
+
+    const identityBits = [`姓名：${playerName}`];
+    if (gender && gender !== '未指定' && gender !== '未设定' && gender !== '未知') {
+      identityBits.push(`性别与代词：${gender}`);
+    }
+    if (Number.isFinite(Number(age)) && Number(age) > 0) {
+      identityBits.push(`年龄：${Math.trunc(Number(age))} 岁`);
+    }
+    if (raceOrigin) identityBits.push(`出身：${raceOrigin}`);
+    if (faction) identityBits.push(`阵营：${faction}`);
+    lines.push(`- 主角身份：${identityBits.join('，')}。`);
+
+    if (speechStyle) {
+      lines.push(`- 语言口音与称呼偏好：${speechStyle}。`);
+    }
+    if (personality) {
+      lines.push(`- 性格特征：${personality}。`);
+    }
+    if (appearanceParts.length) {
+      lines.push(`- 外观与衣着：${appearanceParts.join('，')}。`);
+    }
+    if (goal) {
+      lines.push(`- 当前目标：${goal}。`);
+    }
+
+    if (protagMode === '扮演原著主角') {
+      lines.push(`- 主角定位：由我直接扮演${playedProtag?.defaultName || playerName}本人展开故事。`);
+    } else if (protagMode === '存在且不顶替') {
+      lines.push(`- 主角定位：以独立身份并行介入当前世界线，与原作主角各自行动并自然交汇。`);
+    } else if (protagMode === '不存在') {
+      const bearer = safeText(stat?.世界线?.关键事件承担者 || d.keyEventBearer || '其他原作角色').trim();
+      lines.push(`- 主角定位：原著主角不在本世界线登场，关键节点由${bearer}承担。`);
+    } else {
+      lines.push(`- 主角定位：以原创角色承接当前章节的核心剧情位。`);
+    }
+
+    lines.push(
+      presentCompanionLabels.length
+        ? `- 初始同行伙伴：${presentCompanionLabels.join('、')}（开局即在场同行）。`
+        : `- 初始同行伙伴：暂独自启程。`,
+    );
+
+    if (abilities.length) {
+      const abText = abilities.map(a => (a.desc ? `${a.name}（${a.desc}）` : a.name)).join('；');
+      lines.push(`- 自定义初始能力：${abText}。`);
+    }
+    if (items.length) {
+      const itemText = items
+        .map(it => `${it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}${it.desc ? `（${it.desc}）` : ''}`)
+        .join('；');
+      lines.push(`- 自定义随身物品：${itemText}。`);
+    }
+    if (relations.length) {
+      const relText = relations
+        .map(rel => (rel.desc ? `${rel.target}（${rel.desc}）` : rel.target))
+        .join('；');
+      lines.push(`- 初始人际关系：${relText}。`);
+    }
+    if (customScenario) {
+      const terminatedScenario = /[。！？.!?…」』]$/.test(customScenario)
+        ? customScenario
+        : `${customScenario}。`;
+      lines.push(`- 开场情景要求：${terminatedScenario}`);
+    }
+
+    lines.push(`请从「${locationName}」自然切入正文，贴合当前世界氛围与在场角色性格展开第一幕互动，并按当前章节进度自然铺陈，不要提前透露后续未发生的转折。`);
+    return lines.join('\n');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5.7 Read-Only Host Dependency Self-Check (ZERO host settings mutation!)
+  // ---------------------------------------------------------------------------
+  function checkHostDependencies() {
+    const checks = [];
+
+    // 1. Tavern Helper script running
+    checks.push({
+      id: 'tavern-helper',
+      index: 1,
+      label: '酒馆助手脚本运行中',
+      ok: true,
+      detail: '开局引导与界面脚本已正常加载。',
+      hint: '',
+    });
+
+    // 2. MVU plugin readiness
+    const mvuReady = Boolean(HOST?.Mvu || globalThis.Mvu);
+    checks.push({
+      id: 'mvu',
+      index: 2,
+      label: 'MVU 变量插件就绪',
+      ok: mvuReady,
+      detail: mvuReady ? '已检测到 MVU 变量引擎。' : '尚未检测到 MVU 变量引擎。',
+      hint: mvuReady ? '' : '请确认已安装并启用 MagVarUpdate（MVU）扩展，或稍等几秒加载完成后再锁定开局。',
+    });
+
+    // 3. Prompt Template & Character Worldbook binding (read-only)
+    const worlds = getWorldList();
+    const expectedWb = getRegistryMeta().worldbookName || 'KinderSurprise';
+    const ctx = liveContext();
+    const charList = Array.isArray(ctx?.characters) ? ctx.characters : null;
+    const activeChar = (charList && ctx?.characterId !== undefined && ctx?.characterId !== null)
+      ? charList[ctx.characterId]
+      : null;
+
+    let wbBound = Boolean(REGISTRY?.meta?.worldbookName && worlds.length > 0);
+    let wbNameFound = '';
+    const getWbNamesFn = typeof getCharWorldbookNames === 'function'
+      ? getCharWorldbookNames
+      : (typeof HOST?.TavernHelper?.getCharWorldbookNames === 'function'
+        ? HOST.TavernHelper.getCharWorldbookNames
+        : null);
+    if (typeof getWbNamesFn === 'function') {
+      try {
+        const names = getWbNamesFn('current');
+        wbNameFound = safeText(names?.primary).trim();
+        if (wbNameFound) {
+          wbBound = true;
+        } else if (activeChar) {
+          wbBound = false;
+        }
+      } catch {}
+    } else if (activeChar) {
+      wbNameFound = safeText(activeChar?.data?.extensions?.world || activeChar?.extensions?.world).trim();
+      wbBound = Boolean(wbNameFound);
+    }
+
+    const templatePresent = Boolean(HOST?.EjsTemplate || globalThis.EjsTemplate || HOST?.STPromptTemplate);
+    const liveBrowserWithChar = Boolean(activeChar && DOC?.getElementById?.('send_textarea'));
+    const templateRequiredFailed = liveBrowserWithChar && !templatePresent;
+    const wbAndTemplateOk = wbBound && !templateRequiredFailed;
+
+    let wbDetail = wbNameFound
+      ? `已绑定世界书「${wbNameFound}」`
+      : (wbBound ? `已就绪（${worlds.length} 个世界卡带）` : `未检测到角色主世界书「${expectedWb}」绑定`);
+    if (templatePresent) {
+      wbDetail += ' · 提示词模板已就绪';
+    } else if (templateRequiredFailed) {
+      wbDetail += ' · 未检测到提示词模板扩展';
+    }
+
+    checks.push({
+      id: 'worldbook-and-template',
+      index: 3,
+      label: '提示词模板 / 角色卡世界书绑定',
+      ok: wbAndTemplateOk,
+      detail: wbDetail,
+      hint: wbAndTemplateOk
+        ? ''
+        : '请确认 ST-Prompt-Template 扩展已启用，且当前角色卡已绑定主世界书（重新导入 PNG 角色卡即可自动绑定）。',
+    });
+
+    // 4. Local character regex read-only status (NEVER mutates host settings!)
+    let regexOk = true;
+    let regexDetail = '未发现状态栏占位符泄漏。';
+    const getRegexesFn = typeof HOST?.TavernHelper?.getTavernRegexes === 'function'
+      ? HOST.TavernHelper.getTavernRegexes
+      : (typeof getTavernRegexes === 'function' ? getTavernRegexes : null);
+
+    let regexCheckedViaApi = false;
+    if (typeof getRegexesFn === 'function') {
+      try {
+        const list = getRegexesFn({ type: 'character' });
+        if (Array.isArray(list) && list.length > 0) {
+          regexCheckedViaApi = true;
+          const enabledCount = list.filter(item => item && item.disabled !== true).length;
+          regexOk = enabledCount > 0;
+          regexDetail = regexOk
+            ? `已启用 ${enabledCount}/${list.length} 条角色局部正则。`
+            : `检测到 ${list.length} 条角色局部正则均未启用。`;
+        }
+      } catch {}
+    }
+
+    if (!regexCheckedViaApi && DOC) {
+      const hasRenderedStatus = Boolean(
+        DOC.querySelector?.('[data-ks-status-root], .ks-status-root, .custom-ks-status-root'),
+      );
+      const floor0 = DOC.querySelector?.('.mes[mesid="0"] .mes_text');
+      const rawFloor0Text = safeText(floor0?.textContent || '');
+      if (rawFloor0Text.includes('<StatusPlaceHolderImpl/>') && !hasRenderedStatus) {
+        regexOk = false;
+        regexDetail = '检测到未渲染的 <StatusPlaceHolderImpl/> 占位符。';
+      } else if (hasRenderedStatus) {
+        regexOk = true;
+        regexDetail = '状态栏正则渲染正常。';
+      }
+    }
+
+    checks.push({
+      id: 'local-regex',
+      index: 4,
+      label: '角色局部正则启用状态',
+      ok: regexOk,
+      detail: regexDetail,
+      hint: regexOk
+        ? ''
+        : '请在 SillyTavern「正则（Regex）」扩展中手动允许本角色卡的局部正则，然后刷新页面（本卡不会自动修改你的酒馆设置）。',
+    });
+
+    const passedCount = checks.filter(c => c.ok).length;
+    return {
+      allOk: passedCount === checks.length,
+      passedCount,
+      totalCount: checks.length,
+      checks,
+    };
   }
 
   function readCurrentMvuStatData() {
@@ -1992,9 +2706,55 @@
     const scenePhrase = isFreeMode
       ? `自${resolvedLocationName}展开跨界游历`
       : `身处${resolvedLocationName}`;
-    const autoNaturalSummary = `${roleIntro}${scenePhrase}，${compPhrase}，正准备${resolvedGoal}。`;
-    const resolvedSummary = safeText(d.summary).trim() || autoNaturalSummary;
+    const customScenarioNote = safeText(d.customOpeningScenario).trim();
+    const autoNaturalSummary = customScenarioNote
+      ? `${roleIntro}${scenePhrase}，${compPhrase}。开场情景：${customScenarioNote}`
+      : `${roleIntro}${scenePhrase}，${compPhrase}，正准备${resolvedGoal}。`;
+    const baseSummary = safeText(d.summary).trim();
+    const resolvedSummary = baseSummary
+      ? (customScenarioNote && !baseSummary.includes(customScenarioNote) ? `${baseSummary} 开场情景：${customScenarioNote}` : baseSummary)
+      : autoNaturalSummary;
     const starterGear = resolveStarterGearForDraft(world, d, playedProtagonist, existingStat?.持有?.装备, existingStat?.持有?.背包);
+
+    // Stage 2.7: Merge custom initial items into 持有.背包 alongside canon starterBag.
+    const mergedBag = { ...starterGear.背包 };
+    normalizeCustomItems(d.customItems, false).forEach(item => {
+      if (!item.name) return;
+      mergedBag[item.name] = {
+        显示名: item.name,
+        数量: clampInt(item.qty, 1, 999999, 1),
+        位置: '随身背包',
+        描述: item.desc || '',
+        品质: '普通',
+        类型: '道具',
+        标签: ['自定义随身'],
+        效果: {},
+        估值: 0,
+        已装备: false,
+        标星: false,
+        来源: '开局自设',
+        剧情关键: false,
+      };
+    });
+
+    // Stage 2.7: Merge custom initial abilities into 能力.能力条目.
+    const mergedAbilities = { ...(existingStat?.能力?.能力条目 || {}) };
+    normalizeCustomAbilities(d.customAbilities, false).forEach(ab => {
+      if (!ab.name) return;
+      mergedAbilities[ab.name] = {
+        说明: ab.desc || ab.name,
+        现实作用: ab.desc || '',
+        使用条件: '',
+        当前损耗: '',
+      };
+    });
+
+    // Stage 2.7: Write custom initial relations into 身份.已知信息 (D-02 string-coerced).
+    const mergedPlayerKnownInfo = { ...(existingStat?.身份?.已知信息 || {}) };
+    normalizeCustomRelations(d.customRelations, false).forEach(rel => {
+      if (!rel.target) return;
+      mergedPlayerKnownInfo[`初始关系·${rel.target}`] = rel.desc || '开局既有人际渊源';
+    });
 
     // D-09: Money defaults cleanly to 1500 (KS_REGISTRY.meta.defaultMoney).
     const existingMoney = existingStat?.持有?.金钱;
@@ -2026,7 +2786,7 @@
         年龄或外观年龄: clampInt(d.age, 0, 9999, 18),
         性格: d.personality,
         种族或出身: d.raceOrigin,
-        语言口音与称呼偏好: safeText(existingStat?.身份?.语言口音与称呼偏好).trim(),
+        语言口音与称呼偏好: safeText(d.speechStyle || existingStat?.身份?.语言口音与称呼偏好).trim(),
         身份来历: isFreeMode ? '跨界旅人' : '原作世界本地人',
         阵营: safeText(d.faction || existingStat?.身份?.阵营).trim(),
         生死状态: '存活',
@@ -2040,7 +2800,7 @@
           饰品: d.outfitAccessory,
           其他: d.outfitOther,
         },
-        已知信息: stringifyStringRecord(existingStat?.身份?.已知信息 || {}),
+        已知信息: stringifyStringRecord(mergedPlayerKnownInfo),
         当前关系标签: { ...(existingStat?.身份?.当前关系标签 || {}) },
       },
       世界: {
@@ -2076,14 +2836,14 @@
         多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种),
         资产: { ...(existingStat?.持有?.资产 || {}) },
         装备: starterGear.装备,
-        背包: starterGear.背包,
+        背包: mergedBag,
         素材: { ...(existingStat?.持有?.素材 || {}) },
         _收支账本: Array.isArray(existingStat?.持有?._收支账本)
           ? existingStat.持有._收支账本.slice(-10)
           : [],
       },
       能力: {
-        能力条目: { ...(existingStat?.能力?.能力条目 || {}) },
+        能力条目: mergedAbilities,
         当前限制: { ...(existingStat?.能力?.当前限制 || {}) },
       },
       世界线: {
@@ -2223,7 +2983,338 @@
     }
   }
 
-  async function lockOpening(overrideDraft = null) {
+  function closeActiveModal() {
+    if (typeof activeModalClose === 'function') {
+      const fn = activeModalClose;
+      activeModalClose = null;
+      try {
+        fn();
+      } catch {}
+    }
+    if (DOC) {
+      const stale = DOC.getElementById?.(MODAL_OVERLAY_ID) || DOC.querySelector?.(`#${MODAL_OVERLAY_ID}`);
+      if (stale) removeNode(stale);
+    }
+  }
+
+  function showOpeningToast(message, isError = false, durationMs = 3600) {
+    activeToastMessage = safeText(message).trim();
+    activeToastError = Boolean(isError);
+    if (toastTimerEntry) {
+      try {
+        toastTimerEntry.clear();
+      } catch {}
+      activeTimers.delete(toastTimerEntry);
+      toastTimerEntry = null;
+    }
+    const toastNode = byId(activeRoot, 'ks-opening-toast');
+    if (toastNode) {
+      toastNode.textContent = activeToastMessage;
+      toastNode.hidden = !activeToastMessage;
+      if (toastNode.classList && typeof toastNode.classList.toggle === 'function') {
+        toastNode.classList.toggle('is-error', activeToastError);
+        toastNode.classList.toggle('is-visible', Boolean(activeToastMessage));
+      }
+    }
+    setStatusMessage(activeToastMessage, activeToastError);
+    if (activeToastMessage && durationMs > 0) {
+      toastTimerEntry = scheduleTimer(() => {
+        toastTimerEntry = null;
+        activeToastMessage = '';
+        const liveToast = byId(activeRoot, 'ks-opening-toast');
+        if (liveToast) {
+          liveToast.hidden = true;
+          if (liveToast.classList && typeof liveToast.classList.remove === 'function') {
+            liveToast.classList.remove('is-visible');
+          }
+        }
+      }, durationMs);
+    }
+  }
+
+  function updateLivePreviewPanel() {
+    const previewBox = byId(activeRoot, 'ks-opening-preview-text');
+    if (!previewBox) return;
+    const text = buildOpeningPromptText(draft, isOpeningLocked() ? readCurrentMvuStatData() : null);
+    previewBox.value = text;
+  }
+
+  function openConfirmModal(options = {}) {
+    return new Promise(resolve => {
+      if (destroyed || !DOC) {
+        resolve(false);
+        return;
+      }
+      closeActiveModal();
+      const title = safeText(options.title || '请确认操作');
+      const message = safeText(options.message || '');
+      const confirmLabel = safeText(options.confirmLabel || '确认');
+      const cancelLabel = safeText(options.cancelLabel || '取消');
+      const danger = Boolean(options.danger);
+
+      const overlay = el('div', 'ks-opening-modal-overlay');
+      overlay.id = MODAL_OVERLAY_ID;
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+
+      const dialog = el('div', 'ks-opening-modal-dialog');
+      dialog.appendChild(el('h4', 'ks-opening-modal-title', title));
+      if (message) dialog.appendChild(el('p', 'ks-opening-modal-desc', message));
+
+      const btnRow = el('div', 'ks-opening-modal-actions');
+      const cancelBtn = el('button', 'ks-opening-btn', cancelLabel);
+      cancelBtn.type = 'button';
+      cancelBtn.setAttribute('data-ks-modal-action', 'cancel');
+
+      const confirmBtn = el(
+        'button',
+        `ks-opening-btn ${danger ? 'ks-opening-btn-danger' : 'ks-opening-btn-primary'}`,
+        confirmLabel,
+      );
+      confirmBtn.type = 'button';
+      confirmBtn.setAttribute('data-ks-modal-action', 'confirm');
+
+      let settled = false;
+      const onKeyDown = ev => {
+        if (ev?.key === 'Escape') finish(false);
+      };
+      const cleanup = () => {
+        try {
+          DOC.removeEventListener?.('keydown', onKeyDown);
+        } catch {}
+        removeNode(overlay);
+      };
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        if (activeModalClose === closeOnAbort) activeModalClose = null;
+        cleanup();
+        resolve(Boolean(value));
+      };
+      const closeOnAbort = () => finish(false);
+      activeModalClose = closeOnAbort;
+
+      cancelBtn.addEventListener?.('click', () => finish(false));
+      confirmBtn.addEventListener?.('click', () => finish(true));
+      overlay.addEventListener?.('click', ev => {
+        if (ev?.target === overlay) finish(false);
+      });
+      DOC.addEventListener?.('keydown', onKeyDown);
+
+      appendAll(btnRow, [cancelBtn, confirmBtn]);
+      dialog.appendChild(btnRow);
+      overlay.appendChild(dialog);
+      const mountTarget = DOC.body || activeRoot || DOC.documentElement;
+      if (mountTarget) {
+        mountTarget.appendChild(overlay);
+        try {
+          confirmBtn.focus?.();
+        } catch {}
+      } else {
+        finish(false);
+      }
+    });
+  }
+
+  function openTextInputModal(options = {}) {
+    return new Promise(resolve => {
+      if (destroyed || !DOC) {
+        resolve(null);
+        return;
+      }
+      closeActiveModal();
+      const title = safeText(options.title || '输入名称');
+      const message = safeText(options.message || '');
+      const initialValue = safeText(options.initialValue || '');
+      const placeholder = safeText(options.placeholder || '请输入名称');
+      const confirmLabel = safeText(options.confirmLabel || '保存');
+      const cancelLabel = safeText(options.cancelLabel || '取消');
+
+      const overlay = el('div', 'ks-opening-modal-overlay');
+      overlay.id = MODAL_OVERLAY_ID;
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+
+      const dialog = el('div', 'ks-opening-modal-dialog');
+      dialog.appendChild(el('h4', 'ks-opening-modal-title', title));
+      if (message) dialog.appendChild(el('p', 'ks-opening-modal-desc', message));
+
+      const input = el('input', 'ks-opening-input');
+      input.type = 'text';
+      input.id = 'ks-opening-modal-input';
+      input.maxLength = 48;
+      input.value = initialValue;
+      input.placeholder = placeholder;
+      dialog.appendChild(input);
+
+      const errMsg = el('div', 'ks-opening-modal-error', '');
+      dialog.appendChild(errMsg);
+
+      const btnRow = el('div', 'ks-opening-modal-actions');
+      const cancelBtn = el('button', 'ks-opening-btn', cancelLabel);
+      cancelBtn.type = 'button';
+      cancelBtn.setAttribute('data-ks-modal-action', 'cancel');
+
+      const confirmBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', confirmLabel);
+      confirmBtn.type = 'button';
+      confirmBtn.setAttribute('data-ks-modal-action', 'confirm');
+
+      let settled = false;
+      const onKeyDown = ev => {
+        if (ev?.key === 'Escape') finish(null);
+      };
+      const cleanup = () => {
+        try {
+          DOC.removeEventListener?.('keydown', onKeyDown);
+        } catch {}
+        removeNode(overlay);
+      };
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        if (activeModalClose === closeOnAbort) activeModalClose = null;
+        cleanup();
+        resolve(value);
+      };
+      const submit = () => {
+        const clean = safeText(input.value).trim();
+        if (!clean) {
+          errMsg.textContent = '名称不能为空，请输入后再确认。';
+          try {
+            input.focus?.();
+          } catch {}
+          return;
+        }
+        finish(clean);
+      };
+      const closeOnAbort = () => finish(null);
+      activeModalClose = closeOnAbort;
+
+      cancelBtn.addEventListener?.('click', () => finish(null));
+      confirmBtn.addEventListener?.('click', submit);
+      input.addEventListener?.('keydown', ev => {
+        if (ev?.key === 'Enter') {
+          ev.preventDefault?.();
+          submit();
+        }
+      });
+      overlay.addEventListener?.('click', ev => {
+        if (ev?.target === overlay) finish(null);
+      });
+      DOC.addEventListener?.('keydown', onKeyDown);
+
+      appendAll(btnRow, [cancelBtn, confirmBtn]);
+      dialog.appendChild(btnRow);
+      overlay.appendChild(dialog);
+      const mountTarget = DOC.body || activeRoot || DOC.documentElement;
+      if (mountTarget) {
+        mountTarget.appendChild(overlay);
+        try {
+          input.focus?.();
+          input.select?.();
+        } catch {}
+      } else {
+        finish(null);
+      }
+    });
+  }
+
+  function isHostCurrentlyGenerating() {
+    const ctx = liveContext();
+    if (ctx?.is_send_press === true || HOST?.is_send_press === true) return true;
+    if (ctx?.streamingProcessor) return true;
+    if (DOC?.body?.dataset?.generating === 'true') return true;
+    const sendBtn = DOC?.getElementById?.('send_but') || DOC?.querySelector?.('#send_but');
+    if (sendBtn?.classList && typeof sendBtn.classList.contains === 'function' && sendBtn.classList.contains('displayNone')) {
+      return true;
+    }
+    return false;
+  }
+
+  async function deliverOpeningPrompt(promptText, options = {}) {
+    const text = safeText(promptText).trim();
+    if (!text) return { ok: false, reason: '开场引导词为空' };
+    lastOpeningPromptText = text;
+    if (!DOC) return { ok: false, reason: '宿主文档不可用' };
+
+    const textarea = DOC.getElementById?.('send_textarea') || DOC.querySelector?.('#send_textarea');
+    if (!textarea) {
+      if (options.showMissingToast) {
+        lockedPreviewExpanded = true;
+        previewExpanded = true;
+        if (isOpeningLocked()) renderLockedView(readCurrentMvuStatData());
+        showOpeningToast('未检测到酒馆输入栏，已在下方展开开场引导词供复制。', true);
+      }
+      return { ok: false, reason: '未找到酒馆输入栏 #send_textarea', filled: false, sent: false };
+    }
+
+    const autoClickSend = options.autoClickSend === true;
+    const existingText = safeText(textarea.value).trim();
+    if (existingText) {
+      const confirmed = await openConfirmModal({
+        title: '替换输入栏现有内容？',
+        message: '当前输入栏已有未发送内容，是否用生成的开场引导词替换？',
+        confirmLabel: autoClickSend ? '替换并发送' : '替换并填入',
+        cancelLabel: '保留原内容',
+      });
+      if (!confirmed) {
+        lockedPreviewExpanded = true;
+        previewExpanded = true;
+        if (isOpeningLocked()) {
+          renderLockedView(readCurrentMvuStatData());
+        } else {
+          renderLobby();
+        }
+        const copied = await copyTextToClipboard(text);
+        showOpeningToast(
+          copied
+            ? '已保留输入栏原内容，开场引导词已展开预览并复制到剪贴板。'
+            : '已保留输入栏原内容，开场引导词已展开在下方预览区。',
+          false,
+        );
+        return { ok: false, cancelled: true, filled: false, sent: false, copied };
+      }
+    }
+
+    textarea.value = text;
+    try {
+      const Evt = HOST?.Event || globalThis.Event;
+      if (typeof Evt === 'function') {
+        textarea.dispatchEvent?.(new Evt('input', { bubbles: true }));
+        textarea.dispatchEvent?.(new Evt('change', { bubbles: true }));
+      }
+    } catch {}
+
+    if (!autoClickSend) {
+      showOpeningToast('开场引导词已填入酒馆输入栏，检查无误后可直接发送。', false);
+      return { ok: true, filled: true, sent: false };
+    }
+
+    const sendBtn = DOC.getElementById?.('send_but') || DOC.querySelector?.('#send_but');
+    const generating = isHostCurrentlyGenerating();
+    if (!sendBtn || sendBtn.disabled || generating) {
+      showOpeningToast(
+        generating
+          ? '酒馆当前正在生成回复，开场引导词已保留在输入栏中，请稍后点击发送。'
+          : '发送按钮暂不可用，开场引导词已填入输入栏，请手动点击发送。',
+        false,
+      );
+      return { ok: true, filled: true, sent: false, deferred: true };
+    }
+
+    try {
+      if (typeof sendBtn.click === 'function') {
+        sendBtn.click();
+        showOpeningToast('开场已锁定并自动发送开场引导词，正在生成正文…', false);
+        return { ok: true, filled: true, sent: true };
+      }
+    } catch {}
+
+    showOpeningToast('开场引导词已填入输入栏，请手动点击发送。', false);
+    return { ok: true, filled: true, sent: false };
+  }
+
+  async function lockOpening(overrideDraft = null, options = {}) {
     if (destroyed) return { ok: false, reason: '实例已卸载' };
     if (lockBusy) return { ok: false, reason: '正在锁定开局，请稍候…' };
     if (isOpeningLocked()) {
@@ -2231,6 +3322,7 @@
       return { ok: true, alreadyLocked: true, stat_data: readCurrentMvuStatData() };
     }
 
+    const opts = (options && typeof options === 'object') ? options : {};
     const candidate = overrideDraft ? normalizeDraft({ ...draft, ...overrideDraft }) : normalizeDraft(draft);
     if (!safeText(candidate.playerName).trim()) {
       setStatusMessage('请先填写主角姓名，再锁定开局。', true);
@@ -2288,6 +3380,7 @@
         playedProtagonistId: nextStatData.世界线.扮演原著主角ID,
         crossWorldEnabled: nextStatData.控制.跨作品启用 !== false,
         specialDesireProtection: nextStatData.控制.特殊角色情欲保护,
+        autoSendOpening: draft.autoSendOpening !== false,
         detailLimit: nextStatData.控制.详细角色上限,
         companions: cloneJson(nextStatData.元数据.跨界嘉宾配置),
       };
@@ -2300,7 +3393,10 @@
           ctx?.saveMetadataDebounced?.();
         } catch {}
       }
-      writeStorageJson(STORAGE_LAST_CONFIG_KEY, configSnapshot);
+      writeStorageJson(STORAGE_LAST_CONFIG_KEY, {
+        ...configSnapshot,
+        draft: cloneJson(draft),
+      });
       removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
 
       // Trigger initial worldbook sync, Character Format v1 loadout backfill, and status bar refresh.
@@ -2339,16 +3435,38 @@
         console.warn('[KinderSurprise] Chat save flush warning:', error);
       }
 
-      lastLockedSummary = { stat_data: finalStatData, config: configSnapshot };
+      const openingPrompt = buildOpeningPromptText(draft, finalStatData);
+      lastOpeningPromptText = openingPrompt;
+      lastLockedSummary = { stat_data: finalStatData, config: configSnapshot, openingPrompt };
       renderLockedView(finalStatData);
       dispatchStateUpdatedEvent({
         source: 'opening',
         locked: true,
         stat_data: finalStatData,
         config: configSnapshot,
+        openingPrompt,
       });
 
-      return { ok: true, stat_data: finalStatData, config: configSnapshot };
+      // Stage 2.7: Deliver opening prompt to #send_textarea (and auto-click #send_but when enabled).
+      let promptDelivery = { skipped: true };
+      const shouldDeliver = opts.fromUi === true || opts.autoSend === true || opts.fillTextarea === true;
+      if (shouldDeliver && !(opts.autoSend === false && opts.fromUi !== true && opts.fillTextarea !== true)) {
+        const autoClickSend = opts.autoSend !== undefined
+          ? Boolean(opts.autoSend)
+          : (draft.autoSendOpening !== false);
+        promptDelivery = await deliverOpeningPrompt(openingPrompt, {
+          autoClickSend,
+          showMissingToast: false,
+        });
+      }
+
+      return {
+        ok: true,
+        stat_data: finalStatData,
+        config: configSnapshot,
+        openingPrompt,
+        promptDelivery,
+      };
     } catch (error) {
       console.error('[KinderSurprise] Opening lock failed:', error);
       setStatusMessage(`开局锁定失败：${safeText(error?.message || error)}`, true);
@@ -3033,6 +4151,7 @@
   color: #f8fafc;
   font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 #ks-opening-root .ks-opening-btn-primary {
@@ -3040,9 +4159,306 @@
   background: linear-gradient(135deg, var(--ks-theme), #0284c7);
   color: #082f49;
 }
+#ks-opening-root .ks-opening-btn-danger,
+#ks-opening-modal-overlay .ks-opening-btn-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(185, 28, 28, 0.85);
+  color: #fef2f2;
+}
+#ks-opening-root .ks-opening-btn-sm {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
 #ks-opening-root .ks-opening-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.52;
   cursor: not-allowed;
+}
+#ks-opening-root .ks-opening-dep-bar {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ks-border);
+  background: rgba(15, 23, 42, 0.86);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-dep-bar.is-ok {
+  background: rgba(16, 185, 129, 0.1);
+  border-bottom-color: rgba(52, 211, 153, 0.28);
+}
+#ks-opening-root .ks-opening-dep-bar.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom-color: rgba(245, 158, 11, 0.34);
+}
+#ks-opening-root .ks-opening-dep-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-dep-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-dep-bar.is-ok .ks-opening-dep-summary { color: #6ee7b7; }
+#ks-opening-root .ks-opening-dep-bar.is-warn .ks-opening-dep-summary { color: #fde68a; }
+#ks-opening-root .ks-opening-dep-toggle {
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.65);
+  color: #cbd5e1;
+  border-radius: 7px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-dep-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-dep-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  font-size: 12px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-dep-item.is-ok { border-color: rgba(52, 211, 153, 0.35); }
+#ks-opening-root .ks-opening-dep-item.is-warn { border-color: rgba(245, 158, 11, 0.45); }
+#ks-opening-root .ks-opening-dep-item-title {
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 2px;
+}
+#ks-opening-root .ks-opening-dep-item.is-ok .ks-opening-dep-item-title { color: #6ee7b7; }
+#ks-opening-root .ks-opening-dep-item.is-warn .ks-opening-dep-item-title { color: #fde68a; }
+#ks-opening-root .ks-opening-dep-item-detail {
+  color: var(--ks-muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-dep-item-hint {
+  margin-top: 4px;
+  color: #fcd34d;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-toast {
+  margin: 10px 16px 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 116, 144, 0.22);
+  color: #e0f2fe;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-toast.is-error {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(185, 28, 28, 0.22);
+  color: #fecaca;
+}
+#ks-opening-root .ks-opening-preset-bar {
+  background: rgba(17, 24, 39, 0.84);
+  border: 1px solid var(--ks-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-preset-select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-custom-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-custom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-custom-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-custom-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(150px, 2fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-custom-row.is-item-row {
+  grid-template-columns: minmax(100px, 1.1fr) 74px minmax(130px, 1.8fr) auto;
+}
+#ks-opening-root .ks-opening-preview-panel {
+  border-top: 1px solid var(--ks-border);
+  background: rgba(11, 17, 32, 0.92);
+  padding: 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-preview-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+#ks-opening-root .ks-opening-preview-area {
+  width: 100%;
+  min-height: 140px;
+  max-height: 300px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-family: inherit;
+  resize: vertical;
+}
+#ks-opening-root .ks-opening-footer-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-autosend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+#ks-opening-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 99982;
+  background: rgba(2, 6, 23, 0.76);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+}
+#ks-opening-modal-overlay .ks-opening-modal-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: 82dvh;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: linear-gradient(155deg, #0f172a 0%, #111827 100%);
+  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.65);
+  padding: 18px;
+  color: #f1f5f9;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+#ks-opening-modal-overlay .ks-opening-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+#ks-opening-modal-overlay .ks-opening-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+}
+#ks-opening-modal-overlay .ks-opening-input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  padding: 9px 11px;
+  font-size: 13.5px;
+  font-family: inherit;
+}
+#ks-opening-modal-overlay .ks-opening-modal-error {
+  min-height: 16px;
+  font-size: 12px;
+  color: #fca5a5;
+}
+#ks-opening-modal-overlay .ks-opening-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-modal-overlay .ks-opening-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.92);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#ks-opening-modal-overlay .ks-opening-btn-primary {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #082f49;
 }
 #ks-opening-root.is-locked .ks-opening-locked-card {
   padding: 16px 18px;
@@ -3098,9 +4514,33 @@
   #ks-opening-root .ks-opening-header { padding: 14px; }
   #ks-opening-root .ks-opening-body { padding: 12px; gap: 12px; }
   #ks-opening-root .ks-opening-section { padding: 12px; }
+  #ks-opening-root .ks-opening-preset-bar { padding: 10px 12px; }
+  #ks-opening-root .ks-opening-preset-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    align-items: stretch;
+  }
+  #ks-opening-root .ks-opening-preset-select,
+  #ks-opening-root #ks-preset-apply-last,
+  #ks-opening-root #ks-preset-import {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  #ks-opening-root .ks-opening-preset-row .ks-opening-btn {
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+  #ks-opening-root .ks-opening-custom-row,
+  #ks-opening-root .ks-opening-custom-row.is-item-row {
+    grid-template-columns: 1fr;
+  }
+  #ks-opening-root .ks-opening-preview-panel { padding: 10px 12px; }
   #ks-opening-root .ks-opening-footer { padding: 12px; flex-direction: column; align-items: stretch; }
   #ks-opening-root .ks-opening-actions { width: 100%; }
-  #ks-opening-root .ks-opening-btn { flex: 1; min-height: 42px; }
+  #ks-opening-root .ks-opening-btn { flex: 1 1 auto; min-height: 40px; white-space: nowrap; }
 }
 `;
 
@@ -3377,7 +4817,65 @@
     addShortcut('剧情控制台', () => HOST?.__KS_CONSOLE__?.openPlotConsole?.());
     addShortcut('世界书控制', () => HOST?.__KS_CONSOLE__?.openWorldbookConsole?.());
     addShortcut(terminalLabel, () => HOST?.__KS_PHONE__?.open?.());
+
+    const liveCtx = liveContext();
+    const chatCount = Array.isArray(liveCtx?.chat) ? liveCtx.chat.length : 0;
+    if (chatCount <= 1) {
+      const sendPromptBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', '填入/发送开场引导词');
+      sendPromptBtn.type = 'button';
+      sendPromptBtn.id = 'ks-opening-resend-prompt';
+      sendPromptBtn.setAttribute('data-ks-action', 'send-opening-prompt');
+      onUi(sendPromptBtn, 'click', () => {
+        const promptText = lastOpeningPromptText || buildOpeningPromptText(draft, stat);
+        void deliverOpeningPrompt(promptText, {
+          autoClickSend: draft.autoSendOpening !== false,
+          showMissingToast: true,
+        });
+      });
+      actions.appendChild(sendPromptBtn);
+    }
     card.appendChild(actions);
+
+    const lockedToast = el(
+      'div',
+      `ks-opening-toast${activeToastError ? ' is-error' : ''}`,
+      activeToastMessage,
+    );
+    lockedToast.id = 'ks-opening-toast';
+    lockedToast.setAttribute('role', 'status');
+    lockedToast.hidden = !activeToastMessage;
+    card.appendChild(lockedToast);
+
+    if (lockedPreviewExpanded) {
+      const previewPanel = el('div', 'ks-opening-preview-panel');
+      previewPanel.id = 'ks-opening-preview-panel';
+      const pHead = el('div', 'ks-opening-preview-head');
+      pHead.appendChild(el('span', 'ks-opening-preview-title', '开场引导词预览'));
+      const pBtns = el('div', 'ks-opening-actions');
+      const copyBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '复制开场词');
+      copyBtn.type = 'button';
+      copyBtn.id = 'ks-opening-copy-prompt';
+      onUi(copyBtn, 'click', async () => {
+        const text = lastOpeningPromptText || buildOpeningPromptText(draft, stat);
+        const ok = await copyTextToClipboard(text);
+        showOpeningToast(ok ? '已复制开场引导词到剪贴板。' : '当前浏览器限制自动复制，请在下方文本框手动全选复制。', !ok);
+      });
+      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '收起');
+      closeBtn.type = 'button';
+      closeBtn.id = 'ks-opening-close-preview';
+      onUi(closeBtn, 'click', () => {
+        lockedPreviewExpanded = false;
+        renderLockedView(stat);
+      });
+      appendAll(pBtns, [copyBtn, closeBtn]);
+      appendAll(pHead, [pBtns]);
+      const pArea = el('textarea', 'ks-opening-preview-area');
+      pArea.id = 'ks-opening-preview-text';
+      pArea.readOnly = true;
+      pArea.value = lastOpeningPromptText || buildOpeningPromptText(draft, stat);
+      appendAll(previewPanel, [pHead, pArea]);
+      card.appendChild(previewPanel);
+    }
 
     root.appendChild(card);
     mountNode.appendChild(root);
@@ -3453,6 +4951,58 @@
     header.appendChild(ribbon);
     shell.appendChild(header);
 
+    // --- Top Read-Only Host Dependency Self-Check Bar (ZERO host mutation!) ---
+    const depReport = checkHostDependencies();
+    const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
+    const depBar = el('div', `ks-opening-dep-bar ${depReport.allOk ? 'is-ok' : 'is-warn'}`);
+    depBar.id = 'ks-opening-dep-bar';
+    depBar.setAttribute('data-ks-deps-ok', depReport.allOk ? '1' : '0');
+    const depHead = el('div', 'ks-opening-dep-head');
+    const depSummaryText = depReport.allOk
+      ? `✓ 酒馆插件依赖自检通过（${depReport.passedCount}/${depReport.totalCount}）· 酒馆助手 / MVU / 世界书与模板 / 局部正则`
+      : `⚠ 酒馆插件依赖自检：${depReport.passedCount}/${depReport.totalCount} 项就绪，请检查下方提示`;
+    depHead.appendChild(el('span', 'ks-opening-dep-summary', depSummaryText));
+    const depToggleBtn = el('button', 'ks-opening-dep-toggle', isDepsOpen ? '收起自检' : '展开详情');
+    depToggleBtn.type = 'button';
+    depToggleBtn.id = 'ks-opening-dep-toggle';
+    onUi(depToggleBtn, 'click', () => {
+      depsPanelExpanded = !isDepsOpen;
+      renderLobby();
+    });
+    depHead.appendChild(depToggleBtn);
+    depBar.appendChild(depHead);
+
+    if (isDepsOpen) {
+      const depList = el('div', 'ks-opening-dep-list');
+      depReport.checks.forEach(item => {
+        const cardItem = el('div', `ks-opening-dep-item ${item.ok ? 'is-ok' : 'is-warn'}`);
+        cardItem.setAttribute('data-ks-dep-id', item.id);
+        cardItem.appendChild(el(
+          'div',
+          'ks-opening-dep-item-title',
+          `${item.ok ? '✓' : '⚠'} ${item.index}. ${item.label}`,
+        ));
+        cardItem.appendChild(el('div', 'ks-opening-dep-item-detail', item.detail));
+        if (!item.ok && item.hint) {
+          cardItem.appendChild(el('div', 'ks-opening-dep-item-hint', item.hint));
+        }
+        depList.appendChild(cardItem);
+      });
+      depBar.appendChild(depList);
+    }
+    shell.appendChild(depBar);
+
+    // --- In-Panel Toast Banner ---
+    const lobbyToast = el(
+      'div',
+      `ks-opening-toast${activeToastError ? ' is-error' : ''}`,
+      activeToastMessage,
+    );
+    lobbyToast.id = 'ks-opening-toast';
+    lobbyToast.setAttribute('role', 'status');
+    lobbyToast.hidden = !activeToastMessage;
+    shell.appendChild(lobbyToast);
+
     // --- Non-Intrusive Regex Notice Banner (read-only hint, ZERO auto-tampering!) ---
     if (shouldShowRegexNotice()) {
       const notice = el('div', 'ks-opening-notice');
@@ -3474,6 +5024,222 @@
     }
 
     const body = el('div', 'ks-opening-body');
+
+    // --- Multi-Slot Cross-Chat Opening Preset Bar ---
+    const presetStore = readPresetStore();
+    const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
+    const hasLastOpening = hasLastConfigSnapshot();
+    const presetBar = el('section', 'ks-opening-preset-bar');
+    presetBar.id = 'ks-opening-preset-bar';
+    const presetHead = el('div', 'ks-opening-sec-head');
+    presetHead.style.marginBottom = '0';
+    const presetTitle = el('h3', 'ks-opening-sec-title');
+    presetTitle.appendChild(el('span', 'ks-opening-sec-badge', '预设'));
+    presetTitle.appendChild(el('span', '', '跨聊天开局预设库'));
+    presetHead.appendChild(presetTitle);
+    presetHead.appendChild(el(
+      'span',
+      'ks-opening-sec-hint',
+      `已保存 ${presetStore.presets.length} 套预设 · 仅保存开局配置，不影响剧情进度`,
+    ));
+    presetBar.appendChild(presetHead);
+
+    const presetRow1 = el('div', 'ks-opening-preset-row');
+    const applyLastBtn = el(
+      'button',
+      `ks-opening-btn ks-opening-btn-sm${hasLastOpening ? ' ks-opening-btn-primary' : ''}`,
+      '一键套用上次开局',
+    );
+    applyLastBtn.type = 'button';
+    applyLastBtn.id = 'ks-preset-apply-last';
+    applyLastBtn.setAttribute('data-ks-preset-action', 'apply-last');
+    applyLastBtn.disabled = !hasLastOpening;
+    onUi(applyLastBtn, 'click', () => {
+      const res = applyLastConfig();
+      if (res.ok) {
+        showOpeningToast('已一键套用上次开局配置。', false);
+      } else {
+        showOpeningToast(res.reason || '暂无上次开局记录。', true);
+      }
+    });
+
+    const presetSelect = el('select', 'ks-opening-select ks-opening-preset-select');
+    presetSelect.id = 'ks-preset-select';
+    presetSelect.setAttribute('aria-label', '选择开局预设');
+    if (!presetStore.presets.length) {
+      const emptyOpt = el('option', '', '暂无已保存预设（点击下方保存为新预设）');
+      emptyOpt.value = '';
+      presetSelect.appendChild(emptyOpt);
+    } else {
+      const placeholderOpt = el('option', '', '选择已保存开局预设…');
+      placeholderOpt.value = '';
+      presetSelect.appendChild(placeholderOpt);
+      presetStore.presets.forEach(p => {
+        const opt = el('option', '', formatPresetOptionLabel(p));
+        opt.value = p.id;
+        presetSelect.appendChild(opt);
+      });
+      presetSelect.value = selectedPreset ? selectedPreset.id : '';
+    }
+    onUi(presetSelect, 'change', () => {
+      const chosenId = safeText(presetSelect.value).trim();
+      if (!chosenId) return;
+      const res = applyPreset(chosenId);
+      if (res.ok) {
+        showOpeningToast(`已载入开局预设「${res.preset.name}」。`, false);
+      }
+    });
+
+    appendAll(presetRow1, [applyLastBtn, presetSelect]);
+    presetBar.appendChild(presetRow1);
+
+    const presetRow2 = el('div', 'ks-opening-preset-row');
+    const makePresetBtn = (id, action, label, disabled, handler) => {
+      const btn = el('button', 'ks-opening-btn ks-opening-btn-sm', label);
+      btn.type = 'button';
+      btn.id = id;
+      btn.setAttribute('data-ks-preset-action', action);
+      btn.disabled = Boolean(disabled);
+      onUi(btn, 'click', handler);
+      return btn;
+    };
+
+    const saveNewBtn = makePresetBtn('ks-preset-save-new', 'save-new', '保存为新预设', false, async () => {
+      const defaultName = `${safeText(draft.playerName).trim() || '新开局'} · ${safeText(world.name || world.id)}`;
+      const name = await openTextInputModal({
+        title: '保存为新开局预设',
+        message: '将当前世界、主角捏人、同行者与自定义项保存到浏览器跨聊天预设库。',
+        initialValue: defaultName.slice(0, 48),
+        placeholder: '输入预设名称',
+        confirmLabel: '保存预设',
+      });
+      if (!name) return;
+      const res = savePreset(name, draft);
+      if (res.ok) {
+        renderLobby();
+        showOpeningToast(`已保存新预设「${res.preset.name}」。`, false);
+      } else {
+        showOpeningToast(res.reason || '保存预设失败。', true);
+      }
+    });
+
+    const overwriteBtn = makePresetBtn('ks-preset-overwrite', 'overwrite', '覆盖当前预设', !selectedPreset, async () => {
+      if (!selectedPreset) return;
+      const ok = await openConfirmModal({
+        title: '覆盖当前预设',
+        message: `确认用当前表单配置覆盖预设「${selectedPreset.name}」吗？`,
+        confirmLabel: '确认覆盖',
+      });
+      if (!ok) return;
+      const res = overwritePreset(selectedPreset.id, draft);
+      if (res.ok) {
+        renderLobby();
+        showOpeningToast(`已更新预设「${res.preset.name}」。`, false);
+      }
+    });
+
+    const renameBtn = makePresetBtn('ks-preset-rename', 'rename', '重命名', !selectedPreset, async () => {
+      if (!selectedPreset) return;
+      const nextName = await openTextInputModal({
+        title: '重命名预设',
+        message: `为预设「${selectedPreset.name}」输入新的名称：`,
+        initialValue: selectedPreset.name,
+        placeholder: '输入新名称',
+        confirmLabel: '确认重命名',
+      });
+      if (!nextName) return;
+      const res = renamePreset(selectedPreset.id, nextName);
+      if (res.ok) {
+        renderLobby();
+        showOpeningToast(`预设已重命名为「${res.preset.name}」。`, false);
+      }
+    });
+
+    const deleteBtn = makePresetBtn('ks-preset-delete', 'delete', '删除', !selectedPreset, async () => {
+      if (!selectedPreset) return;
+      const ok = await openConfirmModal({
+        title: '删除预设',
+        message: `确定永久删除开局预设「${selectedPreset.name}」吗？此操作不影响已有聊天存档。`,
+        confirmLabel: '确认删除',
+        danger: true,
+      });
+      if (!ok) return;
+      const res = deletePreset(selectedPreset.id);
+      if (res.ok) {
+        renderLobby();
+        showOpeningToast(`已删除预设「${selectedPreset.name}」。`, false);
+      }
+    });
+
+    const exportOneBtn = makePresetBtn('ks-preset-export-one', 'export-current', '导出当前', false, () => {
+      const exp = exportPresets('current', selectedPreset?.id || '');
+      const downloaded = triggerJsonDownload(exp.filename, exp.json);
+      showOpeningToast(
+        downloaded ? `已导出当前预设文件：${exp.filename}` : '已生成预设 JSON（当前环境不支持自动下载）。',
+        false,
+      );
+    });
+
+    const exportAllBtn = makePresetBtn('ks-preset-export-all', 'export-all', '全部备份', false, () => {
+      const exp = exportPresets('all');
+      const downloaded = triggerJsonDownload(exp.filename, exp.json);
+      showOpeningToast(
+        downloaded ? `已备份全部预设（${exp.payload.presets.length} 套）：${exp.filename}` : '已生成全部预设备份 JSON。',
+        false,
+      );
+    });
+
+    const importFileInput = el('input');
+    importFileInput.type = 'file';
+    importFileInput.accept = '.json';
+    importFileInput.id = 'ks-preset-import-file';
+    importFileInput.hidden = true;
+    if (importFileInput.style) importFileInput.style.display = 'none';
+    onUi(importFileInput, 'change', async () => {
+      const file = importFileInput.files?.[0];
+      importFileInput.value = '';
+      if (!file) return;
+      try {
+        const text = typeof file.text === 'function'
+          ? await file.text()
+          : await new Promise((resolve, reject) => {
+            const Reader = HOST?.FileReader || globalThis.FileReader;
+            if (typeof Reader !== 'function') {
+              reject(new Error('浏览器不支持读取文件'));
+              return;
+            }
+            const reader = new Reader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('读取预设文件失败'));
+            reader.readAsText(file, 'utf-8');
+          });
+        const res = importPresets(text);
+        if (res.ok) {
+          showOpeningToast(`已导入 ${res.importedCount} 套预设：仅导入开局预设，不影响剧情进度`, false);
+        } else {
+          showOpeningToast(`导入失败：${res.reason || '格式无效'}`, true);
+        }
+      } catch (err) {
+        showOpeningToast(`导入失败：${safeText(err?.message || err)}`, true);
+      }
+    });
+
+    const importBtn = makePresetBtn('ks-preset-import', 'import', '导入预设', false, () => {
+      importFileInput.click?.();
+    });
+
+    appendAll(presetRow2, [
+      saveNewBtn,
+      overwriteBtn,
+      renameBtn,
+      deleteBtn,
+      exportOneBtn,
+      exportAllBtn,
+      importBtn,
+    ]);
+    presetBar.appendChild(presetRow2);
+    presetBar.appendChild(importFileInput);
+    body.appendChild(presetBar);
 
     // --- Section 01: Dynamic World Cartridge Selector ---
     const worldSec = makeSection('01', '世界卡带选择', `已载入 ${worlds.length} 个世界`);
@@ -3623,7 +5389,7 @@
     body.appendChild(modeSec);
 
     // --- Section 03: 4 Protagonist Positioning Modes ---
-    const protagSec = makeSection('03', '原著主角处理模式', '对应世界线.原著主角处理模式');
+    const protagSec = makeSection('03', '原著主角处理模式', '决定你与原作主角的关系定位');
     const protagGrid = el('div', 'ks-opening-protag-grid');
     PROTAGONIST_MODES.forEach(pm => {
       const active = draft.protagonistMode === pm.value;
@@ -3776,13 +5542,14 @@
     body.appendChild(protagSec);
 
     // --- Section 04: Character Creator (捏人) ---
-    const charSec = makeSection('04', '主角捏人与初始设定', '写入 MVU 身份域');
+    const charSec = makeSection('04', '主角捏人与初始设定', '塑造你的初始角色档案与随身行囊');
     const charGrid = el('div', 'ks-opening-form-grid');
 
     const bindFieldInput = (node, key, isNumber = false) => {
       onUi(node, 'input', () => {
         draft[key] = isNumber ? clampInt(node.value, 0, 9999, 18) : node.value;
         persistDraft();
+        updateLivePreviewPanel();
       });
       return node;
     };
@@ -3791,6 +5558,7 @@
     const genderInput = bindFieldInput(makeInput('ks-char-gender', 'gender', draft.gender, '例如：男 / 女 / 自定义代词'), 'gender');
     const ageInput = bindFieldInput(makeInput('ks-char-age', 'age', String(draft.age), '18', 'number'), 'age', true);
     const raceInput = bindFieldInput(makeInput('ks-char-race', 'raceOrigin', draft.raceOrigin, '例如：人类 / 跨界旅人 / 学院研究员'), 'raceOrigin');
+    const speechInput = bindFieldInput(makeInput('ks-char-speech', 'speechStyle', draft.speechStyle, '例如：礼貌冷静、惯用敬语，希望伙伴直呼名字'), 'speechStyle');
     const personalityInput = bindFieldInput(makeInput('ks-char-personality', 'personality', draft.personality, '例如：冷静务实、好奇心强、重诺守信'), 'personality');
     const goalInput = bindFieldInput(makeInput('ks-char-goal', 'goal', draft.goal, '例如：查明开局事件线索并结识可信伙伴'), 'goal');
     const appearanceArea = bindFieldInput(makeTextarea('ks-char-appearance', 'appearance', draft.appearance, '发色、瞳色、体型、气质特征等', 2), 'appearance');
@@ -3798,13 +5566,18 @@
     const bottomInput = bindFieldInput(makeInput('ks-char-bottom', 'outfitBottom', draft.outfitBottom, '下装与鞋履（可选）'), 'outfitBottom');
     const accessoryInput = bindFieldInput(makeInput('ks-char-accessory', 'outfitAccessory', draft.outfitAccessory, '饰品或徽章（可选）'), 'outfitAccessory');
     const otherInput = bindFieldInput(makeInput('ks-char-other', 'outfitOther', draft.outfitOther, '随身特征或细节（可选）'), 'outfitOther');
-    const summaryArea = bindFieldInput(makeTextarea('ks-char-summary', 'summary', draft.summary, '留空将根据所选世界、模式与同行者自动生成摘要', 2), 'summary');
+    const summaryArea = bindFieldInput(makeTextarea('ks-char-summary', 'summary', draft.summary, '留空将根据所选世界、模式与同行者自动生成自然简介', 2), 'summary');
+    const customScenarioArea = bindFieldInput(
+      makeTextarea('ks-char-custom-scenario', 'customOpeningScenario', draft.customOpeningScenario, '可选：描述你希望第一幕切入的氛围、意外插曲或开场行动', 2),
+      'customOpeningScenario',
+    );
 
     appendAll(charGrid, [
       makeField('姓名 *', nameInput),
       makeField('性别与代词', genderInput),
       makeField('年龄或外观年龄', ageInput),
       makeField('种族或出身', raceInput),
+      makeField('语言口音与称呼偏好', speechInput),
       makeField('性格', personalityInput),
       makeField('当前目标', goalInput),
       makeField('外貌特征', appearanceArea, true),
@@ -3813,8 +5586,186 @@
       makeField('饰品', accessoryInput),
       makeField('其他外观细节', otherInput),
       makeField('开局设定摘要', summaryArea, true),
+      makeField('自定义开场情景（可选）', customScenarioArea, true),
     ]);
     charSec.appendChild(charGrid);
+
+    // Custom Block A: 自定义初始能力 -> /能力/能力条目
+    if (!Array.isArray(draft.customAbilities)) draft.customAbilities = [];
+    const abBlock = el('div', 'ks-opening-custom-block');
+    abBlock.setAttribute('data-ks-custom-block', 'abilities');
+    const abHead = el('div', 'ks-opening-custom-head');
+    abHead.appendChild(el('span', 'ks-opening-label', `自定义初始能力（${draft.customAbilities.length} 项 · 将加入你的角色能力栏）`));
+    const addAbBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加能力');
+    addAbBtn.type = 'button';
+    addAbBtn.id = 'ks-add-ability';
+    addAbBtn.setAttribute('data-ks-add-custom', 'ability');
+    onUi(addAbBtn, 'click', () => {
+      draft.customAbilities.push({ name: '', desc: '' });
+      persistDraft();
+      renderLobby();
+    });
+    abHead.appendChild(addAbBtn);
+    abBlock.appendChild(abHead);
+    const abList = el('div', 'ks-opening-custom-list');
+    draft.customAbilities.forEach((ab, idx) => {
+      const row = el('div', 'ks-opening-custom-row');
+      row.setAttribute('data-ks-ability-row', String(idx));
+      const nIn = el('input', 'ks-opening-input');
+      nIn.type = 'text';
+      nIn.placeholder = '能力名称';
+      nIn.value = safeText(ab.name);
+      nIn.setAttribute('data-ks-ability-name', String(idx));
+      onUi(nIn, 'input', () => {
+        draft.customAbilities[idx] = { ...draft.customAbilities[idx], name: nIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const dIn = el('input', 'ks-opening-input');
+      dIn.type = 'text';
+      dIn.placeholder = '能力效果与说明';
+      dIn.value = safeText(ab.desc);
+      dIn.setAttribute('data-ks-ability-desc', String(idx));
+      onUi(dIn, 'input', () => {
+        draft.customAbilities[idx] = { ...draft.customAbilities[idx], desc: dIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
+      delBtn.type = 'button';
+      delBtn.setAttribute('data-ks-remove-ability', String(idx));
+      onUi(delBtn, 'click', () => {
+        draft.customAbilities.splice(idx, 1);
+        persistDraft();
+        renderLobby();
+      });
+      appendAll(row, [nIn, dIn, delBtn]);
+      abList.appendChild(row);
+    });
+    abBlock.appendChild(abList);
+    charSec.appendChild(abBlock);
+
+    // Custom Block B: 自定义初始随身物品 -> /持有/背包 (coexists with canon starterBag!)
+    if (!Array.isArray(draft.customItems)) draft.customItems = [];
+    const itemBlock = el('div', 'ks-opening-custom-block');
+    itemBlock.setAttribute('data-ks-custom-block', 'items');
+    const itemHead = el('div', 'ks-opening-custom-head');
+    itemHead.appendChild(el('span', 'ks-opening-label', `自定义初始随身物品（${draft.customItems.length} 项 · 与默认初始背包共存）`));
+    const addItemBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加物品');
+    addItemBtn.type = 'button';
+    addItemBtn.id = 'ks-add-item';
+    addItemBtn.setAttribute('data-ks-add-custom', 'item');
+    onUi(addItemBtn, 'click', () => {
+      draft.customItems.push({ name: '', qty: 1, desc: '' });
+      persistDraft();
+      renderLobby();
+    });
+    itemHead.appendChild(addItemBtn);
+    itemBlock.appendChild(itemHead);
+    const itemList = el('div', 'ks-opening-custom-list');
+    draft.customItems.forEach((it, idx) => {
+      const row = el('div', 'ks-opening-custom-row is-item-row');
+      row.setAttribute('data-ks-item-row', String(idx));
+      const nIn = el('input', 'ks-opening-input');
+      nIn.type = 'text';
+      nIn.placeholder = '物品名称';
+      nIn.value = safeText(it.name);
+      nIn.setAttribute('data-ks-item-name', String(idx));
+      onUi(nIn, 'input', () => {
+        draft.customItems[idx] = { ...draft.customItems[idx], name: nIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const qIn = el('input', 'ks-opening-input');
+      qIn.type = 'number';
+      qIn.min = '1';
+      qIn.placeholder = '数量';
+      qIn.value = String(clampInt(it.qty, 1, 999999, 1));
+      qIn.setAttribute('data-ks-item-qty', String(idx));
+      onUi(qIn, 'input', () => {
+        draft.customItems[idx] = { ...draft.customItems[idx], qty: clampInt(qIn.value, 1, 999999, 1) };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const dIn = el('input', 'ks-opening-input');
+      dIn.type = 'text';
+      dIn.placeholder = '物品说明（可选）';
+      dIn.value = safeText(it.desc);
+      dIn.setAttribute('data-ks-item-desc', String(idx));
+      onUi(dIn, 'input', () => {
+        draft.customItems[idx] = { ...draft.customItems[idx], desc: dIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
+      delBtn.type = 'button';
+      delBtn.setAttribute('data-ks-remove-item', String(idx));
+      onUi(delBtn, 'click', () => {
+        draft.customItems.splice(idx, 1);
+        persistDraft();
+        renderLobby();
+      });
+      appendAll(row, [nIn, qIn, dIn, delBtn]);
+      itemList.appendChild(row);
+    });
+    itemBlock.appendChild(itemList);
+    charSec.appendChild(itemBlock);
+
+    // Custom Block C: 自定义初始人际关系 -> /身份/已知信息 + 开场引导词
+    if (!Array.isArray(draft.customRelations)) draft.customRelations = [];
+    const relBlock = el('div', 'ks-opening-custom-block');
+    relBlock.setAttribute('data-ks-custom-block', 'relations');
+    const relHead = el('div', 'ks-opening-custom-head');
+    relHead.appendChild(el('span', 'ks-opening-label', `自定义初始人际关系（${draft.customRelations.length} 项 · 将记录为开局初始羁绊）`));
+    const addRelBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加关系');
+    addRelBtn.type = 'button';
+    addRelBtn.id = 'ks-add-relation';
+    addRelBtn.setAttribute('data-ks-add-custom', 'relation');
+    onUi(addRelBtn, 'click', () => {
+      draft.customRelations.push({ target: '', desc: '' });
+      persistDraft();
+      renderLobby();
+    });
+    relHead.appendChild(addRelBtn);
+    relBlock.appendChild(relHead);
+    const relList = el('div', 'ks-opening-custom-list');
+    draft.customRelations.forEach((rel, idx) => {
+      const row = el('div', 'ks-opening-custom-row');
+      row.setAttribute('data-ks-relation-row', String(idx));
+      const tIn = el('input', 'ks-opening-input');
+      tIn.type = 'text';
+      tIn.placeholder = '对象姓名或称呼';
+      tIn.value = safeText(rel.target);
+      tIn.setAttribute('data-ks-relation-target', String(idx));
+      onUi(tIn, 'input', () => {
+        draft.customRelations[idx] = { ...draft.customRelations[idx], target: tIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const dIn = el('input', 'ks-opening-input');
+      dIn.type = 'text';
+      dIn.placeholder = '彼此渊源或关系说明';
+      dIn.value = safeText(rel.desc);
+      dIn.setAttribute('data-ks-relation-desc', String(idx));
+      onUi(dIn, 'input', () => {
+        draft.customRelations[idx] = { ...draft.customRelations[idx], desc: dIn.value };
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
+      delBtn.type = 'button';
+      delBtn.setAttribute('data-ks-remove-relation', String(idx));
+      onUi(delBtn, 'click', () => {
+        draft.customRelations.splice(idx, 1);
+        persistDraft();
+        renderLobby();
+      });
+      appendAll(row, [tIn, dIn, delBtn]);
+      relList.appendChild(row);
+    });
+    relBlock.appendChild(relList);
+    charSec.appendChild(relBlock);
+
     body.appendChild(charSec);
 
     // --- Section 05: Starting Companions Selector (同行者) ---
@@ -3940,7 +5891,7 @@
       'ks-opening-switch-desc',
       isFreeMode
         ? '自由模式下跨界池始终保持启用。切换回主线模式后可随时休眠。'
-        : '开启时可在通讯终端「跨界结缘」抽取其他世界角色与奇物；关闭后跨界池休眠，保持 100% 纯原著单世界体验（控制.跨作品启用）。',
+        : '开启时可在通讯终端「跨界结缘」抽取其他世界角色与奇物；关闭后跨界池休眠，保持 100% 纯原著单世界体验。',
     ));
     ctrlGrid.appendChild(crossBox);
 
@@ -3956,7 +5907,7 @@
       persistDraft();
     });
     protectLabel.appendChild(protectCheckbox);
-    protectLabel.appendChild(el('span', '', '开启特殊角色情欲保护（控制.特殊角色情欲保护）'));
+    protectLabel.appendChild(el('span', '', '开启特殊角色情欲保护'));
     switchBox.appendChild(protectLabel);
     switchBox.appendChild(el(
       'p',
@@ -3980,11 +5931,57 @@
 
     shell.appendChild(body);
 
+    // --- Collapsible Opening Prompt Preview Panel ---
+    if (previewExpanded) {
+      const previewPanel = el('div', 'ks-opening-preview-panel');
+      previewPanel.id = 'ks-opening-preview-panel';
+      const pHead = el('div', 'ks-opening-preview-head');
+      pHead.appendChild(el('span', 'ks-opening-preview-title', '开场引导词预览（实时生成）'));
+      const pBtns = el('div', 'ks-opening-actions');
+      const copyBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '复制开场词');
+      copyBtn.type = 'button';
+      copyBtn.id = 'ks-opening-copy-prompt';
+      onUi(copyBtn, 'click', async () => {
+        const text = buildOpeningPromptText(draft);
+        const ok = await copyTextToClipboard(text);
+        showOpeningToast(ok ? '已复制开场引导词到剪贴板。' : '当前浏览器限制自动复制，请在下方文本框手动复制。', !ok);
+      });
+      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '收起');
+      closeBtn.type = 'button';
+      closeBtn.id = 'ks-opening-close-preview';
+      onUi(closeBtn, 'click', () => {
+        previewExpanded = false;
+        renderLobby();
+      });
+      appendAll(pBtns, [copyBtn, closeBtn]);
+      pHead.appendChild(pBtns);
+      const pArea = el('textarea', 'ks-opening-preview-area');
+      pArea.id = 'ks-opening-preview-text';
+      pArea.readOnly = true;
+      pArea.value = buildOpeningPromptText(draft);
+      appendAll(previewPanel, [pHead, pArea]);
+      shell.appendChild(previewPanel);
+    }
+
     // --- Footer ---
     const footer = el('footer', 'ks-opening-footer');
+    const footerMain = el('div', 'ks-opening-footer-main');
     const status = el('div', 'ks-opening-status', '草稿自动保存于当前浏览器，确认无误后点击右侧按钮锁定 0 楼开局。');
     status.id = 'ks-opening-status';
     status.setAttribute('aria-live', 'polite');
+
+    const autoSendLabel = el('label', 'ks-opening-autosend-label');
+    const autoSendCheck = el('input');
+    autoSendCheck.type = 'checkbox';
+    autoSendCheck.id = 'ks-auto-send-switch';
+    autoSendCheck.setAttribute('data-ks-field', 'autoSendOpening');
+    autoSendCheck.checked = draft.autoSendOpening !== false;
+    onUi(autoSendCheck, 'change', () => {
+      draft.autoSendOpening = Boolean(autoSendCheck.checked);
+      persistDraft();
+    });
+    autoSendLabel.appendChild(autoSendCheck);
+    autoSendLabel.appendChild(el('span', '', '锁定后立即发送开场并生成正文'));
 
     const actions = el('div', 'ks-opening-actions');
     const resetBtn = el('button', 'ks-opening-btn', '重置草稿');
@@ -3998,16 +5995,26 @@
       setStatusMessage('已重置为默认开局配置。', false);
     });
 
+    const previewBtn = el('button', 'ks-opening-btn', previewExpanded ? '收起开场预览' : '预览开场设定');
+    previewBtn.type = 'button';
+    previewBtn.id = 'ks-opening-preview-toggle';
+    previewBtn.setAttribute('data-ks-action', 'toggle-preview');
+    onUi(previewBtn, 'click', () => {
+      previewExpanded = !previewExpanded;
+      renderLobby();
+    });
+
     const lockBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', '锁定开局并启程');
     lockBtn.type = 'button';
     lockBtn.id = 'ks-opening-lock';
     lockBtn.setAttribute('data-ks-action', 'lock');
     onUi(lockBtn, 'click', () => {
-      void lockOpening();
+      void lockOpening(null, { fromUi: true, autoSend: draft.autoSendOpening !== false });
     });
 
-    appendAll(actions, [resetBtn, lockBtn]);
-    appendAll(footer, [status, actions]);
+    appendAll(actions, [resetBtn, previewBtn, lockBtn]);
+    appendAll(footerMain, [status, autoSendLabel, actions]);
+    footer.appendChild(footerMain);
     shell.appendChild(footer);
 
     root.appendChild(shell);
@@ -4064,6 +6071,7 @@
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    closeActiveModal();
     clearAllTimers();
     clearUiDisposers();
     while (disposers.length > 0) {
@@ -4093,7 +6101,18 @@
     getState,
     lockOpening,
     buildStatData,
+    buildOpeningPromptText,
     setDraft,
+    listPresets,
+    savePreset,
+    overwritePreset,
+    renamePreset,
+    deletePreset,
+    applyPreset,
+    applyLastConfig,
+    exportPresets,
+    importPresets,
+    checkHostDependencies,
   };
 
   // ---------------------------------------------------------------------------
@@ -4195,8 +6214,12 @@
               if (!destroyed && activeMount) refresh();
             });
           }
-          if (isOpeningLocked() && activeMount) {
-            renderLockedView(readCurrentMvuStatData());
+          if (activeMount) {
+            if (isOpeningLocked()) {
+              renderLockedView(readCurrentMvuStatData());
+            } else {
+              renderLobby();
+            }
           }
         })
         .catch(() => {});

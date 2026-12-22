@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.2',
+      卡版本: '0.2.3',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.2.2');
+    assert.equal(phone.version, '0.2.3');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -531,7 +531,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.2');
+    assert.equal(phone.version, '0.2.3');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -819,7 +819,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
   }
 });
 
-test('04_ks_phone.js (Stage 2.6 QA P0/P1 回归 v0.2.2): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
+test('04_ks_phone.js (Stage 2.7 QA P0/P1 回归 v0.2.3): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
