@@ -1,14 +1,15 @@
 {
   "name": "kinder-surprise-card",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Kinder Surprise (健达奇趣蛋) - Multi-world pluggable SillyTavern V3 rolecard framework and zero-dependency build/validation pipeline",
+  "description": "Kinder Surprise - Multi-world pluggable SillyTavern V3 rolecard framework and zero-dependency build/validation pipeline",
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
     "cover": "node tools/generate-cover.mjs",
+    "sync-wb": "node tools/sync-worldbook-manifest.mjs",
     "build": "node tools/build.mjs",
     "validate": "node tools/validate.mjs",
     "verify": "node tools/verify-roundtrip.mjs",

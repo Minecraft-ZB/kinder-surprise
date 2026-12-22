@@ -135,12 +135,12 @@
       "name": "KS_Phone",
       "id": "c59daef0-e9ca-4cd5-a3f8-3dec51a1eeb0",
       "contentFile": "scripts/04_ks_phone.js",
-      "info": "健达奇趣蛋便携终端（小手机：消息/通讯录/社区论坛/委托板/奇趣盲盒/壁纸双桌面/设置）",
+      "info": "便携通讯终端（消息/通讯录/社区论坛/委托板/跨界结缘/双桌面壁纸/4档AI设置）",
       "button": {
         "enabled": true,
         "buttons": [
           {
-            "name": "奇趣终端",
+            "name": "通讯终端",
             "visible": true
           }
         ]

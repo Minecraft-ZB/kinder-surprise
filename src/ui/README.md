@@ -1,4 +1,4 @@
-# 健达奇趣蛋嵌入式界面与正则模板索引（`src/ui/`）
+# KinderSurprise 嵌入式界面与正则模板索引（`src/ui/`）
 
 本目录集中维护角色卡 `KinderSurprise` 的单一权威状态栏外壳模板与全部楼层正则 HTML/CSS 美化模板。所有选择器、类名、自定义属性与 `@keyframes` 动画均严格限定在 `ks-*` 命名空间下，杜绝污染宿主 SillyTavern 样式。
 
@@ -13,7 +13,7 @@
    - 单一权威状态栏外壳 `src/ui/templates/status-bar-shell.html`：同时供正则 #1（`状态栏界面`）与 `02_ks_console.js`（构建期 `/* __KS_INJECT_STATUS_SHELL__ */` 注入）复用。
    - 5 个轻量级纯 CSS 演出/美化模板 `src/ui/regex/*.html`：不依赖额外 JS，支持 1440px 桌面端与 390px / 360px 移动端零横向溢出。
 3. **宿主 SPA 控制台与便携终端脚本（`src/scripts/`）**：
-   - `01_ks_opening.js`（开局自选大厅）、`02_ks_console.js`（状态栏补液引擎 / 全屏灯箱 / 剧情控制台 / 世界书控制台 / 快捷选项抽屉 / 自定义视觉库）、`04_ks_phone.js`（7 应用奇趣便携终端）。全部采用纯 DOM API（零 `innerHTML`）。
+   - `01_ks_opening.js`（开局自选大厅）、`02_ks_console.js`（状态栏补液引擎 / 全屏灯箱 / 剧情控制台 / 世界书控制台 / 快捷选项抽屉 / 自定义视觉库）、`04_ks_phone.js`（7 应用通讯终端）。全部采用纯 DOM API（零 `innerHTML`）。
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js`（v0.1.1）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
+已与 `src/scripts/02_ks_console.js`（v0.2.0）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
 - **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">`
 - **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`

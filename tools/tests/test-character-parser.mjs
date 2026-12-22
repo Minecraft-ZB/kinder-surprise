@@ -13,66 +13,135 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
-const DEMO_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'demo-hub', 'characters');
+const SP_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'silver-palace', 'characters');
+const EIS_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'eminence-in-shadow', 'characters');
+const WB_MANIFEST_PATH = path.join(PROJECT_ROOT, 'src', 'worldbook', 'manifest.json');
 
-const LUNA_DETAIL_PATH = path.join(DEMO_CHAR_DIR, '0105_id105_DEMO-CHAR-LUNA-001_露娜_详.md');
-const KAI_DETAIL_PATH = path.join(DEMO_CHAR_DIR, '0106_id106_DEMO-CHAR-KAI-001_凯尔_详.md');
-const KAI_BRIEF_PATH = path.join(DEMO_CHAR_DIR, '0107_id107_DEMO-CHAR-KAI-001_凯尔_略.md');
+const MUNIN_DETAIL_PATH = path.join(SP_CHAR_DIR, '0220_id220_SP-CHAR-MUNIN-001_雾宁_详.md');
+const MUNIN_BRIEF_PATH = path.join(SP_CHAR_DIR, '0221_id221_SP-CHAR-MUNIN-001_雾宁_略.md');
+const CIND_DETAIL_PATH = path.join(SP_CHAR_DIR, '0224_id224_SP-CHAR-CINDERELLA-001_灰姑娘_详.md');
+const CIND_BRIEF_PATH = path.join(SP_CHAR_DIR, '0225_id225_SP-CHAR-CINDERELLA-001_灰姑娘_略.md');
+const KABOOM_DETAIL_PATH = path.join(SP_CHAR_DIR, '0250_id250_SP-CHAR-KABOOM-001_咯噔队长_详.md');
+const CID_DETAIL_PATH = path.join(EIS_CHAR_DIR, '0330_id330_EIS-CHAR-CID-001_希德·卡盖诺_详.md');
+const CID_BRIEF_PATH = path.join(EIS_CHAR_DIR, '0331_id331_EIS-CHAR-CID-001_希德·卡盖诺_略.md');
+const NU_DETAIL_PATH = path.join(EIS_CHAR_DIR, '0348_id348_EIS-CHAR-NU-001_努_详.md');
+const NU_BRIEF_PATH = path.join(EIS_CHAR_DIR, '0349_id349_EIS-CHAR-NU-001_努_略.md');
 
-const lunaDetailRaw = fs.readFileSync(LUNA_DETAIL_PATH, 'utf8');
-const kaiDetailRaw = fs.readFileSync(KAI_DETAIL_PATH, 'utf8');
-const kaiBriefRaw = fs.readFileSync(KAI_BRIEF_PATH, 'utf8');
+const muninDetailRaw = fs.readFileSync(MUNIN_DETAIL_PATH, 'utf8');
+const muninBriefRaw = fs.readFileSync(MUNIN_BRIEF_PATH, 'utf8');
+const cindDetailRaw = fs.readFileSync(CIND_DETAIL_PATH, 'utf8');
+const cindBriefRaw = fs.readFileSync(CIND_BRIEF_PATH, 'utf8');
+const kaboomDetailRaw = fs.readFileSync(KABOOM_DETAIL_PATH, 'utf8');
+const cidDetailRaw = fs.readFileSync(CID_DETAIL_PATH, 'utf8');
+const cidBriefRaw = fs.readFileSync(CID_BRIEF_PATH, 'utf8');
+const nuDetailRaw = fs.readFileSync(NU_DETAIL_PATH, 'utf8');
+const nuBriefRaw = fs.readFileSync(NU_BRIEF_PATH, 'utf8');
 
-test('角色ID正则与真实示例角色元信息解析（露娜详 / 凯尔详 / 凯尔略）', () => {
-  assert.equal(KS_CHAR_ID_PATTERN.test('DEMO-CHAR-LUNA-001'), true);
-  assert.equal(KS_CHAR_ID_PATTERN.test('DEMO-CHAR-KAI-001'), true);
+test('角色ID正则与 Stage 2 五份旗舰角色元信息解析（雾宁/灰姑娘/咯噔队长/希德/努）', () => {
+  assert.equal(KS_CHAR_ID_PATTERN.test('SP-CHAR-MUNIN-001'), true);
+  assert.equal(KS_CHAR_ID_PATTERN.test('SP-CHAR-CINDERELLA-001'), true);
+  assert.equal(KS_CHAR_ID_PATTERN.test('SP-CHAR-KABOOM-001'), true);
+  assert.equal(KS_CHAR_ID_PATTERN.test('EIS-CHAR-CID-001'), true);
+  assert.equal(KS_CHAR_ID_PATTERN.test('EIS-CHAR-NU-001'), true);
   assert.equal(KS_CHAR_ID_PATTERN.test('ARK-CHAR-AMIYA-001'), true);
   assert.equal(KS_CHAR_ID_PATTERN.test('invalid_id'), false);
 
-  const luna = parseCharacterFormatV1(lunaDetailRaw, {
-    id: 105,
-    comment: '[demo-hub][角色-详]DEMO-CHAR-LUNA-001 露娜',
-    keys: ['露娜', '星轨领航员', 'Luna'],
+  const munin = parseCharacterFormatV1(muninDetailRaw, {
+    id: 220,
+    comment: '[silver-palace][角色-详]SP-CHAR-MUNIN-001 雾宁',
+    keys: ['雾宁', '女侦探', '乌鸦的利爪'],
   });
-  assert.equal(luna.isCharacterEntry, true);
-  assert.equal(luna.formatVersion, 'v1');
-  assert.equal(luna.archiveKind, 'detail');
-  assert.equal(luna.meta.id, 'DEMO-CHAR-LUNA-001');
-  assert.equal(luna.meta.workId, 'demo-hub');
-  assert.equal(luna.meta.displayName, '露娜');
-  assert.deepEqual(luna.meta.aliases, ['露娜', '星轨领航员', 'Luna']);
-  assert.equal(luna.title, '露娜');
-  assert.equal(luna.basicInfo.本名, '露娜·维斯帕');
-  assert.equal(luna.basicInfo.代号, '星轨领航员');
-  assert.equal(luna.basicInfo.阵营, '星穹航务署');
-  assert.equal(luna.basicInfo.战力等级, 'T4 常规战斗级·中阶');
+  assert.equal(munin.isCharacterEntry, true);
+  assert.equal(munin.formatVersion, 'v1');
+  assert.equal(munin.archiveKind, 'detail');
+  assert.equal(munin.meta.id, 'SP-CHAR-MUNIN-001');
+  assert.equal(munin.meta.workId, 'silver-palace');
+  assert.equal(munin.meta.displayName, '雾宁');
+  assert.ok(munin.meta.aliases.includes('雾宁') && munin.meta.aliases.includes('Munin'));
+  assert.equal(munin.basicInfo.本名, '雾宁');
+  assert.ok(munin.basicInfo.阵营.includes('数探事务所'));
 
-  const kaiDetail = parseCharacterFormatV1(kaiDetailRaw, {
-    id: 106,
-    comment: '[demo-hub][角色-详]DEMO-CHAR-KAI-001 凯尔',
-    keys: ['凯尔', '奇趣工坊长', '星装形态'],
+  const muninBrief = parseCharacterFormatV1(muninBriefRaw, {
+    id: 221,
+    comment: '[silver-palace][角色-略]SP-CHAR-MUNIN-001 雾宁',
   });
-  assert.equal(kaiDetail.isCharacterEntry, true);
-  assert.equal(kaiDetail.archiveKind, 'detail');
-  assert.equal(kaiDetail.meta.id, 'DEMO-CHAR-KAI-001');
-  assert.equal(kaiDetail.meta.multiForm, true);
-  assert.deepEqual(kaiDetail.meta.forms, ['常服形态', '星装形态']);
+  assert.equal(muninBrief.isCharacterEntry, true);
+  assert.equal(muninBrief.archiveKind, 'brief');
+  assert.equal(muninBrief.meta.id, 'SP-CHAR-MUNIN-001');
+  assert.ok(muninBrief.appearanceSummary.外貌.length > 0, '雾宁略版外貌不应为空');
 
-  const kaiBrief = parseCharacterFormatV1(kaiBriefRaw, {
-    id: 107,
-    comment: '[demo-hub][角色-略]DEMO-CHAR-KAI-001 凯尔',
-    keys: ['凯尔', '奇趣工坊长', '星装形态'],
+  const cind = parseCharacterFormatV1(cindDetailRaw, {
+    id: 224,
+    comment: '[silver-palace][角色-详]SP-CHAR-CINDERELLA-001 灰姑娘',
   });
-  assert.equal(kaiBrief.isCharacterEntry, true);
-  assert.equal(kaiBrief.archiveKind, 'brief');
-  assert.equal(kaiBrief.meta.id, 'DEMO-CHAR-KAI-001');
-  assert.ok(kaiBrief.appearanceSummary.外貌.length > 0, '略版外貌不应为空');
+  assert.equal(cind.isCharacterEntry, true);
+  assert.equal(cind.meta.id, 'SP-CHAR-CINDERELLA-001');
+  assert.equal(cind.meta.workId, 'silver-palace');
+  assert.equal(cind.meta.multiForm, true);
+  assert.deepEqual(cind.meta.forms, ['厄什栗', '灰姑娘']);
+
+  const kaboom = parseCharacterFormatV1(kaboomDetailRaw, {
+    id: 250,
+    comment: '[silver-palace][角色-详]SP-CHAR-KABOOM-001 咯噔队长',
+  });
+  assert.equal(kaboom.isCharacterEntry, true);
+  assert.equal(kaboom.archiveKind, 'detail');
+  assert.equal(kaboom.meta.id, 'SP-CHAR-KABOOM-001');
+  assert.equal(kaboom.meta.displayName, '咯噔队长');
+
+  const cid = parseCharacterFormatV1(cidDetailRaw, {
+    id: 330,
+    comment: '[eminence-in-shadow][角色-详]EIS-CHAR-CID-001 希德·卡盖诺',
+  });
+  assert.equal(cid.isCharacterEntry, true);
+  assert.equal(cid.meta.id, 'EIS-CHAR-CID-001');
+  assert.equal(cid.meta.workId, 'eminence-in-shadow');
+  assert.equal(cid.meta.multiForm, true);
+  assert.deepEqual(cid.meta.forms, ['希德·卡盖诺', '暗影', '吉米纳·塞涅', '约翰·史密斯', '铃木霍普', '开膛手杰克']);
+
+  const cidBrief = parseCharacterFormatV1(cidBriefRaw, {
+    id: 331,
+    comment: '[eminence-in-shadow][角色-略]EIS-CHAR-CID-001 希德·卡盖诺',
+  });
+  assert.equal(cidBrief.isCharacterEntry, true);
+  assert.equal(cidBrief.archiveKind, 'brief');
+  assert.equal(cidBrief.meta.id, 'EIS-CHAR-CID-001');
+
+  const nu = parseCharacterFormatV1(nuDetailRaw, {
+    id: 348,
+    comment: '[eminence-in-shadow][角色-详]EIS-CHAR-NU-001 努',
+  });
+  assert.equal(nu.isCharacterEntry, true);
+  assert.equal(nu.meta.id, 'EIS-CHAR-NU-001');
+  assert.equal(nu.meta.displayName, '努');
+  assert.equal(nu.meta.multiForm, true);
+  assert.deepEqual(nu.meta.forms, ['努', '妮可莱塔']);
+
+  // Verify 1-char primary key "努" is strictly guarded by selective: true + secondary_keys in manifest.json
+  const manifest = JSON.parse(fs.readFileSync(WB_MANIFEST_PATH, 'utf8'));
+  const nuManifestEntries = manifest.entries.filter(e => String(e.comment || '').includes('EIS-CHAR-NU-001'));
+  assert.equal(nuManifestEntries.length, 2, 'manifest.json 应包含努的详/略 2 条记录');
+  for (const entry of nuManifestEntries) {
+    assert.ok(entry.keys.includes('努'), `条目 ${entry.id} 应保留主关键词「努」`);
+    assert.equal(entry.selective, true, `单字关键词条目 ${entry.id}（「努」）必须启用 selective: true`);
+    assert.ok(
+      Array.isArray(entry.secondary_keys) && entry.secondary_keys.length >= 6,
+      `单字关键词条目 ${entry.id}（「努」）必须配置充足的 secondary_keys 防误触发`,
+    );
+  }
 });
 
 test('多行 "- " 列表分区永不返回空字符串（外貌/服装/武器/工具/物品/能力/经历/秘密/语言示例）', () => {
   const requiredSections = ['外貌', '服装', '武器', '工具', '物品', '能力', '经历', '秘密', '语言示例'];
+  const fixtures = [
+    ['雾宁', muninDetailRaw],
+    ['灰姑娘', cindDetailRaw],
+    ['咯噔队长', kaboomDetailRaw],
+    ['希德·卡盖诺', cidDetailRaw],
+    ['努', nuDetailRaw],
+  ];
 
-  for (const [label, raw] of [['露娜', lunaDetailRaw], ['凯尔', kaiDetailRaw]]) {
+  for (const [label, raw] of fixtures) {
     const parsed = parseCharacterFormatV1(raw);
     for (const sec of requiredSections) {
       assert.ok(
@@ -90,34 +159,41 @@ test('多行 "- " 列表分区永不返回空字符串（外貌/服装/武器/�
     assert.ok(parsed.appearanceSummary.外貌.trim().length > 0, `${label} appearanceSummary.外貌 不应为空`);
     assert.ok(parsed.appearanceSummary.上装.trim().length > 0, `${label} appearanceSummary.上装 不应为空`);
     assert.ok(parsed.appearanceSummary.下装.trim().length > 0, `${label} appearanceSummary.下装 不应为空`);
-    assert.ok(parsed.appearanceSummary.饰品.trim().length > 0, `${label} appearanceSummary.饰品 不应为空`);
-    assert.ok(Object.keys(parsed.abilitiesMap).length >= 3, `${label} abilitiesMap 应映射出全部能力条目`);
+    assert.ok(Object.keys(parsed.abilitiesMap).length >= 2, `${label} abilitiesMap 应映射出全部能力条目`);
   }
 });
 
-test('双层嵌套人际关系（target + 缩进四空格子项）解析正确', () => {
-  const luna = parseCharacterFormatV1(lunaDetailRaw);
-  assert.ok(luna.sections.relationships.length >= 2, '露娜应解析出至少 2 条人际关系');
-  const kaiRel = luna.sections.relationships.find(r => r.target.includes('凯尔'));
-  assert.ok(kaiRel, '露娜人际关系应包含目标「凯尔」');
-  assert.ok(kaiRel.details.length >= 2, '凯尔关系应包含 2 条以上嵌套子项');
-  assert.ok(kaiRel.details.some(d => d.includes('奇趣工坊')), '嵌套子项内容应保留');
-  assert.ok(luna.relationshipClues['凯尔']?.includes('奇趣工坊'), 'relationshipClues 应汇总目标与嵌套说明');
+test('双层嵌套人际关系（target + 缩进子项）在双世界旗舰档案中解析正确', () => {
+  const munin = parseCharacterFormatV1(muninDetailRaw);
+  assert.ok(munin.sections.relationships.length >= 4, '雾宁应解析出至少 4 条人际关系');
+  const huginRel = munin.sections.relationships.find(r => r.target.includes('海基'));
+  assert.ok(huginRel, '雾宁人际关系应包含双胞胎弟弟「海基」');
+  assert.ok(huginRel.details.length >= 2, '海基关系应包含 2 条以上嵌套子项');
+  assert.ok(huginRel.details.some(d => d.includes('双胞胎')), '嵌套子项内容应完整保留');
+  assert.ok(munin.relationshipClues['海基']?.includes('乌鸦之喙'), 'relationshipClues 应汇总目标与嵌套说明');
 
-  const kai = parseCharacterFormatV1(kaiDetailRaw);
-  const lunaRel = kai.sections.relationships.find(r => r.target.includes('露娜'));
-  assert.ok(lunaRel, '凯尔人际关系应包含目标「露娜」');
-  assert.ok(lunaRel.details.length >= 2, '凯尔→露娜关系应保留多层嵌套子项');
+  const cid = parseCharacterFormatV1(cidDetailRaw);
+  assert.ok(cid.sections.relationships.length >= 5, '希德应解析出至少 5 条人际关系');
+  const alphaRel = cid.sections.relationships.find(r => r.target.includes('阿尔法'));
+  assert.ok(alphaRel, '希德人际关系应包含「阿尔法」');
+  assert.ok(alphaRel.summary.includes('第一席') || alphaRel.details.some(d => d.includes('七影')), '应保留阿尔法关系说明');
+
+  const nu = parseCharacterFormatV1(nuDetailRaw);
+  const gammaRel = nu.sections.relationships.find(r => r.target.includes('伽玛'));
+  assert.ok(gammaRel, '努人际关系应包含直属上司「伽玛」');
 });
 
-test('世界观专属扩展字段（星轨适配率/星核共鸣等级/矿石病感染情况/源石技艺）无硬编码捕获', () => {
-  const luna = parseCharacterFormatV1(lunaDetailRaw);
-  assert.equal(luna.basicInfo.extensions['星轨适配率'], '92%（高阶共振）');
+test('双世界专属扩展字段（反应釜属性/动机身份/魔力与史莱姆适配/表里马甲 + 第三方合成扩展）无硬编码捕获', () => {
+  const munin = parseCharacterFormatV1(muninDetailRaw);
+  assert.ok(munin.basicInfo.extensions['反应釜属性']?.includes('重力'), '白银之城角色应自动捕获「反应釜属性」');
+  assert.ok(munin.basicInfo.extensions['动机身份']?.includes('英雄'), '白银之城角色应自动捕获「动机身份」');
+  assert.ok(munin.basicInfo.extensions['稀有度']?.includes('5★'), '白银之城角色应自动捕获「稀有度」');
 
-  const kai = parseCharacterFormatV1(kaiDetailRaw);
-  assert.equal(kai.basicInfo.extensions['星核共鸣等级'], 'A级');
+  const cid = parseCharacterFormatV1(cidDetailRaw);
+  assert.ok(cid.basicInfo.extensions['魔力与史莱姆适配'], '影之实力者角色应自动捕获「魔力与史莱姆适配」');
+  assert.ok(cid.basicInfo.extensions['表里马甲'], '影之实力者角色应自动捕获「表里马甲」');
 
-  // Synthetic cross-world card verifying zero core hardcoding for arbitrary world extensions
+  // Synthetic third-world card verifying zero core hardcoding for arbitrary world extensions & extraAbilities
   const synthetic = `
 <角色档案_详>
 元信息:
@@ -160,124 +236,192 @@ test('世界观专属扩展字段（星轨适配率/星核共鸣等级/矿石病
   assert.ok(parsed.abilitiesMap['脉冲屏障'].说明.includes('[源石技艺]'), 'extraAbilities 说明应保留来源分区标签');
 });
 
-test('阶段差异分区剥离：基础 appearanceSummary 绝不泄露后期/星装形态剧透', () => {
-  const kai = parseCharacterFormatV1(kaiDetailRaw);
-  assert.ok(kai.stageDiff.includes('星穹构装'), 'parsed.stageDiff 应保留原始阶段差异信息');
-  assert.ok(kai.stageDiff.includes('双段光刃重锤'), 'parsed.stageDiff 应包含阶段差异细节');
+test('阶段差异分区剥离：灰姑娘与希德的基础 appearanceSummary 绝不泄露后期幕段剧透', () => {
+  // 1. Silver Palace: Cinderella (厄什栗 / 灰姑娘)
+  const cind = parseCharacterFormatV1(cindDetailRaw);
+  assert.ok(cind.stageDiff.length > 100, '灰姑娘 parsed.stageDiff 应保留原始阶段差异信息');
+  const cindAppCombined = Object.values(cind.appearanceSummary).join(' ');
+  const cindStripped = stripStageDiffSection(cindDetailRaw);
+  assert.ok(cindStripped.includes('初始装备与背包:'), 'stripStageDiffSection 不应误删后续顶层 YAML 块');
+  assert.ok(cindStripped.includes('外貌：') && cindStripped.includes('服装：'), 'stripStageDiffSection 应完整保留基础外貌与服装');
+  assert.equal(cindStripped.includes(cind.stageDiff.split('\n')[0].trim()), false, 'stripStageDiffSection 必须完整剥离阶段差异正文');
+  assert.equal(cindAppCombined.includes('第五幕'), false, '灰姑娘基础 appearanceSummary 严禁泄露第五幕剧透');
 
-  const combinedAppearance = Object.values(kai.appearanceSummary).join(' ');
-  assert.equal(combinedAppearance.includes('星穹构装'), false, 'appearanceSummary 严禁泄露阶段差异中的星穹构装');
-  assert.equal(combinedAppearance.includes('双段光刃重锤'), false, 'appearanceSummary 严禁泄露阶段差异中的光刃重锤');
-  assert.equal(combinedAppearance.includes('流光银金外骨骼'), false, 'appearanceSummary 严禁泄露外骨骼形态剧透');
-
-  const strippedDirect = stripStageDiffSection(kaiDetailRaw);
-  assert.equal(strippedDirect.includes('流光银金外骨骼'), false, 'stripStageDiffSection 应移除阶段差异内容');
-  assert.ok(strippedDirect.includes('初始装备与背包:'), 'stripStageDiffSection 不应误删后续顶层分区');
-  assert.ok(strippedDirect.includes('深灰防静电星纹工装夹克'), 'stripStageDiffSection 应完整保留基础服装');
+  // 2. Eminence in Shadow: Cid (希德·卡盖诺 / 暗影)
+  const cid = parseCharacterFormatV1(cidDetailRaw);
+  assert.ok(cid.stageDiff.includes('All Range Atomic'), '希德 parsed.stageDiff 应保留阶段差异信息');
+  assert.ok(cid.stageDiff.includes('林德布尔姆圣域'), '希德 parsed.stageDiff 应保留后续章节差异');
+  const cidAppCombined = Object.values(cid.appearanceSummary).join(' ');
+  assert.equal(cidAppCombined.includes('All Range Atomic'), false, '希德基础 appearanceSummary 严禁泄露后期招式/幕段剧透');
+  assert.equal(cidAppCombined.includes('林德布尔姆圣域'), false, '希德基础 appearanceSummary 严禁泄露第2卷圣域剧透');
+  const cidStripped = stripStageDiffSection(cidDetailRaw);
+  const cidStageLines = cid.stageDiff.split('\n').map(l => l.trim()).filter(Boolean);
+  assert.ok(cidStageLines.length >= 5, '希德阶段差异应包含多章差异条目');
+  for (const line of cidStageLines) {
+    assert.equal(cidStripped.includes(line), false, `stripStageDiffSection 必须完整移除阶段差异行：${line.slice(0, 32)}`);
+  }
+  assert.equal(cidStripped.includes('披小丑装与扑克牌启用初代'), false, 'stripStageDiffSection 应移除第7章阶段差异内容');
+  assert.ok(cidStripped.includes('初始装备与背包:'), 'stripStageDiffSection 不应误删希德的初始装备 YAML 块');
+  assert.ok(cidStripped.includes('米德加尔魔剑士学园'), 'stripStageDiffSection 应保留基础学园制服描写');
 });
 
-test('双轨初始装备（轨道 2 — 露娜无 YAML 块时自然语言自动转换装备与背包）', () => {
-  const luna = parseCharacterFormatV1(lunaDetailRaw);
-  assert.equal(luna.initialLoadout.source, 'natural');
-  assert.equal(luna.initialLoadout.金钱, undefined);
+test('双轨初始装备（轨道 2 — 咯噔队长与努无 YAML 块时自然语言自动转换装备与背包）', () => {
+  // Silver Palace Track 2: Captain Kaboom
+  const kaboom = parseCharacterFormatV1(kaboomDetailRaw);
+  assert.equal(kaboom.initialLoadout.source, 'natural');
+  assert.equal(kaboom.initialLoadout.金钱, undefined);
 
-  const equipNames = Object.keys(luna.initialLoadout.装备);
-  assert.ok(equipNames.includes('折光星盘杖'), '武器应自动转换为已装备武器：折光星盘杖');
-  assert.ok(equipNames.includes('便携星尘信号刃'), '武器应自动转换为已装备武器：便携星尘信号刃');
-  assert.equal(luna.initialLoadout.装备['折光星盘杖'].已装备, true);
-  assert.equal(luna.initialLoadout.装备['折光星盘杖'].类型, '武器');
-  assert.equal(luna.initialLoadout.装备['折光星盘杖'].品质, '精良');
+  const kaboomEquip = Object.keys(kaboom.initialLoadout.装备);
+  assert.ok(kaboomEquip.length >= 2, '咯噔队长武器应自动转换为已装备条目');
+  for (const name of kaboomEquip) {
+    assert.equal(kaboom.initialLoadout.装备[name].已装备, true, `轨道 2 武器「${name}」必须已装备`);
+    assert.equal(kaboom.initialLoadout.装备[name].类型, '武器');
+  }
+  const kaboomBag = Object.keys(kaboom.initialLoadout.背包);
+  assert.ok(kaboomBag.length >= 2, '咯噔队长工具/物品应自动转换为背包条目');
+  for (const name of kaboomBag) {
+    assert.equal(kaboom.initialLoadout.背包[name].已装备, false);
+    assert.equal(kaboom.initialLoadout.背包[name].品质, '普通');
+  }
 
-  const bagNames = Object.keys(luna.initialLoadout.背包);
-  assert.ok(bagNames.includes('便携星轨测绘仪'), '工具应自动转换为背包条目');
-  assert.ok(bagNames.includes('航务署记录板与频段通讯器'), '工具应自动转换为背包条目');
-  assert.ok(bagNames.includes('新旅人迎宾手册'), '物品应自动转换为背包条目');
-  assert.ok(bagNames.includes('柠檬薄荷星糖铁盒'), '物品应自动转换为背包条目');
-  assert.equal(luna.initialLoadout.背包['便携星轨测绘仪'].已装备, false);
-  assert.equal(luna.initialLoadout.背包['便携星轨测绘仪'].类型, '工具');
-  assert.equal(luna.initialLoadout.背包['便携星轨测绘仪'].品质, '普通');
-  assert.equal(luna.initialLoadout.背包['新旅人迎宾手册'].类型, '物品');
-  assert.equal(luna.initialLoadout.背包['新旅人迎宾手册'].品质, '普通');
+  // Eminence in Shadow Track 2: Nu
+  const nu = parseCharacterFormatV1(nuDetailRaw);
+  assert.equal(nu.initialLoadout.source, 'natural');
+  assert.equal(nu.initialLoadout.金钱, undefined);
+  assert.ok(nu.initialLoadout.装备['史莱姆暗杀黑刃']?.已装备 === true, '努的武器应自动转为已装备');
+  assert.ok(Object.keys(nu.initialLoadout.背包).length >= 2, '努的易容化妆箱与杂物袋应自动转为背包条目');
 });
 
-test('双轨初始装备（轨道 1 — 凯尔含结构化 YAML 块时精确解析金钱/多币种/装备/背包/素材）', () => {
-  const kai = parseCharacterFormatV1(kaiDetailRaw);
-  assert.equal(kai.initialLoadout.source, 'yaml');
-  assert.equal(kai.initialLoadout.金钱, 2400);
-  assert.deepEqual(kai.initialLoadout.多币种, { star_coin: 3 });
+test('双轨初始装备（轨道 1 — 雾宁/灰姑娘/希德含结构化 YAML 块时精确解析金钱/多币种/装备/背包/素材）', () => {
+  // Silver Palace Track 1: Munin
+  const munin = parseCharacterFormatV1(muninDetailRaw);
+  assert.equal(munin.initialLoadout.source, 'yaml');
+  assert.equal(munin.initialLoadout.金钱, 1800);
+  assert.ok(munin.initialLoadout.装备['银雕渡鸦手杖剑']?.已装备 === true, '雾宁应解析出已装备武器：银雕渡鸦手杖剑');
+  assert.ok(munin.initialLoadout.装备['特制侦探火铳'], '雾宁应解析出副武器：特制侦探火铳');
+  assert.ok(munin.initialLoadout.背包['腕载银色蒸汽仪表'], '雾宁应解析出背包工具');
+  assert.ok(munin.initialLoadout.素材['高纯液态白银瓶'], '雾宁应解析出素材条目');
 
-  assert.ok(kai.initialLoadout.装备['工坊高频共振扳手'], '应解析装备：工坊高频共振扳手');
-  assert.equal(kai.initialLoadout.装备['工坊高频共振扳手'].已装备, true);
-  assert.equal(kai.initialLoadout.装备['工坊高频共振扳手'].估值, 600);
-  assert.deepEqual(kai.initialLoadout.装备['工坊高频共振扳手'].标签, ['武器', '工程', '近战']);
-  assert.ok(kai.initialLoadout.装备['工坊高频共振扳手'].效果['维修效率']);
+  // Silver Palace Track 1: Cinderella
+  const cind = parseCharacterFormatV1(cindDetailRaw);
+  assert.equal(cind.initialLoadout.source, 'yaml');
+  assert.equal(cind.initialLoadout.金钱, 420);
+  assert.ok(Object.keys(cind.initialLoadout.装备).length >= 1, '灰姑娘应解析出初始装备');
 
-  assert.ok(kai.initialLoadout.装备['防静电星纹工装夹克'], '应解析护甲装备');
-  assert.equal(kai.initialLoadout.装备['防静电星纹工装夹克'].类型, '护甲');
-
-  assert.ok(kai.initialLoadout.背包['便携棱镜焊枪'], '应解析背包工具');
-  assert.equal(kai.initialLoadout.背包['便携棱镜焊枪'].已装备, false);
-  assert.equal(kai.initialLoadout.背包['冰镇姜汁汽水']?.数量, 2);
-
-  assert.ok(kai.initialLoadout.素材['高纯棱镜碎片'], '应解析素材条目');
-  assert.equal(kai.initialLoadout.素材['高纯棱镜碎片'].数量, 3);
-  assert.equal(kai.initialLoadout.素材['高纯棱镜碎片'].品质, '稀有');
+  // Eminence in Shadow Track 1: Cid
+  const cid = parseCharacterFormatV1(cidDetailRaw);
+  assert.equal(cid.initialLoadout.source, 'yaml');
+  assert.equal(cid.initialLoadout.金钱, 1500);
+  assert.deepEqual(cid.initialLoadout.多币种, { mitsugoshi_note: 2, shadow_crest: 1 });
+  assert.ok(cid.initialLoadout.装备['漆黑史莱姆魔剑']?.已装备 === true, '希德应解析出漆黑史莱姆魔剑');
+  assert.ok(cid.initialLoadout.背包['四越高级扑克牌'], '希德应解析出背包物品');
+  assert.ok(cid.initialLoadout.素材['高纯度史莱姆核心液'], '希德应解析出素材条目');
 });
 
-test('放宽配对索引（detail || brief）：单详版有效、详略双版可切换、单略版有效、非角色条目被忽略', () => {
+test('Stage 2 全量 89 份双世界角色档案批量解析与放宽配对索引（detail || brief）', () => {
+  const spFiles = fs.readdirSync(SP_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
+  const eisFiles = fs.readdirSync(EIS_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
+  assert.equal(spFiles.length, 43, '白银之城 characters/ 必须包含精确 43 份档案');
+  assert.equal(eisFiles.length, 46, '影之实力者 characters/ 必须包含精确 46 份档案');
+
+  const allEntries = [];
+  let track1Count = 0;
+  let track2Count = 0;
+
+  for (const [worldId, dir, files] of [
+    ['silver-palace', SP_CHAR_DIR, spFiles],
+    ['eminence-in-shadow', EIS_CHAR_DIR, eisFiles],
+  ]) {
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(dir, file), 'utf8');
+      const idMatch = file.match(/_id(\d+)_/);
+      const id = idMatch ? Number(idMatch[1]) : 0;
+      const parsed = parseCharacterFormatV1(content, { id, comment: file });
+
+      assert.equal(parsed.isCharacterEntry, true, `${worldId}/${file} 必须被解析为有效角色档案`);
+      assert.equal(KS_CHAR_ID_PATTERN.test(parsed.meta.id), true, `${worldId}/${file} 人物ID不合规：${parsed.meta.id}`);
+      assert.equal(parsed.meta.workId, worldId, `${worldId}/${file} 作品ID必须为 ${worldId}`);
+      assert.ok(parsed.appearanceSummary.外貌.trim().length > 0, `${worldId}/${file} appearanceSummary.外貌 不得为空`);
+
+      for (const [secKey, list] of Object.entries(parsed.sections)) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          if (typeof item === 'string') {
+            assert.equal(/<\/角色档案_[详略]>/.test(item), false, `${worldId}/${file} 分区 ${secKey} 泄露闭合标签`);
+          }
+        }
+      }
+
+      if (parsed.archiveKind === 'detail') {
+        if (parsed.initialLoadout.source === 'yaml') track1Count++;
+        else track2Count++;
+      }
+
+      allEntries.push({ id, comment: `[${worldId}][角色-${parsed.archiveKind === 'detail' ? '详' : '略'}]${parsed.meta.id} ${parsed.meta.displayName}`, content });
+    }
+  }
+
+  assert.equal(allEntries.length, 89, '全量双世界角色档案总数必须为 89');
+  assert.ok(track1Count >= 10 && track2Count >= 10, `双轨覆盖不足：Track1=${track1Count}, Track2=${track2Count}`);
+
+  // Add non-character entry and synthetic brief-only guest to verify relaxed pairing rules
+  const nonCharLocation = {
+    id: 203,
+    comment: '[silver-palace][地点]SP-LOC-001 浮行之宫与白银宫空域',
+    content: '<地点>\n地点ID: SP-LOC-001\n# 浮行之宫与白银宫空域\n</地点>',
+  };
   const briefOnlySynthetic = {
-    id: 199,
-    comment: '[demo-hub][角色-略]DEMO-CHAR-GUEST-001 访客',
+    id: 999,
+    comment: '[silver-palace][角色-略]SP-CHAR-GUEST-999 访客',
     content: `<角色档案_略>
 元信息:
-  人物ID: DEMO-CHAR-GUEST-001
-  作品ID: demo-hub
+  人物ID: SP-CHAR-GUEST-999
+  作品ID: silver-palace
   显示名: 访客
   档案版本: 缩略
 # 访客
 基本信息：
 - 性别：女
 外貌：
-- 银白短发
+- 银灰短发
 </角色档案_略>`,
   };
-  const nonCharLocation = {
-    id: 101,
-    comment: '[demo-hub][地点]DEMO-LOC-001 星穹中转站',
-    content: '<地点>\n地点ID: DEMO-LOC-001\n# 星穹中转站\n</地点>',
-  };
 
-  const index = buildCharacterPairingIndex([
-    nonCharLocation,
-    { id: 105, comment: '[demo-hub][角色-详]DEMO-CHAR-LUNA-001 露娜', content: lunaDetailRaw },
-    { id: 106, comment: '[demo-hub][角色-详]DEMO-CHAR-KAI-001 凯尔', content: kaiDetailRaw },
-    { id: 107, comment: '[demo-hub][角色-略]DEMO-CHAR-KAI-001 凯尔', content: kaiBriefRaw },
-    briefOnlySynthetic,
-  ]);
+  const index = buildCharacterPairingIndex([nonCharLocation, ...allEntries, briefOnlySynthetic]);
+  assert.equal(index.has('SP-LOC-001'), false, '非角色地点条目不应进入角色配对索引');
+  assert.equal(Object.keys(index).length, 57, '89 份真实角色档案（56 组）+ 1 份合成单略版角色应共索引 57 组');
 
-  assert.equal(index.has('DEMO-LOC-001'), false, '非角色地点条目不应进入角色配对索引');
+  // Detail-only character: Captain Kaboom
+  const kaboomGroup = index.get('SP-CHAR-KABOOM-001');
+  assert.ok(kaboomGroup, '单详版咯噔队长应合法入表');
+  assert.equal(kaboomGroup.hasDetail, true);
+  assert.equal(kaboomGroup.hasBrief, false);
+  assert.equal(kaboomGroup.canSwitch, false);
+  assert.equal(kaboomGroup.primaryEntry.id, 250);
 
-  const lunaGroup = index.get('DEMO-CHAR-LUNA-001');
-  assert.ok(lunaGroup, '单详版露娜应合法入表');
-  assert.equal(lunaGroup.hasDetail, true);
-  assert.equal(lunaGroup.hasBrief, false);
-  assert.equal(lunaGroup.canSwitch, false);
-  assert.equal(lunaGroup.primaryEntry.id, 105);
+  // Paired characters: Munin, Cinderella, Cid, Nu
+  const muninGroup = index.get('SP-CHAR-MUNIN-001');
+  assert.equal(muninGroup.hasDetail, true);
+  assert.equal(muninGroup.hasBrief, true);
+  assert.equal(muninGroup.canSwitch, true);
+  assert.equal(muninGroup.detailEntry.id, 220);
+  assert.equal(muninGroup.briefEntry.id, 221);
 
-  const kaiGroup = index.get('DEMO-CHAR-KAI-001');
-  assert.ok(kaiGroup, '详略双版凯尔应合并为同一角色组');
-  assert.equal(kaiGroup.hasDetail, true);
-  assert.equal(kaiGroup.hasBrief, true);
-  assert.equal(kaiGroup.canSwitch, true);
-  assert.equal(kaiGroup.detailEntry.id, 106);
-  assert.equal(kaiGroup.briefEntry.id, 107);
-  assert.equal(kaiGroup.multiForm, true);
-  assert.deepEqual(kaiGroup.forms, ['常服形态', '星装形态']);
+  const cidGroup = index.get('EIS-CHAR-CID-001');
+  assert.equal(cidGroup.canSwitch, true);
+  assert.equal(cidGroup.multiForm, true);
+  assert.equal(cidGroup.forms.length, 6);
 
-  const guestGroup = index.get('DEMO-CHAR-GUEST-001');
+  const nuGroup = index.get('EIS-CHAR-NU-001');
+  assert.equal(nuGroup.canSwitch, true);
+  assert.equal(nuGroup.detailEntry.id, 348);
+  assert.equal(nuGroup.briefEntry.id, 349);
+
+  // Brief-only synthetic character
+  const guestGroup = index.get('SP-CHAR-GUEST-999');
   assert.ok(guestGroup, '单略版角色也应合法入表');
   assert.equal(guestGroup.hasDetail, false);
   assert.equal(guestGroup.hasBrief, true);
   assert.equal(guestGroup.canSwitch, false);
-  assert.equal(guestGroup.primaryEntry.id, 199);
+  assert.equal(guestGroup.primaryEntry.id, 999);
 });

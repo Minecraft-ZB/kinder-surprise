@@ -1,7 +1,9 @@
-// 健达奇趣蛋（KinderSurprise）单一权威数据注册表（Single Authoritative Registry）
-// 所有世界观卡带、角色元数据、货币、论坛、委托、盲盒、好感/信任/情欲/战力阶梯与视觉兜底均由此统一派生。
+// KinderSurprise 多世界单一权威数据注册表（Single Authoritative Registry）
+// 统一派生官方世界卡带、双域图床主机、角色元数据、货币、地图、论坛、委托、逆向跨界结缘池与状态阶梯。
 
-import { DEMO_HUB_WORLD } from './worlds/demo-hub.mjs';
+import { KS_MEDIA_HOSTS } from './media-urls.mjs';
+import { SILVER_PALACE_WORLD } from './worlds/silver-palace.mjs';
+import { EMINENCE_IN_SHADOW_WORLD } from './worlds/eminence-in-shadow.mjs';
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object') return value;
@@ -40,17 +42,22 @@ function createMonogramSvgDataUri(monogram, bg, accent) {
 }
 
 const REGISTERED_WORLDS = [
-  DEMO_HUB_WORLD,
+  SILVER_PALACE_WORLD,
+  EMINENCE_IN_SHADOW_WORLD,
 ];
 
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
-  displayName: '健达奇趣蛋',
-  version: '0.1.1',
+  displayName: '多世界冒险系统',
+  version: '0.2.0',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
-  defaultWorldId: REGISTERED_WORLDS[0]?.id || 'demo-hub',
+  defaultWorldId: 'silver-palace',
+  terminalTitleFallback: '通讯终端',
+  gachaAppTitle: '跨界结缘',
+  defaultCurrencyName: '货币',
+  defaultGachaTokenName: '跨界信标',
 });
 
 const worldsMap = {};
@@ -59,15 +66,17 @@ const protagonistsList = [];
 const charactersMap = {};
 const currencyById = {};
 const currencyByWorld = {};
-const defaultSpecialBalances = {};
+const defaultSpecialBalances = {
+  cross_beacon: 10,
+};
 const forumBoardsList = [];
 const bountyPoolsList = [];
-const gachaPoolsList = [];
 const worldThemes = {};
 const characterMonograms = {};
 const eventTablesByWorld = {};
 const mergedRoleEvents = {};
 const mergedMilestones = [];
+const crossWorldSourcesMap = {};
 
 for (const world of REGISTERED_WORLDS) {
   worldsMap[world.id] = world;
@@ -88,7 +97,15 @@ for (const world of REGISTERED_WORLDS) {
 
   if (Array.isArray(world.characters)) {
     for (const ch of world.characters) {
-      const normalized = { ...ch, worldId: ch.worldId || world.id };
+      const normalized = {
+        ...ch,
+        worldId: ch.worldId || world.id,
+        portraitUrl: ch.portraitUrl || '',
+        formPortraits: ch.formPortraits && typeof ch.formPortraits === 'object' ? { ...ch.formPortraits } : {},
+        forms: Array.isArray(ch.forms) ? [...ch.forms] : [],
+        defaultForm: ch.defaultForm || '',
+        ...(ch.exclusiveTwinId ? { exclusiveTwinId: ch.exclusiveTwinId } : {}),
+      };
       charactersMap[normalized.id] = normalized;
       const bg = normalized.avatarBg || world.themeColor || '#38bdf8';
       const accent = world.accentColor || '#f59e0b';
@@ -129,12 +146,6 @@ for (const world of REGISTERED_WORLDS) {
     }
   }
 
-  if (Array.isArray(world.gachaPools)) {
-    for (const pool of world.gachaPools) {
-      gachaPoolsList.push({ ...pool, worldId: pool.worldId || world.id });
-    }
-  }
-
   worldThemes[world.id] = {
     accent: world.themeColor || '#38bdf8',
     accent2: world.accentColor || '#f59e0b',
@@ -154,6 +165,76 @@ for (const world of REGISTERED_WORLDS) {
   }
 }
 
+if (!currencyById.cross_beacon) {
+  currencyById.cross_beacon = {
+    id: 'cross_beacon',
+    name: KS_META.defaultGachaTokenName,
+    defaultAmount: 10,
+    worldId: 'cross-world',
+  };
+}
+
+for (const world of REGISTERED_WORLDS) {
+  const poolSrc = world.crossWorldPool && typeof world.crossWorldPool === 'object'
+    ? world.crossWorldPool
+    : { characters: [], curios: [] };
+
+  const normalizedChars = (Array.isArray(poolSrc.characters) ? poolSrc.characters : []).map(item => {
+    const charId = item.charId || item.targetId || item.id || '';
+    const ref = charactersMap[charId] || null;
+    const forms = Array.isArray(item.forms)
+      ? [...item.forms]
+      : (Array.isArray(ref?.forms) ? [...ref.forms] : []);
+    const formPortraits = item.formPortraits && typeof item.formPortraits === 'object'
+      ? { ...item.formPortraits }
+      : (ref?.formPortraits && typeof ref.formPortraits === 'object' ? { ...ref.formPortraits } : {});
+    return {
+      ...item,
+      id: item.id || `CROSS-${charId}`,
+      type: 'character',
+      rarity: item.rarity || 'SSR',
+      charId,
+      targetId: item.targetId || charId,
+      originWorldId: item.originWorldId || world.id,
+      originWorldName: item.originWorldName || world.name,
+      name: item.name || ref?.name || ref?.displayName || charId,
+      displayName: item.displayName || ref?.displayName || ref?.name || charId,
+      faction: item.faction || ref?.faction || '',
+      tier: item.tier || ref?.tier || 'T4 常规战斗级·中阶',
+      multiForm: typeof item.multiForm === 'boolean' ? item.multiForm : Boolean(ref?.multiForm || forms.length > 1),
+      defaultForm: item.defaultForm || ref?.defaultForm || (forms[0] || ''),
+      forms,
+      formPortraits,
+      portraitUrl: item.portraitUrl || ref?.portraitUrl || '',
+      wbProId: item.wbProId ?? ref?.wbProId ?? null,
+      wbLiteId: item.wbLiteId ?? ref?.wbLiteId ?? null,
+      description: item.description || ref?.summary || '',
+    };
+  });
+
+  const normalizedCurios = (Array.isArray(poolSrc.curios) ? poolSrc.curios : []).map((item, idx) => ({
+    ...item,
+    id: item.id || `${world.idPrefix || world.id.toUpperCase()}-CURIO-${idx + 1}`,
+    type: item.type || (item.slot === '装备' ? 'equipment' : item.slot === '素材' ? 'material' : 'item'),
+    rarity: item.rarity || 'R',
+    originWorldId: item.originWorldId || world.id,
+    originWorldName: item.originWorldName || world.name,
+    slot: item.slot || (item.type === 'equipment' ? '装备' : item.type === 'material' ? '素材' : '背包'),
+    quality: item.quality || (item.rarity === 'SSR' ? '传说' : item.rarity === 'SR' ? '稀有' : '普通'),
+    quantity: Number.isFinite(Number(item.quantity)) ? Math.max(1, Math.trunc(Number(item.quantity))) : 1,
+    value: Number.isFinite(Number(item.value)) ? Math.max(0, Math.trunc(Number(item.value))) : 200,
+    effects: item.effects && typeof item.effects === 'object' ? { ...item.effects } : {},
+    description: item.description || '',
+  }));
+
+  crossWorldSourcesMap[world.id] = {
+    worldId: world.id,
+    worldName: world.name,
+    characters: normalizedChars,
+    curios: normalizedCurios,
+  };
+}
+
 export const KS_WORLDS = deepFreeze(worldsMap);
 export const KS_WORLD_LIST = deepFreeze([...REGISTERED_WORLDS]);
 export const KS_MAPS = deepFreeze(mapsMap);
@@ -166,12 +247,12 @@ export const KS_CURRENCIES = deepFreeze({
 });
 export const KS_FORUM_BOARDS = deepFreeze(forumBoardsList);
 export const KS_BOUNTY_POOLS = deepFreeze(bountyPoolsList);
-export const KS_GACHA_POOLS = deepFreeze(gachaPoolsList);
+export const KS_CROSS_WORLD_SOURCES = deepFreeze(crossWorldSourcesMap);
 
 export const KS_VISUAL_FALLBACKS = deepFreeze({
   defaultAccent: '#38bdf8',
   defaultAccent2: '#f59e0b',
-  defaultAvatarSvg: createMonogramSvgDataUri('奇', '#0ea5e9', '#6366f1'),
+  defaultAvatarSvg: createMonogramSvgDataUri('界', '#0ea5e9', '#6366f1'),
   defaultPortraitBg: 'linear-gradient(160deg, #0f172a 0%, #1e293b 48%, #0c4a6e 100%)',
   worldThemes,
   characterMonograms,
@@ -183,7 +264,7 @@ export const KS_VISUAL_FALLBACKS = deepFreeze({
     },
     {
       id: 'ks-wp-amber',
-      name: '奇趣琥珀',
+      name: '星辉琥珀',
       css: 'linear-gradient(155deg, #1c1311 0%, #451a03 45%, #78350f 80%, #1f2937 100%)',
     },
     {
@@ -193,7 +274,7 @@ export const KS_VISUAL_FALLBACKS = deepFreeze({
     },
     {
       id: 'ks-wp-dusk',
-      name: '暮色虹桥',
+      name: '暮色长桥',
       css: 'linear-gradient(155deg, #1a1033 0%, #3b1d5e 48%, #701a75 80%, #1e1b4b 100%)',
     },
     {
@@ -203,7 +284,7 @@ export const KS_VISUAL_FALLBACKS = deepFreeze({
     },
     {
       id: 'ks-wp-sakura',
-      name: '微光粉霞',
+      name: '微光绯霞',
       css: 'linear-gradient(155deg, #271022 0%, #5b1f48 48%, #831843 82%, #1f1635 100%)',
     },
   ],
@@ -337,8 +418,111 @@ export const KS_EVENT_TABLES = deepFreeze({
   byWorld: eventTablesByWorld,
 });
 
+export function buildReverseCrossWorldPools(activeWorldId, registry = KS_REGISTRY) {
+  const reg = registry && typeof registry === 'object' ? registry : KS_REGISTRY;
+  const currentWorldId = String(activeWorldId || reg?.meta?.defaultWorldId || 'silver-palace').trim();
+  const tokenName = reg?.meta?.defaultGachaTokenName || '跨界信标';
+  const sourcesObj = reg?.crossWorldSources && typeof reg.crossWorldSources === 'object'
+    ? reg.crossWorldSources
+    : {};
+
+  const otherChars = [];
+  const otherCurios = [];
+
+  for (const [srcWorldId, src] of Object.entries(sourcesObj)) {
+    if (!src || typeof src !== 'object') continue;
+    const worldId = src.worldId || srcWorldId;
+    if (worldId === currentWorldId) continue;
+
+    for (const ch of (Array.isArray(src.characters) ? src.characters : [])) {
+      const origin = ch.originWorldId || worldId;
+      if (origin === currentWorldId) continue;
+      otherChars.push({
+        ...ch,
+        type: 'character',
+        originWorldId: origin,
+        originWorldName: ch.originWorldName || src.worldName || origin,
+      });
+    }
+
+    for (const curio of (Array.isArray(src.curios) ? src.curios : [])) {
+      const origin = curio.originWorldId || worldId;
+      if (origin === currentWorldId) continue;
+      otherCurios.push({
+        ...curio,
+        originWorldId: origin,
+        originWorldName: curio.originWorldName || src.worldName || origin,
+      });
+    }
+  }
+
+  const sharedBase = {
+    worldId: 'cross-world',
+    activeWorldId: currentWorldId,
+    currencyId: 'cross_beacon',
+    currencyName: tokenName,
+    cost: 1,
+    tenPullCost: 10,
+    pityGroup: 'ks_cross_world_shared',
+    softPityStart: 7,
+    hardPity: 10,
+    pityHard: 10,
+    defaultRates: {
+      SSR: 5,
+      SR: 20,
+      R: 75,
+    },
+    wishConfig: {
+      enabled: true,
+      defaultDirectRate: 55,
+    },
+    duplicateConversion: {
+      currencyId: 'primary',
+      rates: {
+        SSR: 800,
+        SR: 300,
+        R: 100,
+      },
+    },
+  };
+
+  return [
+    {
+      ...sharedBase,
+      id: 'cross_character_up',
+      poolKind: 'character_up',
+      name: '跨界角色 UP 池',
+      subtitle: '仅收录非当前世界的跨界同行伙伴与异界器物',
+      items: [
+        ...otherChars,
+        ...otherCurios,
+      ],
+    },
+    {
+      ...sharedBase,
+      id: 'cross_curio_mixed',
+      poolKind: 'curio_mixed',
+      name: '跨界奇物综合池',
+      subtitle: '汇聚异界奇物装备、秘宝补给与跨界同行伙伴',
+      items: [
+        ...otherCurios,
+        ...otherChars,
+      ],
+    },
+  ];
+}
+
+export const KS_GACHA_POOLS = deepFreeze(
+  buildReverseCrossWorldPools(KS_META.defaultWorldId, {
+    meta: KS_META,
+    crossWorldSources: KS_CROSS_WORLD_SOURCES,
+    characters: KS_CHARACTERS,
+  }),
+);
+
 export const KS_REGISTRY = deepFreeze({
   meta: KS_META,
+  mediaHosts: KS_MEDIA_HOSTS,
   worlds: KS_WORLDS,
   worldList: KS_WORLD_LIST,
   maps: KS_MAPS,
@@ -348,6 +532,7 @@ export const KS_REGISTRY = deepFreeze({
   forumBoards: KS_FORUM_BOARDS,
   bountyPools: KS_BOUNTY_POOLS,
   gachaPools: KS_GACHA_POOLS,
+  crossWorldSources: KS_CROSS_WORLD_SOURCES,
   visualFallbacks: KS_VISUAL_FALLBACKS,
   affectionStages: KS_AFFECTION_STAGES,
   trustStages: KS_TRUST_STAGES,

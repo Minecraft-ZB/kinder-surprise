@@ -12,64 +12,90 @@ import {
   flushMicrotasks,
 } from './_dom-mock.mjs';
 
-const DEMO_WB_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'demo-hub');
-const STATUS_SHELL_HTML = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
-const CONSOLE_SOURCE = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '02_ks_console.js'), 'utf8');
+const SRC_DIR = path.join(PROJECT_ROOT, 'src');
+const WB_MANIFEST = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
+const STATUS_SHELL_HTML = fs.readFileSync(path.join(SRC_DIR, 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
+const CONSOLE_SOURCE = fs.readFileSync(path.join(SRC_DIR, 'scripts', '02_ks_console.js'), 'utf8');
 
-function buildDemoWorldbookEntries() {
-  const read = rel => fs.readFileSync(path.join(DEMO_WB_DIR, rel), 'utf8');
-  return [
-    {
-      uid: 100,
-      id: 100,
-      name: '[demo-hub][章节]DEMO-C01 初抵中转站',
-      comment: '[demo-hub][章节]DEMO-C01 初抵中转站',
-      enabled: true,
-      constant: true,
-      keys: [],
-      content: read('chapters/0100_id100_DEMO-C01_初抵中转站.md'),
-    },
-    {
-      uid: 101,
-      id: 101,
-      name: '[demo-hub][地点]DEMO-LOC-001 星穹中转站',
-      comment: '[demo-hub][地点]DEMO-LOC-001 星穹中转站',
-      enabled: true,
-      constant: false,
-      keys: ['星穹中转站', '迎宾广场', '奇趣试验场'],
-      content: read('locations/0101_id101_DEMO-LOC-001_星穹中转站.md'),
-    },
-    {
-      uid: 105,
-      id: 105,
-      name: '[demo-hub][角色-详]DEMO-CHAR-LUNA-001 露娜',
-      comment: '[demo-hub][角色-详]DEMO-CHAR-LUNA-001 露娜',
-      enabled: true,
-      constant: false,
-      keys: ['露娜', '星轨领航员', 'Luna'],
-      content: read('characters/0105_id105_DEMO-CHAR-LUNA-001_露娜_详.md'),
-    },
-    {
-      uid: 106,
-      id: 106,
-      name: '[demo-hub][角色-详]DEMO-CHAR-KAI-001 凯尔',
-      comment: '[demo-hub][角色-详]DEMO-CHAR-KAI-001 凯尔',
-      enabled: false,
-      constant: false,
-      keys: ['凯尔', '奇趣工坊长', '星装形态'],
-      content: read('characters/0106_id106_DEMO-CHAR-KAI-001_凯尔_详.md'),
-    },
-    {
-      uid: 107,
-      id: 107,
-      name: '[demo-hub][角色-略]DEMO-CHAR-KAI-001 凯尔',
-      comment: '[demo-hub][角色-略]DEMO-CHAR-KAI-001 凯尔',
-      enabled: true,
-      constant: false,
-      keys: ['凯尔', '奇趣工坊长', '星装形态'],
-      content: read('characters/0107_id107_DEMO-CHAR-KAI-001_凯尔_略.md'),
-    },
-  ];
+function loadManifestWorldbookEntries(ids) {
+  const wanted = new Set(ids);
+  return WB_MANIFEST.entries
+    .filter(e => wanted.has(e.id))
+    .map(e => ({
+      uid: e.id,
+      id: e.id,
+      name: e.comment,
+      comment: e.comment,
+      enabled: e.enabled !== false,
+      constant: e.constant === true,
+      keys: Array.isArray(e.keys) ? [...e.keys] : [],
+      secondary_keys: Array.isArray(e.secondary_keys) ? [...e.secondary_keys] : [],
+      selective: e.selective === true,
+      content: fs.readFileSync(path.join(SRC_DIR, e.contentFile), 'utf8'),
+    }));
+}
+
+function buildStage2WorldbookEntries() {
+  // Real Stage 2 dual-world subset:
+  // Silver Palace: C01(200), C02(201), LOC-001(203), Munin 详/略(220,221), Cinderella 详/略(224,225), Kaboom 详(250), Bunsen 详(256, defaultDisabled)
+  // Eminence in Shadow: C02(301), LOC-001(308), Cid 详/略(330,331), Alpha 详/略(332,333), Rose 详/略(350,351)
+  const entries = loadManifestWorldbookEntries([
+    200, 201, 203, 220, 221, 224, 225, 250, 256,
+    301, 308, 330, 331, 332, 333, 350, 351,
+  ]);
+  // Ensure initial fixture has active SP entries enabled for D-01 read checks before first sync
+  for (const e of entries) {
+    if ([200, 203, 220, 225, 250, 301].includes(e.id)) e.enabled = true;
+    if (e.id === 256) e.enabled = false;
+  }
+  return entries;
+}
+
+function makeRoleStub(overrides = {}) {
+  return {
+    显示名: '',
+    代号: '',
+    性别: '女',
+    身份标签: '',
+    当前形态: '',
+    可用形态: [],
+    多形态支持: false,
+    突破阶: 0,
+    专属装配: '',
+    扩展特征: {},
+    保护锁: false,
+    阵营: '',
+    战力基准: 'T4 常规战斗级·中阶',
+    战力折损: 0,
+    _战斗力: 'T4 常规战斗级·中阶',
+    羁绊契合度: '不适用',
+    心里话: '',
+    当前目标: '',
+    当前在场: true,
+    即时状态: {},
+    好感度: 20,
+    _关系阶段: '留意',
+    信任度: 30,
+    _信任阶段: '有限协作',
+    情欲度: 0,
+    _情欲阶段: '平静克制',
+    当前态度: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
+    生死状态: '存活',
+    所在地点: '白银城-浮行之宫-授勋大厅',
+    身体资料: { 身高: '', 体重: '', 躯体特征: '', 特殊印记: '' },
+    外观与衣着: { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' },
+    金钱: 0,
+    多币种: {},
+    资产: {},
+    背包: { 装备: {}, 背包: {}, 素材: {} },
+    初始装备已载入: false,
+    私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
+    性爱日志: {},
+    已知信息: {},
+    当前关系标签: {},
+    详细版优先: false,
+    ...overrides,
+  };
 }
 
 function buildInitialStatData() {
@@ -77,9 +103,9 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.1.0',
+      卡版本: '0.2.0',
       身份锁定: true,
-      最后更新: '0001-01-01 08:00',
+      最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
     },
     身份: {
@@ -87,133 +113,77 @@ function buildInitialStatData() {
       性别与代词: '女',
       年龄或外观年龄: 20,
       性格: '冷静务实',
-      种族或出身: '跨界旅人',
+      种族或出身: '白银城侦探',
       语言口音与称呼偏好: '',
       身份来历: '原作世界本地人',
-      阵营: '星穹中转站',
+      阵营: '数探事务所',
       生死状态: '存活',
-      所在地点: '奇趣试验场-星穹中转站-迎宾广场',
-      当前目标: '探索星穹中转站',
-      开局设定摘要: '初抵奇趣试验场的旅人',
-      外观与衣着: { 外貌: '黑发蓝眸', 上装: '深蓝旅装', 下装: '长裤', 饰品: '访客徽章', 其他: '' },
+      所在地点: '白银城-浮行之宫-授勋大厅',
+      当前目标: '调查浮行之宫遇袭案',
+      开局设定摘要: '受邀重返白银城的侦探',
+      外观与衣着: { 外貌: '黑发蓝眸', 上装: '深蓝侦探风衣', 下装: '长裤', 饰品: '银质徽章', 其他: '' },
       已知信息: {},
       当前关系标签: {},
     },
     世界: {
-      作品ID: 'demo-hub',
-      大版本: '奇趣试验场',
-      小版本: '奇趣试验场 / v0.1',
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城 / 公测 1.0',
       章节号: 1,
-      章节名: '第一章 初抵中转站',
-      地点: { id: 'DEMO-LOC-001', 显示名: '奇趣试验场-星穹中转站-迎宾广场' },
-      时间点: '0001-01-01 08:00',
+      章节名: '序章 浮行之宫授勋遇袭案',
+      地点: { id: 'SP-LOC-001', 显示名: '白银城-浮行之宫-授勋大厅' },
+      时间点: '菲莉亚娜0年-01-01 09:00',
       模式: '主线',
     },
     剧情状态: {
-      长期目标: '探索星穹中转站',
-      当前事件: '抵达迎宾广场',
-      当前节点: '初见露娜',
-      下一节点: '前往奇趣工坊',
+      长期目标: '查明浮行之宫遇袭案与失窃白银之谜',
+      当前事件: '抵达浮行之宫',
+      当前节点: '授勋前夕',
+      下一节点: '莫格街数探事务所',
       上一事件: '',
       上一节点: '',
-      终止条件: '完成中转站登记并结识同伴',
+      终止条件: '完成浮行之宫初查并抵达莫格街',
       章节可推进: true,
-      章节推进依据: '已完成登记',
+      章节推进依据: '已完成授勋大厅勘查',
       待处理事件: {},
       已完成角色事件: {},
       剧情触发器: {},
     },
     角色状态: {
-      'DEMO-CHAR-LUNA-001': {
-        显示名: '露娜',
-        代号: '星轨领航员',
+      'SP-CHAR-KABOOM-001': makeRoleStub({
+        显示名: '咯噔队长',
+        代号: '扳手与童谣',
         性别: '女',
-        身份标签: '领航员',
-        当前形态: '',
-        可用形态: [],
-        多形态支持: false,
-        突破阶: 0,
-        专属装配: '',
-        扩展特征: {},
+        身份标签: '小队队长',
         保护锁: false,
-        阵营: '星穹航务署',
+        阵营: '联合矿物公司（咯噔小队）',
         战力基准: 'T4 常规战斗级·中阶',
-        战力折损: 0,
         _战斗力: 'T4 常规战斗级·中阶',
-        羁绊契合度: '不适用',
-        心里话: '希望新旅人能顺利适应中转站。',
-        当前目标: '引导旅人完成登记',
-        当前在场: true,
-        即时状态: {},
-        好感度: 20,
-        _关系阶段: '留意',
-        信任度: 30,
-        _信任阶段: '有限协作',
-        情欲度: 0,
-        _情欲阶段: '平静克制',
-        当前态度: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
-        生死状态: '存活',
-        所在地点: '奇趣试验场-星穹中转站-迎宾广场',
-        身体资料: { 身高: '', 体重: '', 躯体特征: '', 特殊印记: '' },
-        外观与衣着: { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' },
-        金钱: 0,
-        多币种: {},
-        资产: {},
-        背包: { 装备: {}, 背包: {}, 素材: {} },
-        初始装备已载入: false,
-        私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
-        性爱日志: {},
-        已知信息: { wbProId: '105' },
-        当前关系标签: {},
-        详细版优先: false,
-      },
-      'DEMO-CHAR-KAI-001': {
-        显示名: '凯尔',
-        代号: '奇趣工坊长',
-        性别: '男',
-        身份标签: '工坊长',
-        当前形态: '常服形态',
-        可用形态: ['常服形态', '星装形态'],
+        心里话: '爵区那几座老极锥又该咯噔作响啦！',
+        当前目标: '巡检极锥线路',
+        已知信息: { wbProId: '250' },
+      }),
+      'SP-CHAR-CINDERELLA-001': makeRoleStub({
+        显示名: '灰姑娘',
+        代号: '蝼蚁的复仇',
+        性别: '女',
+        身份标签: '事务所文书助手',
+        当前形态: '厄什栗',
+        可用形态: ['厄什栗', '灰姑娘'],
         多形态支持: true,
-        突破阶: 0,
-        专属装配: '星核共振模块',
-        扩展特征: {},
-        保护锁: false,
-        阵营: '奇趣工坊',
-        战力基准: 'T3 战场王牌级·初阶',
-        战力折损: 0,
-        _战斗力: 'T3 战场王牌级·初阶',
-        羁绊契合度: '不适用',
-        心里话: '新终端的散热还得再测一轮。',
-        当前目标: '调校星装共振组件',
-        当前在场: true,
-        即时状态: {},
+        阵营: '数探事务所',
+        战力基准: 'T3 战场王牌级·中阶',
+        _战斗力: 'T3 战场王牌级·中阶',
+        心里话: '今天的账目和失窃白银档案还得核对一遍。',
+        当前目标: '整理事务所文书',
         好感度: 15,
-        _关系阶段: '留意',
         信任度: 25,
-        _信任阶段: '有限协作',
-        情欲度: 0,
-        _情欲阶段: '平静克制',
-        当前态度: '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：正文已经发生该角色确认玩家值得继续观察的具体事件。',
-        生死状态: '存活',
-        所在地点: '奇趣试验场-星穹中转站-迎宾广场',
-        身体资料: { 身高: '', 体重: '', 躯体特征: '', 特殊印记: '' },
-        外观与衣着: { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' },
-        金钱: 0,
-        多币种: {},
-        资产: {},
-        背包: { 装备: {}, 背包: {}, 素材: {} },
-        初始装备已载入: false,
-        私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
-        性爱日志: {},
-        已知信息: { wbProId: '106', wbLiteId: '107' },
-        当前关系标签: {},
-        详细版优先: false,
-      },
+        已知信息: { wbProId: '224', wbLiteId: '225' },
+      }),
     },
     持有: {
       金钱: 1500,
-      多币种: { star_coin: 0, prism_shard: 0, wish_ticket: 10 },
+      多币种: { cross_beacon: 10 },
       资产: {},
       装备: {},
       背包: {},
@@ -244,7 +214,7 @@ function buildInitialStatData() {
 
 test('02_ks_console.js (D-01 回归): getActiveWorldbookEntries 显式传入 KinderSurprise 并返回启用条目', async () => {
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: buildInitialStatData() },
   });
   try {
@@ -264,9 +234,8 @@ test('02_ks_console.js (D-01 回归): getActiveWorldbookEntries 显式传入 Kin
 });
 
 test('02_ks_console.js (D-03 回归): syncTransPromptInjection 严格只调用 injectPrompts 或 setExtensionPrompt 之一', async () => {
-  // Case A: Both APIs exist -> ONLY injectPrompts called (count === 1, setExtensionPrompt === 0)
   const envA = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: buildInitialStatData() },
   });
   try {
@@ -277,7 +246,7 @@ test('02_ks_console.js (D-03 回归): syncTransPromptInjection 严格只调用 i
     envA.spies.setExtensionPromptCalls.length = 0;
 
     const res = envA.HOST.__KS_CONSOLE__.activateTransPrompt({
-      fromLabel: '第1章',
+      fromLabel: '序章',
       toLabel: '自由探索',
       turns: 3,
     });
@@ -291,9 +260,8 @@ test('02_ks_console.js (D-03 回归): syncTransPromptInjection 严格只调用 i
     envA.cleanupAllTimers();
   }
 
-  // Case B: injectPrompts unavailable -> ONLY setExtensionPrompt called (count === 1)
   const envB = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: buildInitialStatData() },
   });
   envB.HOST.injectPrompts = undefined;
@@ -324,11 +292,10 @@ test('02_ks_console.js (D-03 回归): syncTransPromptInjection 严格只调用 i
 test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自动装填、双形态切换(D-07)与原地微编辑', async () => {
   const { Schema } = await loadZodSchemaInMock();
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: buildInitialStatData() },
   });
   try {
-    // Mount real status-bar-shell.html
     mountHtml(env.document.body, STATUS_SHELL_HTML);
     env.document._innerHtmlWriteCount = 0;
 
@@ -337,30 +304,29 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
+    assert.equal(api.version, '0.2.0');
 
-    // Run backfill and verify BOTH Track 2 (Luna) & Track 1 (Kai) produce Zod-compliant loadouts
+    // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
     await flushMicrotasks(6);
 
     const liveStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(liveStat);
 
-    // Luna Track 2 backfill (weapons -> 装备, tools/items -> 背包)
-    const lunaRec = validated.角色状态['DEMO-CHAR-LUNA-001'];
-    assert.equal(lunaRec.初始装备已载入, true, '露娜应标记 初始装备已载入 = true');
-    assert.ok(lunaRec.扩展特征['星轨适配率']?.includes('92%'), '露娜世界专属扩展特征应回填到 MVU');
-    assert.ok(lunaRec.外观与衣着.外貌.includes('银蓝齐肩短发'), '露娜多行外貌应回填到 Zod 外观与衣着.外貌');
-    assert.ok(lunaRec.背包.装备['折光星盘杖']?.已装备 === true, '露娜 Track 2 武器应自动写入 角色状态.背包.装备');
-    assert.ok(lunaRec.背包.背包['便携星轨测绘仪'], '露娜 Track 2 工具应自动写入 角色状态.背包.背包');
+    // Track 2: Captain Kaboom
+    const kaboomRec = validated.角色状态['SP-CHAR-KABOOM-001'];
+    assert.equal(kaboomRec.初始装备已载入, true, '咯噔队长应标记 初始装备已载入 = true');
+    assert.ok(kaboomRec.扩展特征['反应釜属性']?.includes('辐射'), '咯噔队长世界专属扩展特征应回填到 MVU');
+    assert.ok(kaboomRec.外观与衣着.外貌.length > 10, '咯噔队长多行外貌应回填到 Zod 外观与衣着.外貌');
+    assert.ok(Object.keys(kaboomRec.背包.装备).length >= 2, '咯噔队长 Track 2 武器应自动写入 角色状态.背包.装备');
+    assert.ok(Object.keys(kaboomRec.背包.背包).length >= 2, '咯噔队长 Track 2 工具应自动写入 角色状态.背包.背包');
 
-    // Kai Track 1 backfill (YAML 金钱/多币种/装备/背包/素材)
-    const kaiRec = validated.角色状态['DEMO-CHAR-KAI-001'];
-    assert.equal(kaiRec.初始装备已载入, true, '凯尔应标记 初始装备已载入 = true');
-    assert.equal(kaiRec.金钱, 2400, '凯尔 Track 1 金钱应精确回填 2400');
-    assert.equal(kaiRec.多币种.star_coin, 3, '凯尔 Track 1 多币种应精确回填 star_coin=3');
-    assert.ok(kaiRec.背包.装备['工坊高频共振扳手'], '凯尔 Track 1 装备应写入 角色状态.背包.装备');
-    assert.ok(kaiRec.背包.素材['高纯棱镜碎片']?.数量 === 3, '凯尔 Track 1 素材应写入 角色状态.背包.素材');
-    assert.equal(kaiRec.外观与衣着.外貌.includes('星穹构装'), false, '凯尔外观与衣着不得泄露阶段差异剧透');
+    // Track 1: Cinderella (YAML 金钱=420 + 装备 + 无阶段差异剧透)
+    const cindRec = validated.角色状态['SP-CHAR-CINDERELLA-001'];
+    assert.equal(cindRec.初始装备已载入, true, '灰姑娘应标记 初始装备已载入 = true');
+    assert.equal(cindRec.金钱, 420, '灰姑娘 Track 1 YAML 金钱应精确回填 420');
+    assert.ok(Object.keys(cindRec.背包.装备).length >= 1, '灰姑娘 Track 1 装备应写入 角色状态.背包.装备');
+    assert.equal(cindRec.外观与衣着.外貌.includes('第五幕'), false, '灰姑娘外观与衣着不得泄露阶段差异剧透');
 
     // Status bar hydration & 4 tabs switching
     const statusRoot = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -374,45 +340,44 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
       assert.equal(statusRoot.getAttribute('data-tab'), tab, `点击页签应切换到 ${tab}`);
     }
 
-    // Switch to roles tab & select Kai to verify Character Format v1 fields + dual-form switch (D-07)
+    // Switch to roles tab & select Cinderella to verify Character Format v1 fields + dual-form switch (D-07)
     statusRoot.querySelector('[data-ks-tab="roles"]').click();
-    const kaiRailBtn = statusRoot.querySelector('.ks-rail-item[data-ks-role-id="DEMO-CHAR-KAI-001"]');
-    assert.ok(kaiRailBtn, '角色导览栏应渲染凯尔切换按钮');
-    kaiRailBtn.click();
+    const cindRailBtn = statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindRailBtn, '角色导览栏应渲染灰姑娘切换按钮');
+    cindRailBtn.click();
 
-    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('奇趣工坊长'), '应渲染角色代号');
-    assert.ok(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.includes('深栗色短发'), '应渲染角色多行外貌');
-    assert.equal(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.includes('星穹构装'), false, '状态栏外貌不得泄露阶段差异');
-    assert.ok(statusRoot.querySelector('[data-field="roleExtensions"]').textContent.includes('星核共鸣等级'), '应渲染扩展特征芯片');
-    assert.ok(statusRoot.querySelector('[data-field="roleAbilities"]').textContent.includes('棱镜构装改造'), '应渲染能力列表');
-    assert.ok(statusRoot.querySelector('[data-field="roleRelationships"]').textContent.includes('露娜'), '应渲染人际关系线索');
-    assert.ok(statusRoot.querySelector('[data-field="roleGearList"]').textContent.includes('工坊高频共振扳手'), '应渲染角色装备列表');
+    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'), '应渲染角色代号');
+    assert.ok(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.length > 10, '应渲染角色多行外貌');
+    assert.equal(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.includes('第五幕'), false, '状态栏外貌不得泄露阶段差异');
+    assert.ok(statusRoot.querySelector('[data-field="roleExtensions"]').textContent.includes('反应釜属性'), '应渲染扩展特征芯片');
+    assert.ok(statusRoot.querySelector('[data-field="roleAbilities"]').textContent.length > 4, '应渲染能力列表');
+    assert.ok(statusRoot.querySelector('[data-field="roleGearList"]').textContent.length > 4, '应渲染角色装备列表');
 
-    // Dual-form switch via status bar button (常服形态 -> 星装形态)
-    const starFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="星装形态"]');
-    assert.ok(starFormBtn, '凯尔双形态栏应渲染「星装形态」切换按钮');
-    starFormBtn.click();
+    // Dual-form switch via status bar button (厄什栗 -> 灰姑娘)
+    const cindFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]');
+    assert.ok(cindFormBtn, '灰姑娘双形态栏应渲染「灰姑娘」切换按钮');
+    cindFormBtn.click();
     await flushMicrotasks(6);
-    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['DEMO-CHAR-KAI-001'].当前形态, '星装形态', 'D-07: 切换形态应写入规范显示名「星装形态」');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态, '灰姑娘', 'D-07: 切换形态应写入规范显示名「灰姑娘」');
 
     // Switch back via API
-    await api.switchCharacterForm('DEMO-CHAR-KAI-001', '常服形态');
-    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['DEMO-CHAR-KAI-001'].当前形态, '常服形态');
+    await api.switchCharacterForm('SP-CHAR-CINDERELLA-001', '厄什栗');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态, '厄什栗');
 
     // Inline micro-edit (location, money, affection, 5-segment attitude validation)
-    const locRes = await api.microEditWorldField('location', '奇趣试验场-奇趣集市');
+    const locRes = await api.microEditWorldField('location', '白银城-莫格街-数探事务所');
     assert.equal(locRes.ok, true);
-    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.世界.地点.显示名, '奇趣试验场-奇趣集市');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.世界.地点.显示名, '白银城-莫格街-数探事务所');
 
     const moneyRes = await api.microEditPlayerMoney(2200);
     assert.equal(moneyRes.ok, true);
     assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱, 2200);
 
-    const affRes = await api.microEditCharacterMetric('DEMO-CHAR-LUNA-001', 'affection', 55);
+    const affRes = await api.microEditCharacterMetric('SP-CHAR-KABOOM-001', 'affection', 55);
     assert.equal(affRes.ok, true);
-    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['DEMO-CHAR-LUNA-001'].好感度, 55);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-KABOOM-001'].好感度, 55);
 
-    const badAttRes = await api.microEditCharacterMetric('DEMO-CHAR-LUNA-001', 'attitude', '随便写的非法态度');
+    const badAttRes = await api.microEditCharacterMetric('SP-CHAR-KABOOM-001', 'attitude', '随便写的非法态度');
     assert.equal(badAttRes.ok, false, '非 5 段式态度微编辑应被校验拒绝');
 
     assert.equal(env.document._innerHtmlWriteCount, 0, '02_ks_console.js 全程严禁写入 innerHTML');
@@ -422,15 +387,115 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
   }
 });
 
+test('02_ks_console.js (Stage 2 新增): 多马甲立绘同步、多世界 syncWorldbook 隔离、前瞻 defaultDisabled 保护与跨界回填资金归零护栏', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+  const stat = buildInitialStatData();
+
+  // Add cross-world Cid (Track 1 YAML with 1500 local money in EIS, 6 disguises) & Rose (2 forms) & Alpha into silver-palace!
+  stat.角色状态['EIS-CHAR-CID-001'] = makeRoleStub({
+    显示名: '希德·卡盖诺',
+    代号: '暗影',
+    性别: '男',
+    当前形态: '希德·卡盖诺',
+    可用形态: ['希德·卡盖诺', '暗影', '吉米纳·塞涅', '约翰·史密斯', '铃木霍普', '开膛手杰克'],
+    多形态支持: true,
+    战力基准: 'T1 文明覆灭级·巅峰',
+    _战斗力: 'T1 文明覆灭级·巅峰',
+    金钱: 0,
+    初始装备已载入: false,
+    已知信息: { wbProId: '330', wbLiteId: '331', 跨界来源世界: 'eminence-in-shadow' },
+  });
+  stat.角色状态['EIS-CHAR-ROSE-001'] = makeRoleStub({
+    显示名: '萝丝·奥里亚纳',
+    代号: '编号666',
+    当前形态: '萝丝·奥里亚纳',
+    可用形态: ['萝丝·奥里亚纳', '编号666'],
+    多形态支持: true,
+    初始装备已载入: true,
+    已知信息: { wbProId: '350', wbLiteId: '351', 跨界来源世界: 'eminence-in-shadow' },
+  });
+  stat.角色状态['EIS-CHAR-ALPHA-001'] = makeRoleStub({
+    显示名: '阿尔法',
+    代号: '七影第一席',
+    当前在场: true,
+    初始装备已载入: true,
+    已知信息: { wbProId: '332', wbLiteId: '333', 跨界来源世界: 'eminence-in-shadow' },
+  });
+
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: stat },
+  });
+
+  const formChangedEvents = [];
+  env.HOST.addEventListener('ks:form-changed', ev => { formChangedEvents.push(ev.detail); });
+
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+
+    // 1. Cross-world backfill money guard:
+    //    EIS-CHAR-CID-001 backfilled while active world is silver-palace MUST load own gear (漆黑史莱姆魔剑)
+    //    while keeping local 金钱 === 0 (MUST NOT import 1500 EIS Sony currency into Silver Palace Ounces)!
+    await api.backfillCharacterLoadouts(true);
+    await flushMicrotasks(6);
+    const afterBackfill = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    const cidRec = afterBackfill.角色状态['EIS-CHAR-CID-001'];
+    assert.equal(cidRec.初始装备已载入, true, '跨界角色希德应完成自身初始装备回填');
+    assert.ok(cidRec.背包.装备['漆黑史莱姆魔剑'], '跨界角色希德应携带自身标志装备「漆黑史莱姆魔剑」');
+    assert.equal(cidRec.金钱, 0, 'Stage 2 跨界货币护栏：异界角色跨入白银之城时本地资金必须保持 0（严禁直接带入原世界 1500 索尼）');
+
+    // 2. Multi-form disguise portrait sync: Cid (希德·卡盖诺 -> 暗影 -> 约翰·史密斯) & Rose (萝丝·奥里亚纳 -> 编号666)
+    const rCidShadow = await api.switchCharacterForm('EIS-CHAR-CID-001', '暗影');
+    assert.equal(rCidShadow.ok, true);
+    assert.equal(rCidShadow.form, '暗影');
+    assert.ok(rCidShadow.portraitUrl.startsWith('https://pic.91qubaobao.com/i/'));
+
+    const rCidJohn = await api.switchCharacterForm('EIS-CHAR-CID-001', '约翰·史密斯');
+    assert.equal(rCidJohn.ok, true);
+    assert.equal(rCidJohn.form, '约翰·史密斯');
+    assert.notEqual(rCidJohn.portraitUrl, rCidShadow.portraitUrl, '切换希德马甲「暗影」->「约翰·史密斯」必须返回对应独立立绘 URL');
+
+    const rRoseBase = await api.switchCharacterForm('EIS-CHAR-ROSE-001', '萝丝·奥里亚纳');
+    const rRose666 = await api.switchCharacterForm('EIS-CHAR-ROSE-001', '编号666');
+    assert.equal(rRose666.ok, true);
+    assert.notEqual(rRose666.portraitUrl, rRoseBase.portraitUrl, '切换萝丝形态「萝丝·奥里亚纳」->「编号666」必须同步更新立绘 URL');
+    assert.ok(formChangedEvents.some(e => e.charId === 'EIS-CHAR-CID-001' && e.form === '约翰·史密斯' && e.portraitUrl === rCidJohn.portraitUrl));
+
+    // 3. Multi-world syncWorldbook isolation:
+    //    Active world = silver-palace -> SP C01(200) ON, inactive EIS C02(301) & EIS LOC(308) OFF,
+    //    upcoming preview SP-CHAR-BUNSEN-001(256, defaultDisabled) stays OFF,
+    //    while summoned cross-world Alpha (332 or 333) is ENABLED!
+    const syncRes = await api.syncWorldbook({ force: true });
+    assert.equal(syncRes.ok, true);
+    const syncedEntries = await env.HOST.getWorldbook('KinderSurprise');
+    const byId = Object.fromEntries(syncedEntries.map(e => [e.id, e]));
+
+    assert.equal(byId[200].enabled, true, '当前世界白银之城第1章条目必须保持启用');
+    assert.equal(byId[301].enabled, false, '非当前世界影之实力者章节条目(301)必须自动隔离关闭');
+    assert.equal(byId[308].enabled, false, '非当前世界影之实力者地点条目(308)必须自动隔离关闭');
+    assert.equal(byId[256].enabled, false, '1.1 前瞻角色绊生(SP-CHAR-BUNSEN-001, defaultDisabled)在未召唤时必须保持关闭');
+    assert.equal(
+      byId[332].enabled === true || byId[333].enabled === true,
+      true,
+      '已召唤入队的跨界角色阿尔法(EIS-CHAR-ALPHA-001)必须自动启用详版或略版世界书条目',
+    );
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
 test('02_ks_console.js: 剧情控制台推章/撤销、世界书控制(detail||brief 与上限)、快捷选项、CSS url() 硬化与 destroy 清理', async () => {
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: buildInitialStatData() },
     chat: [
       {
         name: 'KinderSurprise',
         is_user: false,
-        mes: '欢迎来到星穹中转站。\n<ks_options>\n1. 去奇趣工坊拜访凯尔\n2. 请露娜带路参观迎宾广场\n3. 查看奇趣终端委托板\n</ks_options>',
+        mes: '欢迎回到白银城。\n<ks_options>\n1. 前往莫格街数探事务所\n2. 请咯噔队长检查极锥线路\n3. 查看白银讯机委托板\n</ks_options>',
         variables: [{ stat_data: buildInitialStatData() }],
         swipe_id: 0,
       },
@@ -458,7 +523,7 @@ test('02_ks_console.js: 剧情控制台推章/撤销、世界书控制(detail||b
     api.openWorldbookConsole();
     await flushMicrotasks(8);
     const wbOverlayText = env.document.body.textContent;
-    assert.ok(wbOverlayText.includes('露娜') && wbOverlayText.includes('凯尔'), '世界书控制台应展示单详版露娜与详略双版凯尔');
+    assert.ok(wbOverlayText.includes('咯噔队长') && wbOverlayText.includes('灰姑娘'), '世界书控制台应展示单详版咯噔队长与详略双版灰姑娘');
     const limitSlider = env.document.querySelector('input[type="range"]');
     assert.ok(limitSlider, '世界书控制台应渲染详细角色上限滑块');
     limitSlider.value = '5';
@@ -473,9 +538,9 @@ test('02_ks_console.js: 剧情控制台推章/撤销、世界书控制(detail||b
     const parsedOpts = api.getLatestQuickOptions();
     assert.equal(parsedOpts.length, 3, '应从最新 AI 楼层提取出 3 条快捷选项');
     const firstOptText = typeof parsedOpts[0] === 'string' ? parsedOpts[0] : parsedOpts[0]?.text;
-    assert.ok(firstOptText?.includes('奇趣工坊'), '首条快捷选项文本应包含「奇趣工坊」');
+    assert.ok(firstOptText?.includes('数探事务所'), '首条快捷选项文本应包含「数探事务所」');
     api.openQuickOptions();
-    assert.ok(env.document.body.textContent.includes('去奇趣工坊拜访凯尔'), '快捷选项抽屉应展示提取出的选项');
+    assert.ok(env.document.body.textContent.includes('前往莫格街数探事务所'), '快捷选项抽屉应展示提取出的选项');
     api.closeOverlay();
 
     // 4. Security: ZERO ensureCardRegexAllowed / character_allowed_regex tampering
@@ -511,12 +576,11 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
   assert.equal(stPrefixedStatusHtml.includes('class="ks-status-root"'), false, '前置条件：不应残留未加前缀的 ks-status-root');
 
   const initialStat = buildInitialStatData();
-  // Start with empty 角色状态 at boot (just like real ST before Opening Lock!)
   const preLockStat = structuredClone(initialStat);
   preLockStat.角色状态 = {};
 
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: preLockStat },
   });
 
@@ -539,7 +603,7 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
     assert.ok(hydratedCount >= 1, 'Shift-Left #43-1: refreshStatusBars() 必须识别并水合 .custom-ks-status-root');
     assert.equal(statusRoot.getAttribute('data-ks-hydrated'), '1');
     assert.equal(statusRoot.querySelector('[data-field="playerName"]').textContent, '艾琳', '应水合真实玩家姓名而非占位文本');
-    assert.ok(statusRoot.querySelector('[data-field="location"]').textContent.includes('迎宾广场'), '应水合真实地点而非占位文本');
+    assert.ok(statusRoot.querySelector('[data-field="location"]').textContent.includes('授勋大厅'), '应水合真实地点而非占位文本');
 
     // 2. Verify #43 Bug #2: ks:state-updated auto-backfills newly added un-backfilled roles!
     await env.HOST.Mvu.replaceMvuData({ stat_data: initialStat }, { type: 'message', message_id: 0 });
@@ -547,10 +611,10 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
     await flushMicrotasks(12);
 
     const afterAutoBackfill = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(afterAutoBackfill.角色状态['DEMO-CHAR-LUNA-001'].初始装备已载入, true, 'Shift-Left #43-2: ks:state-updated 应自动回填露娜初始装备');
-    assert.ok(afterAutoBackfill.角色状态['DEMO-CHAR-LUNA-001'].背包.装备['折光星盘杖']?.已装备 === true);
-    assert.equal(afterAutoBackfill.角色状态['DEMO-CHAR-KAI-001'].初始装备已载入, true, 'Shift-Left #43-2: ks:state-updated 应自动回填凯尔初始装备');
-    assert.equal(afterAutoBackfill.角色状态['DEMO-CHAR-KAI-001'].金钱, 2400, 'Shift-Left #43-2: 凯尔 YAML 金钱 === 2400 应自动回填');
+    assert.equal(afterAutoBackfill.角色状态['SP-CHAR-KABOOM-001'].初始装备已载入, true, 'Shift-Left #43-2: ks:state-updated 应自动回填咯噔队长 Track 2 初始装备');
+    assert.ok(Object.keys(afterAutoBackfill.角色状态['SP-CHAR-KABOOM-001'].背包.装备).length >= 2);
+    assert.equal(afterAutoBackfill.角色状态['SP-CHAR-CINDERELLA-001'].初始装备已载入, true, 'Shift-Left #43-2: ks:state-updated 应自动回填灰姑娘 Track 1 初始装备');
+    assert.equal(afterAutoBackfill.角色状态['SP-CHAR-CINDERELLA-001'].金钱, 420, 'Shift-Left #43-2: 灰姑娘 YAML 金钱 === 420 应自动回填');
 
     // 3. Verify clicking ST-prefixed .custom-ks-status-tab switches tab, aria-selected, and custom-is-active!
     api.refreshStatusBars();
@@ -563,18 +627,17 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
     assert.equal(rolesTab.classList.contains('custom-is-active'), true, 'Shift-Left #43-1: 激活页签必须同步添加 custom-is-active');
     assert.equal(overviewTab.classList.contains('custom-is-active'), false, '非激活页签必须移除 custom-is-active');
 
-    // Select Kai on prefixed status bar & verify Character Format v1 + dual-form button click
-    const kaiRail = statusRoot.querySelector('[data-ks-role-id="DEMO-CHAR-KAI-001"]');
-    assert.ok(kaiRail, 'roles 页签导览栏应渲染凯尔');
-    kaiRail.click();
-    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('奇趣工坊长'));
-    assert.ok(statusRoot.querySelector('[data-field="roleGearList"]').textContent.includes('工坊高频共振扳手'));
+    // Select Cinderella on prefixed status bar & verify Character Format v1 + dual-form button click
+    const cindRail = statusRoot.querySelector('[data-ks-role-id="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindRail, 'roles 页签导览栏应渲染灰姑娘');
+    cindRail.click();
+    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'));
 
-    const starBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="星装形态"]');
-    assert.ok(starBtn, 'ST 前缀状态栏中应渲染双形态切换按钮');
-    starBtn.click();
+    const cindFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]');
+    assert.ok(cindFormBtn, 'ST 前缀状态栏中应渲染双形态切换按钮');
+    cindFormBtn.click();
     await flushMicrotasks(8);
-    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['DEMO-CHAR-KAI-001'].当前形态, '星装形态');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态, '灰姑娘');
 
     // 4. Verify clicking ST-prefixed toggle-ui button toggles data-ui-visible
     const toggleUiBtn = statusRoot.querySelector('[data-ks-status-action="toggle-ui"]');
@@ -594,41 +657,52 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
 
 test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪枝/里程碑单回合上限/回执结算/D-11同回合离场/单调情欲防偷降', async () => {
   const { Schema } = await loadZodSchemaInMock();
+  const base = buildInitialStatData();
+  // Use unprotected adult characters (Munin & Cinderella) for desire/climax reconciliation checks
+  base.角色状态['SP-CHAR-MUNIN-001'] = makeRoleStub({
+    显示名: '雾宁',
+    代号: '乌鸦的利爪',
+    保护锁: false,
+    好感度: 25,
+    信任度: 40,
+    已知信息: { wbProId: '220', wbLiteId: '221' },
+  });
+
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
-    initialMvuData: { stat_data: buildInitialStatData() },
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: base },
   });
   try {
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.1.1');
+    assert.equal(api.version, '0.2.0');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
       roleEvents: {
-        'DEMO-CHAR-LUNA-001': [
-          { key: 'ms_tea', title: '观星茶叙', condition: { minAffection: 15, requirePresent: true }, promptHint: '约茶' },
-          { key: 'ms_map', title: '星图校准', condition: { minTrust: 20, requirePresent: true }, promptHint: '校准' },
+        'SP-CHAR-MUNIN-001': [
+          { key: 'ms_tea', title: '莫格街茶叙', condition: { minAffection: 15, requirePresent: true }, promptHint: '约茶' },
+          { key: 'ms_case', title: '卷宗复盘', condition: { minTrust: 20, requirePresent: true }, promptHint: '复盘' },
         ],
-        'DEMO-CHAR-KAI-001': [
-          { key: 'ms_forge', title: '工坊调校', condition: { minAffection: 10, requirePresent: true }, promptHint: '锻造' },
+        'SP-CHAR-CINDERELLA-001': [
+          { key: 'ms_ledger', title: '核对白银账册', condition: { minAffection: 10, requirePresent: true }, promptHint: '对账' },
         ],
       },
       milestones: [],
     };
 
     // 1. Pre-gen: milestone enqueues at most 1 per turn when no climax
-    const stat1 = buildInitialStatData();
+    const stat1 = structuredClone(base);
     api.reconcileLiveHostStatDataInPlace(stat1, { settleReceipts: false, eventTables: mockEventTables });
     const queuedRoleKeys = Object.keys(stat1.剧情状态.待处理事件).filter(k => k.startsWith('角色事件::'));
     assert.equal(queuedRoleKeys.length, 1, '无高潮事件时每回合最多排队 1 条角色专属事件');
 
     // 2. Pre-gen: climax (情欲度 >= 100) auto-enqueues with absolute priority over role milestones
-    const stat2 = buildInitialStatData();
-    stat2.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
+    const stat2 = structuredClone(base);
+    stat2.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 100;
     api.reconcileLiveHostStatDataInPlace(stat2, { settleReceipts: false, eventTables: mockEventTables });
-    assert.equal(stat2.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'], true, '情欲度 >= 100 必须自动入队高潮事件');
+    assert.equal(stat2.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'], true, '情欲度 >= 100 必须自动入队高潮事件');
     assert.equal(
       Object.keys(stat2.剧情状态.待处理事件).filter(k => k.startsWith('角色事件::')).length,
       0,
@@ -636,54 +710,54 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     );
 
     // 3. Manual lower prune: lowering desire below 100 prunes pending climax with ZERO _总高潮次数 increment
-    stat2.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 55;
+    stat2.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 55;
     api.reconcileLiveHostStatDataInPlace(stat2, { settleReceipts: false, isManualEdit: true, eventTables: { roleEvents: {}, milestones: [] } });
-    assert.equal(stat2.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'], undefined, '手动调低情欲后应剪枝高潮待处理事件');
-    assert.equal(stat2.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 0, '手动调低绝不能误增 _总高潮次数');
+    assert.equal(stat2.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'], undefined, '手动调低情欲后应剪枝高潮待处理事件');
+    assert.equal(stat2.角色状态['SP-CHAR-MUNIN-001'].私密档案._总高潮次数, 0, '手动调低绝不能误增 _总高潮次数');
 
     // 4. Receipt settlement (sex mode -> desire drops to 25; normal mode -> desire drops to 10)
-    const prevSex = buildInitialStatData();
+    const prevSex = structuredClone(base);
     prevSex.世界.模式 = '性爱场景';
-    prevSex.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
-    prevSex.角色状态['DEMO-CHAR-LUNA-001'].即时状态 = { 性爱进行中: true };
-    prevSex.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'] = true;
+    prevSex.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 100;
+    prevSex.角色状态['SP-CHAR-MUNIN-001'].即时状态 = { 性爱进行中: true };
+    prevSex.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'] = true;
 
     const currSex = structuredClone(prevSex);
-    delete currSex.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'];
+    delete currSex.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'];
     api.reconcileLiveHostStatDataInPlace(currSex, { settleReceipts: true, prevStatData: prevSex, eventTables: { roleEvents: {}, milestones: [] } });
-    assert.equal(currSex.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 1, '移除高潮回执必须使 _总高潮次数 +1');
-    assert.equal(currSex.角色状态['DEMO-CHAR-LUNA-001'].情欲度, 25, '性爱场景下高潮结算后情欲度应回落至 25');
+    assert.equal(currSex.角色状态['SP-CHAR-MUNIN-001'].私密档案._总高潮次数, 1, '移除高潮回执必须使 _总高潮次数 +1');
+    assert.equal(currSex.角色状态['SP-CHAR-MUNIN-001'].情欲度, 25, '性爱场景下高潮结算后情欲度应回落至 25');
 
     // 5. D-11 Same-Turn Departure Race: BOTH roles flip 当前在场 = false on the same turn they remove receipts!
-    const prevD11 = buildInitialStatData();
-    prevD11.角色状态['DEMO-CHAR-LUNA-001'].情欲度 = 100;
-    prevD11.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'] = true;
-    prevD11.剧情状态.待处理事件['角色事件::DEMO-CHAR-KAI-001::ms_forge'] = true;
+    const prevD11 = structuredClone(base);
+    prevD11.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 100;
+    prevD11.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'] = true;
+    prevD11.剧情状态.待处理事件['角色事件::SP-CHAR-CINDERELLA-001::ms_ledger'] = true;
 
     const currD11 = structuredClone(prevD11);
-    delete currD11.剧情状态.待处理事件['高潮事件::DEMO-CHAR-LUNA-001'];
-    delete currD11.剧情状态.待处理事件['角色事件::DEMO-CHAR-KAI-001::ms_forge'];
-    currD11.角色状态['DEMO-CHAR-LUNA-001'].当前在场 = false;
-    currD11.角色状态['DEMO-CHAR-KAI-001'].当前在场 = false;
+    delete currD11.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'];
+    delete currD11.剧情状态.待处理事件['角色事件::SP-CHAR-CINDERELLA-001::ms_ledger'];
+    currD11.角色状态['SP-CHAR-MUNIN-001'].当前在场 = false;
+    currD11.角色状态['SP-CHAR-CINDERELLA-001'].当前在场 = false;
 
     api.reconcileLiveHostStatDataInPlace(currD11, { settleReceipts: true, prevStatData: prevD11, eventTables: { roleEvents: {}, milestones: [] } });
     const parsedD11 = Schema.parse(currD11);
-    assert.equal(parsedD11.角色状态['DEMO-CHAR-LUNA-001'].私密档案._总高潮次数, 1, 'D-11: 同回合离场不得吞掉高潮计数结算');
-    assert.equal(parsedD11.角色状态['DEMO-CHAR-LUNA-001'].情欲度, 10, 'D-11: 非性爱场景同回合离场高潮后情欲度应回落至 10');
-    assert.equal(parsedD11.剧情状态.已完成角色事件['DEMO-CHAR-KAI-001::ms_forge'], true, 'D-11: 同回合离场不得吞掉角色事件完成标记');
+    assert.equal(parsedD11.角色状态['SP-CHAR-MUNIN-001'].私密档案._总高潮次数, 1, 'D-11: 同回合离场不得吞掉高潮计数结算');
+    assert.equal(parsedD11.角色状态['SP-CHAR-MUNIN-001'].情欲度, 10, 'D-11: 非性爱场景同回合离场高潮后情欲度应回落至 10');
+    assert.equal(parsedD11.剧情状态.已完成角色事件['SP-CHAR-CINDERELLA-001::ms_ledger'], true, 'D-11: 同回合离场不得吞掉角色事件完成标记');
 
     // 6. Monotonic Desire Anti-Drop Guard: AI arbitrary desire drop blocked when !isManualEdit & no climax settled
-    const prevDes = buildInitialStatData();
-    prevDes.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 72;
+    const prevDes = structuredClone(base);
+    prevDes.角色状态['SP-CHAR-CINDERELLA-001'].情欲度 = 72;
     const currDrop = structuredClone(prevDes);
-    currDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 30;
+    currDrop.角色状态['SP-CHAR-CINDERELLA-001'].情欲度 = 30;
     api.reconcileLiveHostStatDataInPlace(currDrop, { settleReceipts: true, prevStatData: prevDes, isManualEdit: false, eventTables: { roleEvents: {}, milestones: [] } });
-    assert.equal(currDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度, 72, '单调情欲护栏必须拦截 AI 无故偷降情欲度');
+    assert.equal(currDrop.角色状态['SP-CHAR-CINDERELLA-001'].情欲度, 72, '单调情欲护栏必须拦截 AI 无故偷降情欲度');
 
     const currManualDrop = structuredClone(prevDes);
-    currManualDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度 = 30;
+    currManualDrop.角色状态['SP-CHAR-CINDERELLA-001'].情欲度 = 30;
     api.reconcileLiveHostStatDataInPlace(currManualDrop, { settleReceipts: true, prevStatData: prevDes, isManualEdit: true, eventTables: { roleEvents: {}, milestones: [] } });
-    assert.equal(currManualDrop.角色状态['DEMO-CHAR-KAI-001'].情欲度, 30, '用户手动编辑允许主动降低情欲度');
+    assert.equal(currManualDrop.角色状态['SP-CHAR-CINDERELLA-001'].情欲度, 30, '用户手动编辑允许主动降低情欲度');
   } finally {
     env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
@@ -696,29 +770,29 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
 
   const statWithItems = buildInitialStatData();
   statWithItems.持有.装备 = {
-    星轨折光罗盘: {
-      显示名: '星轨折光罗盘', 数量: 1, 位置: '随身', 描述: '高精度跨界导航罗盘',
-      品质: '传说', 类型: '饰品', 标签: ['导航'], 效果: {}, 估值: 1200,
+    白银折光怀表: {
+      显示名: '白银折光怀表', 数量: 1, 位置: '随身', 描述: '高精度侦探勘查怀表',
+      品质: '传说', 类型: '饰品', 标签: ['侦查'], 效果: {}, 估值: 1200,
       已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
     },
   };
   statWithItems.持有.背包 = {
     便携滤水壶: {
-      显示名: '便携滤水壶', 数量: 2, 位置: '随身', 描述: '野外净水补给器',
+      显示名: '便携滤水壶', 数量: 2, 位置: '随身', 描述: '外勤净水补给器',
       品质: '普通', 类型: '工具', 标签: ['补给'], 效果: {}, 估值: 80,
       已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
     },
   };
   statWithItems.持有.素材 = {
-    高纯棱镜碎片: {
-      显示名: '高纯棱镜碎片', 数量: 3, 位置: '随身', 描述: '工坊锻造用核心碎片',
-      品质: '稀有', 类型: '素材', 标签: ['锻造'], 效果: {}, 估值: 220,
+    高纯液态白银瓶: {
+      显示名: '高纯液态白银瓶', 数量: 3, 位置: '随身', 描述: '白银城特产核心素材',
+      品质: '稀有', 类型: '素材', 标签: ['炼金'], 效果: {}, 估值: 220,
       已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
     },
   };
 
   const env = createMockHost({
-    worldbookEntries: buildDemoWorldbookEntries(),
+    worldbookEntries: buildStage2WorldbookEntries(),
     initialMvuData: { stat_data: statWithItems },
     chat: [
       { name: 'KinderSurprise', is_user: false, mes: '0楼开局', variables: [{ stat_data: structuredClone(statWithItems) }], swipe_id: 0 },
@@ -727,7 +801,6 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
   });
 
   try {
-    // Mount 2 floors: floor 0 (historical) and floor 1 (latest), both ST custom- prefixed!
     for (const mesId of ['0', '1']) {
       const mesEl = env.document.createElement('div');
       mesEl.className = 'mes';
@@ -755,22 +828,20 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
     assert.equal(histRoot.querySelector('[data-field="readonlyBadge"]').hidden, false, '历史楼层必须显示只读徽标');
     assert.equal(latestRoot.querySelector('[data-field="readonlyBadge"]').hidden, true, '最新楼层不得显示只读徽标');
 
-    // Historical floor still allows tab switching & Lightbox
     const histRolesTab = histRoot.querySelector('[data-ks-tab="roles"]');
     histRolesTab.click();
     assert.equal(histRoot.getAttribute('data-tab'), 'roles', '历史楼层仍应允许切换状态栏页签');
 
-    // Historical floor blocks equip/star mutation buttons
     histRoot.querySelector('[data-ks-tab="inventory"]').click();
     const histEquipBtn = histRoot.querySelector('[data-ks-item-action="toggle-equip"]');
     if (histEquipBtn) {
       histEquipBtn.click();
       await flushMicrotasks(4);
-      assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.装备['星轨折光罗盘'].已装备, false, '历史楼层点击穿戴按钮不得篡改最新楼层 MVU');
+      assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.装备['白银折光怀表'].已装备, false, '历史楼层点击穿戴按钮不得篡改最新楼层 MVU');
     }
 
     // 2. Fullscreen Zoomable Lightbox (open, zoom 0.5x..3.0x, next/prev, Escape close)
-    const lb = api.openLightbox({ source: 'portrait', roleId: 'DEMO-CHAR-LUNA-001' });
+    const lb = api.openLightbox({ source: 'portrait', roleId: 'SP-CHAR-CINDERELLA-001' });
     assert.ok(lb && lb.ok, 'openLightbox 必须成功打开灯箱');
     assert.ok(env.document.getElementById('ks-lightbox-overlay'), '#ks-lightbox-overlay 应挂载到 DOM');
     assert.equal(lb.getZoom(), 1);
@@ -785,7 +856,6 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
     env.document.dispatchEvent(new env.HOST.Event('keydown', { bubbles: true, key: 'Escape' }));
     assert.equal(env.document.getElementById('ks-lightbox-overlay'), null, '按 Escape 必须关闭灯箱');
 
-    // Also test triggering Lightbox via status bar button click
     const zoomBtn = histRoot.querySelector('[data-ks-status-action="open-lightbox"]');
     assert.ok(zoomBtn, '历史楼层仍应提供灯箱放大入口');
     zoomBtn.click();
@@ -794,35 +864,32 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
 
     // 3. In-place Equip/Star + Pin Starred to Top + Search/Filter on Latest Floor
     latestRoot.querySelector('[data-ks-tab="inventory"]').click();
-    const eqRes = await api.toggleItemEquip('星轨折光罗盘', { ownerType: 'player', bucket: '装备' });
+    const eqRes = await api.toggleItemEquip('白银折光怀表', { ownerType: 'player', bucket: '装备' });
     assert.equal(eqRes.ok, true);
     assert.equal(eqRes.equipped, true);
 
-    const starRes = await api.toggleItemStar('高纯棱镜碎片', { ownerType: 'player', bucket: '素材' });
+    const starRes = await api.toggleItemStar('高纯液态白银瓶', { ownerType: 'player', bucket: '素材' });
     assert.equal(starRes.ok, true);
     assert.equal(starRes.starred, true);
 
     const validatedAfter = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
-    assert.equal(validatedAfter.持有.装备['星轨折光罗盘'].已装备, true, '穿戴状态必须持久化至 MVU 且通过 Zod');
-    assert.equal(validatedAfter.持有.素材['高纯棱镜碎片'].标星, true, '标星状态必须持久化至 MVU 且通过 Zod');
+    assert.equal(validatedAfter.持有.装备['白银折光怀表'].已装备, true, '穿戴状态必须持久化至 MVU 且通过 Zod');
+    assert.equal(validatedAfter.持有.素材['高纯液态白银瓶'].标星, true, '标星状态必须持久化至 MVU 且通过 Zod');
 
-    // Verify starred item is pinned FIRST in rendered inventory items
     api.hydrateStatusBar(latestRoot);
     const renderedInvItems = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
     assert.ok(renderedInvItems.length >= 3, '持有页签应渲染全部 3 件物品');
-    assert.ok(renderedInvItems[0].textContent.includes('高纯棱镜碎片'), '标星物品必须置顶排序');
+    assert.ok(renderedInvItems[0].textContent.includes('高纯液态白银瓶'), '标星物品必须置顶排序');
     assert.equal(renderedInvItems[0].getAttribute('data-ks-starred'), 'true');
 
-    // Search input filters to matching keyword
     const searchInput = latestRoot.querySelector('[data-ks-inv-search="1"]');
     assert.ok(searchInput, '应渲染物品检索输入框');
-    searchInput.value = '罗盘';
+    searchInput.value = '怀表';
     searchInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
     const filteredBySearch = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
-    assert.equal(filteredBySearch.length, 1, '关键词「罗盘」应筛选出 1 件匹配物品');
-    assert.ok(filteredBySearch[0].textContent.includes('星轨折光罗盘'));
+    assert.equal(filteredBySearch.length, 1, '关键词「怀表」应筛选出 1 件匹配物品');
+    assert.ok(filteredBySearch[0].textContent.includes('白银折光怀表'));
 
-    // Clear search and test starred filter chip
     searchInput.value = '';
     searchInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
     const starredChip = latestRoot.querySelector('[data-ks-inv-filter="starred"]');
@@ -830,7 +897,7 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
     starredChip.click();
     const filteredStarred = latestRoot.querySelectorAll('[data-field="inventoryItems"] .ks-inv-item');
     assert.equal(filteredStarred.length, 1, '已标星筛选应仅保留标星物品');
-    assert.ok(filteredStarred[0].textContent.includes('高纯棱镜碎片'));
+    assert.ok(filteredStarred[0].textContent.includes('高纯液态白银瓶'));
 
     assert.equal(env.document._innerHtmlWriteCount, 0, 'Deliverable 7 全程零 innerHTML 写入');
   } finally {

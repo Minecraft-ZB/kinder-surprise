@@ -1,12 +1,14 @@
 /**
- * KinderSurprise（健达奇趣蛋）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
- * 六道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
+ * KinderSurprise（多世界角色卡框架）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
+ * 八道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
  *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 四源版本一致 / 世界 maps 槽位校验）
- *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 零私密路径/密钥）
+ *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 外部图床白名单 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
  *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 禁止无二级词的单字主键 / 禁止副本兜底函数）
  *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
+ *   Gate G: 去「奇趣」与 Demo 残留清零门禁（全量 src/ 与组装卡 JSON 零「奇趣」与零 demo-hub/DEMO-* 残留）
+ *   Gate H: Stage 2 双域图床与反向跨界池门禁（55 条注册图床 URL 规范唯一 + 反向跨界结缘池零本世界泄漏）
  */
 
 import fs from 'node:fs';
@@ -30,13 +32,30 @@ const XENOBLADE_LEFTOVERS = [
   { label: 'xbw-', pattern: /xbw-/i },
   { label: '__XBW_', pattern: /__XBW_/i },
   { label: 'xenoblade-world:', pattern: /xenoblade-world:/i },
-  { label: 'pic.91qubaobao.com', pattern: /pic\.91qubaobao\.com/i },
   { label: 'wikia.nocookie', pattern: /wikia\.nocookie/i },
   { label: '诺彭金币', pattern: /诺彭金币/ },
   { label: '核心水晶', pattern: /核心水晶/ },
   { label: '御刃者契合度', pattern: /御刃者契合度/ },
   { label: 'aegis_whisper', pattern: /aegis_whisper/i },
   { label: 'monado_vision', pattern: /monado_vision/i },
+];
+
+export const PRIMARY_MEDIA_URL_RE = /^https:\/\/pic\.91qubaobao\.com\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
+export const APPROVED_MEDIA_URL_RE = /^https:\/\/(?:pic\.91qubaobao\.com|img\.ghuaoi\.cc\.cd)\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
+
+const EXTERNAL_IMAGE_URL_RE = /https?:\/\/[^\s"'`<>)\]}]+\.(?:png|jpe?g|webp|gif|bmp|avif)(?:[?#][^\s"'`<>)\]}]*)?/gi;
+const MEDIA_SSOT_FILES = new Set([
+  'src/registry/media-urls.mjs',
+  'src/scripts/shared/media-helper.js',
+]);
+
+const DE_QIQU_AND_DEMO_RULES = [
+  { label: '禁词「奇趣」', pattern: /奇趣/ },
+  { label: 'Demo 世界残留 demo-hub', pattern: /\bdemo-hub\b/i },
+  { label: 'Demo 条目残留 DEMO-CHAR-', pattern: /\bDEMO-CHAR-/ },
+  { label: 'Demo 条目残留 DEMO-LOC-', pattern: /\bDEMO-LOC-/ },
+  { label: 'Demo 条目残留 DEMO-MAP-', pattern: /\bDEMO-MAP-/ },
+  { label: 'Demo 条目残留 DEMO-EDGE-/RULE-/RES-/BNT-/GACHA-/C01', pattern: /\bDEMO-(?:EDGE|RULE|RES|BNT|GACHA|C01)\b/ },
 ];
 
 const PRIVACY_AND_SECRET_RULES = [
@@ -501,12 +520,11 @@ function compileEjsTemplate(rawTemplate) {
 const ALLOWED_MAP_KINDS = new Set(['clean', 'labeled', 'topology']);
 
 const FORBIDDEN_MAP_ASSET_URL_RULES = [
-  { label: '外部图床 pic.91qubaobao.com', pattern: /pic\.91qubaobao\.com/i },
   { label: '外部图床 wikia.nocookie', pattern: /wikia\.nocookie/i },
   { label: '危险协议 javascript:', pattern: /javascript\s*:/i },
   { label: '危险协议 vbscript:', pattern: /vbscript\s*:/i },
   { label: '本地 file: 协议', pattern: /^file\s*:/i },
-  { label: '本地盘符绝对路径 (C:\\ / G:\\)', pattern: /[A-Za-z]:[\\/]/ },
+  { label: '本地盘符绝对路径 (C:\\ / G:\\)', pattern: /(?<![A-Za-z])[A-Za-z]:[\\/]/ },
 ];
 
 /**
@@ -573,10 +591,16 @@ export function validateWorldMaps(registrySnapshot) {
       if (typeof m.assetUrl !== 'string') {
         errors.push(`[地图槽位] ${mapLabel} assetUrl 必须为字符串`);
       } else if (m.assetUrl.trim().length > 0) {
+        const trimmedUrl = m.assetUrl.trim();
         for (const rule of FORBIDDEN_MAP_ASSET_URL_RULES) {
-          if (rule.pattern.test(m.assetUrl)) {
+          if (rule.pattern.test(trimmedUrl)) {
             errors.push(`[地图槽位] ${mapLabel} assetUrl 命中禁用规则 ${rule.label}: ${JSON.stringify(m.assetUrl)}`);
           }
+        }
+        if (/^https?:\/\//i.test(trimmedUrl) && !APPROVED_MEDIA_URL_RE.test(trimmedUrl)) {
+          errors.push(
+            `[地图槽位] ${mapLabel} assetUrl 必须使用已批准的个人图床 /i/ 地址（pic.91qubaobao.com 或 img.ghuaoi.cc.cd），实际: ${JSON.stringify(m.assetUrl)}`
+          );
         }
       }
 
@@ -644,116 +668,264 @@ function extractInitVarCardVersion(initVarContent) {
   return String(m[1] ?? m[2] ?? m[3] ?? '').trim();
 }
 
-function createIdleDemoHubStatData(cardVersion = '0.1.1') {
+/**
+ * 校验 Stage 2 双域图床注册模块 `src/registry/media-urls.mjs`（48 立绘 + 7 场景 = 55 条唯一主域 URL）。
+ */
+export function validateStage2MediaUrls(mediaMod) {
+  const errors = [];
+  const hosts = mediaMod?.KS_MEDIA_HOSTS;
+  const urls = mediaMod?.KS_MEDIA_URLS;
+
+  if (!hosts || hosts.primary !== 'https://pic.91qubaobao.com' || hosts.fallback !== 'https://img.ghuaoi.cc.cd') {
+    errors.push(
+      `[图床配置] KS_MEDIA_HOSTS 必须声明 primary="https://pic.91qubaobao.com" 与 fallback="https://img.ghuaoi.cc.cd"`
+    );
+  }
+  if (!urls || typeof urls !== 'object') {
+    errors.push('[图床配置] src/registry/media-urls.mjs 缺少对象导出 KS_MEDIA_URLS');
+    return { errors, portraitCount: 0, sceneCount: 0, totalCount: 0 };
+  }
+
+  let portraitCount = 0;
+  let sceneCount = 0;
+  const seenUrls = new Map();
+
+  for (const [worldId, group] of Object.entries(urls)) {
+    if (!group || typeof group !== 'object') {
+      errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"] 必须为对象`);
+      continue;
+    }
+    for (const [bucketName, counterKey] of [['portraits', 'portrait'], ['scenes', 'scene']]) {
+      const map = group[bucketName];
+      if (!map || typeof map !== 'object') {
+        errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"].${bucketName} 必须为对象`);
+        continue;
+      }
+      for (const [fileKey, urlVal] of Object.entries(map)) {
+        const ctx = `${worldId}.${bucketName}["${fileKey}"]`;
+        if (counterKey === 'portrait') portraitCount++;
+        else sceneCount++;
+
+        if (typeof urlVal !== 'string' || !PRIMARY_MEDIA_URL_RE.test(urlVal)) {
+          errors.push(
+            `[图床URL] ${ctx} 不符合主域格式 ^https://pic.91qubaobao.com/i/<name>.<ext>$: ${JSON.stringify(urlVal)}`
+          );
+          continue;
+        }
+        if (seenUrls.has(urlVal)) {
+          errors.push(`[图床URL] 重复的图片 URL (${urlVal})：${seenUrls.get(urlVal)} 与 ${ctx}`);
+        } else {
+          seenUrls.set(urlVal, ctx);
+        }
+      }
+    }
+  }
+
+  const totalCount = portraitCount + sceneCount;
+  if (portraitCount < 48) {
+    errors.push(`[图床数量] 注册立绘数不足：期望 >= 48（白银之城 22 + 影之实力者 26），实际 ${portraitCount}`);
+  }
+  if (sceneCount < 7) {
+    errors.push(`[图床数量] 注册场景图数不足：期望 >= 7（白银之城 4 + 影之实力者 3），实际 ${sceneCount}`);
+  }
+  if (totalCount < 55) {
+    errors.push(`[图床数量] 注册媒体总数不足：期望 >= 55，实际 ${totalCount}`);
+  }
+
+  return { errors, portraitCount, sceneCount, totalCount };
+}
+
+/**
+ * 校验 Stage 2 反向跨界池静态约束（双正式世界 + 每个世界的反向池绝不泄漏本世界条目）。
+ */
+export function validateReverseCrossWorldPools(registryMod) {
+  const errors = [];
+  const registry = typeof registryMod?.getCompiledRegistrySnapshot === 'function'
+    ? registryMod.getCompiledRegistrySnapshot()
+    : registryMod?.KS_REGISTRY;
+  const worldList = Array.isArray(registry?.worldList) ? registry.worldList : [];
+  const worldIds = new Set(worldList.map((w) => w?.id).filter(Boolean));
+
+  if (worldList.length < 2) {
+    errors.push(`[跨界池] KS_REGISTRY.worldList 至少需注册 2 个正式世界，实际 ${worldList.length}`);
+  }
+  for (const requiredWorld of ['silver-palace', 'eminence-in-shadow']) {
+    if (!worldIds.has(requiredWorld)) {
+      errors.push(`[跨界池] KS_REGISTRY.worldList 缺少必填正式世界 "${requiredWorld}"`);
+    }
+  }
+
+  if (typeof registryMod?.buildReverseCrossWorldPools !== 'function') {
+    errors.push('[跨界池] src/registry/index.mjs 缺少导出函数 buildReverseCrossWorldPools(activeWorldId)');
+    return { errors, worldCount: worldList.length, checkedItems: 0 };
+  }
+
+  let checkedItems = 0;
+  for (const world of worldList) {
+    const activeId = world?.id;
+    if (!activeId) continue;
+
+    let rawPools;
+    try {
+      rawPools = registryMod.buildReverseCrossWorldPools(activeId, registry);
+    } catch (err) {
+      errors.push(`[跨界池] buildReverseCrossWorldPools("${activeId}") 执行抛错: ${err.message}`);
+      continue;
+    }
+
+    const pools = Array.isArray(rawPools)
+      ? rawPools
+      : (rawPools && typeof rawPools === 'object' ? Object.values(rawPools) : []);
+
+    if (pools.length < 2) {
+      errors.push(`[跨界池] 世界 "${activeId}" 的反向跨界池数量不足：期望 >= 2（UP池 + 奇物综合池），实际 ${pools.length}`);
+      continue;
+    }
+
+    let worldItemCount = 0;
+    for (let pi = 0; pi < pools.length; pi++) {
+      const pool = pools[pi];
+      const poolId = pool?.id || `pool[${pi}]`;
+      const items = Array.isArray(pool?.items)
+        ? pool.items
+        : (Array.isArray(pool?.entries) ? pool.entries : []);
+      if (items.length === 0) {
+        errors.push(`[跨界池] 世界 "${activeId}" 池 "${poolId}" 条目为空`);
+        continue;
+      }
+      for (let ii = 0; ii < items.length; ii++) {
+        const item = items[ii];
+        worldItemCount++;
+        checkedItems++;
+        const origin = String(item?.originWorldId || item?.worldId || '').trim();
+        if (!origin) {
+          errors.push(`[跨界池] 世界 "${activeId}" 池 "${poolId}" items[${ii}] 缺少 originWorldId`);
+        } else if (origin === activeId) {
+          errors.push(
+            `[跨界池] 世界 "${activeId}" 池 "${poolId}" items[${ii}] (${item?.id || item?.name || '?'}) 违反反向过滤规则：originWorldId === "${activeId}"`
+          );
+        } else if (!worldIds.has(origin)) {
+          errors.push(
+            `[跨界池] 世界 "${activeId}" 池 "${poolId}" items[${ii}] 引用了未注册的 originWorldId="${origin}"`
+          );
+        }
+      }
+    }
+
+    if (worldItemCount === 0) {
+      errors.push(`[跨界池] 世界 "${activeId}" 反向跨界池总条目数为 0`);
+    }
+  }
+
+  return { errors, worldCount: worldList.length, checkedItems };
+}
+
+function createIdleWorldStatData(cardVersion = '0.2.0') {
   return {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
       卡版本: cardVersion,
       身份锁定: true,
-      最后更新: '0001-01-01 08:00',
+      最后更新: '1896-03-14 09:00',
       跨界嘉宾配置: {},
     },
     身份: {
-      姓名: '星旅者',
+      姓名: '侦探',
       性别与代词: '中性/ta',
       年龄或外观年龄: '20',
-      种族或出身: '跨界旅人',
-      性格: '沉稳好奇',
-      外观与衣着: '深蓝旅装与星穹胸针',
-      当前目标: '熟悉星穹中转站并与伙伴汇合',
-      所在地点: '奇趣试验场-星穹中转站-迎宾广场',
+      种族或出身: '白银城侦探事务所成员',
+      性格: '沉稳敏锐',
+      外观与衣着: '深灰风衣与银扣怀表',
+      当前目标: '调查浮行之宫授勋遇袭案线索',
+      所在地点: '白银城-浮行之宫-授勋大厅',
       身份来历: '原作世界本地人',
-      开局设定摘要: '初抵奇趣试验场星穹中转站。',
+      开局设定摘要: '受邀出席浮行之宫授勋仪式。',
     },
     世界: {
-      作品ID: 'demo-hub',
-      大版本: '奇趣试验场',
-      小版本: '奇趣试验场 / v0.1',
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城 / 公测 1.0',
       章节号: 1,
-      章节名: '第一章 初抵中转站',
+      章节名: '序章 浮行之宫授勋遇袭案',
       地点: {
-        id: 'DEMO-LOC-001',
-        显示名: '奇趣试验场-星穹中转站-迎宾广场',
+        id: 'SP-LOC-001',
+        显示名: '白银城-浮行之宫-授勋大厅',
       },
-      时间点: '0001-01-01 08:00',
+      时间点: '1896-03-14 09:00',
       模式: '主线',
     },
     剧情状态: {
-      当前进展: '初抵迎宾广场',
-      终止条件: '完成星穹中转站初次报到',
+      当前进展: '抵达浮行之宫授勋大厅',
+      终止条件: '完成授勋遇袭案现场勘察',
       章节可推进: false,
       章节推进依据: '',
       待处理事件: {},
       已完成角色事件: {},
     },
     角色状态: {
-      'DEMO-CHAR-LUNA-001': {
-        显示名: '露娜',
-        代号: '星轨领航员',
+      'SP-CHAR-MUNIN-001': {
+        显示名: '雾宁',
+        代号: '侦探',
         性别: '女',
-        身份标签: '领航员',
-        阵营: '星穹航务署',
+        身份标签: '侦探事务所成员',
+        阵营: '侦探事务所',
         战力基准: 'T4 常规战斗级·中阶',
         _战斗力: 45,
         羁绊契合度: '不适用',
         专属装配: '',
-        扩展特征: { 星轨适配率: '92%（高阶共振）' },
+        扩展特征: { 反应釜属性: '冷银共鸣' },
         多形态支持: false,
         突破阶: 0,
         保护锁: false,
         当前在场: true,
         好感度: 20,
-        _关系阶段: '友好',
+        _关系阶段: '留意',
         信任度: 30,
-        _信任阶段: '初步信任',
+        _信任阶段: '有限协作',
         情欲度: 0,
-        _情欲阶段: '平静',
-        当前态度: '称呼：你；语气：温和友善；行为：引导参观；边界：保持礼貌；变化原因：初见接待',
-        心里话: '希望新来的旅人能顺利适应中转站。',
+        _情欲阶段: '平静克制',
+        当前态度: '称呼：你；语气：温和沉着；行为：协同核对证物；边界：保持礼貌；变化原因：授勋仪式同行办案',
+        心里话: '大厅里的液态白银波动不太对劲，得留神周围。',
         生死状态: '存活',
-        所在地点: '奇趣试验场-星穹中转站-迎宾广场',
+        所在地点: '白银城-浮行之宫-授勋大厅',
         当前关系标签: {},
         即时状态: {},
         已知信息: {},
       },
-      'DEMO-CHAR-KAI-001': {
-        显示名: '凯尔',
-        代号: '奇趣工坊长',
+      'SP-CHAR-HUGIN-001': {
+        显示名: '海基',
+        代号: '侦探',
         性别: '男',
-        身份标签: '工坊长',
-        阵营: '奇趣工坊',
-        战力基准: 'T3 战场王牌级·初阶',
-        _战斗力: 60,
+        身份标签: '侦探事务所成员',
+        阵营: '侦探事务所',
+        战力基准: 'T4 常规战斗级·中阶',
+        _战斗力: 45,
         羁绊契合度: '不适用',
         专属装配: '',
-        扩展特征: { 星核共鸣等级: 'A级' },
-        多形态支持: true,
-        当前形态: '常服形态',
-        可用形态: ['常服形态', '星装形态'],
+        扩展特征: { 反应釜属性: '冷银共鸣' },
+        多形态支持: false,
         突破阶: 0,
         保护锁: false,
         当前在场: false,
         好感度: 15,
-        _关系阶段: '友好',
+        _关系阶段: '留意',
         信任度: 25,
-        _信任阶段: '初步信任',
+        _信任阶段: '有限协作',
         情欲度: 0,
-        _情欲阶段: '平静',
-        当前态度: '称呼：你；语气：爽朗随和；行为：专注调试装备；边界：尊重隐私；变化原因：尚未深入合作',
+        _情欲阶段: '平静克制',
+        当前态度: '称呼：你；语气：直率冷静；行为：在外围接应；边界：尊重隐私；变化原因：分头核查线索',
         生死状态: '存活',
-        所在地点: '奇趣试验场-奇趣工坊',
+        所在地点: '白银城-侦探事务所',
         当前关系标签: {},
         即时状态: {},
-        已知信息: { 初遇缘由: '中转站工坊挂名技师' },
+        已知信息: { 初遇缘由: '事务所搭档' },
       },
     },
     持有: {
       金钱: 1500,
       多币种: {
-        star_coin: 0,
-        prism_shard: 0,
-        wish_ticket: 10,
+        cross_beacon: 10,
       },
       装备: {},
       背包: {},
@@ -823,7 +995,8 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.1.1';
+  let resolvedCardVersion = '0.2.0';
+  let loadedRegistryMod = null;
   {
     const errors = [];
     let summary = '';
@@ -909,6 +1082,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       try {
         const registryPath = path.join(srcDir, 'registry', 'index.mjs');
         const registryMod = await import(pathToFileURL(registryPath).href);
+        loadedRegistryMod = registryMod;
         registrySnapshot = typeof registryMod.getCompiledRegistrySnapshot === 'function'
           ? registryMod.getCompiledRegistrySnapshot()
           : registryMod.KS_REGISTRY;
@@ -1077,16 +1251,37 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // B4: Zero Xenoblade leftovers across ALL src/ text files (raw content)
+      // B4: Zero Xenoblade leftovers + Approved external image host whitelist across ALL src/ text files
       const allSrcFiles = collectTextFiles(srcDir);
       scannedSrcFiles = allSrcFiles.length;
       for (const abs of allSrcFiles) {
+        const rel = relToRoot(abs);
         const content = fs.readFileSync(abs, 'utf8');
         for (const rule of XENOBLADE_LEFTOVERS) {
           const m = rule.pattern.exec(content);
           if (m) {
             const line = findLineNumber(content, m.index);
-            errors.push(`[残留] ${relToRoot(abs)}:${line} 检测到异度蓝本残留 "${rule.label}"`);
+            errors.push(`[残留] ${rel}:${line} 检测到异度蓝本残留 "${rule.label}"`);
+          }
+        }
+
+        // External image URLs must strictly use approved personal imagehost /i/ paths
+        EXTERNAL_IMAGE_URL_RE.lastIndex = 0;
+        let urlMatch;
+        while ((urlMatch = EXTERNAL_IMAGE_URL_RE.exec(content)) !== null) {
+          const foundUrl = urlMatch[0];
+          if (!APPROVED_MEDIA_URL_RE.test(foundUrl)) {
+            const line = findLineNumber(content, urlMatch.index);
+            errors.push(`[外链图床] ${rel}:${line} 存在未批准的外部图片 URL: ${foundUrl}`);
+          } else if (!MEDIA_SSOT_FILES.has(rel)) {
+            const ext = path.extname(abs).toLowerCase();
+            const codeCheck = (ext === '.js' || ext === '.mjs')
+              ? stripJsComments(content)
+              : (ext === '.html' ? stripHtmlAndCssComments(content) : content);
+            if (codeCheck.includes(foundUrl)) {
+              const line = findLineNumber(content, urlMatch.index);
+              errors.push(`[图床单源] ${rel}:${line} 禁止在 media-urls.mjs / media-helper.js 之外硬编码图床图片 URL: ${foundUrl}`);
+            }
           }
         }
       }
@@ -1406,7 +1601,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       errors.push(`[世界书加载失败] ${wbLoadError}`);
     }
 
-    const statData = createIdleDemoHubStatData(resolvedCardVersion);
+    const statData = createIdleWorldStatData(resolvedCardVersion);
     const ejsContext = vm.createContext({
       console,
       Math,
@@ -1535,8 +1730,8 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         if (!/^\s*_[A-Za-z0-9_\u4e00-\u9fa5]+\s*:/m.test(yamlBody)) {
           errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染结果缺少伪只读 `_` 前缀键');
         }
-        if (!yamlBody.includes('demo-hub')) {
-          errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染结果未包含当前作品ID demo-hub');
+        if (!yamlBody.includes('silver-palace')) {
+          errors.push('[EJS-0001] 0001_id1_当前变量列表 渲染结果未包含当前作品ID silver-palace');
         }
         if (/^元数据\s*:/m.test(yamlBody) || /^控制\s*:/m.test(yamlBody)) {
           errors.push('[EJS-0001] 0001_id1_当前变量列表 泄漏了内部顶级域（元数据/控制）');
@@ -1685,6 +1880,88 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     });
   }
 
+  // ==================== Gate G: Zero-「奇趣」 De-Qiquification & Demo Removal Gate ====================
+  {
+    const errors = [];
+    const allSrcFiles = collectTextFiles(srcDir);
+    let hitCount = 0;
+
+    for (const abs of allSrcFiles) {
+      const rel = relToRoot(abs);
+      const content = fs.readFileSync(abs, 'utf8');
+      for (const rule of DE_QIQU_AND_DEMO_RULES) {
+        const m = rule.pattern.exec(content);
+        if (m) {
+          hitCount++;
+          const line = findLineNumber(content, m.index);
+          errors.push(`[去奇趣/Demo清零] ${rel}:${line} 命中 ${rule.label}`);
+        }
+      }
+    }
+
+    if (assembled?.card) {
+      const serializedCard = JSON.stringify(assembled.card);
+      for (const rule of DE_QIQU_AND_DEMO_RULES) {
+        const m = rule.pattern.exec(serializedCard);
+        if (m) {
+          hitCount++;
+          const start = Math.max(0, m.index - 24);
+          const snippet = serializedCard.slice(start, m.index + 40);
+          errors.push(`[去奇趣/Demo清零] 组装后角色卡 JSON 命中 ${rule.label}，片段: ${snippet}`);
+        }
+      }
+    }
+
+    gates.push({
+      id: 'Gate G',
+      name: '去奇趣与 Demo 清零门禁',
+      passed: errors.length === 0,
+      summary: `扫描 src ${allSrcFiles.length} 文件 + 组装卡 JSON | 命中=${hitCount} (须为 0)`,
+      errors,
+    });
+  }
+
+  // ==================== Gate H: Stage 2 Media URL & Reverse Cross-World Pool Gate ====================
+  {
+    const errors = [];
+    let mediaSummary = '未加载';
+    let poolSummary = '未加载';
+
+    try {
+      const mediaUrlsPath = path.join(srcDir, 'registry', 'media-urls.mjs');
+      if (!fs.existsSync(mediaUrlsPath)) {
+        errors.push('[图床配置] 缺少 src/registry/media-urls.mjs');
+      } else {
+        const mediaMod = await import(pathToFileURL(mediaUrlsPath).href);
+        const mediaAudit = validateStage2MediaUrls(mediaMod);
+        errors.push(...mediaAudit.errors);
+        mediaSummary = `图床 ${mediaAudit.portraitCount}立绘+${mediaAudit.sceneCount}场景=${mediaAudit.totalCount}`;
+      }
+    } catch (err) {
+      errors.push(`[图床加载] 导入 src/registry/media-urls.mjs 失败: ${err.message}`);
+    }
+
+    try {
+      if (!loadedRegistryMod) {
+        const registryPath = path.join(srcDir, 'registry', 'index.mjs');
+        loadedRegistryMod = await import(pathToFileURL(registryPath).href);
+      }
+      const poolAudit = validateReverseCrossWorldPools(loadedRegistryMod);
+      errors.push(...poolAudit.errors);
+      poolSummary = `跨界池 ${poolAudit.worldCount}世界/${poolAudit.checkedItems}项反向零泄漏`;
+    } catch (err) {
+      errors.push(`[跨界池加载] 校验反向跨界池失败: ${err.message}`);
+    }
+
+    gates.push({
+      id: 'Gate H',
+      name: '双域图床与反向跨界池门禁',
+      passed: errors.length === 0,
+      summary: `${mediaSummary} | ${poolSummary}`,
+      errors,
+    });
+  }
+
   const passed = gates.every((g) => g.passed);
   return {
     validatedAtIso: new Date().toISOString(),
@@ -1736,7 +2013,7 @@ function printSummaryTable(result) {
     }
     console.error('');
   } else {
-    console.log('\n[validate] 全部 6 道离线硬门禁 100% 通过（0 High 安全风险）。\n');
+    console.log(`\n[validate] 全部 ${result.gates.length} 道离线硬门禁 100% 通过（0 High 安全风险）。\n`);
   }
 }
 

@@ -1,4 +1,4 @@
-// 健达奇趣蛋（KinderSurprise）统一非阻塞 MVU Host Bridge（D-04 根治模块）
+// KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
 export const KS_MVU_BRIDGE_VERSION = '1.0.0';

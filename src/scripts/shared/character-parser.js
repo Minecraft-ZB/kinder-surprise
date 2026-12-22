@@ -1,4 +1,4 @@
-// 健达奇趣蛋（KinderSurprise）世界书标准人物格式 v1 解析器
+// KinderSurprise 世界书标准人物格式 v1 解析器
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
 export const KS_CHAR_ID_PATTERN = /^[A-Z][A-Z0-9_-]{1,15}-CHAR-[A-Z0-9_-]{2,48}$/;

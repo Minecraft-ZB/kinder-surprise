@@ -9,6 +9,7 @@
   /* __KS_INJECT_REGISTRY__ */
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
+  /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_STATUS_SHELL__ */
 
   // =========================================================================
@@ -18,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.1.1';
+  const KS_CONSOLE_VERSION = '0.2.0';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -73,35 +74,34 @@
   ]);
 
   function createMinimalFallbackRegistry() {
-    const demoWorld = {
-      id: 'demo-hub',
-      name: '奇趣试验场',
-      shortName: '奇趣试验场',
-      version: '奇趣试验场 / v0.1',
-      tagline: '多世界通用沙盒验证中转站',
-      themeColor: '#38bdf8',
-      accentColor: '#f59e0b',
+    const defaultWorld = {
+      id: 'silver-palace',
+      name: '白银之城',
+      shortName: '白银之城',
+      version: '白银之城 / 公测 1.0',
+      tagline: '维多利亚幻想推理都市沙盒',
+      terminalTitle: '白银讯机',
+      themeColor: '#60a5fa',
+      accentColor: '#c084fc',
       defaultChapter: 1,
-      maxChapters: 1,
-      defaultLocation: { id: 'DEMO-LOC-001', name: '奇趣试验场-星穹中转站-迎宾广场' },
+      maxChapters: 3,
+      defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
       defaultTime: '0001-01-01 08:00',
       chapters: [
         {
           num: 1,
-          id: 'DEMO-C01',
-          title: '第一章 初抵中转站',
-          wbId: 100,
-          defaultLocation: { id: 'DEMO-LOC-001', name: '奇趣试验场-星穹中转站-迎宾广场' },
-          summary: '抵达跨界枢纽星穹中转站，熟悉同行伙伴、状态栏、任务与奇趣终端。',
+          id: 'SP-C01',
+          title: '序章 浮行之宫授勋遇袭案',
+          wbId: 200,
+          defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
+          summary: '抵达白银城浮行之宫授勋大厅，展开案件调查与同伴协作。',
         },
       ],
       currency: {
-        primaryName: '奇趣点',
-        primarySymbol: 'QP',
+        primaryName: '盎司',
+        primarySymbol: 'Oz',
         specialCurrencies: [
-          { id: 'star_coin', name: '星穹币', defaultAmount: 0 },
-          { id: 'prism_shard', name: '棱镜碎片', defaultAmount: 0 },
-          { id: 'wish_ticket', name: '奇趣盲盒券', defaultAmount: 10 },
+          { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
         ],
       },
       characters: {},
@@ -109,18 +109,23 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.1.1',
+        version: '0.2.0',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
+        defaultWorldId: 'silver-palace',
+        terminalTitleFallback: '通讯终端',
+        gachaAppTitle: '跨界结缘',
+        defaultCurrencyName: '货币',
+        defaultGachaTokenName: '跨界信标',
         defaultMoney: 1500,
       },
-      worlds: { 'demo-hub': demoWorld },
-      worldList: [demoWorld],
+      worlds: { 'silver-palace': defaultWorld },
+      worldList: [defaultWorld],
       characters: {},
       currencies: {
-        star_coin: { id: 'star_coin', name: '星穹币', defaultAmount: 0 },
-        prism_shard: { id: 'prism_shard', name: '棱镜碎片', defaultAmount: 0 },
-        wish_ticket: { id: 'wish_ticket', name: '奇趣盲盒券', defaultAmount: 10 },
+        byId: {
+          cross_beacon: { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
+        },
       },
       affectionStages: DEFAULT_AFFECTION_STAGES,
       trustStages: DEFAULT_TRUST_STAGES,
@@ -504,8 +509,10 @@
   function getWorldEntry(workId) {
     const worlds = REG.worlds || {};
     if (workId && worlds[workId]) return worlds[workId];
+    const defaultId = safeText(REG?.meta?.defaultWorldId || '').trim();
+    if (defaultId && worlds[defaultId]) return worlds[defaultId];
     const list = Array.isArray(REG.worldList) && REG.worldList.length ? REG.worldList : Object.values(worlds);
-    return list[0] || createMinimalFallbackRegistry().worlds['demo-hub'];
+    return list[0] || createMinimalFallbackRegistry().worlds['silver-palace'];
   }
 
   function getWorldList() {
@@ -534,28 +541,37 @@
         specialMap[id] = item;
       }
     });
+    const fallbackName = safeText(REG?.meta?.defaultCurrencyName, '货币');
     return {
-      primaryName: safeText(cur.primaryName, '奇趣点'),
-      primarySymbol: safeText(cur.primarySymbol, 'QP'),
+      primaryName: safeText(cur.primaryName, fallbackName),
+      primarySymbol: safeText(cur.primarySymbol, ''),
       specialCurrencies: specials,
       specialMap,
     };
+  }
+
+  function getPrimaryCurrencyName(state = null) {
+    const st = state || currentState();
+    return getWorldCurrencyConfig(st?.世界?.作品ID).primaryName;
   }
 
   function createDefaultStatData(workId = '') {
     const world = getWorldEntry(workId);
     const ch1 = (world.chapters && world.chapters[0]) || {
       num: 1,
-      id: 'DEMO-C01',
-      title: '第一章 初抵中转站',
-      defaultLocation: world.defaultLocation || { id: 'DEMO-LOC-001', name: '奇趣试验场-星穹中转站-迎宾广场' },
+      id: 'SP-C01',
+      title: '序章 浮行之宫授勋遇袭案',
+      defaultLocation: world.defaultLocation || { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
     };
     const multiCurrencyDefaults = {};
     const curCfg = getWorldCurrencyConfig(world.id);
     curCfg.specialCurrencies.forEach(c => {
       if (c?.id) multiCurrencyDefaults[c.id] = Number(c.defaultAmount) || 0;
     });
-    const locObj = ch1.defaultLocation || world.defaultLocation || { id: 'DEMO-LOC-001', name: '奇趣试验场-星穹中转站-迎宾广场' };
+    if (multiCurrencyDefaults.cross_beacon === undefined) {
+      multiCurrencyDefaults.cross_beacon = 10;
+    }
+    const locObj = ch1.defaultLocation || world.defaultLocation || { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' };
     return {
       元数据: {
         schema版本: 1,
@@ -585,7 +601,7 @@
       世界: {
         作品ID: world.id,
         大版本: world.name,
-        小版本: world.version || `${world.name} / v0.1`,
+        小版本: world.version || `${world.name} / v0.2`,
         章节号: Number(ch1.num) || 1,
         章节名: ch1.title || '第一章',
         地点: { id: locObj.id || '', 显示名: locObj.name || '未记录地点' },
@@ -1458,9 +1474,19 @@
           其他: outfitLines.slice(3).join('；'),
         };
 
+    const entryComment = safeText(
+      pairRecord?.detailEntry?.comment || pairRecord?.detailEntry?.name
+      || pairRecord?.briefEntry?.comment || pairRecord?.briefEntry?.name
+      || '',
+    ).trim();
+    const commentWorkMatch = entryComment.match(/^\[([a-z0-9_-]+)\]/i);
+    const commentWorkId = commentWorkMatch && !['系统', 'mvu_update', 'mvu_plot', 'mvu_extra', 'InitVar'].includes(commentWorkMatch[1])
+      ? commentWorkMatch[1]
+      : '';
+
     return {
       id: charId,
-      workId: safeText(meta.workId || regChar?.workId || pairRecord?.workId || getWorldEntry().id).trim(),
+      workId: safeText(meta.workId || meta.worldId || regChar?.worldId || regChar?.workId || pairRecord?.workId || commentWorkId || getWorldEntry().id).trim(),
       displayName,
       name: displayName,
       codename: safeText(basic.代号 || regChar?.codename || '').trim(),
@@ -1485,6 +1511,9 @@
       multiForm: Boolean(meta.multiForm || regChar?.multiForm || forms.length > 1),
       defaultForm: safeText(regChar?.defaultForm || forms[0] || '').trim(),
       forms,
+      portraitUrl: safeText(regChar?.portraitUrl || '').trim(),
+      formPortraits: regChar?.formPortraits && typeof regChar.formPortraits === 'object' ? { ...regChar.formPortraits } : {},
+      defaultDisabled: Boolean(meta.defaultDisabled || regChar?.defaultDisabled),
       protectedDesire: Boolean(meta.protectedDesire || regChar?.protectedDesire),
       detailPriority: Boolean(meta.detailPriority),
       firstVisible: safeText(meta.firstVisible || '').trim(),
@@ -1540,7 +1569,7 @@
     return null;
   }
 
-  function applyProfileToRoleRecord(charId, record, profile) {
+  function applyProfileToRoleRecord(charId, record, profile, activeWorkId = '') {
     if (!record || typeof record !== 'object' || !profile) return false;
     let mutated = false;
 
@@ -1626,18 +1655,33 @@
         mergeRoleBucket('装备', loadout.装备);
         mergeRoleBucket('背包', loadout.背包);
         mergeRoleBucket('素材', loadout.素材);
-        if (Number.isFinite(Number(loadout.金钱)) && (!Number(record.金钱) || Number(record.金钱) === 0)) {
-          record.金钱 = Math.max(0, Math.round(Number(loadout.金钱)));
-          mutated = true;
-        }
-        if (loadout.多币种 && typeof loadout.多币种 === 'object') {
-          if (!record.多币种 || typeof record.多币种 !== 'object') record.多币种 = {};
-          Object.entries(loadout.多币种).forEach(([curKey, amt]) => {
-            if (isSafeKey(curKey) && record.多币种[curKey] === undefined) {
-              record.多币种[curKey] = Math.max(0, Math.round(Number(amt) || 0));
-              mutated = true;
-            }
-          });
+
+        // Cross-world characters carry their own initial gear, while local currency starts at 0!
+        const regChar = REG.characters?.[charId];
+        const charWorkId = safeText(profile.workId || regChar?.worldId || regChar?.workId || '').trim();
+        const isCrossWorldChar = Boolean(
+          (activeWorkId && charWorkId && charWorkId !== activeWorkId)
+          || (record.已知信息 && typeof record.已知信息 === 'object' && safeText(record.已知信息.跨界来源).trim()),
+        );
+        if (isCrossWorldChar) {
+          if (Number(record.金钱) !== 0) {
+            record.金钱 = 0;
+            mutated = true;
+          }
+        } else {
+          if (Number.isFinite(Number(loadout.金钱)) && (!Number(record.金钱) || Number(record.金钱) === 0)) {
+            record.金钱 = Math.max(0, Math.round(Number(loadout.金钱)));
+            mutated = true;
+          }
+          if (loadout.多币种 && typeof loadout.多币种 === 'object') {
+            if (!record.多币种 || typeof record.多币种 !== 'object') record.多币种 = {};
+            Object.entries(loadout.多币种).forEach(([curKey, amt]) => {
+              if (isSafeKey(curKey) && record.多币种[curKey] === undefined) {
+                record.多币种[curKey] = Math.max(0, Math.round(Number(amt) || 0));
+                mutated = true;
+              }
+            });
+          }
         }
         record.初始装备已载入 = true;
         mutated = true;
@@ -1677,12 +1721,13 @@
       const res = await commitMvuChanges(stat => {
         const roles = stat?.角色状态;
         if (!roles || typeof roles !== 'object') return false;
+        const activeWorkId = safeText(stat?.世界?.作品ID || '').trim();
         let anyChanged = false;
         Object.entries(roles).forEach(([charId, record]) => {
           if (!isSafeKey(charId) || !record || typeof record !== 'object') return;
           const profile = getParsedCharacter(charId);
           if (!profile) return;
-          if (applyProfileToRoleRecord(charId, record, profile)) {
+          if (applyProfileToRoleRecord(charId, record, profile, activeWorkId)) {
             anyChanged = true;
             updatedRoles.push(charId);
           }
@@ -1724,28 +1769,56 @@
     return 'auto';
   }
 
+  function parseFirstVisibleChapter(rawVal) {
+    const text = safeText(rawVal).trim();
+    if (!text) return 0;
+    if (/始终|常驻|全程|开局|序章/u.test(text)) return 1;
+    const chMatch = text.match(/(?:第\s*0*(\d+)\s*章|Ch\s*0*(\d+)|C0*(\d+)\b|^\s*0*(\d+)\s*$)/i);
+    if (!chMatch) return 0;
+    const num = Number(chMatch[1] || chMatch[2] || chMatch[3] || chMatch[4] || 0);
+    return Number.isFinite(num) && num > 0 ? Math.round(num) : 0;
+  }
+
+  function extractFirstVisibleFromContent(content) {
+    const m = safeText(content).match(/(?:^|\n)\s*(?:-\s*)?首次可见\s*[：:]\s*([^\n]+)/);
+    return m ? parseFirstVisibleChapter(m[1]) : 0;
+  }
+
   function classifyWorldbookEntry(entry) {
     const comment = safeText(entry?.comment || entry?.name || '').trim();
     const content = safeText(entry?.content || '');
+    const numericId = Number(entry?.id ?? entry?.uid);
+    const isCoreComment = /^\[(系统|mvu_update|mvu_plot|mvu_extra|InitVar)\]/i.test(comment);
     const workMatch = comment.match(/^\[([a-z0-9_-]+)\]/i);
-    const entryWorkId = workMatch && !['系统', 'mvu_update', 'mvu_plot', 'mvu_extra', 'InitVar'].includes(workMatch[1])
+    const entryWorkId = workMatch && !isCoreComment && !['系统', 'mvu_update', 'mvu_plot', 'mvu_extra', 'InitVar'].includes(workMatch[1])
       ? workMatch[1]
       : '';
-    if (/^\[(系统|mvu_update|mvu_plot|mvu_extra|InitVar)\]/i.test(comment)) {
-      return { scope: 'core', workId: '', kind: 'core', chapterNum: 0 };
+    if (isCoreComment || (!entryWorkId && Number.isFinite(numericId) && numericId >= 0 && numericId < 100)) {
+      return { scope: 'core', workId: '', kind: 'core', chapterNum: 0, firstVisibleChapter: 0 };
     }
+    const firstVisibleChapter = extractFirstVisibleFromContent(content);
     if (/\[章节\]|<章节>/.test(comment + '\n' + content)) {
-      const chMatch = (comment + ' ' + content).match(/(?:C|第)0*(\d+)(?:章|\b)/i);
-      return { scope: 'world', workId: entryWorkId, kind: 'chapter', chapterNum: chMatch ? Number(chMatch[1]) : 0 };
+      let chapterNum = 0;
+      const worldMeta = entryWorkId ? REG.worlds?.[entryWorkId] : null;
+      if (worldMeta && Array.isArray(worldMeta.chapters) && Number.isFinite(numericId)) {
+        const byWbId = worldMeta.chapters.find(ch => Number(ch?.wbId) === numericId);
+        if (byWbId && Number.isFinite(Number(byWbId.num))) chapterNum = Number(byWbId.num);
+      }
+      if (!chapterNum) {
+        const chMatch = (comment + ' ' + content).match(/(?:C|第)0*(\d+)(?:章|\b)/i);
+        if (chMatch) chapterNum = Number(chMatch[1]);
+        else if (/序章/u.test(comment)) chapterNum = 1;
+      }
+      return { scope: 'world', workId: entryWorkId, kind: 'chapter', chapterNum, firstVisibleChapter };
     }
     if (/\[角色/.test(comment) || /<角色档案_(?:详|略)>/.test(content)) {
-      return { scope: 'world', workId: entryWorkId, kind: 'character', chapterNum: 0 };
+      return { scope: 'world', workId: entryWorkId, kind: 'character', chapterNum: 0, firstVisibleChapter };
     }
-    if (/\[地点\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'location', chapterNum: 0 };
-    if (/\[连线\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'edge', chapterNum: 0 };
-    if (/\[规则\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'rule', chapterNum: 0 };
-    if (/\[资源\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'resource', chapterNum: 0 };
-    return { scope: entryWorkId ? 'world' : 'other', workId: entryWorkId, kind: 'other', chapterNum: 0 };
+    if (/\[地点\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'location', chapterNum: 0, firstVisibleChapter };
+    if (/\[连线\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'edge', chapterNum: 0, firstVisibleChapter };
+    if (/\[规则\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'rule', chapterNum: 0, firstVisibleChapter };
+    if (/\[资源\]/.test(comment)) return { scope: 'world', workId: entryWorkId, kind: 'resource', chapterNum: 0, firstVisibleChapter };
+    return { scope: entryWorkId ? 'world' : 'other', workId: entryWorkId, kind: 'other', chapterNum: 0, firstVisibleChapter };
   }
 
   function getRecentChatText() {
@@ -1779,7 +1852,7 @@
     const pinned = control.手动固定详细角色 && typeof control.手动固定详细角色 === 'object' ? control.手动固定详细角色 : {};
     const activeWorkId = safeText(state.世界?.作品ID || getWorldEntry().id).trim();
     const activeChapter = Math.max(1, Math.round(Number(state.世界?.章节号) || 1));
-    const crossWorld = control.跨作品启用 !== false || control.自由模式 === true;
+    const isFree = control.自由模式 === true || state.世界?.模式 === '自由模式';
     const recentText = getRecentChatText();
 
     const desiredByUid = new Map();
@@ -1794,13 +1867,26 @@
 
     lastPairingIndex.forEach((pair, charId) => {
       const profile = parsedCharactersById.get(charId);
+      const regChar = REG.characters?.[charId];
       const roleRec = state.角色状态?.[charId];
       const override = normalizeOverrideMode(overrides[charId]);
       const isPinned = Boolean(pinned[charId]);
-      const sameWork = !profile?.workId || profile.workId === activeWorkId;
-      const visible = crossWorld || sameWork || Boolean(roleRec);
+      const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
+      const sameWork = !charWorkId || charWorkId === activeWorkId;
+      const isSummonedOrInState = Boolean(roleRec);
+      const isDefaultDisabled = Boolean(profile?.defaultDisabled || regChar?.defaultDisabled);
 
-      // Detail-only character (e.g., DEMO-CHAR-LUNA-001): NEVER disabled just for lacking brief!
+      // Multi-world isolation: inactive world characters stay OFF unless summoned into 角色状态 or explicitly forced ON
+      const visible = sameWork || isSummonedOrInState;
+
+      // Optional preview characters (defaultDisabled: true, e.g. 1.1 preview seat) stay disabled unless opted in
+      if (isDefaultDisabled && override !== 'on' && !isPinned && !isSummonedOrInState) {
+        if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
+        if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
+        return;
+      }
+
+      // Detail-only character: NEVER disabled just for lacking brief; disabled if inactive world & un-summoned
       if (pair.hasDetail && !pair.hasBrief) {
         const uid = getEntryUid(pair.detailEntry, -1);
         const enableDetail = override === 'off' ? false : (override === 'on' || isPinned ? true : visible);
@@ -1811,12 +1897,12 @@
       // Brief-only character: keep brief enabled when visible unless forced off
       if (!pair.hasDetail && pair.hasBrief) {
         const uid = getEntryUid(pair.briefEntry, -1);
-        const enableBrief = override === 'off' ? false : visible;
+        const enableBrief = override === 'off' ? false : (override === 'on' || isPinned ? true : visible);
         desiredByUid.set(uid, enableBrief);
         return;
       }
 
-      // Detail + Brief paired character (e.g., DEMO-CHAR-KAI-001)
+      // Detail + Brief paired character
       if (pair.hasDetail && pair.hasBrief) {
         const detailUid = getEntryUid(pair.detailEntry, -1);
         const briefUid = getEntryUid(pair.briefEntry, -1);
@@ -1827,7 +1913,7 @@
         }
         if (override === 'off' || !visible) {
           desiredByUid.set(detailUid, false);
-          desiredByUid.set(briefUid, visible);
+          desiredByUid.set(briefUid, false);
           return;
         }
         const present = roleRec?.当前在场 === true;
@@ -1881,13 +1967,17 @@
       }
     });
 
-    // Route A chapter / world entry gating (only when multiple worlds or chapters exist)
+    // Multi-world Route A chapter & world-entry gating (respecting core defaults, 首次可见 & user overrides)
     entries.forEach((entry, idx) => {
       const uid = getEntryUid(entry, idx);
       if (desiredByUid.has(uid)) return;
       const cls = classifyWorldbookEntry(entry);
-      if (cls.scope === 'core') return;
       const entryOverride = normalizeOverrideMode(overrides[uid]);
+      if (cls.scope === 'core') {
+        if (entryOverride === 'on') desiredByUid.set(uid, true);
+        else if (entryOverride === 'off') desiredByUid.set(uid, false);
+        return;
+      }
       if (entryOverride === 'on') {
         desiredByUid.set(uid, true);
         return;
@@ -1896,12 +1986,16 @@
         desiredByUid.set(uid, false);
         return;
       }
+      if (cls.scope === 'world' && cls.workId && cls.workId !== activeWorkId) {
+        desiredByUid.set(uid, false);
+        return;
+      }
       if (cls.kind === 'chapter' && cls.workId) {
-        const isFree = control.自由模式 === true || state.世界?.模式 === '自由模式';
         const match = !isFree && cls.workId === activeWorkId && (!cls.chapterNum || cls.chapterNum === activeChapter);
         desiredByUid.set(uid, match);
-      } else if (cls.scope === 'world' && cls.workId && !crossWorld) {
-        desiredByUid.set(uid, cls.workId === activeWorkId);
+      } else if (cls.scope === 'world' && cls.workId === activeWorkId) {
+        const visibleByChapter = !cls.firstVisibleChapter || isFree || activeChapter >= cls.firstVisibleChapter;
+        desiredByUid.set(uid, visibleByChapter);
       }
     });
 
@@ -2099,7 +2193,7 @@
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
       stat.世界.作品ID = targetWorld.id;
       stat.世界.大版本 = targetWorld.name;
-      stat.世界.小版本 = targetWorld.version || `${targetWorld.name} / v0.1`;
+      stat.世界.小版本 = targetWorld.version || `${targetWorld.name} / v0.2`;
       stat.世界.章节号 = targetNum;
       stat.世界.章节名 = resolvedTitle;
       stat.世界.地点 = resolvedLoc;
@@ -2293,8 +2387,9 @@
     }, { source: 'switch-character-form' });
 
     refreshStatusBars(res?.data?.stat_data || null);
-    dispatchHostEvent('ks:form-changed', { charId, form: canonical, forms: availableForms });
-    return { ok: true, charId, form: canonical, forms: availableForms };
+    const portraitUrl = resolveMediaHelper().getCharacterPortraitUrl(charId, canonical, REG);
+    dispatchHostEvent('ks:form-changed', { charId, form: canonical, forms: availableForms, portraitUrl });
+    return { ok: true, charId, form: canonical, forms: availableForms, portraitUrl };
   }
 
   async function microEditWorldField(field, nextValue) {
@@ -2626,26 +2721,170 @@
     return { ok: true, url: check.url };
   }
 
-  function resolveCharacterVisual(charId, profile) {
+  function resolveMediaHelper() {
+    if (typeof attachDualDomainImage === 'function' && typeof getCharacterPortraitUrl === 'function') {
+      return {
+        toFallbackMediaUrl: typeof toFallbackMediaUrl === 'function' ? toFallbackMediaUrl : () => '',
+        resolveImageCandidates: typeof resolveImageCandidates === 'function'
+          ? resolveImageCandidates
+          : (url => (url ? [url] : [])),
+        attachDualDomainImage,
+        getCharacterPortraitUrl,
+      };
+    }
+    const primaryOrigin = safeText(REG?.mediaHosts?.primary || '').replace(/\/+$/, '');
+    const fallbackOrigin = safeText(REG?.mediaHosts?.fallback || '').replace(/\/+$/, '');
+    const fallbackToAlt = url => {
+      const s = safeText(url).trim();
+      if (!s || !primaryOrigin || !fallbackOrigin) return '';
+      if (s.startsWith(`${primaryOrigin}/`)) return `${fallbackOrigin}/${s.slice(primaryOrigin.length + 1)}`;
+      if (s.startsWith(`${fallbackOrigin}/`)) return `${primaryOrigin}/${s.slice(fallbackOrigin.length + 1)}`;
+      return '';
+    };
+    const fallbackResolve = (url, hostRef) => {
+      const trimmed = safeText(url).trim();
+      if (!trimmed) return [];
+      const check = normalizeCustomImageUrl(trimmed, { allowTrustedBlob: true });
+      if (!check.ok && !trimmed.startsWith('data:image/')) return [];
+      const alt = fallbackToAlt(trimmed);
+      const cache = (hostRef || HOST).__KS_MEDIA_CACHE__;
+      const list = alt && cache?.preferFallbackOrigin && primaryOrigin && trimmed.startsWith(`${primaryOrigin}/`)
+        ? [alt, trimmed]
+        : (alt ? [trimmed, alt] : [trimmed]);
+      return list.filter((u, i) => u && list.indexOf(u) === i);
+    };
+    const fallbackAttach = (imgEl, url, options = {}) => {
+      if (!imgEl || typeof imgEl !== 'object') return { candidates: [], state: 'monogram', cleanup() {} };
+      const candidates = fallbackResolve(url, options.hostRef || HOST);
+      if (!candidates.length) {
+        if (options.hideOnFail !== false) imgEl.hidden = true;
+        if (imgEl.dataset) imgEl.dataset.ksMediaState = 'monogram';
+        options.onAllFailed?.(imgEl, url);
+        return { candidates: [], state: 'monogram', cleanup() {} };
+      }
+      let idx = 0;
+      const onError = () => {
+        idx += 1;
+        if (idx < candidates.length) {
+          if (imgEl.dataset) imgEl.dataset.ksMediaState = 'fallback';
+          imgEl.src = candidates[idx];
+          options.onFallback?.(candidates[idx], imgEl);
+          return;
+        }
+        imgEl.onerror = null;
+        if (options.hideOnFail !== false) imgEl.hidden = true;
+        if (imgEl.dataset) imgEl.dataset.ksMediaState = 'monogram';
+        options.onAllFailed?.(imgEl, url);
+      };
+      imgEl.hidden = false;
+      if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
+      if (imgEl.dataset) imgEl.dataset.ksMediaState = 'loaded';
+      imgEl.onerror = onError;
+      imgEl.src = candidates[0];
+      return { candidates, state: 'loaded', cleanup() { if (imgEl.onerror === onError) imgEl.onerror = null; } };
+    };
+    const fallbackPortrait = (charId, formName, registry = REG) => {
+      const id = safeText(charId).trim();
+      if (!id) return '';
+      const ch = registry?.characters?.[id];
+      if (!ch || typeof ch !== 'object') return '';
+      const f = safeText(formName).trim();
+      if (f && typeof ch.formPortraits?.[f] === 'string' && ch.formPortraits[f].trim()) {
+        return ch.formPortraits[f].trim();
+      }
+      if (!f && ch.defaultForm && typeof ch.formPortraits?.[ch.defaultForm] === 'string' && ch.formPortraits[ch.defaultForm].trim()) {
+        return ch.formPortraits[ch.defaultForm].trim();
+      }
+      return safeText(ch.portraitUrl || ch.avatarUrl || '').trim();
+    };
+    return {
+      toFallbackMediaUrl: fallbackToAlt,
+      resolveImageCandidates: fallbackResolve,
+      attachDualDomainImage: fallbackAttach,
+      getCharacterPortraitUrl: fallbackPortrait,
+    };
+  }
+
+  function resolveCharacterVisual(charId, profile, currentForm = '') {
     const cfg = customVisualConfig.characters?.[charId] || {};
     const avatarLocal = cfg.avatarLocalId ? blobUrlMap.get(cfg.avatarLocalId) : '';
     const portraitLocal = cfg.portraitLocalId ? blobUrlMap.get(cfg.portraitLocalId) : '';
-    const avatarUrl = avatarLocal || (normalizeCustomImageUrl(cfg.avatarUrl).ok ? cfg.avatarUrl : '');
-    const portraitUrl = portraitLocal || (normalizeCustomImageUrl(cfg.portraitUrl).ok ? cfg.portraitUrl : '');
+    const customAvatarUrl = avatarLocal || (normalizeCustomImageUrl(cfg.avatarUrl).ok ? cfg.avatarUrl : '');
+    const customPortraitUrl = portraitLocal || (normalizeCustomImageUrl(cfg.portraitUrl).ok ? cfg.portraitUrl : '');
+    const media = resolveMediaHelper();
+    const formKey = safeText(currentForm || profile?.defaultForm || '').trim();
+    const regPortraitRaw = media.getCharacterPortraitUrl(charId, formKey, REG)
+      || safeText(profile?.formPortraits?.[formKey] || profile?.portraitUrl || '').trim();
+    const regPortraitUrl = normalizeCustomImageUrl(regPortraitRaw).ok ? regPortraitRaw : '';
     const regMonogramSvg = REG.visualFallbacks?.characterMonograms?.[charId]?.svgDataUri || '';
     const fallbackSvg = regMonogramSvg || buildMonogramSvgDataUri(
       profile?.monogram || profile?.displayName?.slice(0, 1) || '?',
       profile?.avatarBg || '#0ea5e9',
       getWorldEntry(profile?.workId)?.accentColor || '#f59e0b',
     );
+    const resolvedAvatar = customAvatarUrl || regPortraitUrl || fallbackSvg;
+    const resolvedPortrait = customPortraitUrl || regPortraitUrl || '';
     return {
-      avatarUrl: avatarUrl || fallbackSvg,
-      portraitUrl: portraitUrl || '',
-      hasCustomPortrait: Boolean(portraitUrl),
-      hasCustomAvatar: Boolean(avatarUrl),
+      avatarUrl: resolvedAvatar,
+      avatarIsDualDomain: !customAvatarUrl && Boolean(regPortraitUrl),
+      portraitUrl: resolvedPortrait,
+      portraitIsDualDomain: !customPortraitUrl && Boolean(regPortraitUrl),
+      hasCustomPortrait: Boolean(customPortraitUrl),
+      hasPortrait: Boolean(resolvedPortrait),
+      hasCustomAvatar: Boolean(customAvatarUrl),
+      registryPortraitUrl: regPortraitUrl,
+      fallbackSvg,
       monogram: profile?.monogram || profile?.displayName?.slice(0, 1) || '?',
       avatarBg: profile?.avatarBg || '#0ea5e9',
     };
+  }
+
+  function applyDualDomainBackdrop(stageEl, sceneUrl) {
+    if (!stageEl || !stageEl.style) return false;
+    const raw = safeText(sceneUrl).trim();
+    if (!raw) {
+      stageEl.style.backgroundImage = '';
+      return false;
+    }
+    const media = resolveMediaHelper();
+    const candidates = media.resolveImageCandidates(raw, HOST).filter(u => Boolean(safeCssBackgroundUrl(u)));
+    if (!candidates.length) {
+      stageEl.style.backgroundImage = '';
+      return false;
+    }
+    const applyAt = idx => {
+      const url = candidates[idx];
+      const cssVal = url ? safeCssBackgroundUrl(url) : '';
+      if (!cssVal) {
+        stageEl.style.backgroundImage = '';
+        return;
+      }
+      stageEl.style.backgroundImage = cssVal;
+      stageEl.style.backgroundSize = 'cover';
+      stageEl.style.backgroundPosition = 'center';
+    };
+    applyAt(0);
+    if (candidates.length > 1 && typeof HOST.Image === 'function') {
+      const token = (stageEl.__ksBackdropToken || 0) + 1;
+      stageEl.__ksBackdropToken = token;
+      const probe = (idx) => {
+        if (destroyed || stageEl.__ksBackdropToken !== token) return;
+        const probeImg = new HOST.Image();
+        probeImg.referrerPolicy = 'no-referrer';
+        probeImg.onerror = () => {
+          if (destroyed || stageEl.__ksBackdropToken !== token) return;
+          if (idx + 1 < candidates.length) {
+            applyAt(idx + 1);
+            probe(idx + 1);
+          } else {
+            stageEl.style.backgroundImage = '';
+          }
+        };
+        probeImg.src = candidates[idx];
+      };
+      probe(0);
+    }
+    return true;
   }
 
   function resolveBackgroundCssValue() {
@@ -2986,7 +3225,7 @@
 
     container.appendChild(el('div', { className: 'ks-currency-pill ks-currency-primary' }, [
       el('span', { className: 'ks-currency-label', text: curCfg.primaryName }),
-      el('strong', { className: 'ks-currency-value', text: `${money} ${curCfg.primarySymbol}` }),
+      el('strong', { className: 'ks-currency-value', text: curCfg.primarySymbol ? `${money} ${curCfg.primarySymbol}` : String(money) }),
       el('button', {
         type: 'button',
         className: 'ks-micro-edit-btn',
@@ -3373,19 +3612,31 @@
     }
     if (!DOC) return;
     const existing = DOC.getElementById ? DOC.getElementById(LIGHTBOX_ID) : queryOne(DOC, `#${LIGHTBOX_ID}`);
+    if (existing) {
+      queryAll(existing, 'img').forEach(img => {
+        try { img.__ksMediaCleanup?.(); } catch {}
+      });
+    }
     removeNode(existing);
   }
 
   function buildLightboxGallery(sourceHint = '', focusRoleId = '', stateOverride = null) {
     const state = stateOverride || currentState();
     const roles = collectMergedRoles(state);
+    const worldCfg = getWorldEntry(state.世界?.作品ID);
     const items = [];
     const seenUrls = new Set();
 
-    const pushItem = (src, title, kind) => {
+    const pushItem = (src, title, kind, extra = {}) => {
       if (!src || seenUrls.has(src)) return;
       seenUrls.add(src);
-      items.push({ src, title: safeText(title, '视觉预览'), kind });
+      items.push({
+        src,
+        title: safeText(title, '视觉预览'),
+        kind,
+        isDualDomain: Boolean(extra.isDualDomain),
+        fallbackSrc: safeText(extra.fallbackSrc || ''),
+      });
     };
 
     const orderedRoles = [...roles].sort((a, b) => (
@@ -3393,12 +3644,19 @@
     ));
 
     orderedRoles.forEach(role => {
-      const vis = resolveCharacterVisual(role.id, role.profile);
-      if (vis.hasCustomPortrait && vis.portraitUrl) {
-        pushItem(vis.portraitUrl, `${role.displayName} · 立绘`, 'portrait');
+      const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+      const formSuffix = role.currentForm && role.forms.length > 1 ? `（${role.currentForm}）` : '';
+      if (vis.hasPortrait && vis.portraitUrl) {
+        pushItem(vis.portraitUrl, `${role.displayName}${formSuffix} · 立绘`, 'portrait', {
+          isDualDomain: vis.portraitIsDualDomain,
+          fallbackSrc: vis.fallbackSvg,
+        });
       }
       if (vis.avatarUrl) {
-        pushItem(vis.avatarUrl, `${role.displayName} · 头像`, 'avatar');
+        pushItem(vis.avatarUrl, `${role.displayName}${formSuffix} · 头像`, 'avatar', {
+          isDualDomain: vis.avatarIsDualDomain,
+          fallbackSrc: vis.fallbackSvg,
+        });
       }
     });
 
@@ -3407,14 +3665,15 @@
     const bgUrl = bgLocal || (normalizeCustomImageUrl(customVisualConfig.backgroundUrl).ok ? customVisualConfig.backgroundUrl : '');
     if (bgUrl) {
       pushItem(bgUrl, '状态栏背景', 'background');
+    } else if (worldCfg?.sceneUrl && normalizeCustomImageUrl(worldCfg.sceneUrl).ok) {
+      pushItem(worldCfg.sceneUrl, `${worldCfg.name} · 场景主视觉`, 'scene', { isDualDomain: true });
     }
 
     // Guarantee at least 1 valid non-broken inline SVG fallback artwork!
     if (!items.length) {
       const playerName = safeText(state.身份?.姓名 || '旅人');
-      const worldCfg = getWorldEntry(state.世界?.作品ID);
       const fallbackUri = REG.visualFallbacks?.defaultAvatarSvg
-        || buildMonogramSvgDataUri(playerName.slice(0, 1) || '奇', worldCfg.themeColor || '#0ea5e9', worldCfg.accentColor || '#f59e0b');
+        || buildMonogramSvgDataUri(playerName.slice(0, 1) || '旅', worldCfg.themeColor || '#0ea5e9', worldCfg.accentColor || '#f59e0b');
       pushItem(fallbackUri, `${playerName} · 身份徽章`, 'avatar');
     }
 
@@ -3432,6 +3691,7 @@
     ensureStyles();
     closeLightbox();
 
+    const media = resolveMediaHelper();
     const { items, initialIndex } = buildLightboxGallery(
       options.source || '',
       options.roleId || selectedRoleId,
@@ -3459,9 +3719,26 @@
     const renderCurrent = () => {
       const cur = items[currentIndex] || items[0];
       if (!cur) return;
-      imgEl.src = cur.src;
       imgEl.alt = cur.title;
       captionEl.textContent = `${cur.title} (${currentIndex + 1} / ${items.length})`;
+      if (cur.isDualDomain) {
+        media.attachDualDomainImage(imgEl, cur.src, {
+          hostRef: HOST,
+          hideOnFail: !cur.fallbackSrc,
+          onAllFailed: () => {
+            if (cur.fallbackSrc) {
+              imgEl.hidden = false;
+              if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
+              imgEl.src = cur.fallbackSrc;
+            }
+          },
+        });
+      } else {
+        try { imgEl.__ksMediaCleanup?.(); } catch {}
+        imgEl.hidden = false;
+        if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
+        imgEl.src = cur.src;
+      }
       applyZoom(1);
     };
 
@@ -3606,10 +3883,35 @@
     let activeRole = roles.find(r => r.id === selectedRoleId) || roles[0];
     selectedRoleId = activeRole.id;
 
+    const media = resolveMediaHelper();
     if (rail) {
       clearNode(rail);
       roles.forEach(role => {
-        const vis = resolveCharacterVisual(role.id, role.profile);
+        const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+        const avatarSpan = el('span', {
+          className: 'ks-rail-avatar',
+          style: { backgroundColor: vis.avatarBg },
+        });
+        if (vis.avatarIsDualDomain || vis.hasCustomAvatar) {
+          const railImg = el('img', {
+            className: 'ks-rail-avatar-img',
+            attrs: { alt: role.displayName, decoding: 'async', referrerpolicy: 'no-referrer' },
+          });
+          avatarSpan.appendChild(railImg);
+          if (vis.avatarIsDualDomain) {
+            media.attachDualDomainImage(railImg, vis.avatarUrl, {
+              hostRef: HOST,
+              onAllFailed: () => {
+                removeNode(railImg);
+                avatarSpan.textContent = vis.monogram;
+              },
+            });
+          } else {
+            railImg.src = vis.avatarUrl;
+          }
+        } else {
+          avatarSpan.textContent = vis.monogram;
+        }
         const btn = el('button', {
           type: 'button',
           className: `ks-rail-item${role.id === activeRole.id ? ' is-active' : ''}`,
@@ -3621,11 +3923,7 @@
             },
           },
         }, [
-          el('span', {
-            className: 'ks-rail-avatar',
-            text: vis.monogram,
-            style: { backgroundColor: vis.avatarBg },
-          }),
+          avatarSpan,
           el('span', { className: 'ks-rail-name', text: role.displayName }),
           role.presence ? el('span', { className: 'ks-dot-present', title: '当前在场' }) : null,
         ]);
@@ -3633,26 +3931,51 @@
       });
     }
 
-    const vis = resolveCharacterVisual(activeRole.id, activeRole.profile);
+    const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
     const hasAvatar = Boolean(vis.avatarUrl);
-    queryAll(root, '[data-field="avatar"]').forEach(img => {
-      if (img.tagName === 'IMG') {
-        img.src = vis.avatarUrl;
-        img.alt = activeRole.displayName;
-        img.hidden = !hasAvatar;
-      }
-    });
-    queryAll(root, '[data-field="monogram"]').forEach(mono => {
+    const monoNodes = queryAll(root, '[data-field="monogram"]');
+    monoNodes.forEach(mono => {
       mono.textContent = vis.monogram;
       mono.hidden = hasAvatar;
     });
+    queryAll(root, '[data-field="avatar"]').forEach(img => {
+      if (img.tagName === 'IMG') {
+        img.alt = activeRole.displayName;
+        if (vis.avatarIsDualDomain) {
+          media.attachDualDomainImage(img, vis.avatarUrl, {
+            hostRef: HOST,
+            onAllFailed: () => {
+              monoNodes.forEach(mono => {
+                mono.textContent = vis.monogram;
+                mono.hidden = false;
+              });
+            },
+          });
+        } else {
+          try { img.__ksMediaCleanup?.(); } catch {}
+          img.src = vis.avatarUrl;
+          img.hidden = !hasAvatar;
+          if (img.style && img.style.display === 'none') img.style.display = '';
+        }
+      }
+    });
     queryAll(root, '[data-field="portrait"]').forEach(img => {
       if (img.tagName === 'IMG') {
-        if (vis.hasCustomPortrait) {
-          img.src = vis.portraitUrl;
+        if (vis.hasPortrait && vis.portraitUrl) {
           img.alt = activeRole.displayName;
-          img.hidden = false;
+          if (vis.portraitIsDualDomain) {
+            media.attachDualDomainImage(img, vis.portraitUrl, {
+              hostRef: HOST,
+              onAllFailed: () => { img.hidden = true; },
+            });
+          } else {
+            try { img.__ksMediaCleanup?.(); } catch {}
+            img.src = vis.portraitUrl;
+            img.hidden = false;
+            if (img.style && img.style.display === 'none') img.style.display = '';
+          }
         } else {
+          try { img.__ksMediaCleanup?.(); } catch {}
           img.hidden = true;
         }
       }
@@ -3983,7 +4306,7 @@
     const worldCfg = getWorldEntry(world.作品ID);
     const roles = collectMergedRoles(state);
 
-    // Apply custom background safely (CSS url() hardened!)
+    // Apply custom background safely (CSS url() hardened!), or world scene backdrop fallback on portrait stage
     const bgCss = resolveBackgroundCssValue();
     if (root.style) {
       if (bgCss) {
@@ -3994,6 +4317,21 @@
         root.style.backgroundImage = '';
       }
     }
+    const worldSceneUrl = safeText(worldCfg?.sceneUrl || worldCfg?.keyVisualUrl || '').trim();
+    queryAll(root, '[data-field="portraitStage"]').forEach(stageEl => {
+      if (!bgCss && worldSceneUrl) {
+        applyDualDomainBackdrop(stageEl, worldSceneUrl);
+      } else if (stageEl.style) {
+        stageEl.style.backgroundImage = '';
+      }
+    });
+
+    // World-adaptive terminal tooltip (never wipes inner unread badge span!)
+    const terminalName = safeText(worldCfg?.terminalTitle || REG?.meta?.terminalTitleFallback || '通讯终端');
+    queryAll(root, '[data-ks-action="open-phone"], [data-ks-status-action="open-phone"]').forEach(btn => {
+      btn.title = `打开${terminalName}`;
+      btn.setAttribute?.('aria-label', `打开${terminalName}`);
+    });
 
     // Ensure default tab is active
     const curTab = readDataAttr(root, 'data-tab', 'tab') || 'overview';
@@ -4737,7 +5075,7 @@
     return openOverlay('自定义立绘与状态栏背景', '支持安全的 https:// 图床直链或本地选图（保存在本机 IndexedDB：ks_custom_visuals_db_v1）。', body => {
       const bgInput = el('input', {
         className: 'ks-input',
-        placeholder: 'https://example.com/bg.webp',
+        placeholder: '输入安全背景图片直链（https://...）',
         value: customVisualConfig.backgroundUrl || '',
       });
       const bgErr = el('div', { className: 'ks-error-text', hidden: true });
@@ -4894,7 +5232,8 @@
 .ks-regex-toast-body{font-size:12px;line-height:1.5;color:#cbd5e1}
 .ks-rail-item{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.72);color:#e2e8f0;font-size:12px;cursor:pointer}
 .ks-rail-item.is-active{border-color:#38bdf8;background:rgba(56,189,248,.2);color:#fff}
-.ks-rail-avatar{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
+.ks-rail-avatar{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;overflow:hidden;flex:0 0 auto}
+.ks-rail-avatar-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
 .ks-dot-present{width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block}
 .ks-form-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.7);color:#cbd5e1;font-size:11px;cursor:pointer}
 .ks-form-btn.is-active{border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fde68a;font-weight:600}
@@ -4926,10 +5265,10 @@
     if (!ctx || typeof ctx.registerSlashCommand !== 'function') return;
     const existing = ctx.SlashCommandParser?.commands || {};
     const defs = [
-      ['ks-plot-console', () => { openPlotConsole(); return ''; }, '打开健达奇趣蛋剧情控制台'],
-      ['ks-worldbook-console', () => { openWorldbookConsole(); return ''; }, '打开健达奇趣蛋世界书控制'],
-      ['ks-quick-options', () => { openQuickOptions(); return ''; }, '打开健达奇趣蛋快捷选项抽屉'],
-      ['ks-visuals', () => { openVisualsConsole(); return ''; }, '打开健达奇趣蛋自定义立绘与背景管理'],
+      ['ks-plot-console', () => { openPlotConsole(); return ''; }, '打开多世界剧情控制台'],
+      ['ks-worldbook-console', () => { openWorldbookConsole(); return ''; }, '打开多世界世界书控制'],
+      ['ks-quick-options', () => { openQuickOptions(); return ''; }, '打开快捷行动选项抽屉'],
+      ['ks-visuals', () => { openVisualsConsole(); return ''; }, '打开自定义立绘与背景管理'],
     ];
     defs.forEach(([cmd, handler, desc]) => {
       if (!existing[cmd]) {
@@ -5164,12 +5503,14 @@
     toggleItemEquip,
     toggleItemStar,
     isHistoricalFloor,
-    // Custom Visuals, Lightbox & CSS url() Hardening (Stage 1.5)
+    // Custom Visuals, Dual-Domain Media, Lightbox & CSS url() Hardening (Stage 1.5 / Stage 2)
     normalizeCustomImageUrl,
     safeCssBackgroundUrl,
     getCustomVisualConfig,
     setCustomVisualUrl,
     uploadCustomVisualBlob,
+    resolveCharacterVisual,
+    getPrimaryCurrencyName,
     openLightbox,
     closeLightbox,
     // Quick Options

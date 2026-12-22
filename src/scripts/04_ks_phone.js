@@ -4,8 +4,9 @@
   /* __KS_INJECT_REGISTRY__ */
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
+  /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.2.0';
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -22,7 +23,7 @@
   const LS_CHAT_FALLBACK_PREFIX = `${LS_PREFIX}chat:v1:`;
   const IDB_NAME = 'ks_custom_visuals_db_v1';
   const IDB_STORE = 'images';
-  const BUTTON_LABEL = '奇趣终端';
+  const BUTTON_LABEL = '通讯终端';
   const FETCH_BRIDGE_KEY = '__KS_PHONE_FETCH_BRIDGE__';
   const PHONE_REQ_MARKER = '[KS_PHONE_REQ]';
   const PHONE_NO_TOOLS_MARKER = '[KS_PHONE_NO_TOOLS]';
@@ -147,138 +148,138 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.1.1',
+      version: '0.2.0',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
+      defaultWorldId: 'silver-palace',
+      terminalTitleFallback: '通讯终端',
+      gachaAppTitle: '跨界结缘',
+      defaultCurrencyName: '货币',
+      defaultGachaTokenName: '跨界信标',
       defaultMoney: 1500,
     },
     worlds: {
-      'demo-hub': {
-        id: 'demo-hub',
-        name: '奇趣试验场',
-        shortName: '奇趣试验场',
-        version: '奇趣试验场 / v0.1',
-        themeColor: '#38bdf8',
-        accentColor: '#f59e0b',
-        defaultLocation: { id: 'DEMO-LOC-001', name: '奇趣试验场-星穹中转站-迎宾广场' },
+      'silver-palace': {
+        id: 'silver-palace',
+        name: '白银之城',
+        shortName: '白银之城',
+        version: '白银之城 / 公测 1.0',
+        terminalTitle: '白银讯机',
+        themeColor: '#94a3b8',
+        accentColor: '#38bdf8',
+        defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
         defaultTime: '0001-01-01 08:00',
         currency: {
-          primaryName: '奇趣点',
-          primarySymbol: 'QP',
+          primaryName: '盎司',
+          primarySymbol: 'Oz',
           specialCurrencies: [
-            { id: 'star_coin', name: '星穹币', defaultAmount: 0 },
-            { id: 'prism_shard', name: '棱镜碎片', defaultAmount: 0 },
-            { id: 'wish_ticket', name: '奇趣盲盒券', defaultAmount: 10 },
+            { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
           ],
         },
         characters: {
-          'DEMO-CHAR-LUNA-001': {
-            id: 'DEMO-CHAR-LUNA-001',
-            workId: 'demo-hub',
-            name: '露娜',
-            codename: '星轨领航员',
+          'SP-CHAR-MUNIN-001': {
+            id: 'SP-CHAR-MUNIN-001',
+            worldId: 'silver-palace',
+            name: '雾宁',
+            displayName: '雾宁',
+            codename: '侦探',
             gender: '女',
-            wbProId: 105,
-            wbLiteId: null,
+            wbProId: 220,
+            wbLiteId: 221,
             forms: [],
-            faction: '星穹航务署',
+            faction: '数探事务所',
             tier: 'T4 常规战斗级·中阶',
             initialAffection: 20,
             initialTrust: 30,
             protectedDesire: false,
-            avatarBg: '#0ea5e9',
-            monogram: '露',
-            greeting: '信号接通了，欢迎来到星穹中转站。需要我把今天的值班航线同步给你吗？',
-          },
-          'DEMO-CHAR-KAI-001': {
-            id: 'DEMO-CHAR-KAI-001',
-            workId: 'demo-hub',
-            name: '凯尔',
-            codename: '奇趣工坊长',
-            gender: '男',
-            wbProId: 106,
-            wbLiteId: 107,
-            multiForm: true,
-            defaultForm: '常服形态',
-            forms: ['常服形态', '星装形态'],
-            faction: '奇趣工坊',
-            tier: 'T3 战场王牌级·初阶',
-            initialAffection: 15,
-            initialTrust: 25,
-            protectedDesire: false,
-            avatarBg: '#f59e0b',
-            monogram: '凯',
-            greeting: '终端调试完毕。我是奇趣工坊的凯尔，装备改装或形态切换随时来找我。',
+            avatarBg: '#64748b',
+            monogram: '雾',
+            greeting: '讯机线路已接通，白银城的线索已经整理完毕。',
           },
         },
         forumBoards: [
           {
-            id: 'demo-plaza',
-            name: '广场闲聊',
-            desc: '星穹中转站日常广播与旅人见闻',
+            id: 'sp-morning-post',
+            name: '白银晨报',
+            desc: '白银城爵区动态与街巷传闻',
             starterPosts: [
-              { id: 'demo-post-1', boardId: 'demo-plaza', author: '露娜', authorId: 'DEMO-CHAR-LUNA-001', title: '今日星穹中转站虹桥通行正常', body: '各位旅人早安，迎宾广场至奇趣集市的虹桥通道已完成检修，顺路可以去补充补给。', likes: 12, createdAt: '0001-01-01 08:10' },
-              { id: 'demo-post-2', boardId: 'demo-plaza', author: '凯尔', authorId: 'DEMO-CHAR-KAI-001', title: '奇趣盲盒机校准完成，欢迎试手气', body: '刚把盲盒机的概率面板接进便携终端，想自己调参或者体验十连的可以来试一下。', likes: 9, createdAt: '0001-01-01 08:25' },
-            ],
-          },
-          {
-            id: 'demo-bounty',
-            name: '委托情报',
-            desc: '中转站赏金公告与失物招领',
-            starterPosts: [
-              { id: 'demo-post-3', boardId: 'demo-bounty', author: '中转站调度台', authorId: '', title: '虹桥能源芯例行巡检招募', body: '委托板已放出三份迎新委托，完成后可在终端直接领取奇趣点与盲盒券奖励。', likes: 6, createdAt: '0001-01-01 08:30' },
+              { id: 'sp-post-1', boardId: 'sp-morning-post', author: '白银晨报编辑部', authorId: '', title: '浮行之宫授勋典礼筹备通告', body: '各爵区液银灯塔已完成巡检，请通行旅人留意礼宾路线。', likes: 12, createdAt: '0001-01-01 08:10' },
             ],
           },
         ],
         bountyPools: [
-          { id: 'DEMO-BNT-001', title: '迎宾广场信号校准', difficulty: '简单', reward: { money: 300, currencies: { wish_ticket: 1 } }, description: '协助星穹航务署核对广场东侧三个中继信标，确保跨界终端信号满格。' },
-          { id: 'DEMO-BNT-002', title: '奇趣集市失物寻回', difficulty: '普通', reward: { money: 500, currencies: { star_coin: 1 } }, description: '在虹桥通道至奇趣集市沿线寻回工坊遗失的星核扳手工具盒。' },
-          { id: 'DEMO-BNT-003', title: '星轨棱镜样本采集', difficulty: '挑战', reward: { money: 800, currencies: { prism_shard: 2, wish_ticket: 2 } }, description: '前往中转站外环观测台记录一次高能星轨波动并带回稳定棱镜样本。' },
+          { id: 'SP-BNT-001', title: '爵区液银信标核验', difficulty: '简单', reward: { money: 400, currencies: { cross_beacon: 1 } }, description: '协助数探事务所核对街区通讯信标并回报读数。' },
         ],
-        gachaPools: [
+        crossWorldPool: {
+          characters: [
+            { id: 'SP-CW-CINDERELLA', charId: 'SP-CHAR-CINDERELLA-001', originWorldId: 'silver-palace', originWorldName: '白银之城', name: '厄什栗 · 灰姑娘', displayName: '厄什栗', rarity: 'SSR', type: 'character', multiForm: true, defaultForm: '厄什栗', forms: ['厄什栗', '灰姑娘'], faction: '数探事务所', description: '来自白银之城的跨界结缘探员。' },
+          ],
+          curios: [
+            { id: 'SP-CURIO-LANTERN', originWorldId: 'silver-palace', originWorldName: '白银之城', name: '便携液银提灯', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '饰品', quality: '精良', value: 500, quantity: 1, description: '以液银微光驱散迷雾的便携侦探提灯。' },
+            { id: 'SP-CURIO-BADGE', originWorldId: 'silver-palace', originWorldName: '白银之城', name: '数探事务所备忘笺', rarity: 'R', type: 'item', slot: '背包', itemType: '补给', quality: '普通', value: 150, quantity: 2, description: '带有防伪暗纹的便携调查记事本。' },
+          ],
+        },
+      },
+      'eminence-in-shadow': {
+        id: 'eminence-in-shadow',
+        name: '想要成为影之实力者！',
+        shortName: '影之实力者',
+        version: '影之实力者 / LN V1–V6',
+        terminalTitle: '四越讯网',
+        themeColor: '#a855f7',
+        accentColor: '#e11d48',
+        defaultLocation: { id: 'EIS-LOC-001', name: '米德加尔王国-王都-魔剑士学园' },
+        defaultTime: '0001-01-01 08:00',
+        currency: {
+          primaryName: '索尼',
+          primarySymbol: 'ZN',
+          specialCurrencies: [
+            { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
+          ],
+        },
+        characters: {
+          'EIS-CHAR-ALPHA-001': {
+            id: 'EIS-CHAR-ALPHA-001',
+            worldId: 'eminence-in-shadow',
+            name: '阿尔法',
+            displayName: '阿尔法',
+            codename: '七影第一席',
+            gender: '女',
+            wbProId: 332,
+            wbLiteId: 333,
+            forms: [],
+            faction: '暗影庭园',
+            tier: 'T2 战略威慑级·中阶',
+            initialAffection: 20,
+            initialTrust: 30,
+            protectedDesire: false,
+            avatarBg: '#7c3aed',
+            monogram: '阿',
+            greeting: '四越讯网加密信道已接通，随时可以汇报最新动向。',
+          },
+        },
+        forumBoards: [
           {
-            id: 'demo_surprise_box',
-            name: '奇趣试验盲盒',
-            workId: 'demo-hub',
-            currencyId: 'wish_ticket',
-            cost: 1,
-            tenPullCost: 10,
-            pityGroup: 'demo_shared_standard',
-            softPityStart: 7,
-            hardPity: 10,
-            wishConfig: { enabled: true, defaultDirectRate: 55 },
-            duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
-            defaultRates: { SSR: 5, SR: 20, R: 75 },
-            items: [
-              { id: 'DEMO-GACHA-KAI', charId: 'DEMO-CHAR-KAI-001', name: '凯尔 · 奇趣工坊长', displayName: '凯尔', rarity: 'SSR', type: 'character', description: '双形态奇趣工坊长，可切换常服形态与星装形态。' },
-              { id: 'DEMO-GACHA-COMPASS', name: '星轨折光罗盘', rarity: 'SSR', type: 'equipment', slot: '装备', itemType: '饰品', quality: '传说', value: 1200, quantity: 1, description: '高精度跨界导航罗盘。' },
-              { id: 'DEMO-GACHA-WRENCH', name: '工坊高频共振扳手', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '武器', quality: '精良', value: 600, quantity: 1, description: '奇趣工坊特制工程装备。' },
-              { id: 'DEMO-GACHA-PRISM-BOX', name: '高纯棱镜结晶盒', rarity: 'SR', type: 'material', slot: '素材', itemType: '素材', quality: '稀有', value: 450, quantity: 2, description: '可用于装备调校或工坊兑换。' },
-              { id: 'DEMO-GACHA-CANDY', name: '星穹能量软糖礼盒', rarity: 'R', type: 'item', slot: '背包', itemType: '补给', quality: '普通', value: 150, quantity: 3, description: '迎宾广场人气补给零食。' },
-              { id: 'DEMO-GACHA-QP-VOUCHER', name: '中转站奇趣点礼券', rarity: 'R', type: 'currency', currencyId: 'primary', amount: 300, value: 300, quantity: 1, description: '可直接兑换 300 奇趣点。' },
+            id: 'eis-capital-rumor',
+            name: '王都传闻',
+            desc: '米德加尔王都与四越商会公开情报',
+            starterPosts: [
+              { id: 'eis-post-1', boardId: 'eis-capital-rumor', author: '四越商会通告', authorId: '', title: '四越商会新一季新品上架米德加尔总店', body: '欢迎各位前往王都主街体验最新款便携工艺品与茶点。', likes: 15, createdAt: '0001-01-01 08:15' },
             ],
           },
-          {
-            id: 'demo_companion_box',
-            name: '星穹同行盲盒',
-            workId: 'demo-hub',
-            currencyId: 'wish_ticket',
-            cost: 1,
-            tenPullCost: 10,
-            pityGroup: 'demo_shared_standard',
-            softPityStart: 7,
-            hardPity: 10,
-            wishConfig: { enabled: true, defaultDirectRate: 55 },
-            duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
-            defaultRates: { SSR: 5, SR: 20, R: 75 },
-            items: [
-              { id: 'DEMO-GACHA-LUNA', charId: 'DEMO-CHAR-LUNA-001', name: '露娜 · 星轨领航员', displayName: '露娜', rarity: 'SSR', type: 'character', description: '星穹航务署领航员，擅长折光星盘杖指引与护盾支援。' },
-              { id: 'DEMO-GACHA-KAI-COMP', charId: 'DEMO-CHAR-KAI-001', name: '凯尔 · 奇趣工坊长', displayName: '凯尔', rarity: 'SSR', type: 'character', description: '双形态奇趣工坊长，可切换常服形态与星装形态。' },
-              { id: 'DEMO-GACHA-STAR-CHARM', name: '同行羁绊挂饰', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '饰品', quality: '精良', value: 500, quantity: 1, description: '记录同行旅途的便携星穹挂饰。' },
-              { id: 'DEMO-GACHA-TICKET-PACK', name: '中转站奇趣点补贴', rarity: 'R', type: 'currency', currencyId: 'primary', amount: 200, value: 200, quantity: 1, description: '可直接兑换 200 奇趣点。' },
-            ],
-          },
         ],
+        bountyPools: [
+          { id: 'EIS-BNT-001', title: '王都外围魔力异常巡检', difficulty: '普通', reward: { money: 450, currencies: { cross_beacon: 1 } }, description: '协助四越商会外勤核查王都西门附近的魔力波动记录。' },
+        ],
+        crossWorldPool: {
+          characters: [
+            { id: 'EIS-CW-ALPHA', charId: 'EIS-CHAR-ALPHA-001', originWorldId: 'eminence-in-shadow', originWorldName: '想要成为影之实力者！', name: '阿尔法 · 七影第一席', displayName: '阿尔法', rarity: 'SSR', type: 'character', faction: '暗影庭园', description: '来自影之实力者世界的暗影庭园总指挥。' },
+          ],
+          curios: [
+            { id: 'EIS-CURIO-SLIME', originWorldId: 'eminence-in-shadow', originWorldName: '想要成为影之实力者！', name: '高纯史莱姆武装囊', rarity: 'SR', type: 'equipment', slot: '装备', itemType: '武器', quality: '精良', value: 600, quantity: 1, description: '极高魔力传导率的黑色史莱姆通用武装模块。' },
+            { id: 'EIS-CURIO-CHOCO', originWorldId: 'eminence-in-shadow', originWorldName: '想要成为影之实力者！', name: '四越商会特制礼盒', rarity: 'R', type: 'item', slot: '背包', itemType: '补给', quality: '普通', value: 180, quantity: 2, description: '米德加尔王都热销的四越精制可可与香茶礼盒。' },
+          ],
+        },
       },
     },
     affectionStages: FALLBACK_AFFECTION_STAGES,
@@ -400,7 +401,7 @@
     if (ATTITUDE_FORMAT_RE.test(base) && !VAGUE_ATTITUDE_RE.test(base) && !INDETERMINATE_ATTITUDE_RE.test(base)) {
       return base;
     }
-    return '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：通过奇趣终端完成初次联络并建立合作意向。';
+    return '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：通过通讯终端完成初次联络并建立合作意向。';
   }
 
   // Coerce all values in a record to String (fixes D-02)
@@ -482,12 +483,12 @@
     { id: 'contacts', name: '通讯录', short: '通讯录', icon: '📇', color: '#34d399', defaultPage: 0 },
     { id: 'forum', name: '社区论坛', short: '论坛', icon: '🌐', color: '#a78bfa', defaultPage: 0 },
     { id: 'bounty', name: '委托板', short: '委托', icon: '📋', color: '#f59e0b', defaultPage: 0 },
-    { id: 'gacha', name: '奇趣盲盒', short: '盲盒', icon: '🎁', color: '#f472b6', defaultPage: 1 },
+    { id: 'gacha', name: '跨界结缘', short: '结缘', icon: '✦', color: '#f472b6', defaultPage: 1 },
     { id: 'wallpaper', name: '壁纸桌面', short: '壁纸', icon: '🎨', color: '#2dd4bf', defaultPage: 1 },
     { id: 'settings', name: '终端设置', short: '设置', icon: '⚙️', color: '#94a3b8', defaultPage: 1 },
   ]);
 
-  // Strict CSS url() sanitizer (blocks quotes, parens, backslashes, whitespace, javascript:, external http)
+  // Strict CSS url() sanitizer for local IDB wallpapers (blocks quotes, parens, backslashes, whitespace, javascript:, external http)
   function sanitizeImageUrl(raw) {
     const s = safeText(raw).trim();
     if (!s) return '';
@@ -496,6 +497,133 @@
     if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
     if (/^blob:[a-zA-Z0-9:/._-]+$/i.test(s)) return s;
     return '';
+  }
+
+  function getApprovedMediaOrigins() {
+    const origins = [];
+    if (typeof KS_MEDIA_PRIMARY_ORIGIN === 'string' && KS_MEDIA_PRIMARY_ORIGIN) origins.push(KS_MEDIA_PRIMARY_ORIGIN);
+    if (typeof KS_MEDIA_FALLBACK_ORIGIN === 'string' && KS_MEDIA_FALLBACK_ORIGIN) origins.push(KS_MEDIA_FALLBACK_ORIGIN);
+    const mh = getRegistry()?.mediaHosts;
+    if (mh?.primary) origins.push(String(mh.primary));
+    if (mh?.fallback) origins.push(String(mh.fallback));
+    return [...new Set(origins.map(o => o.replace(/\/+$/, '')).filter(Boolean))];
+  }
+
+  // Approved dual-domain portrait/media URL sanitizer (SSOT origins from media-helper / KS_REGISTRY.mediaHosts)
+  function sanitizePortraitUrl(raw) {
+    const s = safeText(raw).trim();
+    if (!s) return '';
+    if (/["'()\\\s\r\n<>]/.test(s)) return '';
+    const origins = getApprovedMediaOrigins();
+    for (let i = 0; i < origins.length; i += 1) {
+      const prefix = `${origins[i]}/i/`;
+      if (s.startsWith(prefix) && /^[A-Za-z0-9._-]+$/.test(s.slice(prefix.length))) {
+        return s;
+      }
+    }
+    return sanitizeImageUrl(s);
+  }
+
+  function resolveDualDomainPortraitUrl(charOrId, formName = '') {
+    const isObj = charOrId && typeof charOrId === 'object';
+    const charId = safeText(isObj ? (charOrId.charId || charOrId.id) : charOrId).trim();
+    const activeForm = safeText(formName || (isObj ? (charOrId.currentForm || charOrId.defaultForm) : '')).trim();
+    const reg = getRegistry();
+    if (charId && typeof getCharacterPortraitUrl === 'function') {
+      try {
+        const hit = sanitizePortraitUrl(getCharacterPortraitUrl(charId, activeForm, reg));
+        if (hit) return hit;
+      } catch {}
+    }
+    const regChar = charId ? getRegCharactersMap()[charId] : null;
+    const direct = (activeForm && isObj && charOrId.formPortraits?.[activeForm])
+      || (activeForm && regChar?.formPortraits?.[activeForm])
+      || (isObj && (charOrId.customAvatar || charOrId.portraitUrl))
+      || regChar?.portraitUrl
+      || '';
+    return sanitizePortraitUrl(direct);
+  }
+
+  const renderMediaCleanups = [];
+  function flushRenderMediaCleanups() {
+    while (renderMediaCleanups.length) {
+      try { renderMediaCleanups.pop()?.(); } catch {}
+    }
+  }
+
+  function createPortraitAvatarEl({
+    charId = '',
+    name = '',
+    formName = '',
+    avatarBg = '#38bdf8',
+    monogram = '',
+    portraitUrl = '',
+    sizePx = 38,
+    radiusPx = 12,
+    fontSizePx = 15,
+    presenceClass = '',
+  } = {}) {
+    const label = safeText(monogram || safeText(name).trim().slice(0, 1) || '?');
+    const url = sanitizePortraitUrl(portraitUrl) || resolveDualDomainPortraitUrl({ id: charId, currentForm: formName }, formName);
+    const monoSpan = h('span', { className: 'ks-p-avatar-mono', text: label });
+    const children = [monoSpan];
+    if (url) {
+      const imgEl = h('img', {
+        className: 'ks-p-avatar-img',
+        alt: safeText(name || charId || '角色立绘'),
+        loading: 'lazy',
+      });
+      const showLoaded = () => {
+        imgEl.style.display = 'block';
+        monoSpan.style.display = 'none';
+      };
+      const showFallback = () => {
+        imgEl.style.display = 'none';
+        monoSpan.style.display = '';
+      };
+      if (typeof attachDualDomainImage === 'function') {
+        const handle = attachDualDomainImage(imgEl, url, {
+          hostRef: HOST,
+          alt: safeText(name || charId || '角色立绘'),
+          onLoaded: showLoaded,
+          onAllFailed: showFallback,
+        });
+        if (handle && typeof handle.cleanup === 'function') {
+          renderMediaCleanups.push(handle.cleanup);
+        }
+      } else {
+        imgEl.addEventListener('load', () => {
+          if (imgEl.naturalWidth > 0 || !('naturalWidth' in imgEl)) showLoaded();
+        });
+        let triedAlt = false;
+        imgEl.addEventListener('error', () => {
+          if (!triedAlt && typeof toFallbackMediaUrl === 'function') {
+            const alt = toFallbackMediaUrl(url);
+            if (alt && alt !== url) {
+              triedAlt = true;
+              imgEl.src = alt;
+              return;
+            }
+          }
+          showFallback();
+        });
+        imgEl.src = url;
+      }
+      children.push(imgEl);
+    }
+    if (presenceClass) {
+      children.push(h('span', { className: `ks-p-presence${presenceClass}` }));
+    }
+    return h('div', {
+      className: 'ks-p-avatar',
+      style: {
+        width: `${sizePx}px`,
+        height: `${sizePx}px`,
+        borderRadius: `${radiusPx}px`,
+        fontSize: `${fontSizePx}px`,
+        backgroundColor: safeText(avatarBg || '#38bdf8'),
+      },
+    }, children);
   }
 
   // Strict custom LLM endpoint validator (ONLY https:// or http://localhost / http://127.0.0.1)
@@ -635,22 +763,37 @@
   function getActiveWorld(stat = null) {
     const s = stat || getLiveStatData();
     const worlds = getRegWorldsMap();
-    const id = safeText(s?.世界?.作品ID || '').trim() || Object.keys(worlds)[0] || 'demo-hub';
-    return worlds[id] || worlds['demo-hub'] || Object.values(worlds)[0] || FALLBACK_REGISTRY.worlds['demo-hub'];
+    const defaultId = safeText(getRegMeta()?.defaultWorldId || Object.keys(worlds)[0] || 'silver-palace').trim();
+    const id = safeText(s?.世界?.作品ID || '').trim() || defaultId;
+    return worlds[id] || worlds[defaultId] || Object.values(worlds)[0] || FALLBACK_REGISTRY.worlds['silver-palace'];
   }
 
   function getActiveWorkId(stat = null) {
-    return safeText(getActiveWorld(stat)?.id || 'demo-hub').trim();
+    return safeText(getActiveWorld(stat)?.id || getRegMeta()?.defaultWorldId || 'silver-palace').trim();
+  }
+
+  function getTerminalTitle(stat = null) {
+    const w = getActiveWorld(stat);
+    return safeText(w?.terminalTitle || getRegMeta()?.terminalTitleFallback || BUTTON_LABEL).trim() || '通讯终端';
+  }
+
+  function getGachaAppTitle() {
+    return safeText(getRegMeta()?.gachaAppTitle || '跨界结缘').trim() || '跨界结缘';
+  }
+
+  function isCrossWorldPoolEnabled(stat = null) {
+    const s = stat || getLiveStatData();
+    return s?.控制?.跨作品启用 !== false;
   }
 
   function getWorldCurrencies(stat = null) {
     const world = getActiveWorld(stat);
-    const cur = world?.currency || FALLBACK_REGISTRY.worlds['demo-hub'].currency;
+    const cur = world?.currency || FALLBACK_REGISTRY.worlds['silver-palace'].currency;
     const primary = {
       id: 'primary',
       key: 'primary',
-      name: safeText(cur.primaryName || '奇趣点').trim(),
-      symbol: safeText(cur.primarySymbol || 'QP').trim(),
+      name: safeText(cur.primaryName || getRegMeta()?.defaultCurrencyName || '货币').trim(),
+      symbol: safeText(cur.primarySymbol || 'CR').trim(),
       isPrimary: true,
       defaultAmount: getDefaultMoney(),
     };
@@ -662,6 +805,16 @@
       isPrimary: false,
       defaultAmount: Math.max(0, Math.trunc(Number(item.defaultAmount) || 0)),
     })).filter(c => c.id);
+    if (!specials.some(c => c.id === 'cross_beacon')) {
+      specials.push({
+        id: 'cross_beacon',
+        key: 'cross_beacon',
+        name: safeText(getRegMeta()?.defaultGachaTokenName || '跨界信标').trim(),
+        symbol: 'CB',
+        isPrimary: false,
+        defaultAmount: 10,
+      });
+    }
     return { primary, specials, all: [primary, ...specials] };
   }
 
@@ -692,22 +845,24 @@
   }
 
   function createFallbackStatData() {
-    const world = Object.values(getRegWorldsMap())[0] || FALLBACK_REGISTRY.worlds['demo-hub'];
+    const worlds = getRegWorldsMap();
+    const defId = safeText(getRegMeta()?.defaultWorldId || 'silver-palace').trim();
+    const world = worlds[defId] || Object.values(worlds)[0] || FALLBACK_REGISTRY.worlds['silver-palace'];
     const defMoney = getDefaultMoney();
-    const specialMap = {};
+    const specialMap = { cross_beacon: 10 };
     (world?.currency?.specialCurrencies || []).forEach(c => {
       if (c?.id) specialMap[c.id] = Math.max(0, Math.trunc(Number(c.defaultAmount) || 0));
     });
     return {
       元数据: { schema版本: 1, 框架: 'kinder-surprise', 卡版本: VERSION, 身份锁定: false, 最后更新: '', 跨界嘉宾配置: {} },
-      身份: { 姓名: '旅人', 性别与代词: '中', 年龄或外观年龄: 18, 所在地点: world?.defaultLocation?.name || '奇趣试验场-星穹中转站-迎宾广场', 当前目标: '' },
+      身份: { 姓名: '旅人', 性别与代词: '中', 年龄或外观年龄: 18, 所在地点: world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅', 当前目标: '' },
       世界: {
-        作品ID: world?.id || 'demo-hub',
-        大版本: world?.name || '奇趣试验场',
-        小版本: world?.version || '奇趣试验场 / v0.1',
+        作品ID: world?.id || 'silver-palace',
+        大版本: world?.name || '白银之城',
+        小版本: world?.version || '白银之城 / 公测 1.0',
         章节号: world?.defaultChapter || 1,
-        章节名: world?.chapters?.[0]?.title || '第一章 初抵中转站',
-        地点: { id: world?.defaultLocation?.id || 'DEMO-LOC-001', 显示名: world?.defaultLocation?.name || '奇趣试验场-星穹中转站-迎宾广场' },
+        章节名: world?.chapters?.[0]?.title || '序章 浮行之宫授勋遇袭案',
+        地点: { id: world?.defaultLocation?.id || 'SP-LOC-001', 显示名: world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅' },
         时间点: world?.defaultTime || '0001-01-01 08:00',
         模式: '主线',
       },
@@ -935,22 +1090,29 @@
     const desireStage = desireStageFor(desire);
     const power = safeText(charInfo?.tier || charInfo?.战力基准 || 'T4 常规战斗级·中阶').trim();
     const present = Boolean(opts.present);
-    const locName = safeText(s?.世界?.地点?.显示名 || s?.身份?.所在地点 || '奇趣试验场-星穹中转站-迎宾广场').trim();
+    const activeWorld = getActiveWorld(s);
+    const locName = safeText(s?.世界?.地点?.显示名 || s?.身份?.所在地点 || activeWorld?.defaultLocation?.name || '当前地点').trim();
+    const originWorldId = safeText(opts.originWorldId || charInfo?.originWorldId || charInfo?.worldId || charInfo?.workId || '').trim();
+    const contactStage = safeText(opts.contactStage || (present ? '已会合' : '远端初联')).trim();
 
     // D-02: Coerce EVERY value in 已知信息 to String
     const rawKnown = {
-      来源: opts.sourceLabel || '奇趣盲盒同调',
-      接触进展: present ? '已会合' : '远端初联',
-      ...(charInfo?.workId ? { 来源世界: charInfo.workId } : {}),
+      来源: opts.sourceLabel || '跨界结缘',
+      接触进展: contactStage,
+      ...(originWorldId ? { 跨界来源: originWorldId, 来源世界: originWorldId } : {}),
       ...(charInfo?.wbProId !== undefined && charInfo?.wbProId !== null ? { wbProId: charInfo.wbProId } : {}),
       ...(charInfo?.wbLiteId !== undefined && charInfo?.wbLiteId !== null ? { wbLiteId: charInfo.wbLiteId } : {}),
-      ...(opts.poolId ? { 盲盒池: opts.poolId } : {}),
+      ...(opts.poolId ? { 结缘池: opts.poolId } : {}),
       ...(opts.extraKnown && typeof opts.extraKnown === 'object' ? opts.extraKnown : {}),
     };
     const knownInfo = coerceStringRecord(rawKnown);
 
     // D-06: Declared Zod fields 多形态支持 & 突破阶
     const breakthrough = clamp(Math.trunc(Number(opts.breakthrough ?? charInfo?.breakthrough ?? 0) || 0), 0, 10);
+    const instantStatus = opts.instantStatus && typeof opts.instantStatus === 'object'
+      ? { ...opts.instantStatus }
+      : (present ? { 随行同伴: true } : { 据点待命: true });
+    const assignedLocation = safeText(opts.locationOverride || (present ? locName : '远端待命')).trim();
 
     return {
       显示名: name,
@@ -968,9 +1130,9 @@
       _战斗力: power,
       羁绊契合度: '不适用',
       心里话: safeText(charInfo?.greeting || '').trim(),
-      当前目标: present ? '与玩家一同行动' : '通过终端保持联络',
+      当前目标: safeText(opts.goalOverride || (present ? '与玩家一同行动' : '通过终端保持联络')).trim(),
       当前在场: present,
-      即时状态: present ? { 随行同伴: true } : { 据点待命: true },
+      即时状态: instantStatus,
       好感度: affection,
       _关系阶段: affStage.name,
       信任度: trust,
@@ -978,9 +1140,9 @@
       情欲度: desire,
       _情欲阶段: desireStage.name,
       // D-08: Strict 5-segment Zod-valid attitude
-      当前态度: buildZodValidAttitude(affection, opts.attitudeReason || `通过${opts.sourceLabel || '奇趣盲盒'}建立初次联络`),
+      当前态度: buildZodValidAttitude(affection, opts.attitudeReason || `通过${opts.sourceLabel || '跨界结缘'}建立初次联络`),
       生死状态: '存活',
-      所在地点: present ? locName : '远端待命',
+      所在地点: assignedLocation,
       身体资料: {
         身高: safeText(charInfo?.height || '').trim(),
         体重: safeText(charInfo?.weight || '').trim(),
@@ -1004,7 +1166,7 @@
       私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
       性爱日志: {},
       已知信息: knownInfo,
-      当前关系标签: { [opts.relTag || '奇趣同伴']: true },
+      当前关系标签: { [opts.relTag || '跨界同伴']: true },
       详细版优先: false,
     };
   }
@@ -1546,6 +1708,8 @@
       entry.currentForm = safeText(info.defaultForm || entry.forms[0] || '').trim();
       entry.avatarBg = safeText(info.avatarBg || '#38bdf8').trim();
       entry.monogram = safeText(info.monogram || entry.name.slice(0, 1)).trim();
+      entry.portraitUrl = sanitizePortraitUrl(info.portraitUrl || '');
+      entry.formPortraits = info.formPortraits && typeof info.formPortraits === 'object' ? { ...info.formPortraits } : {};
       entry.greeting = safeText(info.greeting || info.summary || '').trim();
       entry.source = 'registry';
     });
@@ -1746,7 +1910,7 @@
       const pool = [
         `刚才路过广场时想起你了，${getPlayerDisplayName()}，现在方便聊两句吗？`,
         `终端信号刚恢复满格！我这边整理好新情报了，有空回我一下。`,
-        `刚刚路过奇趣集市看到个挺有意思的小玩意，等你忙完一起去看看？`,
+        `刚刚路过街区集市看到件挺有意思的小物件，等你忙完一起去看看？`,
       ];
       return pool[Math.floor(Math.random() * pool.length)];
     }
@@ -1979,7 +2143,7 @@
 
   function createGroupChat(name, memberIds = []) {
     if (!phoneState) loadPhoneState();
-    const cleanName = safeText(name).trim() || '奇趣小队群聊';
+    const cleanName = safeText(name).trim() || '通讯小队群聊';
     const uniqMembers = [...new Set((Array.isArray(memberIds) ? memberIds : []).map(x => safeText(x).trim()).filter(x => x && x !== TX_PLAYER))];
     if (uniqMembers.length < 1) {
       return { ok: false, error: '请至少选择 1 位联系人加入群聊。' };
@@ -2226,7 +2390,7 @@
     }
   }
 
-  async function pushPhoneSyncToStory(summaryText, kindLabel = '奇趣终端') {
+  async function pushPhoneSyncToStory(summaryText, kindLabel = '通讯终端') {
     if (!phoneState) loadPhoneState();
     const clean = safeText(summaryText).replace(/\s+/g, ' ').trim().slice(0, 220);
     if (!clean) return { ok: false, error: '同步内容为空' };
@@ -2536,7 +2700,7 @@
     const dm = ensureDmThread(chosen.id, stat);
     const llmRes = await callPhoneLlm({
       systemPrompt: `你是角色「${chosen.name}」，请主动给玩家发一条简短自然的便携终端消息（1~2句）。`,
-      userPrompt: `当前地点：${safeText(stat?.世界?.地点?.显示名 || '星穹中转站')}，请主动打个招呼或分享一个小发现。`,
+      userPrompt: `当前地点：${safeText(stat?.世界?.地点?.显示名 || getActiveWorld(stat)?.defaultLocation?.name || '当前地点')}，请主动打个招呼或分享一个小发现。`,
       contact: chosen,
       kind: 'proactive',
     });
@@ -3004,13 +3168,14 @@
     if (!phoneState.forum.moments.length) {
       const contacts = getMergedContacts();
       const first = contacts[0];
+      const activeLoc = safeText(getLiveStatData()?.世界?.地点?.显示名 || getActiveWorld()?.defaultLocation?.name || '当前据点');
       phoneState.forum.moments.push({
         id: `mom_init_${wId}`,
         workId: wId,
-        author: first?.name || '星穹调度台',
+        author: first?.name || getTerminalTitle(),
         authorId: first?.id || '',
-        body: '便携终端朋友圈频道已联通！今天在迎宾广场的视野格外清澈。',
-        location: safeText(getLiveStatData()?.世界?.地点?.显示名 || '星穹中转站'),
+        body: '便携终端朋友圈频道已联通！随时记录旅途见闻与同伴动态。',
+        location: activeLoc,
         likes: 5,
         liked: false,
         comments: [],
@@ -3157,7 +3322,10 @@
       if (Array.isArray(top)) list = top.filter(b => !b.workId || b.workId === wId);
       else if (top && typeof top === 'object' && Array.isArray(top[wId])) list = top[wId];
     }
-    if (!list || !list.length) list = FALLBACK_REGISTRY.worlds['demo-hub'].bountyPools;
+    if (!list || !list.length) {
+      const fbWorld = FALLBACK_REGISTRY.worlds[wId] || FALLBACK_REGISTRY.worlds['silver-palace'];
+      list = fbWorld?.bountyPools || [];
+    }
     return list;
   }
 
@@ -3257,28 +3425,164 @@
   }
 
   // =========================================================================
-  // 12. APP 5 ENGINE: GACHA / 奇趣盲盒 (WISH-TRACK + SHARED PITY + DUP CONVERSION)
+  // 12. APP 5 ENGINE: CROSS-WORLD GACHA / 跨界结缘 (REVERSE POOL + WISH-TRACK + SHARED PITY + ARRIVAL MODES)
   // =========================================================================
+  async function setCrossWorldPoolEnabled(enabled) {
+    const nextVal = Boolean(enabled);
+    const res = await commitPhoneStatChanges(s => {
+      if (!s.控制 || typeof s.控制 !== 'object') s.控制 = {};
+      s.控制.跨作品启用 = nextVal;
+      return true;
+    }, { source: 'phone-cross-world-toggle', refreshStatus: true });
+    if (!res.ok) return { ok: false, error: res.error || '更新跨界结缘池状态失败' };
+    showToast(nextVal ? '✨ 已重新开启跨界结缘池' : '🌙 已将跨界结缘池设为休眠（纯原著模式）');
+    if (uiState.open) renderPhone();
+    return { ok: true, enabled: nextVal };
+  }
+
+  function collectReverseCrossWorldSources(activeWorldId) {
+    const reg = getRegistry();
+    const worldsMap = getRegWorldsMap();
+    const allCharsMap = getRegCharactersMap();
+    const chars = [];
+    const curios = [];
+    const seenCharKeys = new Set();
+    const seenCurioKeys = new Set();
+
+    const addChar = (raw, fallbackOriginId, fallbackOriginName) => {
+      if (!raw || typeof raw !== 'object') return;
+      const originId = safeText(raw.originWorldId || raw.worldId || raw.workId || fallbackOriginId).trim();
+      if (!originId || originId === activeWorldId) return;
+      const cid = safeText(raw.charId || raw.targetId || raw.id).trim();
+      if (!cid || seenCharKeys.has(cid)) return;
+      seenCharKeys.add(cid);
+      const regChar = allCharsMap[cid] || null;
+      const originWorld = worldsMap[originId] || FALLBACK_REGISTRY.worlds[originId] || null;
+      const originName = safeText(raw.originWorldName || originWorld?.name || fallbackOriginName || originId).trim();
+      const displayName = safeText(raw.displayName || regChar?.displayName || regChar?.name || raw.name || cid).trim();
+      const rawRarity = safeText(raw.rarity || 'SSR').toUpperCase();
+      const rarity = rawRarity.startsWith('SR') ? 'SR' : 'SSR';
+      chars.push({
+        id: safeText(raw.id || `CW-${cid}`).trim(),
+        charId: cid,
+        originWorldId: originId,
+        originWorldName: originName,
+        name: safeText(raw.name || `${displayName}${originName ? ` · ${originName}` : ''}`).trim(),
+        displayName,
+        rarity,
+        kind: 'character',
+        type: 'character',
+        faction: safeText(raw.faction || regChar?.faction || '').trim(),
+        tier: safeText(raw.tier || regChar?.tier || '').trim(),
+        multiForm: Boolean(raw.multiForm ?? regChar?.multiForm ?? ((regChar?.forms?.length || 0) > 1)),
+        defaultForm: safeText(raw.defaultForm || regChar?.defaultForm || regChar?.forms?.[0] || '').trim(),
+        forms: Array.isArray(raw.forms) && raw.forms.length ? [...raw.forms] : (Array.isArray(regChar?.forms) ? [...regChar.forms] : []),
+        portraitUrl: sanitizePortraitUrl(raw.portraitUrl || regChar?.portraitUrl || ''),
+        formPortraits: (raw.formPortraits && typeof raw.formPortraits === 'object')
+          ? { ...raw.formPortraits }
+          : (regChar?.formPortraits && typeof regChar.formPortraits === 'object' ? { ...regChar.formPortraits } : {}),
+        wbProId: raw.wbProId ?? regChar?.wbProId ?? null,
+        wbLiteId: raw.wbLiteId ?? regChar?.wbLiteId ?? null,
+        avatarBg: safeText(raw.avatarBg || regChar?.avatarBg || originWorld?.themeColor || '#38bdf8').trim(),
+        description: safeText(raw.description || raw.desc || regChar?.summary || `来自「${originName}」的跨界结缘伙伴。`).trim(),
+      });
+    };
+
+    const addCurio = (raw, fallbackOriginId, fallbackOriginName) => {
+      if (!raw || typeof raw !== 'object') return;
+      const originId = safeText(raw.originWorldId || raw.worldId || raw.workId || fallbackOriginId).trim();
+      if (!originId || originId === activeWorldId) return;
+      const itemId = safeText(raw.id || raw.name).trim();
+      if (!itemId || seenCurioKeys.has(itemId)) return;
+      seenCurioKeys.add(itemId);
+      const originWorld = worldsMap[originId] || FALLBACK_REGISTRY.worlds[originId] || null;
+      const originName = safeText(raw.originWorldName || originWorld?.name || fallbackOriginName || originId).trim();
+      const rawRarity = safeText(raw.rarity || 'R').toUpperCase();
+      const rarity = rawRarity.startsWith('SSR') ? 'SSR' : (rawRarity.startsWith('SR') ? 'SR' : 'R');
+      const rawType = safeText(raw.type || raw.kind || 'item').toLowerCase();
+      curios.push({
+        ...raw,
+        id: itemId,
+        originWorldId: originId,
+        originWorldName: originName,
+        rarity,
+        kind: rawType === 'currency' ? 'currency' : 'item',
+        type: rawType,
+        slot: safeText(raw.slot || (rawType === 'equipment' ? '装备' : (rawType === 'material' ? '素材' : '背包'))),
+        description: safeText(raw.description || raw.desc || `来自「${originName}」的跨界奇物。`).trim(),
+      });
+    };
+
+    const ingestSourceBlock = (src, wIdHint = '', wNameHint = '') => {
+      if (!src || typeof src !== 'object') return;
+      const originId = safeText(src.originWorldId || src.worldId || src.id || wIdHint).trim();
+      const originName = safeText(src.originWorldName || src.worldName || src.name || wNameHint).trim();
+      if (Array.isArray(src.characters)) src.characters.forEach(c => addChar(c, originId, originName));
+      if (Array.isArray(src.curios)) src.curios.forEach(it => addCurio(it, originId, originName));
+      if (Array.isArray(src.items)) {
+        src.items.forEach(it => {
+          if (isPoolCharacterItem(it)) addChar(it, originId, originName);
+          else addCurio(it, originId, originName);
+        });
+      }
+    };
+
+    // 1. Primary source: KS_REGISTRY.crossWorldSources
+    const cwTop = reg.crossWorldSources || reg.KS_CROSS_WORLD_SOURCES;
+    if (Array.isArray(cwTop)) {
+      cwTop.forEach(block => ingestSourceBlock(block));
+    } else if (cwTop && typeof cwTop === 'object') {
+      Object.entries(cwTop).forEach(([k, block]) => ingestSourceBlock(block, k, worldsMap[k]?.name || ''));
+    }
+
+    // 2. Per-world crossWorldPool declarations across all registered worlds
+    Object.values(worldsMap).forEach(w => {
+      if (!w || w.id === activeWorldId) return;
+      if (w.crossWorldPool) ingestSourceBlock(w.crossWorldPool, w.id, w.name);
+      // Fallback: if a registered world has characters but no explicit crossWorldPool.characters, include non-disabled chars
+      if (!chars.some(c => c.originWorldId === w.id) && w.characters) {
+        const list = Array.isArray(w.characters) ? w.characters : Object.values(w.characters);
+        list.filter(c => c && !c.defaultDisabled).slice(0, 8).forEach(c => addChar(c, w.id, w.name));
+      }
+    });
+
+    // 3. Minimal fallback if only 1 world exists in an isolated unit mock
+    if (!chars.length && !curios.length) {
+      Object.values(FALLBACK_REGISTRY.worlds).forEach(w => {
+        if (w.id !== activeWorldId && w.crossWorldPool) ingestSourceBlock(w.crossWorldPool, w.id, w.name);
+      });
+    }
+
+    return { chars, curios };
+  }
+
   function getRegistryGachaPools(workId = null) {
     const reg = getRegistry();
     const wId = workId || getActiveWorkId();
-    const world = getRegWorldsMap()[wId];
     const pools = [];
+    const filterReverseItems = items => (Array.isArray(items) ? items : []).filter(it => {
+      if (!it || typeof it !== 'object') return false;
+      const origin = safeText(it.originWorldId || it.worldId || it.workId || '').trim();
+      return !origin || origin !== wId;
+    });
+
     const pushPool = raw => {
       if (!raw || typeof raw !== 'object') return;
-      const pid = safeText(raw.id || 'demo_surprise_box').trim();
+      const pid = safeText(raw.id || 'cross_character_up').trim();
       if (pools.some(p => p.id === pid)) return;
       const hardPity = Math.max(2, Math.trunc(Number(raw.hardPity ?? raw.pityHard ?? 10) || 10));
       const softPityStart = clamp(Math.trunc(Number(raw.softPityStart ?? Math.max(1, hardPity - 3)) || 7), 1, hardPity);
       const wishDefault = clamp(Number(raw.wishConfig?.defaultDirectRate ?? 55), 0, 100);
       const dupRates = raw.duplicateConversion?.rates || {};
+      const filteredItems = filterReverseItems(raw.items);
+      if (!filteredItems.length) return;
       pools.push({
         id: pid,
-        name: safeText(raw.name || raw.title || '奇趣盲盒'),
+        name: safeText(raw.name || raw.title || '跨界结缘池'),
         subtitle: safeText(raw.subtitle || ''),
-        workId: safeText(raw.worldId || raw.workId || wId),
-        pityGroup: safeText(raw.pityGroup || pid).trim(),
-        currency: safeText(raw.currencyId || raw.currency || 'wish_ticket').trim(),
+        workId: wId,
+        pityGroup: safeText(raw.pityGroup || 'ks_cross_world_shared').trim(),
+        currency: safeText(raw.currencyId || raw.currency || 'cross_beacon').trim(),
         cost: Math.max(1, Math.trunc(Number(raw.cost ?? 1) || 1)),
         tenCost: Math.max(1, Math.trunc(Number(raw.tenPullCost ?? raw.tenCost ?? ((raw.cost || 1) * 10)) || 10)),
         softPityStart,
@@ -3300,21 +3604,113 @@
           { ...(raw.defaultRates || raw.defaultWeights || raw.weights || { SSR: 5, SR: 20, R: 75 }), wishDirectRate: wishDefault },
           { SSR: 5, SR: 20, R: 75, wishDirectRate: wishDefault },
         ),
-        items: Array.isArray(raw.items) ? raw.items : [],
+        items: filteredItems,
       });
     };
-    if (Array.isArray(world?.gachaPools)) world.gachaPools.forEach(pushPool);
-    const top = reg.gachaPools || reg.KS_GACHA_POOLS;
-    if (Array.isArray(top)) {
-      top.forEach(pushPool);
-    } else if (top && typeof top === 'object') {
-      Object.values(top).forEach(val => {
-        if (Array.isArray(val)) val.forEach(pushPool);
-        else if (val && typeof val === 'object') pushPool(val);
+
+    // 1. Prefer registry's buildReverseCrossWorldPools(wId, reg) if present
+    const builderFn = typeof buildReverseCrossWorldPools === 'function'
+      ? buildReverseCrossWorldPools
+      : (typeof reg.buildReverseCrossWorldPools === 'function' ? reg.buildReverseCrossWorldPools : null);
+    if (builderFn) {
+      try {
+        const built = builderFn(wId, reg);
+        if (Array.isArray(built)) built.forEach(pushPool);
+      } catch {}
+    }
+
+    // 2. Dynamic runtime reverse cross-world pool synthesis (strictly originWorldId !== activeWorldId!)
+    if (!pools.length) {
+      const { chars, curios } = collectReverseCrossWorldSources(wId);
+      const otherWorldIds = [...new Set([...chars, ...curios].map(x => x.originWorldId).filter(Boolean))];
+      const otherWorldNames = [...new Set([...chars, ...curios].map(x => x.originWorldName).filter(Boolean))];
+      const fallbackOriginId = otherWorldIds[0] || (wId === 'silver-palace' ? 'eminence-in-shadow' : 'silver-palace');
+      const fallbackOriginName = otherWorldNames[0] || '异界来客';
+      const primaryName = getWorldCurrencies().primary.name;
+      const voucherFiller = {
+        id: `CW-VOUCHER-${fallbackOriginId}`,
+        originWorldId: fallbackOriginId,
+        originWorldName: fallbackOriginName,
+        name: `跨界汇兑凭证（${primaryName}）`,
+        rarity: 'R',
+        type: 'currency',
+        kind: 'currency',
+        currencyId: 'primary',
+        amount: 250,
+        value: 250,
+        quantity: 1,
+        description: `可直接在当前世界兑换 250 ${primaryName} 的跨界通行汇票。`,
+      };
+      const srCurios = curios.filter(c => c.rarity === 'SR');
+      const rCurios = curios.filter(c => c.rarity === 'R');
+      const ssrCurios = curios.filter(c => c.rarity === 'SSR');
+
+      // Pool 1: cross_character_up ("跨界角色 UP 池")
+      const charUpItems = [
+        ...chars,
+        ...(srCurios.length ? srCurios : curios.slice(0, 3)),
+        ...(rCurios.length ? rCurios : [voucherFiller]),
+      ];
+      if (!charUpItems.some(it => it.rarity === 'R')) charUpItems.push(voucherFiller);
+      pushPool({
+        id: 'cross_character_up',
+        name: '跨界角色 UP 池',
+        subtitle: `定向召唤异界同伴（来源：${otherWorldNames.join(' / ') || '异界'}）`,
+        pityGroup: 'ks_cross_world_shared',
+        currencyId: 'cross_beacon',
+        cost: 1,
+        tenPullCost: 10,
+        softPityStart: 7,
+        hardPity: 10,
+        defaultRates: { SSR: 5, SR: 20, R: 75 },
+        wishConfig: { enabled: true, defaultDirectRate: 55 },
+        duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
+        items: charUpItems,
+      });
+
+      // Pool 2: cross_curio_mixed ("跨界奇物综合池")
+      const featuredCurios = ssrCurios.length
+        ? ssrCurios
+        : (srCurios.length ? srCurios.slice(0, 2).map(it => ({ ...it, id: `${it.id}-EX`, rarity: 'SSR', quality: '传说' })) : []);
+      const curioMixedItems = [
+        ...featuredCurios,
+        ...chars.slice(0, 4),
+        ...curios,
+        voucherFiller,
+      ];
+      pushPool({
+        id: 'cross_curio_mixed',
+        name: '跨界奇物综合池',
+        subtitle: `跨界武装、奇物与旅伴综合结缘（来源：${otherWorldNames.join(' / ') || '异界'}）`,
+        pityGroup: 'ks_cross_world_shared',
+        currencyId: 'cross_beacon',
+        cost: 1,
+        tenPullCost: 10,
+        softPityStart: 7,
+        hardPity: 10,
+        defaultRates: { SSR: 5, SR: 20, R: 75 },
+        wishConfig: { enabled: true, defaultDirectRate: 55 },
+        duplicateConversion: { currencyId: 'primary', rates: { SSR: 800, SR: 300, R: 100 } },
+        items: curioMixedItems,
       });
     }
-    if (!pools.length) FALLBACK_REGISTRY.worlds['demo-hub'].gachaPools.forEach(pushPool);
+
     return pools;
+  }
+
+  function getWishStorageKey(pool) {
+    return `${pool.workId || getActiveWorkId()}::${pool.id}`;
+  }
+
+  function getSavedWishTargetId(pool) {
+    if (!phoneState?.gacha?.wishTargets) return '';
+    const scoped = safeText(phoneState.gacha.wishTargets[getWishStorageKey(pool)] || '').trim();
+    if (scoped) return scoped;
+    const legacy = safeText(phoneState.gacha.wishTargets[pool.id] || '').trim();
+    if (legacy && (pool.items || []).some(it => it.id === legacy || it.charId === legacy)) {
+      return legacy;
+    }
+    return '';
   }
 
   function getActiveGachaPool(poolId = '') {
@@ -3365,7 +3761,7 @@
 
   function setWishTarget(poolId, targetId = '', wishDirectRate = undefined) {
     if (uiState.gachaSettling) {
-      return { ok: false, locked: true, error: '盲盒结算进行中，定轨配置已暂时锁定。' };
+      return { ok: false, locked: true, error: '结缘结算进行中，定轨配置已暂时锁定。' };
     }
     if (!phoneState) loadPhoneState();
     const pool = getActiveGachaPool(poolId);
@@ -3377,7 +3773,9 @@
       if (!rateSave.ok) return rateSave;
     }
     const cleanTarget = safeText(targetId).trim();
+    const wKey = getWishStorageKey(pool);
     if (!cleanTarget) {
+      delete phoneState.gacha.wishTargets[wKey];
       delete phoneState.gacha.wishTargets[pool.id];
       savePhoneState();
       if (uiState.open) renderPhone();
@@ -3385,10 +3783,10 @@
       return { ok: true, poolId: pool.id, wishTargetId: '', wishDirectRate: odds.wishDirectRate, odds };
     }
     const candidates = getPoolWishCandidates(pool);
-    const matched = candidates.find(it => it.id === cleanTarget || it.charId === cleanTarget || it.name === cleanTarget);
+    const matched = candidates.find(it => it.id === cleanTarget || it.charId === cleanTarget || it.name === cleanTarget || it.displayName === cleanTarget);
     if (!matched) return { ok: false, error: '当前卡池未找到该定轨目标' };
     const resolvedId = safeText(matched.charId || matched.id).trim();
-    phoneState.gacha.wishTargets[pool.id] = resolvedId;
+    phoneState.gacha.wishTargets[wKey] = resolvedId;
     savePhoneState();
     showToast(`🎯 已定轨「${matched.displayName || matched.name}」`);
     if (uiState.open) renderPhone();
@@ -3443,7 +3841,7 @@
       }
     }
 
-    const wishTargetId = safeText(phoneState.gacha.wishTargets?.[pool.id] || '').trim();
+    const wishTargetId = getSavedWishTargetId(pool);
     const wishItem = wishTargetId
       ? (pool.items || []).find(it => it.id === wishTargetId || it.charId === wishTargetId)
       : null;
@@ -3481,7 +3879,7 @@
 
   function saveGachaRates(rates, poolId = '') {
     if (uiState.gachaSettling) {
-      return { ok: false, locked: true, error: '盲盒结算进行中，概率面板已暂时锁定。' };
+      return { ok: false, locked: true, error: '结缘结算进行中，概率面板已暂时锁定。' };
     }
     if (!phoneState) loadPhoneState();
     const pool = getActiveGachaPool(poolId);
@@ -3522,7 +3920,7 @@
   // Anti-misclick: ONLY fills form draft inputs (dirty = true), does NOT save or persist until user clicks Save!
   function resetGachaRateForm(poolId = '') {
     if (uiState.gachaSettling) {
-      return { ok: false, locked: true, error: '盲盒结算进行中，概率面板已暂时锁定。' };
+      return { ok: false, locked: true, error: '结缘结算进行中，概率面板已暂时锁定。' };
     }
     const pool = getActiveGachaPool(poolId);
     const def = pool.defaultWeights;
@@ -3544,7 +3942,7 @@
     return saveGachaRates(pool.defaultWeights, pool.id);
   }
 
-  function rollSingleFromPool(pool, rates, forceMinRarity = '', ownedCharSet = new Set(), primaryName = '奇趣点') {
+  function rollSingleFromPool(pool, rates, forceMinRarity = '', ownedCharSet = new Set(), primaryName = '货币') {
     const g = phoneState.gacha;
     const bucket = getPityBucket(pool);
     const odds = computeNextPullOdds(pool.id);
@@ -3584,7 +3982,7 @@
     if (!poolBucket.length) poolBucket = items;
 
     // Wish-Track resolution on SSR hit
-    const wishTargetId = safeText(g.wishTargets?.[pool.id] || '').trim();
+    const wishTargetId = getSavedWishTargetId(pool);
     const wishItem = wishTargetId
       ? poolBucket.find(it => it.id === wishTargetId || it.charId === wishTargetId)
       : null;
@@ -3603,16 +4001,18 @@
     if (!picked) {
       picked = poolBucket[Math.floor(Math.random() * poolBucket.length)] || {
         id: `ks_prize_${rarity}`,
-        name: `奇趣${rarity}奖励`,
+        name: `跨界${rarity}纪念物`,
         rarity,
         kind: 'item',
-        desc: '来自奇趣盲盒的纪念物。',
+        desc: '来自跨界结缘的纪念物。',
       };
     }
 
     const rawKind = safeText(picked.kind || picked.type || 'item').toLowerCase();
     const isChar = isPoolCharacterItem(picked);
     const charId = isChar ? safeText(picked.charId || picked.id).trim() : '';
+    const originWorldId = safeText(picked.originWorldId || picked.worldId || '').trim();
+    const originWorldName = safeText(picked.originWorldName || getRegWorldsMap()[originWorldId]?.name || originWorldId).trim();
 
     // Duplicate & Full-Pool Conversion check
     const allPoolCharIds = [...new Set(items.filter(isPoolCharacterItem).map(it => safeText(it.charId || it.id).trim()).filter(Boolean))];
@@ -3626,6 +4026,9 @@
         poolId: pool.id,
         id: safeText(picked.id || uid('dup')),
         charId,
+        originWorldId,
+        originWorldName,
+        portraitUrl: sanitizePortraitUrl(picked.portraitUrl || ''),
         name: `${baseName}（${allPoolCharsOwned ? '满池' : '重复'}折算 +${compAmount} ${primaryName}）`,
         displayName: baseName,
         convertedFromName: baseName,
@@ -3657,6 +4060,9 @@
       poolId: pool.id,
       id: safeText(picked.id || uid('item')),
       charId,
+      originWorldId,
+      originWorldName,
+      portraitUrl: sanitizePortraitUrl(picked.portraitUrl || ''),
       name: safeText(picked.name || picked.displayName || picked.id),
       displayName: safeText(picked.displayName || picked.name || picked.id),
       rarity,
@@ -3680,8 +4086,12 @@
 
   async function performGachaPull(count = 1, options = {}) {
     if (!phoneState) loadPhoneState();
+    const preStat = getLiveStatData();
+    if (!isCrossWorldPoolEnabled(preStat)) {
+      return { ok: false, sleeping: true, error: '纯原著模式：跨界结缘池当前已休眠，请先开启「跨作品启用」后再结缘。' };
+    }
     if (uiState.gachaSettling) {
-      return { ok: false, busy: true, error: '上一次盲盒结算尚未完成，请稍候。' };
+      return { ok: false, busy: true, error: '上一次结缘结算尚未完成，请稍候。' };
     }
     uiState.gachaSettling = true;
     if (uiState.open) renderPhone();
@@ -3705,11 +4115,11 @@
           }
           if (cur.isPrimary) s.持有.金钱 = bal - cost;
           else s.持有.多币种[cur.id] = bal - cost;
-          appendLedger(s.持有, `奇趣盲盒「${pool.name}」${n}连抽 -${cost} ${cur.name}`, s);
+          appendLedger(s.持有, `跨界结缘「${pool.name}」${n}连 -${cost} ${cur.name}`, s);
           return true;
         }, { source: 'phone-gacha-pull', refreshStatus: true });
         if (!deductRes.ok) {
-          return { ok: false, error: failReason || deductRes.error || '盲盒券扣除失败' };
+          return { ok: false, error: failReason || deductRes.error || '跨界信标扣除失败' };
         }
       }
 
@@ -3741,9 +4151,9 @@
               if (rewardCur.isPrimary) s.持有.金钱 = getWalletBalance(TX_PLAYER, 'primary', s) + p.amount;
               else s.持有.多币种[rewardCur.id] = getWalletBalance(TX_PLAYER, rewardCur.id, s) + p.amount;
               if (p.isDuplicateConversion) {
-                appendLedger(s.持有, `盲盒${p.isFullPoolConversion ? '满池' : '重复'}折算「${p.convertedFromName || p.displayName}」+${p.amount} ${rewardCur.name}`, s);
+                appendLedger(s.持有, `跨界结缘${p.isFullPoolConversion ? '满池' : '重复'}折算「${p.convertedFromName || p.displayName}」+${p.amount} ${rewardCur.name}`, s);
               } else {
-                appendLedger(s.持有, `盲盒礼券兑换 +${p.amount} ${rewardCur.name}`, s);
+                appendLedger(s.持有, `跨界汇兑凭证 +${p.amount} ${rewardCur.name}`, s);
               }
             } else {
               const targetBucketName = ['装备', '素材', '背包'].includes(p.slot) ? p.slot : '背包';
@@ -3762,12 +4172,12 @@
                   描述: p.desc,
                   品质: p.quality,
                   类型: p.type,
-                  标签: ['奇趣盲盒'],
+                  标签: ['跨界结缘', ...(p.originWorldName ? [p.originWorldName] : [])],
                   效果: p.effects || {},
                   估值: p.value,
                   已装备: false,
                   标星: p.rarity === 'SSR',
-                  来源: `奇趣盲盒·${pool.name}`,
+                  来源: `跨界结缘·${pool.name}`,
                   剧情关键: false,
                 };
               }
@@ -3804,55 +4214,144 @@
     }
   }
 
-  async function deployGachaCharacter(itemOrCharId, opts = {}) {
+  const ARRIVAL_MODES = Object.freeze({
+    dm_intro: {
+      id: 'dm_intro',
+      label: '发初联私信',
+      present: false,
+      contactStage: '远端初联',
+      locationOverride: '跨界信号端',
+      instantStatus: { 远端联络中: true },
+      goalOverride: '通过通讯终端与玩家建立初次跨界联络',
+    },
+    story_foreshadow: {
+      id: 'story_foreshadow',
+      label: '埋旅途伏笔',
+      present: false,
+      contactStage: '旅途伏笔',
+      locationOverride: '未知行踪',
+      instantStatus: { 伏笔待触发: true },
+      goalOverride: '在当前世界的旅途节点中自然与玩家相遇',
+    },
+    base_standby: {
+      id: 'base_standby',
+      label: '据点待命',
+      present: false,
+      contactStage: '据点待命',
+      locationOverride: '据点待命',
+      instantStatus: { 据点待命: true },
+      goalOverride: '在安全据点整备待命，随时响应召唤',
+    },
+    join_now: {
+      id: 'join_now',
+      label: '一键随行入队',
+      present: true,
+      contactStage: '已会合',
+      locationOverride: '',
+      instantStatus: { 随行同伴: true },
+      goalOverride: '与玩家并肩行动',
+    },
+  });
+
+  async function deployCrossWorldCharacter(itemOrCharId, arrivalMode = 'dm_intro', opts = {}) {
     if (!phoneState) loadPhoneState();
     const stat = getLiveStatData();
     const isObj = itemOrCharId && typeof itemOrCharId === 'object';
     const rawCharId = safeText(isObj ? (itemOrCharId.charId || itemOrCharId.id) : itemOrCharId).trim();
     if (!rawCharId) return { ok: false, error: '无效的角色标识' };
 
+    const modeKey = ARRIVAL_MODES[arrivalMode] ? arrivalMode : (opts.present ? 'join_now' : 'dm_intro');
+    const modeCfg = ARRIVAL_MODES[modeKey];
+
     const regChars = getRegCharactersMap();
     const regInfo = regChars[rawCharId] || null;
     const contactInfo = findContact(rawCharId, stat);
+    const activeWorld = getActiveWorld(stat);
+    const originWorldId = safeText(
+      (isObj ? itemOrCharId.originWorldId : '')
+      || regInfo?.worldId
+      || regInfo?.workId
+      || contactInfo?.workId
+      || activeWorld?.id
+      || 'silver-palace',
+    ).trim();
+    const originWorldName = safeText(
+      (isObj ? itemOrCharId.originWorldName : '')
+      || getRegWorldsMap()[originWorldId]?.name
+      || originWorldId,
+    ).trim();
+
     const mergedInfo = {
       id: rawCharId,
       ...(regInfo || {}),
       ...(contactInfo || {}),
       name: safeText(regInfo?.displayName || regInfo?.name || contactInfo?.name || (isObj ? (itemOrCharId.displayName || itemOrCharId.name) : rawCharId)).trim(),
-      workId: safeText(regInfo?.worldId || regInfo?.workId || contactInfo?.workId || getActiveWorkId(stat)).trim(),
+      workId: originWorldId,
+      originWorldId,
       forms: (Array.isArray(regInfo?.forms) && regInfo.forms.length ? regInfo.forms : (contactInfo?.forms || [])),
       multiForm: Boolean(regInfo?.multiForm || contactInfo?.multiForm || (regInfo?.forms?.length > 1)),
       defaultForm: safeText(regInfo?.defaultForm || contactInfo?.currentForm || regInfo?.forms?.[0] || '').trim(),
+      portraitUrl: sanitizePortraitUrl((isObj ? itemOrCharId.portraitUrl : '') || regInfo?.portraitUrl || contactInfo?.portraitUrl || ''),
       wbProId: regInfo?.wbProId ?? (isObj ? itemOrCharId.wbProId : null) ?? null,
       wbLiteId: regInfo?.wbLiteId ?? (isObj ? itemOrCharId.wbLiteId : null) ?? null,
     };
 
     let createdRecord = null;
+    let isUpgrade = false;
     const commitRes = await commitPhoneStatChanges(s => {
       ensureHoldingShape(s); // Fixes D-09: ensures defaultMoney = 1500, never 0!
       if (!s.角色状态 || typeof s.角色状态 !== 'object') s.角色状态 = {};
       const existing = s.角色状态[rawCharId];
       if (existing && typeof existing === 'object') {
+        isUpgrade = true;
         existing.突破阶 = clamp((Number(existing.突破阶) || 0) + 1, 0, 10);
         existing.多形态支持 = Boolean(existing.多形态支持 || mergedInfo.multiForm);
+        existing.当前在场 = modeCfg.present;
+        existing.即时状态 = { ...modeCfg.instantStatus };
+        if (modeCfg.locationOverride) existing.所在地点 = modeCfg.locationOverride;
+        else existing.所在地点 = safeText(s?.世界?.地点?.显示名 || activeWorld?.defaultLocation?.name || existing.所在地点);
         existing.已知信息 = coerceStringRecord({
           ...(existing.已知信息 || {}),
-          同调来源: '奇趣盲盒复抽突破',
+          结缘来源: '跨界结缘复抽突破',
+          接触进展: modeCfg.contactStage,
+          跨界来源: originWorldId,
+          跨界来源世界: originWorldName,
+          到访方式: modeCfg.label,
           ...(mergedInfo.wbProId !== null ? { wbProId: mergedInfo.wbProId } : {}),
           ...(mergedInfo.wbLiteId !== null ? { wbLiteId: mergedInfo.wbLiteId } : {}),
         });
-        if (opts.present !== undefined) existing.当前在场 = Boolean(opts.present);
         createdRecord = deepClone(existing);
       } else {
         const rec = buildZodCharacterRecord(mergedInfo, {
-          sourceLabel: '奇趣盲盒同调',
+          sourceLabel: '跨界结缘',
           poolId: isObj ? itemOrCharId.poolId : getActiveGachaPool().id,
-          present: Boolean(opts.present),
+          present: modeCfg.present,
+          originWorldId,
+          contactStage: modeCfg.contactStage,
+          locationOverride: modeCfg.locationOverride,
+          instantStatus: modeCfg.instantStatus,
+          goalOverride: modeCfg.goalOverride,
+          extraKnown: {
+            跨界来源: originWorldId,
+            跨界来源世界: originWorldName,
+            到访方式: modeCfg.label,
+          },
           breakthrough: opts.breakthrough ?? 0,
-          attitudeReason: '通过奇趣盲盒初次同调并加入队伍',
+          attitudeReason: `通过跨界结缘（${modeCfg.label}）与来自${originWorldName}的同伴建立联络`,
         }, s);
+        rec.金钱 = 0; // Cross-world characters ALWAYS start with 0 local currency
         s.角色状态[rawCharId] = rec;
         createdRecord = deepClone(rec);
+      }
+
+      if (modeKey === 'story_foreshadow') {
+        if (!s.剧情状态 || typeof s.剧情状态 !== 'object') {
+          s.剧情状态 = { 长期目标: '', 当前事件: '', 当前节点: '', 待处理事件: {}, 已完成角色事件: {}, 剧情触发器: {} };
+        }
+        if (!s.剧情状态.待处理事件 || typeof s.剧情状态.待处理事件 !== 'object' || Array.isArray(s.剧情状态.待处理事件)) {
+          s.剧情状态.待处理事件 = {};
+        }
+        s.剧情状态.待处理事件[`跨界伏笔::${rawCharId}`] = `来自「${originWorldName}」的「${mergedInfo.name}」已在旅途前方留下跨界踪迹，可在合适场景自然触发初遇。`;
       }
       return true;
     }, { source: 'phone-gacha-deploy', refreshStatus: true });
@@ -3861,29 +4360,80 @@
       return { ok: false, error: commitRes.error || '角色状态写入失败' };
     }
 
-    // Mark deployed in history & add to contacts
     if (!phoneState.gacha.deployedCharIds.includes(rawCharId)) {
       phoneState.gacha.deployedCharIds.push(rawCharId);
     }
     (phoneState.gacha.history || []).forEach(h => {
       if (h && (h.charId === rawCharId || (isObj && h.pullId && h.pullId === itemOrCharId.pullId))) {
         h.deployed = true;
+        h.arrivalMode = modeKey;
       }
     });
+    const introText = mergedInfo.greeting
+      || `信号已跨界接通，我是来自「${originWorldName}」的${mergedInfo.name}。很高兴与你在「${safeText(activeWorld?.name || '此界')}」建立联络。`;
     phoneState.contacts[rawCharId] = {
       id: rawCharId,
       name: mergedInfo.name,
       codename: mergedInfo.codename || '',
       faction: mergedInfo.faction || '',
-      greeting: mergedInfo.greeting || `同调完成，我是${mergedInfo.name}。很高兴加入你的旅途！`,
+      portraitUrl: mergedInfo.portraitUrl || '',
+      greeting: introText,
     };
-    ensureDmThread(rawCharId);
+
+    const dm = ensureDmThread(rawCharId);
+    let introMessage = null;
+    if (modeKey === 'dm_intro' && dm) {
+      introMessage = {
+        id: uid('cw_dm'),
+        sender: rawCharId,
+        senderName: mergedInfo.name,
+        type: 'text',
+        text: introText,
+        time: getGameTimeLabel(stat),
+        isProactive: false,
+      };
+      dm.messages.push(introMessage);
+      dm.unread = (Number(dm.unread) || 0) + 1;
+      dm.lastActive = Date.now();
+    }
+
     savePhoneState();
-    await pushPhoneSyncToStory(`通过奇趣盲盒部署了角色「${mergedInfo.name}」（${rawCharId}）`, '盲盒部署');
-    showToast(`✨ 「${mergedInfo.name}」已写入角色状态并添加至通讯录`);
+    emitUnreadIfChanged();
+
+    // When joining immediately (or syncing new cross-world member), refresh Console worldbook & backfill character's own initial equipment (local 金钱 stays 0!)
+    const cb = consoleBridge();
+    try {
+      if (modeKey === 'join_now' && cb && typeof cb.backfillCharacterLoadouts === 'function') {
+        await cb.backfillCharacterLoadouts(false);
+      }
+      if (cb && typeof cb.syncWorldbook === 'function') {
+        await cb.syncWorldbook();
+      }
+    } catch {}
+
+    await pushPhoneSyncToStory(
+      `通过跨界结缘以「${modeCfg.label}」方式引入来自「${originWorldName}」的「${mergedInfo.name}」（${rawCharId}）`,
+      '跨界结缘',
+    );
+    showToast(`✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`);
     if (uiState.open) renderPhone();
 
-    return { ok: true, charId: rawCharId, record: createdRecord, statCommitted: true };
+    return {
+      ok: true,
+      charId: rawCharId,
+      arrivalMode: modeKey,
+      arrivalLabel: modeCfg.label,
+      originWorldId,
+      isUpgrade,
+      introMessage,
+      record: createdRecord,
+      statCommitted: true,
+    };
+  }
+
+  async function deployGachaCharacter(itemOrCharId, opts = {}) {
+    const mode = opts?.arrivalMode || (opts?.present === true ? 'join_now' : 'dm_intro');
+    return deployCrossWorldCharacter(itemOrCharId, mode, opts);
   }
 
   // =========================================================================
@@ -4231,6 +4781,15 @@
   width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center; font-weight: 700;
   color: #fff; font-size: 15px; position: relative; background-size: cover; background-position: center;
+  overflow: visible;
+}
+#${OVERLAY_ID} .ks-p-avatar-mono {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
+  border-radius: inherit;
+}
+#${OVERLAY_ID} .ks-p-avatar-img {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
+  object-position: center top; border-radius: inherit; display: block;
 }
 #${OVERLAY_ID} .ks-p-presence {
   position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px;
@@ -4478,6 +5037,7 @@
 
   function renderStatusBar(stat) {
     const world = getActiveWorld(stat);
+    const termTitle = getTerminalTitle(stat);
     const { primary } = getWorldCurrencies(stat);
     const bal = getWalletBalance(TX_PLAYER, 'primary', stat);
     const clock = formatShortClock(getGameTimeLabel(stat));
@@ -4488,7 +5048,7 @@
     return h('div', { className: 'ks-p-statusbar' }, [
       h('div', { className: 'ks-p-row' }, [
         h('span', { text: clock, style: { fontWeight: '700' }, title: getGameTimeLabel(stat) }),
-        h('span', { className: 'ks-p-pill is-accent', text: safeText(world?.shortName || stat?.世界?.大版本 || '奇趣试验场') }),
+        h('span', { className: 'ks-p-pill is-accent', dataset: { ksTerminalBrand: '1' }, text: termTitle, title: safeText(world?.name || termTitle) }),
       ]),
       h('div', { className: 'ks-p-row' }, [
         h('span', { className: 'ks-p-pill is-gold', text: `${bal.toLocaleString('en-US')} ${primary.name}` }),
@@ -4496,7 +5056,7 @@
         h('button', {
           className: 'ks-p-icon-btn',
           text: '✕',
-          title: '关闭奇趣终端',
+          title: `关闭${termTitle}`,
           dataset: { ksAction: 'close' },
           onClick: () => closePhone(),
         }),
@@ -4663,7 +5223,7 @@
         title: '点击切换风车旋转',
         onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
       }, [
-        h('strong', { text: safeText(world?.shortName || '奇趣终端').slice(0, 5), style: { fontSize: '12px' } }),
+        h('strong', { text: getTerminalTitle(stat).slice(0, 5), style: { fontSize: '12px' } }),
         h('span', { className: 'ks-p-muted', text: formatShortClock(getGameTimeLabel(stat)), style: { fontSize: '11px' } }),
       ]);
       const stage = h('div', { className: 'ks-p-windmill-stage', dataset: { ksWindmillStage: '1' } }, [
@@ -4694,18 +5254,18 @@
     const topWidget = activePage === 0
       ? h('div', { className: 'ks-p-widget' }, [
         h('div', { className: 'ks-p-row-between' }, [
-          h('strong', { text: safeText(world?.name || '奇趣试验场'), style: { fontSize: '15px' } }),
-          h('span', { className: 'ks-p-muted', text: safeText(stat?.世界?.章节名 || '第一章') }),
+          h('strong', { text: safeText(world?.name || '白银之城'), style: { fontSize: '15px' } }),
+          h('span', { className: 'ks-p-muted', text: safeText(stat?.世界?.章节名 || '序章') }),
         ]),
-        h('div', { className: 'ks-p-muted', style: { marginTop: '4px' }, text: `📍 ${safeText(stat?.世界?.地点?.显示名 || world?.defaultLocation?.name || '迎宾广场')}` }),
+        h('div', { className: 'ks-p-muted', style: { marginTop: '4px' }, text: `📍 ${safeText(stat?.世界?.地点?.显示名 || world?.defaultLocation?.name || '当前地点')}` }),
         h('div', { className: 'ks-p-row', style: { marginTop: '8px' } }, specials.map(c =>
           h('span', { className: 'ks-p-pill', text: `${c.name}: ${getWalletBalance(TX_PLAYER, c.id, stat)}` }),
         )),
       ])
       : h('div', { className: 'ks-p-widget' }, [
         h('div', { className: 'ks-p-row-between' }, [
-          h('strong', { text: '奇趣扩展桌面 · 第 2 页', style: { fontSize: '14px' } }),
-          h('span', { className: 'ks-p-pill is-accent', text: `盲盒保底 ${activeOdds.currentPity}/${activeOdds.hardPity}` }),
+          h('strong', { text: `${getTerminalTitle(stat)} · 扩展桌面`, style: { fontSize: '14px' } }),
+          h('span', { className: 'ks-p-pill is-accent', text: `结缘保底 ${activeOdds.currentPity}/${activeOdds.hardPity}` }),
         ]),
         h('div', { className: 'ks-p-muted', style: { marginTop: '6px' }, text: `待同步主线记录：${phoneState.pendingStorySync.length} 条｜未读消息：${unread} 条` }),
       ]);
@@ -4914,7 +5474,7 @@
     if (uiState.showGroupCreator) {
       const nameInput = h('input', {
         className: 'ks-p-input',
-        placeholder: '输入群聊名称（如：星穹探索小队）',
+        placeholder: '输入群聊名称（如：同行行动小队）',
         value: uiState.groupDraftName,
         onInput: e => { uiState.groupDraftName = e.target.value; },
       });
@@ -4992,11 +5552,20 @@
         }, [
           h('div', { className: 'ks-p-row-between' }, [
             h('div', { className: 'ks-p-row' }, [
-              h('div', {
-                className: 'ks-p-avatar',
-                style: { backgroundColor: contact?.avatarBg || '#6366f1' },
-                text: t.isGroup ? '群' : (contact?.monogram || t.title.slice(0, 1)),
-              }),
+              t.isGroup
+                ? h('div', {
+                  className: 'ks-p-avatar',
+                  style: { backgroundColor: '#6366f1' },
+                  text: '群',
+                })
+                : createPortraitAvatarEl({
+                  charId: t.id,
+                  name: contact?.name || t.title,
+                  formName: contact?.currentForm || '',
+                  avatarBg: contact?.avatarBg || '#6366f1',
+                  monogram: contact?.monogram || t.title.slice(0, 1),
+                  portraitUrl: contact?.customAvatar || contact?.portraitUrl || '',
+                }),
               h('div', {}, [
                 h('div', { text: `${t.title}${t.isGroup ? ` (${t.memberIds?.length || 0}人)` : ''}`, style: { fontWeight: '600', fontSize: '14px' } }),
                 h('div', { className: 'ks-p-muted', text: lastMsg ? `${lastMsg.senderName}: ${safeText(lastMsg.text).slice(0, 28)}` : '暂无消息' }),
@@ -5368,7 +5937,17 @@
         const scroll = h('div', { className: 'ks-p-scroll' }, [
           h('div', { className: 'ks-p-card' }, [
             h('div', { className: 'ks-p-row' }, [
-              h('div', { className: 'ks-p-avatar', style: { width: '50px', height: '50px', fontSize: '20px', backgroundColor: c.avatarBg }, text: c.monogram }),
+              createPortraitAvatarEl({
+                charId: c.id,
+                name: c.name,
+                formName: c.currentForm,
+                avatarBg: c.avatarBg,
+                monogram: c.monogram,
+                portraitUrl: c.customAvatar || c.portraitUrl || '',
+                sizePx: 54,
+                radiusPx: 14,
+                fontSizePx: 20,
+              }),
               h('div', {}, [
                 h('strong', { text: `${c.name}${c.codename ? ` · ${c.codename}` : ''}`, style: { fontSize: '16px' } }),
                 h('div', { className: 'ks-p-muted', text: `${c.faction || '独立旅人'}${c.tier ? `｜${c.tier}` : ''}` }),
@@ -5460,14 +6039,15 @@
         onClick: () => { uiState.contactFilter = t.k; renderPhone(); },
       }))),
       ...filtered.map(c => {
-        const avatar = h('div', {
-          className: 'ks-p-avatar',
-          style: { backgroundColor: c.avatarBg },
-          text: c.customAvatar ? '' : c.monogram,
-        }, [
-          h('span', { className: `ks-p-presence${c.present ? ' is-online' : (!c.unavailable ? ' is-standby' : '')}` }),
-        ]);
-        if (c.customAvatar) avatar.style.backgroundImage = `url("${c.customAvatar}")`;
+        const avatar = createPortraitAvatarEl({
+          charId: c.id,
+          name: c.name,
+          formName: c.currentForm,
+          avatarBg: c.avatarBg,
+          monogram: c.monogram,
+          portraitUrl: c.customAvatar || c.portraitUrl || '',
+          presenceClass: c.present ? ' is-online' : (!c.unavailable ? ' is-standby' : ''),
+        });
         return h('div', { className: 'ks-p-card' }, [
           h('div', { className: 'ks-p-row-between' }, [
             h('div', { className: 'ks-p-row' }, [
@@ -5683,8 +6263,9 @@
     ]);
   }
 
-  // --- App 5: Gacha / 奇趣盲盒 UI (Multi-Pool + Shared Pity + Wish-Track + Anti-Misclick Rates) ---
+  // --- App 5: Cross-World Gacha / 跨界结缘 UI (Reverse Pool + Sleep Toggle + Wish-Track + 4 Arrival Modes) ---
   function renderGachaApp(stat) {
+    const crossEnabled = isCrossWorldPoolEnabled(stat);
     const pools = getRegistryGachaPools(getActiveWorkId(stat));
     const pool = getActiveGachaPool(uiState.gachaPoolId || pools[0]?.id);
     uiState.gachaPoolId = pool.id;
@@ -5706,6 +6287,19 @@
     const previewRates = normalizeGachaRates(uiState.rateDraft, pool.defaultWeights);
 
     const scroll = h('div', { className: 'ks-p-scroll' });
+
+    if (!crossEnabled) {
+      scroll.appendChild(h('div', { className: 'ks-p-warn', dataset: { ksCrossWorldSleepBanner: '1' } }, [
+        h('div', { style: { fontWeight: '700', marginBottom: '4px' }, text: '🌙 纯原著模式：跨界结缘池已休眠' }),
+        h('div', { style: { marginBottom: '8px' }, text: '当前存档已关闭「跨作品启用」，跨界结缘暂停抽卡以保持纯粹单世界体验。' }),
+        h('button', {
+          className: 'ks-p-btn is-amber',
+          dataset: { ksAction: 'enable-cross-world' },
+          text: '✨ 重新开启跨界结缘池',
+          onClick: async () => { await setCrossWorldPoolEnabled(true); },
+        }),
+      ]));
+    }
 
     // Multi-Pool Switcher + Shared Pity Toggle
     scroll.appendChild(h('div', { className: 'ks-p-row-between' }, [
@@ -5731,7 +6325,7 @@
 
     scroll.appendChild(h('div', { className: 'ks-p-row-between' }, [
       h('div', { className: 'ks-p-tabs' }, [
-        { k: 'pull', label: '🎁 盲盒台' },
+        { k: 'pull', label: '✦ 结缘台' },
         { k: 'rates', label: '🎚️ 概率调节' },
         { k: 'history', label: `📜 记录 (${phoneState.gacha.history.length})` },
       ].map(t => h('button', {
@@ -5830,16 +6424,27 @@
         hist.slice(0, 30).forEach(item => {
           scroll.appendChild(h('div', { className: 'ks-p-card' }, [
             h('div', { className: 'ks-p-row-between' }, [
-              h('strong', { text: `[${item.rarity}] ${item.name}` }),
+              h('div', { className: 'ks-p-row' }, [
+                item.kind === 'character'
+                  ? createPortraitAvatarEl({
+                    charId: item.charId || item.id,
+                    name: item.displayName || item.name,
+                    portraitUrl: item.portraitUrl || '',
+                    sizePx: 34,
+                    radiusPx: 10,
+                    fontSizePx: 14,
+                  })
+                  : null,
+                h('strong', { text: `[${item.rarity}] ${item.name}` }),
+              ]),
               h('span', { className: 'ks-p-muted', text: formatShortClock(item.time) }),
             ]),
             item.kind === 'character'
               ? h('div', { className: 'ks-p-row' }, [
-                h('button', {
-                  className: `ks-p-btn${item.deployed ? ' is-ghost' : ' is-amber'}`,
-                  text: item.deployed ? '已部署（点击突破+1）' : '✨ 部署写入角色状态',
-                  onClick: () => { deployGachaCharacter(item); },
-                }),
+                h('button', { className: 'ks-p-btn is-ghost', text: '📩 初联私信', onClick: () => { deployCrossWorldCharacter(item, 'dm_intro'); } }),
+                h('button', { className: 'ks-p-btn is-ghost', text: '✨ 埋伏笔', onClick: () => { deployCrossWorldCharacter(item, 'story_foreshadow'); } }),
+                h('button', { className: 'ks-p-btn is-ghost', text: '🏠 待命', onClick: () => { deployCrossWorldCharacter(item, 'base_standby'); } }),
+                h('button', { className: 'ks-p-btn is-amber', text: item.deployed ? '⚡ 突破入队' : '🤝 随行入队', onClick: () => { deployCrossWorldCharacter(item, 'join_now'); } }),
               ])
               : null,
           ]));
@@ -5883,9 +6488,9 @@
         h('div', { className: 'ks-p-row' }, [
           h('button', {
             className: 'ks-p-btn',
-            disabled: settling,
+            disabled: settling || !crossEnabled,
             dataset: { ksAction: 'gacha-pull-1' },
-            text: `1连抽（${pool.cost} ${cur.name}）`,
+            text: `1连结缘（${pool.cost} ${cur.name}）`,
             onClick: async () => {
               const res = await performGachaPull(1, { poolId: pool.id });
               if (!res.ok) showToast(res.error, true);
@@ -5893,9 +6498,9 @@
           }),
           h('button', {
             className: 'ks-p-btn is-amber',
-            disabled: settling,
+            disabled: settling || !crossEnabled,
             dataset: { ksAction: 'gacha-pull-10' },
-            text: `10连抽（${pool.tenCost} ${cur.name}）`,
+            text: `10连结缘（${pool.tenCost} ${cur.name}）`,
             onClick: async () => {
               const res = await performGachaPull(10, { poolId: pool.id });
               if (!res.ok) showToast(res.error, true);
@@ -5905,21 +6510,34 @@
       ]));
 
       if (uiState.lastGachaPulls.length) {
-        scroll.appendChild(h('strong', { text: '本次开盒结果', style: { fontSize: '13px' } }));
+        scroll.appendChild(h('strong', { text: '本次结缘结果', style: { fontSize: '13px' } }));
         uiState.lastGachaPulls.forEach(item => {
           const border = item.rarity === 'SSR' ? '#f59e0b' : (item.rarity === 'SR' ? '#a855f7' : 'rgba(148,163,184,0.25)');
           scroll.appendChild(h('div', { className: 'ks-p-card', style: { borderColor: border } }, [
             h('div', { className: 'ks-p-row-between' }, [
-              h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : item.rarity === 'SR' ? '💜' : '🔹'} [${item.rarity}] ${item.name}` }),
-              h('span', { className: 'ks-p-pill', text: item.isDuplicateConversion ? '重复折算' : (item.kind === 'character' ? '角色' : '道具') }),
+              h('div', { className: 'ks-p-row' }, [
+                item.kind === 'character'
+                  ? createPortraitAvatarEl({
+                    charId: item.charId || item.id,
+                    name: item.displayName || item.name,
+                    portraitUrl: item.portraitUrl || '',
+                    sizePx: 40,
+                    radiusPx: 10,
+                    fontSizePx: 15,
+                  })
+                  : null,
+                h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : item.rarity === 'SR' ? '💜' : '🔹'} [${item.rarity}] ${item.name}` }),
+              ]),
+              h('span', { className: 'ks-p-pill', text: item.isDuplicateConversion ? '重复折算' : (item.kind === 'character' ? (item.originWorldName || '跨界角色') : '跨界奇物') }),
             ]),
             item.desc ? h('div', { className: 'ks-p-muted', text: item.desc }) : null,
             item.kind === 'character'
-              ? h('button', {
-                className: 'ks-p-btn is-amber',
-                text: item.deployed ? '✅ 已入队（再次部署突破）' : '✨ 部署到角色状态',
-                onClick: () => { deployGachaCharacter(item); },
-              })
+              ? h('div', { className: 'ks-p-row', dataset: { ksArrivalModes: item.charId || item.id } }, [
+                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'dm_intro' }, text: '📩 发初联私信', onClick: () => { deployCrossWorldCharacter(item, 'dm_intro'); } }),
+                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'story_foreshadow' }, text: '✨ 埋旅途伏笔', onClick: () => { deployCrossWorldCharacter(item, 'story_foreshadow'); } }),
+                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'base_standby' }, text: '🏠 据点待命', onClick: () => { deployCrossWorldCharacter(item, 'base_standby'); } }),
+                h('button', { className: 'ks-p-btn is-amber', dataset: { ksArrivalMode: 'join_now' }, text: item.deployed ? '⚡ 突破入队' : '🤝 一键随行入队', onClick: () => { deployCrossWorldCharacter(item, 'join_now'); } }),
+              ])
               : null,
           ]));
         });
@@ -5927,7 +6545,7 @@
     }
 
     return h('div', { style: { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' } }, [
-      renderAppHeader('奇趣盲盒 / 同调抽卡'),
+      renderAppHeader(getGachaAppTitle()),
       scroll,
     ]);
   }
@@ -6235,7 +6853,7 @@
           text: '🗑 重置本局终端',
           onClick: () => {
             resetPhoneState();
-            showToast('已重置本局奇趣终端数据');
+            showToast('已重置本局通讯终端数据');
           },
         }),
       ]),
@@ -6257,9 +6875,12 @@
 
     let overlay = DOC.getElementById?.(OVERLAY_ID);
     if (!uiState.open) {
+      flushRenderMediaCleanups();
       if (overlay) removeEl(overlay);
       return;
     }
+
+    flushRenderMediaCleanups();
 
     if (!overlay) {
       overlay = h('div', { id: OVERLAY_ID, dataset: { activeApp: uiState.activeApp } });
@@ -6330,7 +6951,7 @@
     const fab = h('button', {
       id: FAB_ID,
       type: 'button',
-      title: '打开奇趣终端（小手机）',
+      title: '打开通讯终端（便携小手机）',
       onClick: () => togglePhone(),
     }, [
       h('span', { text: '📱' }),
@@ -6506,14 +7127,14 @@
               contacts: 'contacts', 通讯录: 'contacts',
               forum: 'forum', 论坛: 'forum', 朋友圈: 'forum',
               bounty: 'bounty', 委托: 'bounty',
-              gacha: 'gacha', 盲盒: 'gacha', 抽卡: 'gacha',
+              gacha: 'gacha', 结缘: 'gacha', 跨界结缘: 'gacha', 抽卡: 'gacha',
               wallpaper: 'wallpaper', 壁纸: 'wallpaper',
               settings: 'settings', 设置: 'settings',
             };
             openPhone(map[v] || 'home');
             return '';
           },
-          helpString: '打开或切换健达奇趣蛋便携终端（奇趣终端 / 7 应用小手机）',
+          helpString: '打开或切换多世界便携通讯终端（消息/通讯录/论坛/委托/跨界结缘/双桌面/AI设置）',
         }));
       }
     } catch {}
@@ -6636,6 +7257,7 @@
 
     clearTransferHoldTimers();
     clearLongPressTimer();
+    flushRenderMediaCleanups();
     if (toastTimer) {
       hostClearTimeout(toastTimer);
       toastTimer = null;
@@ -6696,6 +7318,8 @@
         desktopPage: uiState.desktopPage,
         desktopMode: wallpaperPrefs.desktopLayout.desktopMode,
         desktopLayout: deepClone(wallpaperPrefs.desktopLayout),
+        terminalTitle: getTerminalTitle(),
+        crossWorldEnabled: isCrossWorldPoolEnabled(),
         llmMode: normalizeLlmMode(phoneSettings.llmMode) || 'raw_main',
         unreadCount: getUnreadCount(),
         rateDraft: uiState.rateDraft ? { ...uiState.rateDraft } : null,
@@ -6750,8 +7374,10 @@
     getBounties,
     acceptBounty,
     claimBountyReward,
-    // App 5: Gacha, Wish-Track, Shared Pity & Visual Probability Tuning
-    getGachaPools: () => getRegistryGachaPools(),
+    // App 5: Cross-World Gacha (Reverse Pool + Sleep Toggle + Wish-Track + Shared Pity + 4 Arrival Modes)
+    getGachaPools: workId => getRegistryGachaPools(workId),
+    isCrossWorldPoolEnabled,
+    setCrossWorldPoolEnabled,
     getGachaRates,
     saveGachaRates,
     resetGachaRates,
@@ -6760,8 +7386,10 @@
     setWishTarget,
     computeNextPullOdds,
     performGachaPull,
+    deployCrossWorldCharacter,
     deployGachaCharacter,
     // App 6: Wallpaper & Dual Desktop (Free-Drag + Windmill)
+    getTerminalTitle,
     getWallpapers: () => WALLPAPER_PRESETS,
     setWallpaper,
     setDesktopMode,
@@ -6778,8 +7406,10 @@
     exportBackupJson,
     resetPhoneState,
     reconcileStoryTags,
-    // Sanitizers & Lifecycle
+    // Sanitizers, Media & Lifecycle
     sanitizeImageUrl,
+    sanitizePortraitUrl,
+    resolveDualDomainPortraitUrl,
     sanitizeApiEndpoint,
     destroy,
   };

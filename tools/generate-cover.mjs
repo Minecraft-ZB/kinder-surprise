@@ -114,7 +114,7 @@ function drawGlow(buf, cx, cy, radius, r, g, b, strength) {
       const dx = x - cx;
       const d = Math.hypot(dx, dy) / radius;
       if (d < 1) {
-        const falloff = (1 - d) * (1 - d);
+        const falloff = (1 - d) * (1 - d) * (1 - d * 0.35);
         addPixel(buf, x, y, r, g, b, strength * falloff);
       }
     }
@@ -170,7 +170,7 @@ function drawRotatedEllipseRing(buf, cx, cy, rx, ry, angleDeg, thickness, colorA
       const gy = (2 * uy) / (ry * ry);
       const grad = Math.hypot(gx, gy) || 1;
       const dist = Math.abs(f) / grad;
-      const cov = 1 - smoothstep(thickness * 0.5 - 0.7, thickness * 0.5 + 0.8, dist);
+      const cov = 1 - smoothstep(thickness * 0.5 - 0.7, thickness * 0.5 + 0.85, dist);
       if (cov > 0.002) {
         const t = clamp((ux / rx + 1) * 0.5, 0, 1);
         const r = mix(colorA[0], colorB[0], t);
@@ -192,7 +192,7 @@ function drawSparkle(buf, cx, cy, size, r, g, b, alpha) {
     const ay = Math.abs(y - cy) / size;
     for (let x = minX; x <= maxX; x += 1) {
       const ax = Math.abs(x - cx) / size;
-      const star = Math.pow(ax, 0.55) + Math.pow(ay, 0.55);
+      const star = Math.pow(ax, 0.52) + Math.pow(ay, 0.52);
       if (star < 1) {
         const intensity = (1 - star) * (1 - star);
         addPixel(buf, x, y, r, g, b, alpha * intensity);
@@ -276,6 +276,7 @@ const GLYPHS = {
   W: [[[0, 0], [0.22, 1], [0.5, 0.44], [0.78, 1], [1, 0]]],
   '0': [[[0.26, 0], [0.74, 0], [0.96, 0.24], [0.96, 0.76], [0.74, 1], [0.26, 1], [0.04, 0.76], [0.04, 0.24], [0.26, 0]], [[0.2, 0.82], [0.8, 0.18]]],
   '1': [[[0.26, 0.2], [0.54, 0], [0.54, 1]], [[0.24, 1], [0.84, 1]]],
+  '2': [[[0.06, 0.24], [0.28, 0], [0.74, 0], [0.96, 0.2], [0.96, 0.38], [0.06, 1], [0.98, 1]]],
   '-': [[[0.15, 0.5], [0.85, 0.5]]],
   '.': [[[0.45, 0.88], [0.55, 0.88], [0.55, 0.98], [0.45, 0.98], [0.45, 0.88]]],
   ' ': [],
@@ -297,7 +298,7 @@ function drawVectorText(buf, text, centerX, topY, charW, charH, gap, thickness, 
         const x2 = cursorX + bx * charW;
         const y2 = topY + by * charH;
         if (glowColor) {
-          drawLineAA(buf, x1, y1, x2, y2, thickness + 3.2, glowColor[0], glowColor[1], glowColor[2], 0.22, true);
+          drawLineAA(buf, x1, y1, x2, y2, thickness + 3.2, glowColor[0], glowColor[1], glowColor[2], 0.2, true);
         }
         drawLineAA(buf, x1, y1, x2, y2, thickness, color[0], color[1], color[2], alpha, false);
       }
@@ -306,140 +307,147 @@ function drawVectorText(buf, text, centerX, topY, charW, charH, gap, thickness, 
   }
 }
 
-function renderCapsuleEmblem(buf, cx, cy) {
-  const rx = 112;
-  const ry = 144;
-  const seamBaseY = cy + 8;
+function renderTwinAstrolabe(buf, cx, cy) {
+  // Twin atmospheric nebulae behind the astrolabe (cool silver-moon left, deep crimson-shadow right)
+  drawGlow(buf, cx - 72, cy - 34, 245, 148, 163, 184, 0.22);
+  drawGlow(buf, cx - 54, cy - 12, 165, 186, 230, 253, 0.16);
+  drawGlow(buf, cx + 76, cy + 32, 245, 190, 18, 60, 0.24);
+  drawGlow(buf, cx + 52, cy + 16, 150, 244, 63, 94, 0.16);
 
-  // Ambient aura behind capsule
-  drawGlow(buf, cx - 26, cy - 52, 210, 245, 158, 11, 0.22);
-  drawGlow(buf, cx + 28, cy + 56, 220, 56, 189, 248, 0.26);
+  // Outer graduated astrolabe dials
+  drawRotatedEllipseRing(buf, cx, cy, 206, 206, 0, 1.1, [148, 163, 184], [225, 29, 72], 0.26);
+  drawRotatedEllipseRing(buf, cx, cy, 186, 186, 0, 1.8, [226, 232, 240], [251, 113, 133], 0.44);
+  drawRotatedEllipseRing(buf, cx, cy, 174, 174, 0, 1.0, [148, 163, 184], [190, 18, 60], 0.28);
+  drawRotatedEllipseRing(buf, cx, cy, 132, 132, 0, 1.1, [203, 213, 225], [244, 63, 94], 0.25);
 
-  // Subtle horizontal light bloom along the capsule opening seam
-  for (let x = cx - 150; x <= cx + 150; x += 1) {
-    const dx = Math.abs(x - cx) / 150;
-    const horiz = Math.max(0, 1 - dx * dx);
-    for (let y = seamBaseY - 26; y <= seamBaseY + 26; y += 1) {
-      const dy = Math.abs(y - seamBaseY) / 26;
-      const vert = Math.max(0, 1 - dy);
-      const glow = horiz * vert * vert;
-      if (glow > 0.005) {
-        addPixel(buf, x, y, 254, 240, 170, glow * 0.34);
-        addPixel(buf, x, y, 56, 189, 248, glow * 0.28);
-      }
-    }
+  // Degree tick marks along outer dial (36 subtle ticks + 8 major cardinal ticks)
+  for (let i = 0; i < 36; i += 1) {
+    const rad = (i * 10 * Math.PI) / 180;
+    const isCardinal = i % 9 === 0;
+    const isMajor = i % 3 === 0;
+    const rIn = isCardinal ? 166 : isMajor ? 172 : 176;
+    const rOut = isCardinal ? 196 : isMajor ? 189 : 184;
+    const cosA = Math.cos(rad);
+    const sinA = Math.sin(rad);
+    const t = clamp((cosA + 1) * 0.5, 0, 1);
+    const tr = mix(226, 251, t);
+    const tg = mix(232, 113, t);
+    const tb = mix(240, 133, t);
+    drawLineAA(
+      buf,
+      cx + cosA * rIn,
+      cy + sinA * rIn,
+      cx + cosA * rOut,
+      cy + sinA * rOut,
+      isCardinal ? 2.0 : isMajor ? 1.3 : 0.9,
+      tr,
+      tg,
+      tb,
+      isCardinal ? 0.72 : isMajor ? 0.42 : 0.24,
+      true
+    );
   }
 
-  // Render ovoid capsule shells with smooth 3D lighting
-  const minX = Math.max(0, Math.floor(cx - rx - 16));
-  const maxX = Math.min(COVER_WIDTH - 1, Math.ceil(cx + rx + 16));
-  const minY = Math.max(0, Math.floor(cy - ry - 16));
-  const maxY = Math.min(COVER_HEIGHT - 1, Math.ceil(cy + ry + 16));
+  // Twin interlocking tilted celestial orbital rings
+  drawRotatedEllipseRing(buf, cx, cy, 238, 76, -26, 2.1, [241, 245, 249], [148, 163, 184], 0.52);
+  drawRotatedEllipseRing(buf, cx, cy, 238, 76, 26, 2.1, [244, 63, 94], [159, 18, 57], 0.54);
 
-  const lx = -0.46;
-  const ly = -0.62;
-  const lz = 0.635;
+  // Inner dark obsidian sanctuary disc so twin crescents pop cleanly
+  drawCircleAA(buf, cx, cy, 118, 7, 10, 20, 0.82, false);
+  drawRotatedEllipseRing(buf, cx, cy, 118, 118, 0, 1.6, [226, 232, 240], [225, 29, 72], 0.52);
+
+  // Twin Lunar / Shadow-Eclipse Emblem inside the central sanctuary
+  const minX = Math.max(0, Math.floor(cx - 122));
+  const maxX = Math.min(COVER_WIDTH - 1, Math.ceil(cx + 122));
+  const minY = Math.max(0, Math.floor(cy - 122));
+  const maxY = Math.min(COVER_HEIGHT - 1, Math.ceil(cy + 122));
+
+  // Left Silver Moon Crescent: outer circle at (cx - 22, cy), cutout at (cx + 10, cy - 4)
+  // Right Crimson Eclipse Crescent: outer circle at (cx + 22, cy), cutout at (cx - 10, cy + 4)
+  const moonCx = cx - 20;
+  const moonCy = cy;
+  const moonR = 80;
+  const moonCutCx = cx + 10;
+  const moonCutCy = cy - 4;
+  const moonCutR = 68;
+
+  const shadCx = cx + 20;
+  const shadCy = cy;
+  const shadR = 80;
+  const shadCutCx = cx - 10;
+  const shadCutCy = cy + 4;
+  const shadCutR = 68;
 
   for (let y = minY; y <= maxY; y += 1) {
-    const ny = (y - cy) / ry;
-    const taper = 1 + 0.13 * ny; // narrower at top, fuller rounded base
-    const effRx = rx * taper;
     for (let x = minX; x <= maxX; x += 1) {
-      const nx = (x - cx) / effRx;
-      const r2 = nx * nx + ny * ny;
-      const radial = Math.sqrt(r2);
-      const eggCov = 1 - smoothstep(0.986, 1.006, radial);
-      if (eggCov <= 0.002) continue;
+      // Silver Moon Crescent
+      const dMoon = Math.hypot(x - moonCx, y - moonCy);
+      const dMoonCut = Math.hypot(x - moonCutCx, y - moonCutCy);
+      const moonOuter = 1 - smoothstep(moonR - 1.1, moonR + 0.9, dMoon);
+      const moonInner = smoothstep(moonCutR - 0.9, moonCutR + 1.1, dMoonCut);
+      const moonCov = moonOuter * moonInner;
+      if (moonCov > 0.002) {
+        const shade = clamp(1 - (x - (moonCx - moonR)) / (moonR * 1.45), 0, 1);
+        const vertical = clamp(1 - Math.abs(y - (moonCy - 18)) / (moonR * 1.4), 0, 1);
+        const lum = 0.42 + 0.42 * shade + 0.24 * vertical;
+        const r = clamp(mix(148, 248, lum), 0, 255);
+        const g = clamp(mix(163, 250, lum), 0, 255);
+        const b = clamp(mix(190, 255, lum), 0, 255);
+        blendPixel(buf, x, y, r, g, b, moonCov * 0.96);
+      }
 
-      const seamCurve = seamBaseY + 9 * (1 - clamp(nx * nx, 0, 1));
-      const distFromSeam = y - seamCurve;
-
-      // Normal vector on stylized 3D egg surface
-      const nz = Math.sqrt(Math.max(0.02, 1 - Math.min(0.99, r2)));
-      const nLen = Math.hypot(nx, ny, nz);
-      const vx = nx / nLen;
-      const vy = ny / nLen;
-      const vz = nz / nLen;
-      const diff = clamp(vx * lx + vy * ly + vz * lz, 0, 1);
-
-      // Blinn-Phong specular highlight
-      const hx = lx;
-      const hy = ly;
-      const hz = lz + 1;
-      const hLen = Math.hypot(hx, hy, hz);
-      const spec = Math.pow(clamp((vx * hx + vy * hy + vz * hz) / hLen, 0, 1), 28);
-      const fresnel = Math.pow(1 - vz, 2.6);
-
-      if (distFromSeam < -7) {
-        // Upper dome: warm golden-amber metallic finish
-        const lipFade = 1 - smoothstep(-9, -7, distFromSeam);
-        const cov = eggCov * lipFade;
-        const shade = 0.28 + 0.72 * diff;
-        const baseR = mix(194, 253, shade);
-        const baseG = mix(72, 206, shade);
-        const baseB = mix(16, 74, shade);
-        let r = baseR + spec * 185 + fresnel * 62;
-        let g = baseG + spec * 175 + fresnel * 44;
-        let b = baseB + spec * 130 + fresnel * 18;
-
-        // Golden trim band near opening seam
-        const trim = smoothstep(-19, -14, distFromSeam) * (1 - smoothstep(-10, -7.5, distFromSeam));
-        r = mix(r, 255, trim * 0.45);
-        g = mix(g, 245, trim * 0.45);
-        b = mix(b, 196, trim * 0.35);
-
-        blendPixel(buf, x, y, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255), cov);
-      } else if (distFromSeam > 7) {
-        // Lower dome: cool glacier-cyan to deep sapphire metallic finish
-        const lipFade = smoothstep(7, 9, distFromSeam);
-        const cov = eggCov * lipFade;
-        const shade = 0.24 + 0.76 * diff;
-        const baseR = mix(8, 96, shade);
-        const baseG = mix(64, 204, shade);
-        const baseB = mix(118, 250, shade);
-        let r = baseR + spec * 155 + fresnel * 35;
-        let g = baseG + spec * 185 + fresnel * 92;
-        let b = baseB + spec * 210 + fresnel * 120;
-
-        // Bright ice-cyan trim band near opening seam
-        const trim = (1 - smoothstep(14, 19, distFromSeam)) * smoothstep(7.5, 10, distFromSeam);
-        r = mix(r, 224, trim * 0.45);
-        g = mix(g, 242, trim * 0.45);
-        b = mix(b, 254, trim * 0.45);
-
-        blendPixel(buf, x, y, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255), cov);
-      } else {
-        // Inner rift gap between upper & lower capsule halves
-        const innerFade = 1 - Math.abs(distFromSeam) / 8;
-        blendPixel(buf, x, y, 8, 16, 36, eggCov * 0.92);
-        addPixel(buf, x, y, 254, 240, 170, eggCov * innerFade * 0.65);
-        addPixel(buf, x, y, 56, 189, 248, eggCov * innerFade * 0.55);
+      // Crimson Shadow Eclipse Crescent
+      const dShad = Math.hypot(x - shadCx, y - shadCy);
+      const dShadCut = Math.hypot(x - shadCutCx, y - shadCutCy);
+      const shadOuter = 1 - smoothstep(shadR - 1.1, shadR + 0.9, dShad);
+      const shadInner = smoothstep(shadCutR - 0.9, shadCutR + 1.1, dShadCut);
+      const shadCov = shadOuter * shadInner;
+      if (shadCov > 0.002) {
+        const rim = 1 - smoothstep(0, 12, Math.abs(dShadCut - shadCutR));
+        const shade = clamp((x - (shadCx - shadR * 0.3)) / (shadR * 1.3), 0, 1);
+        const r = clamp(mix(136, 244, 0.35 + 0.55 * shade) + rim * 55, 0, 255);
+        const g = clamp(mix(19, 63, shade * 0.85) + rim * 65, 0, 255);
+        const b = clamp(mix(55, 94, shade * 0.85) + rim * 70, 0, 255);
+        blendPixel(buf, x, y, r, g, b, shadCov * 0.96);
       }
     }
   }
 
-  // Faceted luminous core crystal suspended in the equatorial gap
-  const coreY = seamBaseY + 7;
-  drawGlow(buf, cx, coreY, 44, 254, 243, 199, 0.65);
-  drawDiamond(buf, cx, coreY, 20, 26, 14, 165, 233, 0.92);
-  drawDiamond(buf, cx, coreY, 13, 18, 254, 240, 138, 0.95);
-  drawDiamond(buf, cx, coreY, 6, 9, 255, 255, 255, 1.0);
+  // Slender 8-point celestial star-compass bridging the twin crescents
+  drawGlow(buf, cx, cy, 52, 226, 232, 240, 0.38);
+  drawGlow(buf, cx + 6, cy + 4, 44, 244, 63, 94, 0.24);
+  // Cardinal needles
+  drawDiamond(buf, cx, cy, 4.5, 62, 241, 245, 249, 0.92);
+  drawDiamond(buf, cx, cy, 62, 4.5, 241, 245, 249, 0.92);
+  // Diagonal slender rays
+  drawLineAA(buf, cx - 28, cy - 28, cx + 28, cy + 28, 1.5, 203, 213, 225, 0.65, true);
+  drawLineAA(buf, cx - 28, cy + 28, cx + 28, cy - 28, 1.5, 251, 113, 133, 0.65, true);
+  // Faceted platinum core
+  drawDiamond(buf, cx, cy, 13, 17, 15, 23, 42, 0.95);
+  drawDiamond(buf, cx, cy, 9.5, 13, 226, 232, 240, 0.95);
+  drawDiamond(buf, cx, cy, 4.5, 6.5, 255, 255, 255, 1.0);
+
+  // Cardinal astrolabe diamond vertices
+  drawDiamond(buf, cx, cy - 186, 5, 7, 241, 245, 249, 0.92);
+  drawDiamond(buf, cx, cy + 186, 5, 7, 251, 113, 133, 0.92);
+  drawDiamond(buf, cx - 186, cy, 7, 5, 226, 232, 240, 0.92);
+  drawDiamond(buf, cx + 186, cy, 7, 5, 244, 63, 94, 0.92);
 }
 
 export function renderCoverRgb() {
   const buf = new Uint8Array(COVER_WIDTH * COVER_HEIGHT * 3);
 
-  // 1. Deep cosmic indigo-to-teal background gradient with subtle vignette
+  // 1. Deep obsidian-midnight celestial twilight gradient with refined vignette
   for (let y = 0; y < COVER_HEIGHT; y += 1) {
     const ty = y / (COVER_HEIGHT - 1);
-    const bgR = mix(7, 11, ty);
-    const bgG = mix(11, 38, Math.pow(ty, 0.92));
-    const bgB = mix(30, 58, Math.pow(ty, 0.85));
+    const bgR = mix(7, 17, Math.pow(ty, 0.95));
+    const bgG = mix(8, 20, Math.pow(ty, 0.92));
+    const bgB = mix(18, 34, Math.pow(ty, 0.88));
     for (let x = 0; x < COVER_WIDTH; x += 1) {
       const tx = (x / (COVER_WIDTH - 1)) * 2 - 1;
       const vy = ty * 2 - 1;
-      const edgeDist = Math.hypot(tx * 0.88, vy * 0.78);
-      const vignette = 1 - 0.34 * smoothstep(0.45, 1.28, edgeDist);
+      const edgeDist = Math.hypot(tx * 0.9, vy * 0.8);
+      const vignette = 1 - 0.36 * smoothstep(0.42, 1.25, edgeDist);
       const idx = (y * COVER_WIDTH + x) * 3;
       buf[idx] = Math.round(clamp(bgR * vignette, 0, 255));
       buf[idx + 1] = Math.round(clamp(bgG * vignette, 0, 255));
@@ -447,102 +455,97 @@ export function renderCoverRgb() {
     }
   }
 
-  // 2. Subtle geometric background rings centered on the emblem
-  const emblemX = 300;
-  const emblemY = 335;
-  drawRotatedEllipseRing(buf, emblemX, emblemY, 166, 166, 0, 1.2, [56, 189, 248], [245, 158, 11], 0.16);
-  drawRotatedEllipseRing(buf, emblemX, emblemY, 218, 218, 0, 1.0, [125, 211, 252], [129, 140, 248], 0.12);
-  drawRotatedEllipseRing(buf, emblemX, emblemY, 242, 82, -22, 1.8, [56, 189, 248], [251, 191, 36], 0.38);
-  drawRotatedEllipseRing(buf, emblemX, emblemY, 234, 74, 24, 1.5, [251, 191, 36], [56, 189, 248], 0.32);
-
-  // 3. Deterministic starfield
-  const rand = mulberry32(0x4b535031);
+  // 2. Deterministic fine starfield
+  const rand = mulberry32(0x4b533032);
   const starPalette = [
     [248, 250, 252],
+    [203, 213, 225],
     [186, 230, 253],
-    [254, 240, 138],
-    [199, 210, 254],
+    [253, 164, 175],
   ];
-  for (let i = 0; i < 165; i += 1) {
-    const sx = 36 + rand() * (COVER_WIDTH - 72);
-    const sy = 36 + rand() * (COVER_HEIGHT - 72);
-    // Keep text plaque area calm
-    if (sx > 65 && sx < 535 && sy > 575 && sy < 720) continue;
-    const radius = 0.7 + rand() * 1.45;
-    const alpha = 0.25 + rand() * 0.65;
+  for (let i = 0; i < 185; i += 1) {
+    const sx = 34 + rand() * (COVER_WIDTH - 68);
+    const sy = 34 + rand() * (COVER_HEIGHT - 68);
+    if (sx > 62 && sx < 538 && sy > 580 && sy < 726) continue;
+    const radius = 0.65 + rand() * 1.25;
+    const alpha = 0.18 + rand() * 0.58;
     const col = starPalette[Math.floor(rand() * starPalette.length)];
     drawCircleAA(buf, sx, sy, radius, col[0], col[1], col[2], alpha, true);
   }
 
-  // Curated 4-point sparkles
+  // Curated slender celestial sparkles
   const sparkles = [
-    [116, 148, 13, [254, 240, 138], 0.85],
-    [486, 174, 15, [125, 211, 252], 0.88],
-    [94, 412, 11, [186, 230, 253], 0.78],
-    [508, 438, 12, [253, 224, 71], 0.82],
-    [164, 520, 10, [167, 139, 250], 0.72],
-    [442, 514, 11, [52, 211, 153], 0.76],
-    [300, 102, 14, [254, 249, 195], 0.86],
+    [108, 134, 13, [226, 232, 240], 0.84],
+    [492, 152, 12, [253, 164, 175], 0.78],
+    [88, 430, 10, [186, 230, 253], 0.72],
+    [514, 424, 14, [244, 63, 94], 0.82],
+    [152, 536, 9, [203, 213, 225], 0.68],
+    [454, 530, 10, [251, 113, 133], 0.72],
+    [300, 96, 15, [248, 250, 252], 0.88],
   ];
   for (const [sx, sy, sz, col, al] of sparkles) {
     drawSparkle(buf, sx, sy, sz, col[0], col[1], col[2], al);
   }
 
-  // 4. Central Kinder-Surprise capsule emblem
-  renderCapsuleEmblem(buf, emblemX, emblemY);
+  // 3. Central twin-eclipse astrolabe emblem
+  const emblemX = 300;
+  const emblemY = 336;
+  renderTwinAstrolabe(buf, emblemX, emblemY);
 
-  // 5. Four orbiting world-cartridge nodes (symbolizing pluggable worlds)
+  // 4. Orbital world nodes (2 luminous active worlds + 2 subtle platinum slots)
   const nodes = [
-    [112, 258, 9, [56, 189, 248]],
-    [496, 246, 8.5, [251, 191, 36]],
-    [474, 424, 8, [52, 211, 153]],
-    [134, 438, 8, [167, 139, 250]],
+    [104, 246, 8.5, [226, 232, 240], 0.52],
+    [496, 426, 8.5, [244, 63, 94], 0.56],
+    [486, 238, 6.0, [148, 163, 184], 0.28],
+    [114, 434, 6.0, [148, 163, 184], 0.28],
   ];
-  for (const [nx, ny, nr, col] of nodes) {
-    drawGlow(buf, nx, ny, nr * 3.2, col[0], col[1], col[2], 0.45);
-    drawCircleAA(buf, nx, ny, nr, col[0], col[1], col[2], 0.96, false);
-    drawCircleAA(buf, nx - nr * 0.28, ny - nr * 0.28, nr * 0.35, 255, 255, 255, 0.88, false);
+  for (const [nx, ny, nr, col, glowStr] of nodes) {
+    drawGlow(buf, nx, ny, nr * 3.4, col[0], col[1], col[2], glowStr);
+    drawCircleAA(buf, nx, ny, nr, col[0], col[1], col[2], 0.94, false);
+    drawCircleAA(buf, nx - nr * 0.26, ny - nr * 0.26, nr * 0.34, 255, 255, 255, 0.86, false);
   }
 
-  // 6. Crisp frame border & corner ornaments
-  const m = 26;
-  const xL = m;
-  const xR = COVER_WIDTH - m;
-  const yT = m;
-  const yB = COVER_HEIGHT - m;
-  drawLineAA(buf, xL, yT, xR, yT, 1.5, 251, 191, 36, 0.48);
-  drawLineAA(buf, xL, yB, xR, yB, 1.5, 56, 189, 248, 0.48);
-  drawLineAA(buf, xL, yT, xL, yB, 1.5, 125, 211, 252, 0.36);
-  drawLineAA(buf, xR, yT, xR, yB, 1.5, 125, 211, 252, 0.36);
+  // 5. Refined gothic-geometric double frame border & corner accents
+  const mOuter = 22;
+  const mInner = 30;
+  drawLineAA(buf, mOuter, mOuter, COVER_WIDTH - mOuter, mOuter, 1.2, 203, 213, 225, 0.38);
+  drawLineAA(buf, mOuter, COVER_HEIGHT - mOuter, COVER_WIDTH - mOuter, COVER_HEIGHT - mOuter, 1.2, 244, 63, 94, 0.36);
+  drawLineAA(buf, mOuter, mOuter, mOuter, COVER_HEIGHT - mOuter, 1.2, 148, 163, 184, 0.3);
+  drawLineAA(buf, COVER_WIDTH - mOuter, mOuter, COVER_WIDTH - mOuter, COVER_HEIGHT - mOuter, 1.2, 190, 18, 60, 0.3);
 
-  // Inner L-brackets
-  const bm = 36;
+  drawLineAA(buf, mInner, mInner, COVER_WIDTH - mInner, mInner, 0.9, 148, 163, 184, 0.22);
+  drawLineAA(buf, mInner, COVER_HEIGHT - mInner, COVER_WIDTH - mInner, COVER_HEIGHT - mInner, 0.9, 148, 163, 184, 0.22);
+  drawLineAA(buf, mInner, mInner, mInner, COVER_HEIGHT - mInner, 0.9, 148, 163, 184, 0.18);
+  drawLineAA(buf, COVER_WIDTH - mInner, mInner, COVER_WIDTH - mInner, COVER_HEIGHT - mInner, 0.9, 148, 163, 184, 0.18);
+
+  // Sharp corner L-brackets
+  const bm = 34;
   const bl = 26;
   const corners = [
-    [bm, bm, 1, 1, [253, 224, 71]],
-    [COVER_WIDTH - bm, bm, -1, 1, [253, 224, 71]],
-    [bm, COVER_HEIGHT - bm, 1, -1, [125, 211, 252]],
-    [COVER_WIDTH - bm, COVER_HEIGHT - bm, -1, -1, [125, 211, 252]],
+    [bm, bm, 1, 1, [226, 232, 240]],
+    [COVER_WIDTH - bm, bm, -1, 1, [251, 113, 133]],
+    [bm, COVER_HEIGHT - bm, 1, -1, [203, 213, 225]],
+    [COVER_WIDTH - bm, COVER_HEIGHT - bm, -1, -1, [244, 63, 94]],
   ];
   for (const [cx, cy, sx, sy, col] of corners) {
-    drawLineAA(buf, cx, cy, cx + sx * bl, cy, 2.4, col[0], col[1], col[2], 0.86);
-    drawLineAA(buf, cx, cy, cx, cy + sy * bl, 2.4, col[0], col[1], col[2], 0.86);
+    drawLineAA(buf, cx, cy, cx + sx * bl, cy, 2.2, col[0], col[1], col[2], 0.82);
+    drawLineAA(buf, cx, cy, cx, cy + sy * bl, 2.2, col[0], col[1], col[2], 0.82);
   }
 
-  // Top & bottom center diamond crests
-  drawDiamond(buf, 300, yT, 7, 7, 254, 240, 138, 0.92);
-  drawDiamond(buf, 300, yB, 7, 7, 125, 211, 252, 0.92);
+  // Top & bottom center diamond medallions
+  drawDiamond(buf, 300, mOuter, 7, 7, 226, 232, 240, 0.9);
+  drawDiamond(buf, 300, COVER_HEIGHT - mOuter, 7, 7, 251, 113, 133, 0.9);
 
-  // 7. Lower title plaque & crisp geometric typography
-  drawRoundedPanel(buf, 68, 586, 464, 126, 14, [9, 18, 38, 0.78], [56, 189, 248, 0.44]);
-  drawVectorText(buf, 'KINDER SURPRISE', 300, 610, 19, 28, 7.5, 2.8, [254, 240, 184], 0.98, [245, 158, 11]);
+  // 6. Lower dignified obsidian plaque & neutral geometric typography
+  drawRoundedPanel(buf, 66, 590, 468, 124, 12, [8, 11, 22, 0.84], [148, 163, 184, 0.42]);
+  drawVectorText(buf, 'KINDER SURPRISE', 300, 613, 18.5, 27, 7.5, 2.6, [241, 245, 249], 0.98, [148, 163, 184]);
 
-  // Decorative divider inside plaque
-  drawLineAA(buf, 118, 656, 282, 656, 1.2, 251, 191, 36, 0.52);
-  drawLineAA(buf, 318, 656, 482, 656, 1.2, 56, 189, 248, 0.52);
-  drawDiamond(buf, 300, 656, 5, 5, 254, 249, 195, 0.9);
+  // Decorative silver-to-crimson hairline divider
+  drawLineAA(buf, 114, 658, 282, 658, 1.2, 226, 232, 240, 0.56);
+  drawLineAA(buf, 318, 658, 486, 658, 1.2, 244, 63, 94, 0.56);
+  drawDiamond(buf, 300, 658, 5.5, 5.5, 248, 250, 252, 0.92);
 
-  drawVectorText(buf, 'MULTI-WORLD FRAMEWORK V0.1', 300, 673, 10.5, 15, 4.2, 1.7, [186, 230, 253], 0.92);
+  drawVectorText(buf, 'MULTI-WORLD CHRONICLE V0.2', 300, 675, 10.4, 14.5, 4.1, 1.65, [203, 213, 225], 0.92);
 
   return buf;
 }

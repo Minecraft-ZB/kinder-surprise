@@ -10,27 +10,27 @@ const TESTS_DIR = path.join(__dirname, 'tests');
 const SUITES = [
   {
     id: 'character-parser',
-    label: '角色标准格式 v1 解析器',
+    label: '角色标准格式 v1 解析器（89 份双世界档案全检）',
     file: path.join(TESTS_DIR, 'test-character-parser.mjs'),
   },
   {
     id: 'opening-and-zod',
-    label: 'Zod Schema、MVU 桥与开局大厅',
+    label: 'Zod Schema、MVU 桥、双域名媒体与开局大厅',
     file: path.join(TESTS_DIR, 'test-opening-and-zod.mjs'),
   },
   {
     id: 'console-ui',
-    label: '控制台、状态栏与 D-01/D-03 回归',
+    label: '控制台、状态栏、多世界隔离与 D-01/D-03/D-11 回归',
     file: path.join(TESTS_DIR, 'test-console-ui.mjs'),
   },
   {
     id: 'phone-apps',
-    label: '奇趣终端 7 应用与盲盒概率调优',
+    label: '通讯终端 7 应用、反向跨界池与概率调优',
     file: path.join(TESTS_DIR, 'test-phone-apps.mjs'),
   },
   {
     id: 'regex-and-security',
-    label: '12 条局部正则、ReDoS 基准与静态安全门',
+    label: '12 条局部正则、ReDoS 基准与 Stage 2 安全门',
     file: path.join(TESTS_DIR, 'test-regex-and-security.mjs'),
   },
 ];
@@ -86,7 +86,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('健达奇趣蛋（KinderSurprise）离线自动化测试套件');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.2.0）');
   console.log('====================================================================');
 
   const results = [];

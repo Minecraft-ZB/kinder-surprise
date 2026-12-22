@@ -425,13 +425,21 @@ class MockEventTarget {
 
   _invokeListeners(event) {
     const list = this._listeners.get(event.type);
-    if (!list || list.length === 0) return;
-    const snapshot = [...list];
-    for (const entry of snapshot) {
-      if (event._immediateStopped) break;
-      if (entry.once) this.removeEventListener(event.type, entry.listener, entry.capture);
-      event.currentTarget = this;
-      entry.listener.call(this, event);
+    if (list && list.length > 0) {
+      const snapshot = [...list];
+      for (const entry of snapshot) {
+        if (event._immediateStopped) break;
+        if (entry.once) this.removeEventListener(event.type, entry.listener, entry.capture);
+        event.currentTarget = this;
+        entry.listener.call(this, event);
+      }
+    }
+    if (!event._immediateStopped) {
+      const inlineHandler = this[`on${event.type}`];
+      if (typeof inlineHandler === 'function') {
+        event.currentTarget = this;
+        inlineHandler.call(this, event);
+      }
     }
   }
 
@@ -777,6 +785,11 @@ class MockElement extends MockNode {
     this.scrollHeight = 100;
     this.clientWidth = 800;
     this.clientHeight = 600;
+    this.complete = false;
+    this.naturalWidth = 0;
+    this.naturalHeight = 0;
+    this.onload = null;
+    this.onerror = null;
   }
 
   _syncStyleAttr(store) {
@@ -2120,6 +2133,8 @@ export async function loadInjectionContext(force = false) {
 
   const mvuBridgeSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'mvu-bridge.js'), 'utf8');
   const charParserSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'character-parser.js'), 'utf8');
+  const mediaHelperPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'media-helper.js');
+  const mediaHelperSrc = fs.existsSync(mediaHelperPath) ? fs.readFileSync(mediaHelperPath, 'utf8') : '';
   const statusShellPath = path.join(PROJECT_ROOT, 'src', 'ui', 'templates', 'status-bar-shell.html');
   const statusShellHtml = fs.existsSync(statusShellPath) ? fs.readFileSync(statusShellPath, 'utf8') : '';
 
@@ -2127,6 +2142,7 @@ export async function loadInjectionContext(force = false) {
     registrySnapshot: snapshot,
     mvuBridgeCode: stripExportKeywords(mvuBridgeSrc),
     charParserCode: stripExportKeywords(charParserSrc),
+    mediaHelperCode: stripExportKeywords(mediaHelperSrc),
     statusShellHtml,
   };
   return cachedInjectionContext;
@@ -2137,6 +2153,7 @@ export function compileScriptWithInjections(rawSource, ctx) {
   out = out.replace(/\/\*\s*__KS_INJECT_REGISTRY__\s*\*\//g, `const KS_REGISTRY = Object.freeze(${JSON.stringify(ctx.registrySnapshot)});`);
   out = out.replace(/\/\*\s*__KS_INJECT_MVU_BRIDGE__\s*\*\//g, () => ctx.mvuBridgeCode);
   out = out.replace(/\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g, () => ctx.charParserCode);
+  out = out.replace(/\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g, () => ctx.mediaHelperCode || '');
   out = out.replace(/\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g, `const KS_STATUS_SHELL_HTML = ${JSON.stringify(ctx.statusShellHtml)};`);
   return out;
 }

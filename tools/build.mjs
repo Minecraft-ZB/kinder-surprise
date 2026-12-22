@@ -5,6 +5,7 @@
  *   - `/* __KS_INJECT_REGISTRY__ *\/` -> `const KS_REGISTRY = Object.freeze(<JSON>);`
  *   - `/* __KS_INJECT_MVU_BRIDGE__ *\/` -> `src/scripts/shared/mvu-bridge.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_CHAR_PARSER__ *\/` -> `src/scripts/shared/character-parser.js`（剥离顶层 export）
+ *   - `/* __KS_INJECT_MEDIA_HELPER__ *\/` -> `src/scripts/shared/media-helper.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_STATUS_SHELL__ *\/` -> `const KS_STATUS_SHELL_HTML = <JSON>;`
  * - 严格按 KeyOrder 组装完整 CCv3 角色卡 JSON
  * - 先在 OS 临时目录（ks-build-）原子暂存并回读校验 PNG CRC32 与 chara/ccv3 字节一致，再原子发布到 dist/ 并自动清理临时目录
@@ -16,6 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeCardPayloads, embedCardIntoPng } from './png-codec.mjs';
+import { syncWorldbookManifest } from './sync-worldbook-manifest.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,6 +37,7 @@ const INJECT_PATTERNS = {
   registry: /\/\*\s*__KS_INJECT_REGISTRY__\s*\*\//g,
   mvuBridge: /\/\*\s*__KS_INJECT_MVU_BRIDGE__\s*\*\//g,
   charParser: /\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g,
+  mediaHelper: /\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g,
   statusShell: /\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g,
 };
 
@@ -190,6 +193,8 @@ export function stripExportKeywords(jsSource) {
  *   mvuBridge?: string,
  *   charParserSource?: string,
  *   charParser?: string,
+ *   mediaHelperSource?: string,
+ *   mediaHelper?: string,
  *   statusShellHtml?: string,
  *   statusBarShellHtml?: string,
  * }} injectionContext
@@ -242,6 +247,17 @@ export function compileScriptContent(rawSource, injectionContext = {}) {
   }
   INJECT_PATTERNS.charParser.lastIndex = 0;
 
+  if (INJECT_PATTERNS.mediaHelper.test(out)) {
+    INJECT_PATTERNS.mediaHelper.lastIndex = 0;
+    const rawMediaHelper = injectionContext.mediaHelperSource ?? injectionContext.mediaHelper;
+    if (typeof rawMediaHelper !== 'string') {
+      throw new Error('脚本包含 /* __KS_INJECT_MEDIA_HELPER__ */ 占位符，但 injectionContext 缺少 mediaHelperSource');
+    }
+    const stripped = stripExportKeywords(rawMediaHelper);
+    out = out.replace(INJECT_PATTERNS.mediaHelper, () => stripped);
+  }
+  INJECT_PATTERNS.mediaHelper.lastIndex = 0;
+
   if (INJECT_PATTERNS.statusShell.test(out)) {
     INJECT_PATTERNS.statusShell.lastIndex = 0;
     const rawHtml = injectionContext.statusShellHtml ?? injectionContext.statusBarShellHtml;
@@ -269,6 +285,7 @@ export async function loadInjectionContext(srcDir) {
   const registryPath = resolveSrcFile(srcDir, 'registry/index.mjs', 'injection.registry');
   const mvuBridgePath = resolveSrcFile(srcDir, 'scripts/shared/mvu-bridge.js', 'injection.mvuBridge');
   const charParserPath = resolveSrcFile(srcDir, 'scripts/shared/character-parser.js', 'injection.charParser');
+  const mediaHelperPath = resolveSrcFile(srcDir, 'scripts/shared/media-helper.js', 'injection.mediaHelper');
   const statusShellPath = resolveSrcFile(srcDir, 'ui/templates/status-bar-shell.html', 'injection.statusShell');
 
   const registryMod = await import(pathToFileURL(registryPath).href);
@@ -282,12 +299,14 @@ export async function loadInjectionContext(srcDir) {
 
   const mvuBridgeSource = fs.readFileSync(mvuBridgePath, 'utf8');
   const charParserSource = fs.readFileSync(charParserPath, 'utf8');
+  const mediaHelperSource = fs.readFileSync(mediaHelperPath, 'utf8');
   const statusShellHtml = fs.readFileSync(statusShellPath, 'utf8');
 
   return {
     registrySnapshot,
     mvuBridgeSource,
     charParserSource,
+    mediaHelperSource,
     statusShellHtml,
   };
 }
@@ -589,6 +608,9 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
  */
 export async function buildCard(options = {}) {
   const cfg = { ...DEFAULT_PATHS, ...options };
+  if (cfg.sync === true) {
+    syncWorldbookManifest(cfg.srcDir);
+  }
   const shellPngPath = cfg.coverPng;
   if (!fs.existsSync(shellPngPath)) {
     throw new Error(
@@ -670,8 +692,9 @@ export async function buildCard(options = {}) {
 
 const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isCliEntry) {
+  const sync = process.argv.includes('--sync');
   try {
-    const result = await buildCard();
+    const result = await buildCard({ sync });
     console.log('[build] KinderSurprise 构建成功并已通过暂存区回读自检：');
     console.log(`  - 角色卡版本: v${result.version}`);
     console.log(`  - 世界书条目: ${result.stats.worldbookEntries}`);
