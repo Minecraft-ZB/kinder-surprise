@@ -6,9 +6,10 @@
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
+  const LLM_TIMEOUT_MS = 35000;
   const STARRED_MEMORY_CAP = 8;
   const AUTO_MEMORY_CAP = 24;
   const OVERLAY_ID = 'ks-phone-overlay';
@@ -148,7 +149,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.2.0',
+      version: '0.2.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -483,9 +484,9 @@
     { id: 'contacts', name: '通讯录', short: '通讯录', icon: '📇', color: '#34d399', defaultPage: 0 },
     { id: 'forum', name: '社区论坛', short: '论坛', icon: '🌐', color: '#a78bfa', defaultPage: 0 },
     { id: 'bounty', name: '委托板', short: '委托', icon: '📋', color: '#f59e0b', defaultPage: 0 },
-    { id: 'gacha', name: '跨界结缘', short: '结缘', icon: '✦', color: '#f472b6', defaultPage: 1 },
-    { id: 'wallpaper', name: '壁纸桌面', short: '壁纸', icon: '🎨', color: '#2dd4bf', defaultPage: 1 },
-    { id: 'settings', name: '终端设置', short: '设置', icon: '⚙️', color: '#94a3b8', defaultPage: 1 },
+    { id: 'gacha', name: '跨界结缘', short: '结缘', icon: '✦', color: '#f472b6', defaultPage: 0 },
+    { id: 'wallpaper', name: '壁纸桌面', short: '壁纸', icon: '🎨', color: '#2dd4bf', defaultPage: 0 },
+    { id: 'settings', name: '终端设置', short: '设置', icon: '⚙️', color: '#94a3b8', defaultPage: 0 },
   ]);
 
   // Strict CSS url() sanitizer for local IDB wallpapers (blocks quotes, parens, backslashes, whitespace, javascript:, external http)
@@ -551,6 +552,62 @@
     }
   }
 
+  function resolveAvatarCropMode(charId, explicitCrop = '') {
+    if (explicitCrop === 'fullbody' || explicitCrop === 'headshot') return explicitCrop;
+    const id = safeText(charId).trim();
+    if (id && typeof getCharacterAvatarCrop === 'function') {
+      try {
+        const mode = getCharacterAvatarCrop(id, getRegistry());
+        if (mode === 'fullbody' || mode === 'headshot') return mode;
+      } catch {}
+    }
+    const regChar = id ? getRegCharactersMap()[id] : null;
+    return regChar?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot';
+  }
+
+  function isFreeModeActive(stat = null) {
+    const s = stat || getLiveStatData();
+    return Boolean(s?.控制?.自由模式 === true || safeText(s?.世界?.模式).trim() === '自由');
+  }
+
+  function getCurrentChapterNum(stat = null) {
+    const s = stat || getLiveStatData();
+    const n = Math.trunc(Number(s?.世界?.章节号) || 1);
+    return n > 0 ? n : 1;
+  }
+
+  function sanitizePlayerFacingText(raw) {
+    const s = safeText(raw).trim();
+    if (!s) return '';
+    const cleaned = s
+      .replace(/(?:详略配对|单详条目|多马甲|5★限定|5★|4★|前瞻席位|Route\s*A|\((?:silver-palace|eminence-in-shadow)\))/gi, '')
+      .replace(/[｜|、，,·\s]{2,}/g, ' · ')
+      .replace(/^[｜|、，,·\s]+|[｜|、，,·\s]+$/g, '')
+      .trim();
+    if (/^(?:凶手|前期公开身份.*)$/.test(cleaned)) return '';
+    return cleaned;
+  }
+
+  function getUnlockedFormsForChar(charInfo, stat = null, activeForm = '') {
+    const rawForms = Array.isArray(charInfo?.forms)
+      ? charInfo.forms.map(f => (typeof f === 'string' ? f.trim() : safeText(f?.name || f?.显示名).trim())).filter(Boolean)
+      : [];
+    const uniqForms = [...new Set(rawForms)];
+    if (!uniqForms.length) return [];
+    if (isFreeModeActive(stat)) return uniqForms;
+    const unlockMap = charInfo?.formUnlockChapters && typeof charInfo.formUnlockChapters === 'object'
+      ? charInfo.formUnlockChapters
+      : null;
+    if (!unlockMap) return uniqForms;
+    const chNum = getCurrentChapterNum(stat);
+    const filtered = uniqForms.filter(formName => {
+      if (activeForm && formName === activeForm) return true;
+      const req = Number(unlockMap[formName]);
+      return !Number.isFinite(req) || req <= chNum;
+    });
+    return filtered.length ? filtered : [uniqForms[0]];
+  }
+
   function createPortraitAvatarEl({
     charId = '',
     name = '',
@@ -558,6 +615,7 @@
     avatarBg = '#38bdf8',
     monogram = '',
     portraitUrl = '',
+    avatarCrop = '',
     sizePx = 38,
     radiusPx = 12,
     fontSizePx = 15,
@@ -565,13 +623,15 @@
   } = {}) {
     const label = safeText(monogram || safeText(name).trim().slice(0, 1) || '?');
     const url = sanitizePortraitUrl(portraitUrl) || resolveDualDomainPortraitUrl({ id: charId, currentForm: formName }, formName);
+    const cropMode = resolveAvatarCropMode(charId, avatarCrop);
     const monoSpan = h('span', { className: 'ks-p-avatar-mono', text: label });
-    const children = [monoSpan];
+    const clipChildren = [monoSpan];
     if (url) {
       const imgEl = h('img', {
         className: 'ks-p-avatar-img',
         alt: safeText(name || charId || '角色立绘'),
         loading: 'lazy',
+        dataset: { ksCrop: cropMode },
       });
       const showLoaded = () => {
         imgEl.style.display = 'block';
@@ -609,8 +669,9 @@
         });
         imgEl.src = url;
       }
-      children.push(imgEl);
+      clipChildren.push(imgEl);
     }
+    const children = [h('div', { className: 'ks-p-avatar-clip' }, clipChildren)];
     if (presenceClass) {
       children.push(h('span', { className: `ks-p-presence${presenceClass}` }));
     }
@@ -624,6 +685,58 @@
         backgroundColor: safeText(avatarBg || '#38bdf8'),
       },
     }, children);
+  }
+
+  function createGachaPortraitShowcaseEl({
+    charId = '',
+    name = '',
+    formName = '',
+    monogram = '',
+    portraitUrl = '',
+    avatarCrop = '',
+    rarity = 'SSR',
+  } = {}) {
+    const label = safeText(monogram || safeText(name).trim().slice(0, 1) || '?');
+    const url = sanitizePortraitUrl(portraitUrl) || resolveDualDomainPortraitUrl({ id: charId, currentForm: formName }, formName);
+    const cropMode = resolveAvatarCropMode(charId, avatarCrop);
+    const monoSpan = h('span', { className: 'ks-p-gacha-showcase-mono', text: label });
+    const children = [monoSpan];
+    if (url) {
+      const imgEl = h('img', {
+        className: 'ks-p-gacha-portrait-img',
+        alt: safeText(name || charId || '角色立绘'),
+        loading: 'lazy',
+        dataset: { ksCrop: cropMode },
+      });
+      const showLoaded = () => {
+        imgEl.style.display = 'block';
+        monoSpan.style.display = 'none';
+      };
+      const showFallback = () => {
+        imgEl.style.display = 'none';
+        monoSpan.style.display = '';
+      };
+      if (typeof attachDualDomainImage === 'function') {
+        const handle = attachDualDomainImage(imgEl, url, {
+          hostRef: HOST,
+          alt: safeText(name || charId || '角色立绘'),
+          onLoaded: showLoaded,
+          onAllFailed: showFallback,
+        });
+        if (handle && typeof handle.cleanup === 'function') {
+          renderMediaCleanups.push(handle.cleanup);
+        }
+      } else {
+        imgEl.addEventListener('load', () => {
+          if (imgEl.naturalWidth > 0 || !('naturalWidth' in imgEl)) showLoaded();
+        });
+        imgEl.addEventListener('error', showFallback);
+        imgEl.src = url;
+      }
+      children.push(imgEl);
+    }
+    const rarityClass = rarity === 'SSR' ? ' is-ssr' : (rarity === 'SR' ? ' is-sr' : '');
+    return h('div', { className: `ks-p-gacha-showcase${rarityClass}`, dataset: { ksGachaShowcase: charId || '1' } }, children);
   }
 
   // Strict custom LLM endpoint validator (ONLY https:// or http://localhost / http://127.0.0.1)
@@ -1129,7 +1242,7 @@
       战力折损: 0,
       _战斗力: power,
       羁绊契合度: '不适用',
-      心里话: safeText(charInfo?.greeting || '').trim(),
+      心里话: safeText(opts.innerThoughtOverride || charInfo?.phoneGreeting || '初抵异界，先静观其变。').trim(),
       当前目标: safeText(opts.goalOverride || (present ? '与玩家一同行动' : '通过终端保持联络')).trim(),
       当前在场: present,
       即时状态: instantStatus,
@@ -1671,6 +1784,7 @@
           multiForm: false,
           avatarBg: '#38bdf8',
           monogram: key.slice(0, 1),
+          avatarCrop: 'headshot',
           customAvatar: '',
           appearance: '',
           outfit: '',
@@ -1679,6 +1793,8 @@
           extensions: {},
           attitude: '',
           greeting: '',
+          phoneGreeting: '',
+          formUnlockChapters: null,
           inMvu: false,
           source: 'registry',
         });
@@ -1686,31 +1802,43 @@
       return map.get(key);
     };
 
+    const freeMode = isFreeModeActive(stat);
+
     // Source 1: KS_REGISTRY characters
     const regChars = getRegCharactersMap();
     Object.entries(regChars).forEach(([cid, info]) => {
       const entry = ensureEntry(cid);
       if (!entry || !info) return;
       entry.name = safeText(info.displayName || info.name || info.显示名 || entry.name).trim();
-      entry.codename = safeText(info.codename || info.代号 || '').trim();
+      const rawCodename = (!freeMode && info.publicCodename !== undefined)
+        ? safeText(info.publicCodename).trim()
+        : sanitizePlayerFacingText(info.codename || info.代号 || '');
+      entry.codename = rawCodename === entry.name ? '' : rawCodename;
       entry.workId = safeText(info.worldId || info.workId || entry.workId).trim();
       entry.faction = safeText(info.faction || '').trim();
-      entry.identity = safeText(info.identity || info.summary || info.codename || '').trim();
+      entry.identity = safeText(
+        (!freeMode && info.publicIdentityTag)
+          ? info.publicIdentityTag
+          : sanitizePlayerFacingText(info.publicIdentityTag || info.identity || info.faction || ''),
+      ).trim();
       entry.tier = safeText(info.tier || '').trim();
       entry.affection = Number(info.initialAffection ?? 0) || 0;
       entry.affectionStage = affectionStageFor(entry.affection).name;
       entry.trust = Number(info.initialTrust ?? 0) || 0;
       entry.trustStage = trustStageFor(entry.trust).name;
-      if (Array.isArray(info.forms)) {
-        entry.forms = info.forms.map(f => (typeof f === 'string' ? f : safeText(f?.name))).filter(Boolean);
-      }
-      entry.multiForm = Boolean(info.multiForm || entry.forms.length > 1);
+      entry.formUnlockChapters = info.formUnlockChapters && typeof info.formUnlockChapters === 'object' ? { ...info.formUnlockChapters } : null;
+      entry.forms = getUnlockedFormsForChar(info, stat, safeText(info.defaultForm || '').trim());
+      entry.multiForm = entry.forms.length > 1;
       entry.currentForm = safeText(info.defaultForm || entry.forms[0] || '').trim();
       entry.avatarBg = safeText(info.avatarBg || '#38bdf8').trim();
+      entry.avatarCrop = resolveAvatarCropMode(cid, info.avatarCrop || '');
       entry.monogram = safeText(info.monogram || entry.name.slice(0, 1)).trim();
       entry.portraitUrl = sanitizePortraitUrl(info.portraitUrl || '');
       entry.formPortraits = info.formPortraits && typeof info.formPortraits === 'object' ? { ...info.formPortraits } : {};
-      entry.greeting = safeText(info.greeting || info.summary || '').trim();
+      // UI-02 / AI-03: NEVER fall back to third-person wiki summary! Only use explicit spoiler-free phoneGreeting / greeting.
+      const cleanGreet = safeText(info.phoneGreeting || info.greeting || '').trim();
+      entry.phoneGreeting = cleanGreet;
+      entry.greeting = cleanGreet;
       entry.source = 'registry';
     });
 
@@ -1726,16 +1854,22 @@
         const entry = ensureEntry(cid);
         if (!entry) return;
         const bi = p.basicInfo || {};
+        const regInfo = regChars[cid] || null;
         entry.name = safeText(p.displayName || p.name || p.meta?.displayName || p.title?.replace(/^#\s*/, '') || entry.name).trim();
-        entry.codename = safeText(p.codename || bi.代号 || entry.codename).trim();
+        if (freeMode || !regInfo || regInfo.publicCodename === undefined) {
+          const parsedCode = sanitizePlayerFacingText(p.codename || bi.代号 || entry.codename);
+          entry.codename = parsedCode === entry.name ? '' : parsedCode;
+        }
         entry.workId = safeText(p.workId || p.worldId || p.meta?.workId || entry.workId).trim();
         entry.faction = safeText(p.faction || bi.阵营 || entry.faction).trim();
-        entry.identity = safeText(p.identityTag || bi.身份定位 || entry.identity).trim();
+        if (freeMode || !regInfo?.publicIdentityTag) {
+          entry.identity = sanitizePlayerFacingText(p.identityTag || bi.身份定位 || entry.identity);
+        }
         entry.tier = safeText(p.powerTier || bi.战力等级 || entry.tier).trim();
         const formsList = Array.isArray(p.forms) && p.forms.length ? p.forms : (Array.isArray(p.meta?.forms) ? p.meta.forms : []);
         if (formsList.length) {
-          entry.forms = [...formsList];
-          entry.multiForm = entry.forms.length > 1 || Boolean(p.multiForm || p.meta?.multiForm);
+          entry.forms = getUnlockedFormsForChar({ forms: formsList, formUnlockChapters: entry.formUnlockChapters || regInfo?.formUnlockChapters }, stat, entry.currentForm);
+          entry.multiForm = entry.forms.length > 1;
           if (!entry.currentForm) entry.currentForm = safeText(p.defaultForm || entry.forms[0]);
         }
         if (p.appearanceSummary?.外貌) entry.appearance = safeText(p.appearanceSummary.外貌).trim();
@@ -1791,9 +1925,10 @@
       entry.unavailable = /死亡|已死|已故|阵亡|消亡|失联|封印|沉睡/.test(safeText(rec.生死状态));
       if (rec.当前形态) entry.currentForm = safeText(rec.当前形态).trim();
       if (Array.isArray(rec.可用形态) && rec.可用形态.length) {
-        entry.forms = [...rec.可用形态];
+        entry.forms = getUnlockedFormsForChar({ forms: rec.可用形态, formUnlockChapters: entry.formUnlockChapters }, stat, entry.currentForm);
       }
-      entry.multiForm = Boolean(rec.多形态支持 || entry.forms.length > 1);
+      entry.multiForm = entry.forms.length > 1;
+      if (entry.codename === entry.name) entry.codename = '';
       if (rec.外观与衣着?.外貌) entry.appearance = safeText(rec.外观与衣着.外貌).trim();
       if (rec.当前态度) entry.attitude = safeText(rec.当前态度).trim();
       if (rec.扩展特征 && typeof rec.扩展特征 === 'object') {
@@ -1992,7 +2127,32 @@
     return res;
   }
 
-  async function callPhoneLlm({ systemPrompt = '', userPrompt = '', contact = null, kind = 'dm', groupName = '', postTitle = '', userText = '' } = {}) {
+  const activeLlmTimers = new Set();
+
+  function withLlmTimeout(promise, timeoutMs = LLM_TIMEOUT_MS, label = '终端回复') {
+    const ms = Math.max(50, Math.trunc(Number(timeoutMs) || LLM_TIMEOUT_MS));
+    let timerId = null;
+    const setT = typeof setTimeout === 'function' ? setTimeout : hostSetTimeout;
+    const clearT = typeof clearTimeout === 'function' ? clearTimeout : hostClearTimeout;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timerId = setT(() => {
+          activeLlmTimers.delete(timerId);
+          const durLabel = ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${ms}ms`;
+          reject(new Error(`${label}请求超时（${durLabel}）`));
+        }, ms);
+        activeLlmTimers.add(timerId);
+      }),
+    ]).finally(() => {
+      if (timerId !== null) {
+        activeLlmTimers.delete(timerId);
+        try { clearT(timerId); } catch {}
+      }
+    });
+  }
+
+  async function callPhoneLlm({ systemPrompt = '', userPrompt = '', contact = null, kind = 'dm', groupName = '', postTitle = '', userText = '', timeoutMs = LLM_TIMEOUT_MS } = {}) {
     const mode = normalizeLlmMode(phoneSettings.llmMode) || 'raw_main';
     if (mode === 'offline') {
       return { ok: true, mode: 'offline', text: generateOfflineReply({ contact, userText: userText || userPrompt, kind, groupName, postTitle }) };
@@ -2006,16 +2166,21 @@
       digest ? `当前激活世界书摘要：\n${digest}` : '',
     ].filter(Boolean).join('\n\n');
 
+    let lastError = '';
+
     // Mode 3: custom_api (OpenAI-compatible endpoint)
     if (mode === 'custom_api') {
       const check = sanitizeApiEndpoint(phoneSettings.customEndpoint);
       const model = safeText(phoneSettings.customModel).trim();
       if (!check.ok || !model) {
+        const note = check.error || '自定义 API 未配置模型名，已回退离线回复。';
+        showToast(`⚠️ ${note}`, true);
         return {
           ok: true,
           mode: 'offline-fallback',
           text: generateOfflineReply({ contact, userText: userText || userPrompt, kind, groupName, postTitle }),
-          note: check.error || '自定义 API 未配置模型名，已回退离线回复。',
+          error: note,
+          note,
         };
       }
       const endpoint = /\/chat\/completions$/i.test(check.url)
@@ -2024,7 +2189,7 @@
       const fetchFn = HOST.fetch || globalThis.fetch;
       if (typeof fetchFn === 'function') {
         try {
-          const resp = await fetchFn(endpoint, {
+          const resp = await withLlmTimeout(fetchFn(endpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -2040,19 +2205,29 @@
                 { role: 'user', content: userPrompt },
               ],
             }),
-          });
+          }), timeoutMs, '自定义接口');
           if (resp && resp.ok) {
-            const data = await resp.json();
+            const data = await withLlmTimeout(resp.json(), timeoutMs, '自定义接口解析');
             const txt = safeText(data?.choices?.[0]?.message?.content || data?.content?.[0]?.text || '').trim();
             if (txt) return { ok: true, mode: 'custom_api', text: txt };
+            lastError = '自定义接口返回空正文';
+          } else {
+            lastError = `自定义接口返回 HTTP ${resp?.status ?? '异常'}`;
           }
-        } catch {}
+        } catch (err) {
+          lastError = safeText(err?.message || err || '自定义接口请求失败');
+        }
+      } else {
+        lastError = '当前环境未提供 fetch 接口';
       }
+      const note = `自定义接口失败（${lastError || '网络不可达'}），已自动回退离线回复。`;
+      showToast(`⚠️ ${note}`, true);
       return {
         ok: true,
         mode: 'offline-fallback',
         text: generateOfflineReply({ contact, userText: userText || userPrompt, kind, groupName, postTitle }),
-        note: '自定义接口暂不可达，已自动回退离线回复。',
+        error: lastError,
+        note,
       };
     }
 
@@ -2072,37 +2247,48 @@
         if (chosenPreset && chosenPreset !== '__current__' && chosenPreset !== 'in_use') {
           cfg.preset_name = chosenPreset;
         }
-        const out = await genMain(cfg);
+        const out = await withLlmTimeout(genMain(cfg), timeoutMs, '预设直连');
         if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'preset_main', text: out.trim() };
-      } catch {}
+        lastError = '预设接口返回空正文';
+      } catch (err) {
+        lastError = safeText(err?.message || err || '预设接口调用异常');
+      }
     }
 
     // Mode 1: raw_main (Direct TavernHelper.generateRaw without mainline preset bloat)
     try {
       if (typeof genRaw === 'function') {
-        const out = await genRaw({
+        const out = await withLlmTimeout(genRaw({
           ordered_prompts: [
             { role: 'system', content: fullSystem },
             { role: 'user', content: userPrompt },
           ],
           should_stream: false,
-        });
+        }), timeoutMs, '主接口直连');
         if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'raw_main', text: out.trim() };
+        lastError = lastError || '主接口返回空正文';
       }
-      if (typeof genMain === 'function') {
-        const out = await genMain({
+      if (mode !== 'preset_main' && typeof genMain === 'function') {
+        const out = await withLlmTimeout(genMain({
           user_input: `${fullSystem}\n\n${userPrompt}`,
           should_stream: false,
-        });
+        }), timeoutMs, '宿主接口');
         if (typeof out === 'string' && out.trim()) return { ok: true, mode: 'preset_main', text: out.trim() };
+        lastError = lastError || '宿主接口返回空正文';
       }
-    } catch {}
+    } catch (err) {
+      lastError = safeText(err?.message || err || '宿主接口调用异常');
+    }
 
-    // Graceful offline fallback when host LLM API is absent
+    // Graceful offline fallback with visible error notification when an active LLM call failed
+    if (lastError) {
+      showToast(`⚠️ 终端回复异常：${lastError}（已回退离线回复）`, true);
+    }
     return {
       ok: true,
       mode: 'offline-fallback',
       text: generateOfflineReply({ contact, userText: userText || userPrompt, kind, groupName, postTitle }),
+      ...(lastError ? { error: lastError, note: lastError } : {}),
     };
   }
 
@@ -2410,6 +2596,11 @@
         stat.剧情状态.待处理事件 = {};
       }
       stat.剧情状态.待处理事件[eventKey] = `[${kindLabel}] ${clean}`;
+      // Keep at most the latest 6 终端同步::* keys so prompt injection stays concise without touching climax/role/foreshadow keys
+      const syncKeys = Object.keys(stat.剧情状态.待处理事件).filter(k => k.startsWith('终端同步::'));
+      if (syncKeys.length > 6) {
+        syncKeys.slice(0, syncKeys.length - 6).forEach(oldKey => { delete stat.剧情状态.待处理事件[oldKey]; });
+      }
       return true;
     }, { source: 'phone-story-sync', refreshStatus: true });
 
@@ -2428,12 +2619,35 @@
     return res;
   }
 
+  async function autoSettleEscrowFromReply(chatKey, replyText) {
+    const raw = safeText(replyText);
+    const match = raw.match(/\[?\s*已确认收款(?:[:：]\s*([a-zA-Z0-9_-]+))?\s*\]?/);
+    if (!match) return null;
+    const explicitTxId = safeText(match[1] || '').trim();
+    if (explicitTxId && phoneState?.transfers?.[explicitTxId]?.status === 'pending') {
+      return acceptTransfer(chatKey, explicitTxId);
+    }
+    const resolved = resolveThread(chatKey);
+    if (!resolved) return null;
+    const msgs = resolved.thread.messages || [];
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const m = msgs[i];
+      if (m && m.type === 'transfer' && m.txId && phoneState?.transfers?.[m.txId]?.status === 'pending') {
+        return acceptTransfer(resolved.chatKey, m.txId);
+      }
+    }
+    return null;
+  }
+
   async function sendMessage(chatKeyOrRoleId, text, options = {}) {
     const stat = getLiveStatData();
     const resolved = resolveThread(chatKeyOrRoleId, stat);
     if (!resolved) return { ok: false, error: '未找到目标会话' };
     const clean = safeText(text).trim();
     if (!clean) return { ok: false, error: '消息不能为空' };
+    if (uiState.dmSendingByChat[resolved.chatKey]) {
+      return { ok: false, busy: true, error: '对方正在回复上一条消息，请稍候…' };
+    }
 
     const playerName = getPlayerDisplayName(stat);
     const userMsg = {
@@ -2448,60 +2662,75 @@
     resolved.thread.messages.push(userMsg);
     resolved.thread.draft = '';
     resolved.thread.lastActive = Date.now();
+    uiState.shouldScrollThreadToBottom = true;
     savePhoneState();
     if (uiState.open) renderPhone();
 
     let replyMsg = null;
+    let settledTransfer = null;
     if (options.triggerReply !== false) {
-      const targetId = resolved.isGroup ? (resolved.thread.memberIds?.[0] || '') : resolved.id;
-      const contact = findContact(targetId, stat) || { id: targetId, name: resolved.thread.title };
-      const historySnippet = resolved.thread.messages.slice(-6).map(m => `${m.senderName}: ${m.text}`).join('\n');
-      const memContext = buildThreadMemoryContext(resolved.thread);
-      const llmRes = await callPhoneLlm({
-        systemPrompt: `你是角色「${contact.name}」${contact.faction ? `（${contact.faction}）` : ''}。请以第一人称自然简短回复便携终端消息（1~2句）。${memContext ? `\n${memContext}` : ''}`,
-        userPrompt: `近期对话：\n${historySnippet}\n请直接输出回复正文：`,
-        contact,
-        kind: resolved.isGroup ? 'group' : 'dm',
-        groupName: resolved.isGroup ? resolved.thread.title : '',
-        userText: clean,
-      });
-      if (llmRes?.text) {
-        replyMsg = {
-          id: uid('msg'),
-          sender: contact.id || 'npc',
-          senderName: contact.name,
-          type: 'text',
-          text: llmRes.text,
-          time: getGameTimeLabel(stat),
-        };
-        resolved.thread.messages.push(replyMsg);
-        resolved.thread.lastActive = Date.now();
-        // Auto-extract memory if not paused
-        const mem = ensureThreadMemories(resolved.thread);
-        if (!mem.autoMemoryPaused && safeText(replyMsg.text).trim().length >= 8) {
-          mem.auto.push({
-            id: uid('amem'),
-            bucket: 'auto',
-            text: safeText(replyMsg.text).trim().slice(0, 120),
-            sourceMessageId: replyMsg.id,
+      uiState.dmSendingByChat[resolved.chatKey] = true;
+      uiState.shouldScrollThreadToBottom = true;
+      if (uiState.open) renderPhone();
+      try {
+        const targetId = resolved.isGroup ? (resolved.thread.memberIds?.[0] || '') : resolved.id;
+        const contact = findContact(targetId, stat) || { id: targetId, name: resolved.thread.title };
+        const historySnippet = resolved.thread.messages.slice(-6).map(m => `${m.senderName}: ${m.text}`).join('\n');
+        const memContext = buildThreadMemoryContext(resolved.thread);
+        const llmRes = await callPhoneLlm({
+          systemPrompt: `你是角色「${contact.name}」${contact.faction ? `（${contact.faction}）` : ''}。请以第一人称自然简短回复便携终端消息（1~2句）。若同意收下玩家发起的待收款转账，可在句尾附带 [已确认收款]。${memContext ? `\n${memContext}` : ''}`,
+          userPrompt: `近期对话：\n${historySnippet}\n请直接输出回复正文：`,
+          contact,
+          kind: resolved.isGroup ? 'group' : 'dm',
+          groupName: resolved.isGroup ? resolved.thread.title : '',
+          userText: clean,
+          ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+        });
+        if (llmRes?.text) {
+          replyMsg = {
+            id: uid('msg'),
+            sender: contact.id || 'npc',
             senderName: contact.name,
-            createdAt: getGameTimeLabel(stat),
-          });
-          if (mem.auto.length > AUTO_MEMORY_CAP) mem.auto = mem.auto.slice(-AUTO_MEMORY_CAP);
+            type: 'text',
+            text: llmRes.text,
+            time: getGameTimeLabel(stat),
+          };
+          resolved.thread.messages.push(replyMsg);
+          resolved.thread.lastActive = Date.now();
+          // Auto-extract memory if not paused
+          const mem = ensureThreadMemories(resolved.thread);
+          if (!mem.autoMemoryPaused && safeText(replyMsg.text).trim().length >= 8) {
+            mem.auto.push({
+              id: uid('amem'),
+              bucket: 'auto',
+              text: safeText(replyMsg.text).trim().slice(0, 120),
+              sourceMessageId: replyMsg.id,
+              senderName: contact.name,
+              createdAt: getGameTimeLabel(stat),
+            });
+            if (mem.auto.length > AUTO_MEMORY_CAP) mem.auto = mem.auto.slice(-AUTO_MEMORY_CAP);
+          }
+          const isViewing = uiState.open && uiState.activeApp === 'messages' && uiState.openChatKey === resolved.chatKey;
+          if (!isViewing) {
+            resolved.thread.unread = (Number(resolved.thread.unread) || 0) + 1;
+          }
+          uiState.shouldScrollThreadToBottom = true;
+          savePhoneState();
+          emitUnreadIfChanged();
+          // Auto-settle pending escrow transfer when NPC reply includes [已确认收款]
+          settledTransfer = await autoSettleEscrowFromReply(resolved.chatKey, replyMsg.text);
+          // AI-06 fix: autoSyncToStory defaults to syncing normal UI DM turns unless explicitly opted out
+          if (phoneSettings.autoSyncToStory && options.syncToStory !== false) {
+            await pushPhoneSyncToStory(`${playerName}向${contact.name}发消息“${clean.slice(0, 40)}”，对方回复“${llmRes.text.slice(0, 40)}”`, '终端对话');
+          }
         }
-        const isViewing = uiState.open && uiState.activeApp === 'messages' && uiState.openChatKey === resolved.chatKey;
-        if (!isViewing) {
-          resolved.thread.unread = (Number(resolved.thread.unread) || 0) + 1;
-        }
-        savePhoneState();
-        emitUnreadIfChanged();
-        if (phoneSettings.autoSyncToStory && options.syncToStory === true) {
-          await pushPhoneSyncToStory(`${playerName}向${contact.name}发消息“${clean.slice(0, 40)}”，对方回复“${llmRes.text.slice(0, 40)}”`, '终端对话');
-        }
+      } finally {
+        delete uiState.dmSendingByChat[resolved.chatKey];
+        uiState.shouldScrollThreadToBottom = true;
         if (uiState.open) renderPhone();
       }
     }
-    return { ok: true, chatKey: resolved.chatKey, userMessage: userMsg, replyMessage: replyMsg };
+    return { ok: true, chatKey: resolved.chatKey, userMessage: userMsg, replyMessage: replyMsg, settledTransfer };
   }
 
   async function sendSticker(chatKeyOrRoleId, stickerIdOrTag, options = {}) {
@@ -4331,6 +4560,7 @@
           locationOverride: modeCfg.locationOverride,
           instantStatus: modeCfg.instantStatus,
           goalOverride: modeCfg.goalOverride,
+          innerThoughtOverride: '初抵异界，先静观其变。',
           extraKnown: {
             跨界来源: originWorldId,
             跨界来源世界: originWorldName,
@@ -4369,7 +4599,7 @@
         h.arrivalMode = modeKey;
       }
     });
-    const introText = mergedInfo.greeting
+    const introText = safeText(mergedInfo.phoneGreeting || mergedInfo.greeting || '').trim()
       || `信号已跨界接通，我是来自「${originWorldName}」的${mergedInfo.name}。很高兴与你在「${safeText(activeWorld?.name || '此界')}」建立联络。`;
     phoneState.contacts[rawCharId] = {
       id: rawCharId,
@@ -4663,6 +4893,11 @@
   animation: ks-p-pop 0.18s ease-out;
 }
 @media (max-width: 767px) {
+  #${FAB_ID} {
+    top: calc(100vh - 196px); top: calc(100dvh - 196px);
+    right: 10px; left: auto; bottom: auto;
+    padding: 7px 11px; font-size: 12px;
+  }
   #${OVERLAY_ID} { padding: 0; }
   #${OVERLAY_ID} .ks-p-device {
     width: 100vw; height: 100vh; height: 100dvh;
@@ -4746,8 +4981,19 @@
 }
 #${OVERLAY_ID} .ks-p-app-title { font-size: 15px; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #${OVERLAY_ID} .ks-p-scroll {
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px;
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 12px 56px;
   display: flex; flex-direction: column; gap: 10px;
+}
+#${OVERLAY_ID} .ks-p-memory-dock {
+  max-height: 40%; overflow-y: auto; flex-shrink: 0;
+  padding: 6px 10px; background: rgba(15,23,42,0.94);
+  border-bottom: 1px solid rgba(148,163,184,0.22);
+}
+#${OVERLAY_ID} .ks-p-memory-dock .ks-p-card {
+  padding: 8px 10px; gap: 6px;
+}
+#${OVERLAY_ID} .ks-p-memory-dock .ks-p-textarea {
+  min-height: 40px; padding: 5px 8px; font-size: 12px;
 }
 #${OVERLAY_ID} .ks-p-card {
   border-radius: 14px; padding: 11px 12px; background: rgba(30,41,59,0.72);
@@ -4783,6 +5029,10 @@
   color: #fff; font-size: 15px; position: relative; background-size: cover; background-position: center;
   overflow: visible;
 }
+#${OVERLAY_ID} .ks-p-avatar-clip {
+  position: relative; width: 100%; height: 100%; border-radius: inherit;
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+}
 #${OVERLAY_ID} .ks-p-avatar-mono {
   display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
   border-radius: inherit;
@@ -4790,6 +5040,42 @@
 #${OVERLAY_ID} .ks-p-avatar-img {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;
   object-position: center top; border-radius: inherit; display: block;
+}
+#${OVERLAY_ID} .ks-p-avatar-img[data-ks-crop="fullbody"],
+#${OVERLAY_ID} .ks-p-gacha-portrait-img[data-ks-crop="fullbody"] {
+  object-position: center top;
+  transform: scale(2.15);
+  transform-origin: 50% 14%;
+}
+#${OVERLAY_ID} .ks-p-gacha-showcase {
+  position: relative; width: 84px; height: 108px; flex-shrink: 0;
+  border-radius: 12px; overflow: hidden;
+  background: radial-gradient(circle at 50% 24%, rgba(56,189,248,0.16), rgba(15,23,42,0.96) 78%);
+  border: 1px solid rgba(148,163,184,0.32);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 20px rgba(2,6,23,0.45);
+}
+#${OVERLAY_ID} .ks-p-gacha-showcase.is-ssr {
+  border-color: rgba(245,158,11,0.7);
+  background: radial-gradient(circle at 50% 20%, rgba(245,158,11,0.22), rgba(15,23,42,0.96) 78%);
+}
+#${OVERLAY_ID} .ks-p-gacha-showcase.is-sr {
+  border-color: rgba(168,85,247,0.65);
+  background: radial-gradient(circle at 50% 20%, rgba(168,85,247,0.22), rgba(15,23,42,0.96) 78%);
+}
+#${OVERLAY_ID} .ks-p-gacha-portrait-img {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center top; display: block;
+}
+#${OVERLAY_ID} .ks-p-gacha-showcase-mono {
+  font-size: 28px; font-weight: 700; color: #e2e8f0;
+}
+#${OVERLAY_ID} .ks-p-cta-full {
+  width: 100%; display: flex; align-items: center; justify-content: center; text-align: center;
+}
+#${OVERLAY_ID} .ks-p-typing-bubble {
+  padding: 7px 11px; border-radius: 14px; font-size: 12px; color: #94a3b8; font-style: italic;
+  background: rgba(30,41,59,0.72); border: 1px dashed rgba(56,189,248,0.38);
 }
 #${OVERLAY_ID} .ks-p-presence {
   position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px;
@@ -4831,10 +5117,11 @@
 }
 #${OVERLAY_ID} .ks-p-muted { font-size: 12px; color: #94a3b8; }
 #${OVERLAY_ID} .ks-p-toast {
-  position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 50;
-  padding: 9px 12px; border-radius: 12px; background: rgba(15,23,42,0.96);
+  position: absolute; top: 96px; left: 50%; right: auto; bottom: auto; z-index: 50;
+  transform: translateX(-50%); width: fit-content; max-width: calc(100% - 28px);
+  padding: 8px 14px; border-radius: 12px; background: rgba(15,23,42,0.96);
   border: 1px solid rgba(56,189,248,0.5); color: #f8fafc; font-size: 12px;
-  box-shadow: 0 10px 26px rgba(0,0,0,0.45); pointer-events: none;
+  text-align: center; box-shadow: 0 10px 26px rgba(0,0,0,0.45); pointer-events: none;
 }
 #${OVERLAY_ID} .ks-p-toast.is-err { border-color: rgba(248,113,113,0.65); color: #fecaca; }
 #${OVERLAY_ID} .ks-p-footer-nav {
@@ -4947,6 +5234,8 @@
     draggingAppId: '',
     windmillSpinning: false,
     openChatKey: '',
+    dmSendingByChat: {},
+    shouldScrollThreadToBottom: false,
     msgFilter: 'all',
     showGroupCreator: false,
     groupDraftName: '',
@@ -5272,7 +5561,9 @@
 
     const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread, { draggable: true })));
 
-    const pager = page2Enabled
+    const page2AppCount = orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === 1).length;
+    const showPager = page2Enabled && (page2AppCount > 0 || uiState.freeDragEditMode || activePage === 1);
+    const pager = showPager
       ? h('div', { className: 'ks-p-pager' }, [
         h('button', { className: 'ks-p-icon-btn', text: '◀', title: '桌面第1页', onClick: () => setDesktopPage(0) }),
         h('button', { className: `ks-p-dot${activePage === 0 ? ' is-active' : ''}`, title: '第1页', onClick: () => setDesktopPage(0) }),
@@ -5546,6 +5837,7 @@
             uiState.showStickerPicker = false;
             uiState.showTransferDrawer = false;
             uiState.showMemoryPanel = false;
+            uiState.shouldScrollThreadToBottom = true;
             markThreadRead(t.chatKey);
             renderPhone();
           },
@@ -5565,6 +5857,7 @@
                   avatarBg: contact?.avatarBg || '#6366f1',
                   monogram: contact?.monogram || t.title.slice(0, 1),
                   portraitUrl: contact?.customAvatar || contact?.portraitUrl || '',
+                  avatarCrop: contact?.avatarCrop || '',
                 }),
               h('div', {}, [
                 h('div', { text: `${t.title}${t.isGroup ? ` (${t.memberIds?.length || 0}人)` : ''}`, style: { fontWeight: '600', fontSize: '14px' } }),
@@ -5590,9 +5883,11 @@
       return renderMessagesApp(stat);
     }
     const { thread, isGroup, chatKey } = resolved;
-    const scroll = h('div', { className: 'ks-p-scroll' });
+    const isSending = Boolean(uiState.dmSendingByChat[chatKey]);
+    const scroll = h('div', { className: 'ks-p-scroll', dataset: { ksChatScroll: '1' } });
 
-    // Per-Thread Memory Manager (Starred cap 8 + Auto cap 24 + Summary + Pause + Clear)
+    // UI-05: Independently scrollable compact Memory Manager sheet docked cleanly above .ks-p-scroll
+    let memoryDock = null;
     if (uiState.showMemoryPanel) {
       const mem = ensureThreadMemories(thread);
       let memSummaryVal = thread.memorySummary || '';
@@ -5600,87 +5895,89 @@
       const activeBucket = uiState.memoryTab === 'auto' ? 'auto' : 'starred';
       const items = activeBucket === 'auto' ? mem.auto : mem.starred;
 
-      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksMemoryManager: '1' } }, [
-        h('div', { className: 'ks-p-row-between' }, [
-          h('strong', { text: '🧠 会话记忆管理' }),
-          h('button', { className: 'ks-p-icon-btn', text: '收起', onClick: () => { uiState.showMemoryPanel = false; renderPhone(); } }),
-        ]),
-        h('div', { className: 'ks-p-tabs' }, [
-          h('button', {
-            className: `ks-p-tab${activeBucket === 'starred' ? ' is-active' : ''}`,
-            text: `⭐ 星标记忆 (${mem.starred.length}/${STARRED_MEMORY_CAP})`,
-            onClick: () => { uiState.memoryTab = 'starred'; renderPhone(); },
+      memoryDock = h('div', { className: 'ks-p-memory-dock', dataset: { ksMemoryDock: '1' } }, [
+        h('div', { className: 'ks-p-card', dataset: { ksMemoryManager: '1' } }, [
+          h('div', { className: 'ks-p-row-between' }, [
+            h('strong', { text: '🧠 会话记忆管理' }),
+            h('button', { className: 'ks-p-icon-btn', text: '收起', onClick: () => { uiState.showMemoryPanel = false; renderPhone(); } }),
+          ]),
+          h('div', { className: 'ks-p-tabs' }, [
+            h('button', {
+              className: `ks-p-tab${activeBucket === 'starred' ? ' is-active' : ''}`,
+              text: `⭐ 星标记忆 (${mem.starred.length}/${STARRED_MEMORY_CAP})`,
+              onClick: () => { uiState.memoryTab = 'starred'; renderPhone(); },
+            }),
+            h('button', {
+              className: `ks-p-tab${activeBucket === 'auto' ? ' is-active' : ''}`,
+              text: `📝 自动摘录 (${mem.auto.length}/${AUTO_MEMORY_CAP})`,
+              onClick: () => { uiState.memoryTab = 'auto'; renderPhone(); },
+            }),
+          ]),
+          h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
+            h('input', {
+              type: 'checkbox',
+              checked: mem.autoMemoryPaused,
+              onChange: e => { setAutoMemoryPaused(chatKey, Boolean(e.target.checked)); },
+            }),
+            h('span', { text: '暂停本会话自动摘录记忆' }),
+          ]),
+          activeBucket === 'starred'
+            ? h('div', { className: 'ks-p-row' }, [
+              h('div', { style: { flex: '1' } }, [h('input', {
+                className: 'ks-p-input',
+                placeholder: '手动新增一条星标记忆…',
+                onInput: e => { newStarVal = e.target.value; },
+              })]),
+              h('button', {
+                className: 'ks-p-btn',
+                text: '+ 添加',
+                onClick: () => {
+                  if (!newStarVal.trim()) return;
+                  rememberMessage(chatKey, '', { bucket: 'starred', text: newStarVal.trim(), senderName: '手动备注' });
+                },
+              }),
+            ])
+            : null,
+          ...(items.length ? items.map(entry => {
+            const editKey = `${activeBucket}:${entry.id}`;
+            const isEditing = uiState.editingMemoryKey === editKey;
+            let editDraft = entry.text;
+            return h('div', { className: 'ks-p-card', style: { padding: '7px 9px', background: 'rgba(15,23,42,0.7)' } }, [
+              isEditing
+                ? h('div', { className: 'ks-p-row' }, [
+                  h('div', { style: { flex: '1' } }, [h('input', { className: 'ks-p-input', value: editDraft, onInput: e => { editDraft = e.target.value; } })]),
+                  h('button', { className: 'ks-p-mini-btn', text: '保存', onClick: () => { editThreadMemory(chatKey, activeBucket, entry.id, editDraft); uiState.editingMemoryKey = ''; renderPhone(); } }),
+                  h('button', { className: 'ks-p-mini-btn', text: '取消', onClick: () => { uiState.editingMemoryKey = ''; renderPhone(); } }),
+                ])
+                : h('div', { className: 'ks-p-row-between' }, [
+                  h('span', { style: { fontSize: '12px', flex: '1' }, text: `${entry.senderName}：${entry.text}` }),
+                  h('div', { className: 'ks-p-row' }, [
+                    h('button', { className: 'ks-p-mini-btn', text: '改', onClick: () => { uiState.editingMemoryKey = editKey; renderPhone(); } }),
+                    h('button', { className: 'ks-p-mini-btn', text: '删', onClick: () => { deleteThreadMemory(chatKey, activeBucket, entry.id); } }),
+                  ]),
+                ]),
+            ]);
+          }) : [h('div', { className: 'ks-p-muted', text: '暂无记忆条目（长按或右键消息可点「记住这条」）。' })]),
+          h('textarea', {
+            className: 'ks-p-textarea',
+            placeholder: '会话总摘要（自动注入终端回复上下文）…',
+            value: memSummaryVal,
+            onInput: e => { memSummaryVal = e.target.value; },
           }),
-          h('button', {
-            className: `ks-p-tab${activeBucket === 'auto' ? ' is-active' : ''}`,
-            text: `📝 自动摘录 (${mem.auto.length}/${AUTO_MEMORY_CAP})`,
-            onClick: () => { uiState.memoryTab = 'auto'; renderPhone(); },
-          }),
-        ]),
-        h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
-          h('input', {
-            type: 'checkbox',
-            checked: mem.autoMemoryPaused,
-            onChange: e => { setAutoMemoryPaused(chatKey, Boolean(e.target.checked)); },
-          }),
-          h('span', { text: '暂停本会话自动摘录记忆' }),
-        ]),
-        activeBucket === 'starred'
-          ? h('div', { className: 'ks-p-row' }, [
-            h('div', { style: { flex: '1' } }, [h('input', {
-              className: 'ks-p-input',
-              placeholder: '手动新增一条星标记忆…',
-              onInput: e => { newStarVal = e.target.value; },
-            })]),
+          h('div', { className: 'ks-p-row' }, [
             h('button', {
               className: 'ks-p-btn',
-              text: '+ 添加',
-              onClick: () => {
-                if (!newStarVal.trim()) return;
-                rememberMessage(chatKey, '', { bucket: 'starred', text: newStarVal.trim(), senderName: '手动备注' });
-              },
+              text: '保存摘要',
+              onClick: () => { setThreadMemory(chatKey, memSummaryVal); showToast('已保存会话记忆摘要'); },
             }),
-          ])
-          : null,
-        ...(items.length ? items.map(entry => {
-          const editKey = `${activeBucket}:${entry.id}`;
-          const isEditing = uiState.editingMemoryKey === editKey;
-          let editDraft = entry.text;
-          return h('div', { className: 'ks-p-card', style: { padding: '7px 9px', background: 'rgba(15,23,42,0.7)' } }, [
-            isEditing
-              ? h('div', { className: 'ks-p-row' }, [
-                h('div', { style: { flex: '1' } }, [h('input', { className: 'ks-p-input', value: editDraft, onInput: e => { editDraft = e.target.value; } })]),
-                h('button', { className: 'ks-p-mini-btn', text: '保存', onClick: () => { editThreadMemory(chatKey, activeBucket, entry.id, editDraft); uiState.editingMemoryKey = ''; renderPhone(); } }),
-                h('button', { className: 'ks-p-mini-btn', text: '取消', onClick: () => { uiState.editingMemoryKey = ''; renderPhone(); } }),
-              ])
-              : h('div', { className: 'ks-p-row-between' }, [
-                h('span', { style: { fontSize: '12px', flex: '1' }, text: `${entry.senderName}：${entry.text}` }),
-                h('div', { className: 'ks-p-row' }, [
-                  h('button', { className: 'ks-p-mini-btn', text: '改', onClick: () => { uiState.editingMemoryKey = editKey; renderPhone(); } }),
-                  h('button', { className: 'ks-p-mini-btn', text: '删', onClick: () => { deleteThreadMemory(chatKey, activeBucket, entry.id); } }),
-                ]),
-              ]),
-          ]);
-        }) : [h('div', { className: 'ks-p-muted', text: '暂无记忆条目（长按或右键消息可点「记住这条」）。' })]),
-        h('textarea', {
-          className: 'ks-p-textarea',
-          placeholder: '会话总摘要（自动注入终端回复上下文）…',
-          value: memSummaryVal,
-          onInput: e => { memSummaryVal = e.target.value; },
-        }),
-        h('div', { className: 'ks-p-row' }, [
-          h('button', {
-            className: 'ks-p-btn',
-            text: '保存摘要',
-            onClick: () => { setThreadMemory(chatKey, memSummaryVal); showToast('已保存会话记忆摘要'); },
-          }),
-          h('button', {
-            className: 'ks-p-btn is-danger',
-            text: '清空全部记忆',
-            onClick: () => { clearThreadMemories(chatKey); showToast('已清空本会话记忆'); },
-          }),
+            h('button', {
+              className: 'ks-p-btn is-danger',
+              text: '清空全部记忆',
+              onClick: () => { clearThreadMemories(chatKey); showToast('已清空本会话记忆'); },
+            }),
+          ]),
         ]),
-      ]));
+      ]);
     }
 
     // Messages (with 500ms long-press, right-click contextmenu & accessible ⋯ for regular messages ONLY)
@@ -5743,7 +6040,7 @@
           tx.status === 'pending'
             ? h('div', { className: 'ks-p-row' }, [
               h('button', { className: 'ks-p-btn', text: '对方确认收款', onClick: () => { acceptTransfer(chatKey, tx.id); } }),
-              h('button', { className: 'ks-p-btn is-danger', text: '退还托管', onClick: () => { refundTransfer(chatKey, tx.id); } }),
+              h('button', { className: 'ks-p-btn is-danger', text: '撤回转账', onClick: () => { refundTransfer(chatKey, tx.id); } }),
             ])
             : null,
         ]);
@@ -5796,6 +6093,12 @@
       }
       scroll.appendChild(wrap);
     });
+
+    if (isSending) {
+      scroll.appendChild(h('div', { className: 'ks-p-bubble-wrap', dataset: { ksTypingIndicator: '1' } }, [
+        h('div', { className: 'ks-p-typing-bubble', text: '对方正在输入…' }),
+      ]));
+    }
 
     // Composer area
     const composer = h('div', { className: 'ks-p-composer' });
@@ -5908,10 +6211,16 @@
     });
 
     composer.appendChild(h('div', { className: 'ks-p-row' }, [
-      h('button', { className: 'ks-p-icon-btn', text: '😊', title: '表情包', onClick: () => { uiState.showStickerPicker = !uiState.showStickerPicker; uiState.showTransferDrawer = false; renderPhone(); } }),
-      h('button', { className: 'ks-p-icon-btn', text: '💰', title: '转账托管', onClick: () => { uiState.showTransferDrawer = !uiState.showTransferDrawer; uiState.showStickerPicker = false; renderPhone(); } }),
+      h('button', { className: 'ks-p-icon-btn', text: '😊', title: '表情包', disabled: isSending, onClick: () => { uiState.showStickerPicker = !uiState.showStickerPicker; uiState.showTransferDrawer = false; renderPhone(); } }),
+      h('button', { className: 'ks-p-icon-btn', text: '💰', title: '转账托管', disabled: isSending, onClick: () => { uiState.showTransferDrawer = !uiState.showTransferDrawer; uiState.showStickerPicker = false; renderPhone(); } }),
       h('div', { style: { flex: '1', minWidth: '0' } }, [inputEl]),
-      h('button', { className: 'ks-p-btn', text: '发送', onClick: () => { if (inputEl.value.trim()) sendMessage(chatKey, inputEl.value); } }),
+      h('button', {
+        className: 'ks-p-btn',
+        disabled: isSending,
+        dataset: { ksAction: 'send-dm' },
+        text: isSending ? '发送中…' : '发送',
+        onClick: () => { if (!isSending && inputEl.value.trim()) sendMessage(chatKey, inputEl.value); },
+      }),
     ]));
 
     return h('div', { style: { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' } }, [
@@ -5919,6 +6228,7 @@
         h('button', { className: 'ks-p-icon-btn', text: '🧠 记忆', onClick: () => { uiState.showMemoryPanel = !uiState.showMemoryPanel; renderPhone(); } }),
         h('button', { className: 'ks-p-icon-btn', text: '🔄 同步', onClick: () => { syncThreadToStory(chatKey); } }),
       ], () => { uiState.openChatKey = ''; renderPhone(); }),
+      memoryDock,
       scroll,
       composer,
     ]);
@@ -5944,6 +6254,7 @@
                 avatarBg: c.avatarBg,
                 monogram: c.monogram,
                 portraitUrl: c.customAvatar || c.portraitUrl || '',
+                avatarCrop: c.avatarCrop || '',
                 sizePx: 54,
                 radiusPx: 14,
                 fontSizePx: 20,
@@ -5999,6 +6310,7 @@
                 uiState.inspectContactId = '';
                 uiState.activeApp = 'messages';
                 uiState.openChatKey = dm.chatKey;
+                uiState.shouldScrollThreadToBottom = true;
                 markThreadRead(dm.chatKey);
                 renderPhone();
               },
@@ -6046,6 +6358,7 @@
           avatarBg: c.avatarBg,
           monogram: c.monogram,
           portraitUrl: c.customAvatar || c.portraitUrl || '',
+          avatarCrop: c.avatarCrop || '',
           presenceClass: c.present ? ' is-online' : (!c.unavailable ? ' is-standby' : ''),
         });
         return h('div', { className: 'ks-p-card' }, [
@@ -6066,6 +6379,7 @@
                 const dm = ensureDmThread(c.id, stat);
                 uiState.activeApp = 'messages';
                 uiState.openChatKey = dm.chatKey;
+                uiState.shouldScrollThreadToBottom = true;
                 markThreadRead(dm.chatKey);
                 renderPhone();
               },
@@ -6513,33 +6827,46 @@
         scroll.appendChild(h('strong', { text: '本次结缘结果', style: { fontSize: '13px' } }));
         uiState.lastGachaPulls.forEach(item => {
           const border = item.rarity === 'SSR' ? '#f59e0b' : (item.rarity === 'SR' ? '#a855f7' : 'rgba(148,163,184,0.25)');
-          scroll.appendChild(h('div', { className: 'ks-p-card', style: { borderColor: border } }, [
-            h('div', { className: 'ks-p-row-between' }, [
-              h('div', { className: 'ks-p-row' }, [
-                item.kind === 'character'
-                  ? createPortraitAvatarEl({
-                    charId: item.charId || item.id,
-                    name: item.displayName || item.name,
-                    portraitUrl: item.portraitUrl || '',
-                    sizePx: 40,
-                    radiusPx: 10,
-                    fontSizePx: 15,
-                  })
-                  : null,
-                h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : item.rarity === 'SR' ? '💜' : '🔹'} [${item.rarity}] ${item.name}` }),
+          if (item.kind === 'character') {
+            scroll.appendChild(h('div', { className: 'ks-p-card', style: { borderColor: border, gap: '8px' } }, [
+              h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '12px' } }, [
+                createGachaPortraitShowcaseEl({
+                  charId: item.charId || item.id,
+                  name: item.displayName || item.name,
+                  portraitUrl: item.portraitUrl || '',
+                  rarity: item.rarity,
+                }),
+                h('div', { style: { flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '6px' } }, [
+                  h('div', { className: 'ks-p-row-between' }, [
+                    h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : '💜'} [${item.rarity}] ${item.name}`, style: { fontSize: '14px' } }),
+                    h('span', { className: 'ks-p-pill is-accent', text: item.originWorldName || '跨界角色' }),
+                  ]),
+                  item.desc ? h('div', { className: 'ks-p-muted', text: item.desc }) : null,
+                ]),
               ]),
-              h('span', { className: 'ks-p-pill', text: item.isDuplicateConversion ? '重复折算' : (item.kind === 'character' ? (item.originWorldName || '跨界角色') : '跨界奇物') }),
-            ]),
-            item.desc ? h('div', { className: 'ks-p-muted', text: item.desc }) : null,
-            item.kind === 'character'
-              ? h('div', { className: 'ks-p-row', dataset: { ksArrivalModes: item.charId || item.id } }, [
-                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'dm_intro' }, text: '📩 发初联私信', onClick: () => { deployCrossWorldCharacter(item, 'dm_intro'); } }),
-                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'story_foreshadow' }, text: '✨ 埋旅途伏笔', onClick: () => { deployCrossWorldCharacter(item, 'story_foreshadow'); } }),
-                h('button', { className: 'ks-p-btn is-ghost', dataset: { ksArrivalMode: 'base_standby' }, text: '🏠 据点待命', onClick: () => { deployCrossWorldCharacter(item, 'base_standby'); } }),
-                h('button', { className: 'ks-p-btn is-amber', dataset: { ksArrivalMode: 'join_now' }, text: item.deployed ? '⚡ 突破入队' : '🤝 一键随行入队', onClick: () => { deployCrossWorldCharacter(item, 'join_now'); } }),
-              ])
-              : null,
-          ]));
+              h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' }, dataset: { ksArrivalModes: item.charId || item.id } }, [
+                h('div', { className: 'ks-p-row' }, [
+                  h('button', { className: 'ks-p-btn is-ghost', style: { flex: '1' }, dataset: { ksArrivalMode: 'dm_intro' }, text: '📩 发初联私信', onClick: () => { deployCrossWorldCharacter(item, 'dm_intro'); } }),
+                  h('button', { className: 'ks-p-btn is-ghost', style: { flex: '1' }, dataset: { ksArrivalMode: 'story_foreshadow' }, text: '✨ 埋旅途伏笔', onClick: () => { deployCrossWorldCharacter(item, 'story_foreshadow'); } }),
+                  h('button', { className: 'ks-p-btn is-ghost', style: { flex: '1' }, dataset: { ksArrivalMode: 'base_standby' }, text: '🏠 据点待命', onClick: () => { deployCrossWorldCharacter(item, 'base_standby'); } }),
+                ]),
+                h('button', {
+                  className: 'ks-p-btn is-amber ks-p-cta-full',
+                  dataset: { ksArrivalMode: 'join_now' },
+                  text: item.deployed ? '⚡ 突破入队' : '🤝 一键随行入队',
+                  onClick: () => { deployCrossWorldCharacter(item, 'join_now'); },
+                }),
+              ]),
+            ]));
+          } else {
+            scroll.appendChild(h('div', { className: 'ks-p-card', style: { borderColor: border } }, [
+              h('div', { className: 'ks-p-row-between' }, [
+                h('strong', { text: `${item.rarity === 'SSR' ? '🌟' : item.rarity === 'SR' ? '💜' : '🔹'} [${item.rarity}] ${item.name}` }),
+                h('span', { className: 'ks-p-pill', text: item.isDuplicateConversion ? '重复折算' : '跨界奇物' }),
+              ]),
+              item.desc ? h('div', { className: 'ks-p-muted', text: item.desc }) : null,
+            ]));
+          }
         });
       }
     }
@@ -6927,6 +7254,21 @@
     ]);
 
     overlay.appendChild(device);
+
+    // Auto-scroll active DM/Group thread to bottom after open, send, or AI reply render
+    if (uiState.activeApp === 'messages' && uiState.openChatKey && uiState.shouldScrollThreadToBottom) {
+      uiState.shouldScrollThreadToBottom = false;
+      const doScroll = () => {
+        try {
+          const chatScroll = DOC?.getElementById?.(OVERLAY_ID)?.querySelector?.('[data-ks-chat-scroll="1"]');
+          if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight || 0;
+        } catch {}
+      };
+      doScroll();
+      if (typeof HOST.requestAnimationFrame === 'function') {
+        HOST.requestAnimationFrame(doScroll);
+      }
+    }
   }
 
   function updateFabBadge() {
@@ -7254,10 +7596,15 @@
     uiState.open = false;
     uiState.transferReview = null;
     uiState.msgContextMenu = null;
+    uiState.dmSendingByChat = {};
+    uiState.shouldScrollThreadToBottom = false;
 
     clearTransferHoldTimers();
     clearLongPressTimer();
     flushRenderMediaCleanups();
+    const clearLlmT = typeof clearTimeout === 'function' ? clearTimeout : hostClearTimeout;
+    activeLlmTimers.forEach(t => { try { clearLlmT(t); } catch {} });
+    activeLlmTimers.clear();
     if (toastTimer) {
       hostClearTimeout(toastTimer);
       toastTimer = null;
@@ -7354,6 +7701,8 @@
     acceptTransfer,
     refundTransfer,
     settleTransfer,
+    autoSettleEscrowFromReply,
+    getUnlockedFormsForChar,
     triggerProactiveMessage,
     getProactiveSettings,
     saveProactiveSettings,

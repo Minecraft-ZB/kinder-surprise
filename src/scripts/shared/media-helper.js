@@ -355,3 +355,22 @@ export function getCharacterPortraitUrl(charId, formName, registry) {
 
   return _ksMediaIsSafeUrl(chosen) ? chosen : '';
 }
+
+export function getCharacterAvatarCrop(charId, registry) {
+  const id = typeof charId === 'string' ? charId.trim() : '';
+  if (!id) return 'headshot';
+  let reg = registry;
+  if (!reg || typeof reg !== 'object') {
+    if (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object') {
+      reg = KS_REGISTRY;
+    } else {
+      const host = _ksMediaResolveHost();
+      reg = host?.__KS_REGISTRY__ || null;
+    }
+  }
+  let ch = reg?.characters?.[id];
+  if (!ch && Array.isArray(reg?.protagonists)) {
+    ch = reg.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;
+  }
+  return ch?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot';
+}

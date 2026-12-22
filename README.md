@@ -1,8 +1,8 @@
-# Kinder Surprise（`v0.2.0`）
+# Kinder Surprise（`v0.2.1`）
 
-**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.0`** 已正式卸载早期的验证占位世界，实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带。
+**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.1`** 实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带，并完成真模型实机严审修复与 Shift-Left 护栏沉淀。
 
-> **English Summary**: *Kinder Surprise* (`v0.2.0`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
+> **English Summary**: *Kinder Surprise* (`v0.2.1`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
 
 ---
 
@@ -45,8 +45,8 @@ flowchart LR
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.2.0.json"]
-    PNG["KinderSurprise-v0.2.0.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.2.1.json"]
+    PNG["KinderSurprise-v0.2.1.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -76,7 +76,7 @@ npm run cover
 # 合并核心与各世界分片清单生成 src/worldbook/manifest.json
 npm run sync-wb
 
-# 组装并原子输出 dist/KinderSurprise-v0.2.0.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.2.1.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、跨界池隔离、离线 EJS 与 ReDoS 全量门禁
@@ -92,7 +92,7 @@ npm test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.2.0.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.2.1.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -105,9 +105,10 @@ npm run check
 ├── package.json                     # 零依赖 Node.js >=22 ESM 命令入口
 ├── .gitattributes                   # 统一 LF 文本与 PNG 二进制规则
 ├── .gitignore                       # 忽略 dist/、本地快照与敏感配置
-├── docs/                            # 长期架构蓝图与角色格式规范
+├── docs/                            # 长期架构蓝图、角色格式规范与独立验收报告
 │   ├── framework-patterns-blueprint.md
-│   └── character-format-spec.md
+│   ├── character-format-spec.md
+│   └── qa-report-v0.2.1.md
 ├── src/
 │   ├── card/                        # CCv3 元数据、简介、开场白与无版权封面
 │   │   ├── card.json
@@ -171,6 +172,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
+- [独立严厉验收与修复复审报告（`docs/qa-report-v0.2.1.md`）](docs/qa-report-v0.2.1.md) — Stage 2.5 真模型实机游玩、三视口视觉审计、缺陷根治、Shift-Left 护栏与复审签字记录。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。
 
 ---

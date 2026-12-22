@@ -1,7 +1,7 @@
 // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-export const KS_MVU_BRIDGE_VERSION = '1.0.0';
+export const KS_MVU_BRIDGE_VERSION = '1.1.0';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -85,13 +85,75 @@ function _ksBridgeMsgIndex(context, option = {}) {
   return Number.isInteger(numeric) && numeric >= 0 && numeric < messages.length ? numeric : -1;
 }
 
-function _ksBridgeReadMessageSlot(message) {
+function _ksBridgeReadMessageSlotRaw(message) {
   if (!message || typeof message !== 'object') return null;
   const swipe = Number(message.swipe_id ?? 0);
   const slot = Array.isArray(message.variables)
     ? message.variables[swipe]
     : message.variables;
-  return slot && typeof slot === 'object' && slot.stat_data && typeof slot.stat_data === 'object'
+  return slot && typeof slot === 'object' && !Array.isArray(slot)
+    ? slot
+    : null;
+}
+
+function _ksBridgeGetStoredHostSlotRaw(context, option = {}) {
+  if (!context || typeof context !== 'object') return null;
+  if (option?.type === 'chat') {
+    const metadata = context.chatMetadata ?? context.chat_metadata;
+    const stored = metadata?.variables;
+    return stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? stored
+      : null;
+  }
+  const messages = Array.isArray(context.chat) ? context.chat : [];
+  const index = _ksBridgeMsgIndex(context, option);
+  if (index < 0) return null;
+  return _ksBridgeReadMessageSlotRaw(messages[index]);
+}
+
+function _ksBridgeMergeInitializedLorebooks(existingVal, incomingVal) {
+  const hasExisting = existingVal !== undefined && existingVal !== null;
+  const hasIncoming = incomingVal !== undefined && incomingVal !== null;
+  if (!hasExisting) return hasIncoming ? _ksBridgeCloneClean(incomingVal) : undefined;
+  if (!hasIncoming) return _ksBridgeCloneClean(existingVal);
+  if (Array.isArray(existingVal) && Array.isArray(incomingVal)) {
+    return [...new Set([...existingVal, ...incomingVal])];
+  }
+  if (typeof existingVal === 'object' && !Array.isArray(existingVal)
+    && typeof incomingVal === 'object' && !Array.isArray(incomingVal)) {
+    return { ..._ksBridgeCloneClean(existingVal), ..._ksBridgeCloneClean(incomingVal) };
+  }
+  return _ksBridgeCloneClean(incomingVal);
+}
+
+function _ksBridgePreserveEnvelope(cleaned, ...sources) {
+  if (!cleaned || typeof cleaned !== 'object' || Array.isArray(cleaned)) return cleaned;
+  let mergedLorebooks = cleaned.initialized_lorebooks;
+  let preservedSchema = cleaned.schema;
+
+  for (const src of sources) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    if (src.initialized_lorebooks !== undefined && src.initialized_lorebooks !== null) {
+      mergedLorebooks = _ksBridgeMergeInitializedLorebooks(src.initialized_lorebooks, mergedLorebooks);
+    }
+    if ((preservedSchema === undefined || preservedSchema === null)
+      && src.schema !== undefined && src.schema !== null) {
+      preservedSchema = _ksBridgeCloneClean(src.schema);
+    }
+  }
+
+  if (mergedLorebooks !== undefined) {
+    cleaned.initialized_lorebooks = mergedLorebooks;
+  }
+  if (preservedSchema !== undefined && preservedSchema !== null) {
+    cleaned.schema = preservedSchema;
+  }
+  return cleaned;
+}
+
+function _ksBridgeReadMessageSlot(message) {
+  const slot = _ksBridgeReadMessageSlotRaw(message);
+  return slot && slot.stat_data && typeof slot.stat_data === 'object'
     ? slot
     : null;
 }
@@ -385,6 +447,21 @@ export function installKsMvuHostBridge(hostRef, options = {}) {
     const target = _ksBridgeCaptureTarget(host, request, getContextFn);
     target.assertCurrent();
 
+    const preserveEnvelope = request?.preserveEnvelope !== false;
+    if (preserveEnvelope) {
+      const preContext = _ksBridgeLiveContext(host, getContextFn);
+      const existingHostSlot = _ksBridgeGetStoredHostSlotRaw(preContext, target.option);
+      let existingNativeSlot = null;
+      if (nativeGet) {
+        try {
+          existingNativeSlot = nativeGet(target.option);
+        } catch {
+          existingNativeSlot = null;
+        }
+      }
+      _ksBridgePreserveEnvelope(cleaned, existingHostSlot, existingNativeSlot);
+    }
+
     if (nativeReplace) {
       try {
         await nativeReplace(cleaned, target.option);
@@ -396,7 +473,12 @@ export function installKsMvuHostBridge(hostRef, options = {}) {
 
     const context = _ksBridgeLiveContext(host, getContextFn);
     if (target.hasHostChat && context) {
-      _ksBridgeWriteHostSlot(context, _ksBridgeCloneClean(cleaned), target.option);
+      const toWrite = _ksBridgeCloneClean(cleaned);
+      if (preserveEnvelope) {
+        const postNativeSlot = _ksBridgeGetStoredHostSlotRaw(context, target.option);
+        _ksBridgePreserveEnvelope(toWrite, postNativeSlot);
+      }
+      _ksBridgeWriteHostSlot(context, toWrite, target.option);
     }
     target.assertCurrent();
 

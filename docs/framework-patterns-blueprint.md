@@ -1,8 +1,8 @@
 # Kinder Surprise 框架模式蓝图
 
-> **定位**：面向工程维护者与新世界卡带作者的长期架构参考手册（当前框架基线版本：**`v0.2.0` / Stage 2**）。  
-> **官方正式卡带**：`silver-palace`（《白银之城》公测 1.0，3 章 Route A 主线）与 `eminence-in-shadow`（《想要成为影之实力者！》LN V1–V6 / SSC，7 章 Route A 主线）；Stage 1/1.5 的临时验证世界已整组卸载。  
-> **来源与边界**：提炼自蓝本工程 `XenobladeWorld v0.23.3` 的 6 大成熟高能工程模式，全面泛化并重构至 `ks` 命名空间（`KinderSurprise`），同时在架构层根除蓝本审计暴露的 13 项已知缺陷（`D-01`~`D-13`）与安全/性能隐患。  
+> **定位**：面向工程维护者与新世界卡带作者的长期架构参考手册（当前框架基线版本：**`v0.2.1` / Stage 2.5**）。  
+> **官方正式卡带**：`silver-palace`（《白银之城》公测 1.0，3 章 Route A 主线）与 `eminence-in-shadow`（《想要成为影之实力者！》LN V1–V6 / SSC，7 章 Route A 主线）；早期临时验证卡带已整组卸载。  
+> **来源与边界**：提炼自蓝本工程 `XenobladeWorld v0.23.3` 的 6 大成熟高能工程模式，全面泛化并重构至 `ks` 命名空间（`KinderSurprise`），并在架构与门禁层根除蓝本 13 项缺陷（`D-01`~`D-13`）及 Stage 2.5 实机 QA 暴露的防剧透、关键词误触与异步结算隐患。  
 > **验收红线**：离线构建、静态校验与自动化测试通过 **≠** 真实 SillyTavern 宿主运行验收；任何涉及导入、EJS 渲染、MVU/Zod 写回、状态栏与通讯终端交互的改动，最终均须在真实酒馆环境实测闭环。
 
 ---
@@ -36,21 +36,23 @@ src/ui/templates/status-bar-shell.html      └─▶ 04_ks_phone.js   (7-App �
 src/worldbook/core/core-entries.json ──┐
 src/worldbook/worlds/*/{world,char}-entries.json
   └─▶ tools/sync-worldbook-manifest.mjs ─▶ src/worldbook/manifest.json
-src/regex/manifest.json (12 条局部正则) ──┴─▶ dist/KinderSurprise-v0.2.0.{json,png}
+src/regex/manifest.json (12 条局部正则) ──┴─▶ dist/KinderSurprise-v0.2.1.{json,png}
 ```
 
-> **Shift-Left 版本一致性门禁（`v0.2.0`）**：`tools/validate.mjs`（Gate A）强制校验 `package.json.version === src/card/card.json data.character_version === KS_REGISTRY.meta.version === 0004_id4_世界初始设定.md 卡版本`，阻断发版时局部版本号漂移。
+> **Shift-Left 版本一致性门禁（`v0.2.1`）**：`tools/validate.mjs`（Gate A）强制校验 `package.json.version === src/card/card.json data.character_version === KS_REGISTRY.meta.version === 0004_id4_世界初始设定.md 卡版本`，阻断发版时局部版本号漂移。
 
-### 零 `奇趣` 中性壳铁律（Zero-`奇趣` Neutral Shell Rule）
+### 中性壳零残留与玩家面防剧透去行话铁律（Gate G）
 
-仓库代号保持 `kinder-surprise` / `KinderSurprise`，但**面向玩家与面向 AI 的 100% 卡片数据层必须彻底中性化与世界观自适应**：
-- **硬性零残留范围**：`src/card/*`、`src/registry/*`、`src/worldbook/*`、`src/scripts/*`、`src/regex/*`、`src/ui/*` 以及内存组装出的完整卡包 JSON 中，**严禁出现任何 `奇趣` 字样**，亦严禁残留 Stage 1 试验卡带标识。
+仓库代号保持 `kinder-surprise` / `KinderSurprise`，但**面向玩家与面向 AI 的 100% 卡片数据层必须彻底中性化、世界观自适应且不含作者/构建行话**：
+- **硬性零残留范围**：`src/card/*`、`src/registry/*`、`src/worldbook/*`、`src/scripts/*`、`src/regex/*`、`src/ui/*` 以及内存组装出的完整卡包 JSON 中，**严禁残留任何中文开发代号或临时演示世界标识**。
 - **中性默认与世界自适应映射**：
   - 便携终端按钮与默认标题：**`通讯终端`**（运行时按当前激活世界的 `terminalTitle` 自适应，例如《白银之城》显示 **`白银讯机`**、《想要成为影之实力者！》显示 **`四越讯网`**）；
   - 抽卡应用名：**`跨界结缘`**；跨界抽卡货币：**`跨界信标`**（`cross_beacon`，初始 `10`）；
   - 主货币默认兜底名：**`货币`**（运行时按当前世界自适应，例如《白银之城》为 **`盎司`**、《想要成为影之实力者！》为 **`索尼`**）；
   - 委托达成勋带标题：**`委托板 · 委托达成`**。
-- **自动化硬门禁**：`tools/validate.mjs` 的 **Zero-`奇趣` De-Qiquification Gate** 逐文件扫描全部 `src/` 与完整组装 JSON，命中即失败阻断构建发布。
+- **玩家面去行话与防剧透门禁（Gate G，`validatePlayerFacingRegistryCopy`）**：
+  - 逐文件扫描全部 `src/` 与组装卡 JSON 阻断开发代号与临时演示世界残留；
+  - 同步扫描注册表全部玩家可见文案（`chapters[].title`、`protagonists[].summary`、`characters[].{publicCodename, publicIdentityTag, phoneGreeting, roleTags}`、`crossWorldPool` 描述），硬性拦截作者/构建/RPG 数值行话与剧透提示词（如 `详略配对`、`单详条目`、`前四幕严禁`、`后期登基`、`Route A`、`双子严格互斥`、`燃烧属性谐振输出` 等），要求内部构建元数据一律沉降到 `buildTags`，玩家面仅保留纯世界内表述。
 
 ### 命名空间与存储隔离铁律
 
@@ -239,8 +241,11 @@ AI 判定满足 [章节终止条件]
    - **激活世界**：开启匹配 `世界.章节号` 的当前章节卡、关闭其余章节卡；启用 `首次可见 <= 章节号` 的地点/连线/规则/资源条目；对本世界角色运行 `detail || brief` + 粘性 FIFO 队列（带有 `defaultDisabled: true` 的前瞻角色如《白银之城》1.1 `绊生` 保持默认关闭，仅用户手动启用时打开）。
    - **非激活世界**：关闭其章节/地点/连线/规则/资源及未召唤角色；但**若某异界角色已通过「跨界结缘」进入 `stat_data.角色状态`，控制台仍自动启用该跨界角色自身的详/略档案条目**，确保跨界同伴演绎不断档。
    - **自由模式**：按 `控制.跨作品启用` 放开跨世界探索与召唤，仍受角色详/略上限与手动覆盖（`控制.世界书条目覆盖`）约束。
+   - **已扮演原著主角世界书抑制（AI-05）**：当 `世界线.是否是原著主角 === true` 且设置了 `扮演原著主角ID` 时，`syncWorldbook()` 自动禁用该主角对应的 NPC 角色世界书条目（除非用户手动固定/覆盖），防止 AI 把玩家自己当成 NPC 双重演绎。
 2. **CCv3 双轨 `position` 注意事项**：在 SillyTavern CCv3 世界书结构中，部分条目顶层 `position` 可能为 `"after_char"`，而实际 `@D` 深度注入由 `extensions.position`（如 `4`）控制；自研工具与校验器必须以 `extensions.position` 为权威，并在导出时保持二者同步。
-3. **单字关键词防误炸门禁**：为杜绝单字关键词无保护导致高频误触发，`tools/validate.mjs` 硬性拦截任何去空白后长度为 1 的主关键词，除非同时配置 `selective: true` 且 `secondary_keys` 非空（例如《想要成为影之实力者！》角色 **努** 必须配套 `selective: true` 与暗影庭园上下文次关键词，见 [character-format-spec.md](./character-format-spec.md) 第七节）。
+3. **严格关键词卫生硬门禁（Gate D，`validateWorldbookEntryKeys`，`v0.2.1` 升级）**：
+   - 实机测试证实：由于中文不存在词边界，哪怕为单字汉字主键（如 `"努"`）配置了 `selective: true` 和常见二级词（如 `"希德"` / `"暗影"`），对话中出现“努力修炼”仍会高频误触发整篇角色档案；短 ASCII 词（如 `"Nu"`）同样会误命中 `number` / `nuclear` / `menu`。
+   - **铁律（Gate D 强制拦截）**：**严禁使用裸单字汉字主键（`/^[\u4e00-\u9fff]$/`）与裸 `<= 2` 字母 ASCII 主键（`/^[A-Za-z]{1,2}$/`）——即使开启 `selective: true` 也不允许！** 必须改用无歧义多字称谓/复合词（如 `"妮可莱塔"`、`"第十三号"`、`"努小姐"`、`"暗影庭园努"`）或 SillyTavern 词边界正则键（`"/\\bNu\\b/"`），同时 `02_ks_console.js` 在焦点晋升扫描中通过 `isSafeSpotlightKeyword()` 跳过 `len <= 1` 汉字与 `<= 2` 字母 ASCII 词（详见 [character-format-spec.md](./character-format-spec.md) 第七节）。
 
 ### 3.3 `same_body` 表里马甲物理互斥与知情边界模式（Stage 2）
 
@@ -322,24 +327,29 @@ AI 判定满足 [章节终止条件]
 | `0007_id7_角色专属事件导演.md` | 通过可插拔 `ksEventRegistry` 按 `作品ID`/`人物ID` 查表触发角色里程碑事件（替代蓝本 45.8 KB 硬编码巨无霸） | `""`（0 Token） | 对应世界卡带已注册事件且满足条件、未完成时激活 |
 | `0008_id8_小手机与盲盒同步.md`（注释 `[mvu_plot]通讯终端与跨界结缘同步`） | 同步通讯终端私信/群聊/委托与跨界结缘新伙伴的渐进到达线索（`远端初联` / `旅途伏笔` / `据点待命` / `已会合`）及可选内联联动标签 | `""`（0 Token） | `待处理事件`、终端待同步队列或已连通通讯录非空时输出 |
 
-### 5.3 `待处理事件` 排队、回执核销闭环与单回合防碰撞（Stage 1.5 闭环）
+### 5.3 `待处理事件` 排队、回执核销闭环与异步 MVU 防护（Stage 1.5 → Stage 2.5）
 
-为了确保 `0006` / `0007` 导演既不会漏触发、也不会在同回合撞车或被离场吞掉结算，`02_ks_console.js` 实现了完整的事件对账闭环 `reconcileLiveHostStatDataInPlace(statData, options)`（并挂载于 `HOST.__KS_CONSOLE__` 供测试与排查直接调用），与世界书导演的键格式（`高潮事件::<charId>`、`角色事件::<charId>::<eventKey>` 及 `已完成角色事件['<charId>::<eventKey>']`）严格咬合：
+为了确保 `0006` / `0007` 导演既不会漏触发、也不会因异步 MVU 启动延迟或流式中间态而漏结或重复结算，`02_ks_console.js` 实现了完整的事件对账闭环 `reconcileLiveHostStatDataInPlace(statData, options)`（并挂载 `HOST.__KS_CONSOLE__` 含诊断接口 `isMvuEventsBound` / `getPreTurnSnapshot`），与世界书导演键格式（`高潮事件::<charId>`、`角色事件::<charId>::<eventKey>` 及 `已完成角色事件['<charId>::<eventKey>']`）严格咬合：
 
-1. **生成前实时自动排队（Pre-Generation Live Alignment，`settleReceipts: false`）**：
-   - 挂钩 `GENERATION_AFTER_COMMANDS`、`GENERATION_STARTED`、`MESSAGE_SENT`、`MESSAGE_UPDATED`，在 AI 真正生成前对当前 `stat_data` 做一轮无副作用排队对齐：
+1. **异步 MVU 就绪订阅与真实回调签名适配（AI-02 P0 根治）**：
+   - `00_mvu_loader.js` 为异步远程模块，常晚于 `02_ks_console.js` 初始化完成；`02_ks_console.js` 通过 `subscribeMvuEventsWhenReady(30000)`（兼容 `waitGlobalInitialized('Mvu')` + 受控 `250ms` 轮询并在 `destroy()` 清理）在 `HOST.Mvu` 就绪瞬间自动绑定 `VARIABLE_INITIALIZED` 与 `VARIABLE_UPDATE_ENDED`。
+   - `settleTurnPostMvu()` 同时兼容 MagVarUpdate 真实回调签名 `(variables, out_is_updated: boolean)` 与旧版对象签名 `(vars, varsBefore)`，并在 `MESSAGE_SENT` / `GENERATION_STARTED` / `GENERATION_AFTER_COMMANDS` 生成前对齐后立即冻结不可变回合前快照 `preTurnStatSnapshot` + `preTurnFloorId`。
+   - **严禁在 `MESSAGE_UPDATED` 中执行生成前排队或覆盖快照**：防止流式输出半途中提前剪枝待处理键或冲毁 `preTurnStatSnapshot`。
+   - **单楼层幂等去重**：`VARIABLE_UPDATE_ENDED` 与 `900ms` 延迟 `GENERATION_ENDED` 兜底共用 `settledMessageIds`（兜底无操作时不提前占位，`MESSAGE_SWIPED` 自动清除该楼层占位），确保 `_总高潮次数 += 1` 与情欲回落每楼只提交一次、零重复计数。
+2. **生成前实时自动排队（Pre-Generation Live Alignment，`settleReceipts: false`）**：
    - **高潮绝对优先**：扫描在场（`当前在场 === true && !即时状态?.据点待命`）且未受情欲保护（`!isDesireProtected`）的角色，凡 `情欲度 >= 100` 立即压入 `剧情状态.待处理事件['高潮事件::' + id] = true`。
    - **单回合防碰撞（One-Event-Per-Turn）**：仅当当前无待处理高潮事件时，读取 `eventTables`（优先 `options.eventTables || HOST.__KS_EVENT_TABLES__ || KS_REGISTRY.eventTables`），过滤 `剧情状态.已完成角色事件[id + '::' + key] === true` 后按条件（`minAffection` / `minTrust` / `minDesire` / `requirePresent`）**每回合至多压入 1 条** `剧情状态.待处理事件['角色事件::' + id + '::' + key] = true`；同时 `0007` 导演扫描命中首条后亦立即 `break`，双层防止多个重大桥段同回合抢戏。
    - **手动调低静默剪枝**：若玩家在生成前手动把 `情欲度` 调回 `< 100`、开启保护锁或条件不再满足，生成前自动移除对应待处理键，且**绝不误递增 `_总高潮次数`**。
-2. **MVU 更新后强制回执核销与结算（Post-MVU Receipt Settlement，`settleReceipts: true`）**：
+3. **MVU 更新后强制回执核销、D-11 离场闭环与单调情欲防偷降（`settleReceipts: true`）**：
    - 导演激活时要求 AI 在 `<JSONPatch>` 开头输出精确核销指令（`remove /剧情状态/待处理事件/<event_key>` 或 `insert /剧情状态/已完成角色事件/<role_id>::<event_key>`）。
-   - 挂钩 `VARIABLE_UPDATE_ENDED`（在重新排队下一回合之前），以回合前快照 `prevStatData` 对比本轮 `statData`：
-     - **高潮结算**：凡 `prevPending` 中存在的 `高潮事件::<id>` 已被本轮移除（或兜底命中 `prevDesire >= 100 && currDesire <= 50`，或较 `prevStatData` 新增 `高潮次数 > 0` 的 `性爱日志`），自动执行 `私密档案._总高潮次数 += 1`（或取新增日志增量之大者），并将 `情欲度` 回落至低位（`性爱进行中` 或 `世界.模式 === '性爱场景'` 时回落 `25`，其余回落 `10`）同步 `_情欲阶段`。
-     - **角色专属事件结算**：凡 `prevPending` 中存在的 `角色事件::<id>::<key>` 已被本轮移除，自动将 `剧情状态.已完成角色事件[id + '::' + key] = true` 永久落盘。
-3. **D-11 同回合离场竞态根治（Same-Turn Departure Race Fix）**：
-   - 即使某角色在同一回合既完成高潮/专属事件演出又将 `当前在场` 改成了 `false`，`02_ks_console.js` 仍基于 `prevStatData` 完整执行 `_总高潮次数` 递增、情欲回落与 `已完成角色事件` 登记，绝不被离场或 `finalizeState` 清理吞掉结算。
-4. **单调情欲防偷降护栏（Monotonic Desire Anti-Drop Guard）**：
-   - 在 `settleReceipts === true && !isManualEdit` 路径下，对所有未发生本轮高潮结算、未受保护锁限制的角色，若 AI 擅自调低 `情欲度`（`prevDesire > currDesire`），结算层自动将其回弹至 `prevDesire` 并重算 `_情欲阶段`，仅允许高潮结算或玩家在状态栏/控制台手动微调降低情欲。
+   - `VARIABLE_UPDATE_ENDED` 对比不可变 `preTurnStatSnapshot` 与本轮 `statData`：
+     - **高潮结算**：凡回合前存在的 `高潮事件::<id>` 已被移除（或兜底命中 `prevDesire >= 100 && currDesire <= 50`，或新增 `高潮次数 > 0` 的 `性爱日志`），自动执行 `私密档案._总高潮次数 += 1`（或取新增日志增量之大者），并将 `情欲度` 回落至低位（`性爱进行中` 或 `世界.模式 === '性爱场景'` 回落 `25`，其余回落 `10`）同步 `_情欲阶段`。
+     - **角色专属事件结算**：凡回合前存在的 `角色事件::<id>::<key>` 已被移除，自动将 `剧情状态.已完成角色事件[id + '::' + key] = true` 永久落盘。
+     - **D-11 同回合离场竞态根治**：即使某角色在同一回合既完成演出又将 `当前在场` 改为 `false`，仍基于 `preTurnStatSnapshot` 完整执行结算，绝不被离场或 `finalizeState` 吞掉。
+     - **单调情欲防偷降护栏**：在 `settleReceipts === true && !isManualEdit` 路径下，未发生高潮结算的非保护角色若被 AI 擅自调低 `情欲度`（`prevDesire > currDesire`），自动回弹恢复至 `prevDesire` 并重算 `_情欲阶段`。
+4. **主持提示词与玩家身份隔离（Stage 2.5 AI-04 / AI-07 / AI-08 / AI-09）**：
+   - `0003_id3_核心主持规则.md` 优先读取 `/身份/姓名` 动态绑定唯一玩家称呼（防 SillyTavern 全局 Persona 串台，仅当 `/身份/姓名` 为空时才回退宏）；同时明令 `<ks_whisper>` / `<ks_omen>` 严禁输出内部 ID，并由 `02_ks_console.js` `sanitizeWhisperSpeakers()` 做前端兜底转中文显示名，由正则 #7/#10 剥离 `<call_tool:reply_output>`。
+   - `0002_id2_变量更新规则.md` 经 Token 精炼压缩约 50%（渲染后约 7 KB），同时在 `0002`/`0003`/`0009`/`0012` 补齐昼夜光影与 `/世界/时间点` 同步、`<ks_options>` 位于 `<UpdateVariable>` 之前以及八股禁词约束。
 
 ### 5.4 ST-Prompt-Template「宏先于 EJS」陷阱警示
 
@@ -468,18 +478,18 @@ Stage 2 正式接入多世界官方卡带角色立绘与场景视觉图，同时
   3. **贴底悬浮球与 Toast**：禁用裸 `bottom: Xpx`，改用 `top: calc(100vh - <offset>); top: calc(100dvh - <offset>); bottom: auto;`（自适应高度元素可配 `transform: translateY(-100%)`）。
   4. **Shift-Left 离线防线**：`tools/tests/test-regex-and-security.mjs` 静态扫描 `01_ks_opening.js`、`02_ks_console.js`、`04_ks_phone.js` 中全部 `position: fixed` CSS 规则块，自动阻断任何回退至 `inset: 0`、裸 `bottom:` 或无 `vh`/`dvh` 的纵向百分比定位。
 
-### 6.10 Stage 1.5 ~ Stage 2（`v0.1.1` → `v0.2.0`）状态栏与便携终端体验升级
+### 6.10 Stage 1.5 ~ Stage 2.5（`v0.2.1`）状态栏与便携终端体验及实机打磨
 
-在不破坏零 `innerHTML`、零外部版权盗链与移动端 `dvh` 约束的前提下，框架已完成以下高频交互闭环：
+在不破坏零 `innerHTML`、零外部版权盗链与移动端 `dvh` 约束的前提下，框架已完成以下高频交互与 Stage 2.5 实机 QA 闭环：
 
 | 模块 | 升级特性 | 关键工程约束 |
 |---|---|---|
-| **状态栏灯箱（`02_ks_console.js`）** | 点击头像（`[data-field="avatarFrame"]`）、立绘舞台（`[data-field="portraitStage"]`）或缩放按钮（`[data-ks-status-action="open-lightbox"]`）唤起全屏灯箱 `#ks-lightbox-overlay`（`z-index: 99995`），支持 `0.5x~3.0x` 按钮/滚轮缩放、前后切图、ESC 与背景点击关闭 | 接入双域名立绘回退 + 内置 SVG 首字图兜底（无自定义图也不破图）；浮层严格遵循 `100vw × 100dvh` 并在 `destroy()` 回收 |
-| **就地穿戴/标星与历史只读（`02_ks_console.js` + `status-bar-shell.html`）** | 持有页签新增关键字检索（`data-ks-inv-search`）与分组过滤芯片（`all/equipped/starred/equipment/backpack/materials`）；物品行标星置顶，支持就地点击切换 `已装备` / `标星` 并经统一 MVU 桥持久化；历史旧楼层自动打标 `data-ks-readonly="true"` 显示「历史楼层只读」并禁用写入按钮，同时保留页签切换、搜索与灯箱预览 | 高亮态绑定 `[aria-pressed="true"]` 与 `[data-ks-readonly="true"]`，免疫 ST `custom-` 类名前缀 |
-| **跨界结缘与共享保底（`04_ks_phone.js`）** | 反向跨界动态生成双池（`originWorldId !== activeWorldId`），按 `pityGroup` 共享保底（支持单档切换 `sharedPityEnabled`）；支持心愿定轨（`wishTargetId` + `wishDirectRate` 0–100%）并实时展示不截断下一抽命中率（`computeNextPullOdds`）；重复或满池角色按 `duplicateConversion` 自动折算主货币写入 `持有.金钱` 与 `_收支账本`；调率面板「恢复默认」仅填表标脏不立即落盘，结算期间锁死控件防误触；支持休眠开关与 4 种渐进出场模式 | 跨界角色本地 `金钱` 固定初始化为 `0` 且回填自带初始装备；严格遵守 `D-02`/`D-06`/`D-07`/`D-08`/`D-09` Zod 契约 |
-| **650ms 长按转账与会话记忆（`04_ks_phone.js`）** | 转账新增确认审查单，强制连续按住 **650ms**（`HOLD_CONFIRM_MS = 650`，支持鼠标/触屏/键盘，附余额快照防过期拦截，零生物特征采集）；普通私聊/群聊消息（排除转账卡与系统消息）支持长按 500ms / 右键 / `⋯` 触发 **「记住这条」**，独立管理星标记忆（上限 8）与自动摘录（上限 24），删源消息自动级联删关联记忆 | 转账继续走 `_终端托管` 与 `_收支账本` 原子托管/幂等退款 |
+| **状态栏灯箱与全屏人像裁切（`02_ks_console.js`）** | 点击头像（`[data-field="avatarFrame"]`）、立绘舞台（`[data-field="portraitStage"]`）或缩放按钮（`[data-ks-status-action="open-lightbox"]`）唤起全屏灯箱 `#ks-lightbox-overlay`（`z-index: 99995`、`rgba(5,8,16,.96)` 不透明工作室暗幕 + `blur(14px)`），支持 `0.5x~3.0x` 缩放、前后切图、ESC 关闭；圆形/方形头像依据 `avatarCrop: 'fullbody'` 自动启用 `data-ks-crop="fullbody"` 人脸聚焦裁切（灯箱保持 `scale(1)` 全身完整） | 接入双域名立绘回退 + 内置 SVG 首字图兜底；当 `currentForm === displayName` 时省略重复括号；浮层严格 `100vw × 100dvh` 并在 `destroy()` 回收 |
+| **横向角色轨、就地穿戴/标星与历史只读（`02_ks_console.js` + `status-bar-shell.html`）** | 角色关系轨强制单行横向滚动（`.ks-rail-item { flex: 0 0 auto; white-space: nowrap }`）；持有页签支持关键字检索（`data-ks-inv-search`）、分组过滤芯片、标星置顶与就地切换 `已装备` / `标星` 并持久化；历史旧楼层自动打标 `data-ks-readonly="true"` 显示「历史楼层只读」并禁用写入按钮；状态栏自动屏蔽未解锁形态与剧透代号、简洁呈现 `当前态度` 而不裸露 `变化原因：` 评分 rubrics | 高亮态绑定 `[aria-pressed="true"]` 与 `[data-ks-readonly="true"]`，免疫 ST `custom-` 类名前缀 |
+| **跨界结缘与共享保底（`04_ks_phone.js`）** | 反向跨界动态生成双池（`originWorldId !== activeWorldId`），按 `pityGroup` 共享保底（支持单档切换 `sharedPityEnabled`）；支持心愿定轨（`wishTargetId` + `wishDirectRate` 0–100%）并实时展示不截断下一抽命中率（`computeNextPullOdds`）；抽卡结果卡升级 `84×108px` 暗玻璃展示窗 + 全宽主 CTA（`一键随行入队`）；重复/满池自动折算主货币写入 `持有.金钱` 与 `_收支账本`；调率面板「恢复默认」仅填表标脏不立即落盘，结算期间锁死控件；支持休眠开关与 4 种渐进出场模式 | 跨界角色本地 `金钱` 固定初始化为 `0` 且回填自带初始装备，初始 `心里话` 使用干净短句而非百科简介；严格遵守 `D-02`/`D-06`/`D-07`/`D-08`/`D-09` Zod 契约 |
+| **650ms 长按转账、实时私信同步与会话记忆（`04_ks_phone.js`）** | 转账确认审查单强制连续按住 **650ms**（支持鼠标/触屏/键盘 + 余额快照防过期拦截，「撤回转账」幂等退款）；NPC 回复含 `[已确认收款]` 时自动结算托管款项入对方 `角色状态[id].金钱` 与 `_收支账本`；默认开启 `autoSyncToStory` 自动向 `待处理事件` 推送最新 `终端同步::*`（上限 6 条）；发信期间提供每会话发送锁、`[data-ks-typing-indicator="1"]`、`35s` 超时错误 Toast 与自动滚底；普通消息支持长按 500ms / 右键 / `⋯` 触发 **「记住这条」**，记忆管理抽屉以 `.ks-p-memory-dock`（`max-height: 40%`）停靠在聊天区上方不遮挡实时回复，删源消息级联删关联记忆 | 移动端 `#ks-phone-fab` 抬升至 `calc(100dvh - 196px)` 避开酒馆快捷栏；`.ks-p-toast` 顶部锚定 `top: 52px; bottom: auto` 防遮挡底栏 |
 | **精细化主动来信（`04_ks_phone.js`）** | 在 `消息 → 来信设置` 与 `设置 → 主动来信` 双入口管理全局总开关 + 单档检查周期、触发概率、冷却回合、跳过未读、好感加权、支持**跨午夜区间**的免打扰时段与联系人白/黑名单；挂钩删改/Swipe/切聊事件自动清理指向失效楼层的过期主动消息并重算未读数 | 避免主动来信刷屏或残留幽灵未读红点 |
-| **双桌面形态（`04_ks_phone.js`）** | 支持一键切换 `自由桌面（free）`（鼠标拖拽、触屏长按移位、键盘方向重排 + 一键重置默认布局）与 `风车桌面（windmill）`（围绕中心枢轴均匀辐射 7 枚 `>= 42×42px` 无重叠应用扇叶，适配 `1440×900` / `390×844` / `360×800` 且遵循 `prefers-reduced-motion`） | 桌面模式与自定义坐标持久化在 `localStorage` 与 `chatMetadata.ks_phone_state` |
+| **双桌面形态（`04_ks_phone.js`）** | 7 枚应用默认全部排布在主屏第 1 页（`defaultPage: 0`，均衡 `4 + 3` 布局），支持一键切换 `自由桌面（free）`（鼠标拖拽、触屏长按移位、键盘方向重排 + 一键重置默认布局）与 `风车桌面（windmill）`（围绕中心枢轴均匀辐射 7 枚 `>= 42×42px` 无重叠应用扇叶，适配 `1440×900` / `390×844` / `360×800` 且遵循 `prefers-reduced-motion`） | 桌面模式与自定义坐标持久化在 `localStorage` 与 `chatMetadata.ks_phone_state` |
 | **4 模式独立 LLM 驱动（`04_ks_phone.js`）** | `设置 → AI 连接` 提供 `raw_main`（主接口直连 `generateRaw`）、`preset_main`（指定酒馆预设 `generate` + 自动拉取 `getPresetNames()` 下拉选单）、`custom_api`（自定义副 API，保留 HTTPS/localhost 校验与本地安全警告）与 `offline`（离线本地模式），自动兼容迁移旧版 `'host'` → `'raw_main'` | 绝不静默把副 API Key 写入酒馆服务端 `settings.json` |
 
 ---
@@ -529,8 +539,8 @@ export const MY_WORLD = {
       { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
     ],
   },
-  protagonists: [ /* 开局可选原著主角/双子（支持 exclusiveTwinId）与热门 POV 预设 */ ],
-  characters: [ /* 角色元数据：id, wbProId, wbLiteId(可为 null), portraitUrl, forms, formPortraits, formUnlockChapters, defaultDisabled, faction, tier, protectedDesire, avatarBg, monogram */ ],
+  protagonists: [ /* 开局可选原著主角/双子（支持 exclusiveTwinId）与热门 POV 预设；含 starterEquipment / starterBag 首回合初始装备 */ ],
+  characters: [ /* 角色元数据：id, wbProId, wbLiteId(可为 null), portraitUrl, avatarCrop('headshot'|'fullbody'), forms, formPortraits, formUnlockChapters, publicCodename, publicIdentityTag, phoneGreeting, roleTags(仅世界内), buildTags(仅内部构建), presenceByChapter, deadFromChapter, defaultDisabled, faction, tier, protectedDesire, avatarBg, monogram */ ],
   maps: [ /* 标准地图资产槽位（见下方「世界注册表 maps: [] 契约」，无地图时保留空数组 []） */ ],
   forumBoards: [ /* 社区论坛版块与初始帖 */ ],
   bountyPools: [ /* 委托板任务池 */ ],
@@ -548,6 +558,20 @@ export const MY_WORLD = {
 ```
 
 随后在 `src/registry/index.mjs` 导入并加入 `WORLDS` 列表，即可自动汇入 `KS_REGISTRY`（含合并后的 `KS_MAPS` 与 `KS_CROSS_WORLD_SOURCES`）、开局大厅、控制台、通讯终端与反向跨界结缘池。
+
+#### 世界注册表防剧透与 UI 卫生契约字段（Stage 2.5 / `v0.2.1` 必填规范）
+
+为防止后期剧情剧透、死人提前在场、全裸百科式打招呼、作者行话混入 UI 以及全身立绘头像只截到胸腹，每张新世界卡带的 `protagonists[]` 与 `characters[]` 必须遵循以下注册表契约：
+
+| 字段名 | 归属对象 | 类型与取值约定 | 运行时行为与防错意义 |
+|---|---|---|---|
+| `formUnlockChapters` | `characters[]` | `Record<string, number>`（如 `{ 厄什栗: 1, 灰姑娘: 3 }`） | 主线模式按 `世界.章节号` 过滤开局页、状态栏与通讯终端的 `可用形态`；自由模式自动全部解锁，根绝早期剧透后期马甲 |
+| `publicCodename` / `publicIdentityTag` | `characters[]` | 无剧透公开字符串 | 主线前期在状态栏、开局同伴卡与通讯终端优先展示公开身份，屏蔽未揭露的里身份/反派/凶手真相 |
+| `phoneGreeting` | `characters[]` | 短句第一人称入戏开场白 | 通讯录与私聊首次打开时仅消费 `phoneGreeting`（**绝不回退读取第三人称 `summary` 百科简介**）；未填则以空白干净会话开场 |
+| `avatarCrop` | `characters[]` / `protagonists[]` / `crossWorldPool.characters[]` | `'headshot'` \| `'fullbody'` | 胸像图用 `'headshot'`；全身立绘抠图（如《影之实力者》`520×537` 立绘）设为 `'fullbody'`，通过 `getCharacterAvatarCrop()` 在头像容器启用 `data-ks-crop="fullbody"`（`object-position: center top; transform: scale(2.15); transform-origin: 50% 14%`），灯箱仍以 `scale(1)` 展示全身 |
+| `deadFromChapter` / `presenceByChapter` | `characters[]` | `number` / `Record<number, boolean>` | 开局页与章节切换严格按章节过滤在场与退场角色（如序章已故角色 `deadFromChapter: 2` 仅在第 1 章出现、第 2 章起不写入 `角色状态`） |
+| `starterEquipment` / `starterBag` | `protagonists[]` | Zod 兼容 `持有条目` 对象表 | 玩家选定原著主角或自定义角色锁 0 楼时自动灌入首回合 `持有.装备` 与 `持有.背包`，使第 1 回合持有页签与穿戴/标星开箱可用 |
+| `buildTags` vs `roleTags` | `characters[]` | 字符串数组分离 | 内部构建/档案标注（如配对类型、内部版本备注）**只放 `buildTags`**；面向玩家的 `roleTags` 只保留纯世界内标签，并受 `tools/validate.mjs` Gate G 强制扫描 |
 
 #### 世界注册表 `maps: []` 地图资产槽位契约（Stage 2+ 零重构直挂）
 
@@ -605,17 +629,18 @@ src/worldbook/worlds/<world-id>/
    - 章节：`[<world-id>][章节]<ID> <章节名>`（`constant: true`，仅默认开局世界首章设为 `enabled: true`，其余 `false`）
    - 设定：`[<world-id>][地点|连线|规则|资源]<ID> <显示名>`（`constant: false`）
    - 角色：`[<world-id>][角色-详|角色-略]<ID> <显示名>`（`constant: false`；配对角色默认开略关详，单详角色按需启用，前瞻角色设 `enabled: false`）
-2. 核对所有关键词 `keys`：**绝不允许出现未配 `selective: true` + 非空 `secondary_keys` 的单字主关键词**。
+2. 核对所有关键词 `keys`：**严禁出现裸单字汉字主键（即使 `selective: true`）与裸 `<= 2` 字母 ASCII 主键**；短外文代号改用 `/\b...\b/` 词边界正则，单字汉字名改用无歧义多字称谓或复合词（Gate D 硬拦截）。
 3. 运行确定性归并脚本生成 `src/worldbook/manifest.json`（校验 `id`/`contentFile` 全局唯一与 31 键完整性，且保证 `verify-roundtrip.mjs` 对 `src/` 保持只读）：
    ```powershell
    node tools/sync-worldbook-manifest.mjs
    ```
 
-### Step 4：检查中性壳与反向跨界池一致性
+### Step 4：检查中性壳、Gate G 去行话与反向跨界池一致性
 
-确认新卡带满足以下两项 Stage 2 硬约束：
-1. 全卡带文件（注册表、世界书、片段 JSON）**0 处 `奇趣` 残留**、**0 隐私路径**、**0 未授权外链图床**、**纯 LF 换行**；
-2. `crossWorldPool` 中所有角色与奇物均正确填写 `originWorldId: '<world-id>'`，以便反向跨界结缘池在游玩其他世界时自动收录、游玩本世界时自动排除。
+确认新卡带满足以下三项硬约束：
+1. 全卡带文件（注册表、世界书、片段 JSON）**0 处开发代号/临时演示世界残留**、**0 隐私路径**、**0 未授权外链图床**、**纯 LF 换行**；
+2. 全部玩家可见注册表字段与角色基础信息通过 **Gate G（`validatePlayerFacingRegistryCopy`）**，无作者/构建/RPG 数值行话与提前剧透；
+3. `crossWorldPool` 中所有角色与奇物均正确填写 `originWorldId: '<world-id>'` 与 `avatarCrop`，以便反向跨界结缘池在游玩其他世界时自动收录、游玩本世界时自动排除。
 
 ### Step 5：运行离线归并、构建、校验、回环与自动化测试
 
@@ -636,7 +661,7 @@ npm test
 ```
 
 **真实酒馆宿主烟测清单（离线通过后必做）**：
-1. 导入 `dist/KinderSurprise-v0.2.0.png`（或当前版本产物）至 SillyTavern，确认随卡世界书 `KinderSurprise`、12 条局部正则（需用户手动放行）与 5 条酒馆助手脚本全部就位。
+1. 导入 `dist/KinderSurprise-v0.2.1.png`（或当前版本产物）至 SillyTavern，确认随卡世界书 `KinderSurprise`、12 条局部正则（需用户手动放行）与 5 条酒馆助手脚本全部就位。
 2. 确认开局大厅能分别选中《白银之城》/《想要成为影之实力者！》或新世界，切换主线/自由模式、4 种主角模式（含双子互斥）与「跨界结缘池（启用/休眠）」，锁 0 楼后状态栏 v3 正确水合、双域名立绘无破图、灯箱与就地穿戴/标星工作正常、角色装备按轨自动载入。
 3. 触发 1 轮 AI 回复，检查浏览器控制台无未捕获错误、EJS 正常编译（未泄露 `<%` 源码）、`<JSONPatch>` 与事件回执结算正常更新状态栏、通讯终端 7 个 App（含反向跨界结缘 4 出场模式/双桌面/650ms 转账/4 模式连接）与世界书摘要均工作正常。
 
@@ -665,6 +690,6 @@ npm test
 | **样式污染** | 正则 #3/#4 注入裸全局 `.loading-details` / `.thinking-description` / `.shimmer-effect` / `@keyframes shimmer`；Console 漏前缀选择器 | 所有正则 HTML 与脚本样式 100% 强制 `.ks-*` / `@keyframes ks-*` 前缀隔离 | `validate.mjs` CSS 前缀门禁 + `test-regex-and-security.mjs` |
 | **正则截断与 ReDoS** | 开局壳正则在嵌套 `<div>` 时截断残留 `</div>`；复杂 lookahead 存在 ReDoS 隐患；未用的 CG/杀八股正则增加冗余 | `first_mes.html` 增加 `<!-- /ks-opening-shell -->` 闭合锚标；精简为 12 条线性时间安全正则，删除 CG 与杀八股正则 | `validate.mjs` & `test-regex-and-security.mjs` 5,000 字符对抗压测 `< 50ms` + 嵌套 `<div>` 测试 |
 | **生命周期泄漏** | `Opening` 无 `destroy()` 清理；`Console` 漏移除 `phone-unread` 监听器且热重载不回收旧实例 | Opening、Console、Phone 三脚本统一实现 `destroy()`、启动前回收旧实例、`pagehide`/`unload` 全量清理（含 `ks:phone-unread`） | `test-opening-and-zod.mjs` / `test-console-ui.mjs` / `test-phone-apps.mjs` `destroy()` 实测 |
-| **关键词误炸** | 15 条单字名角色档案 `secondary_keys` 为空，普通句子频繁误触发 4k+ 字详版 | `validate.mjs` 硬性拦截任何无 `selective: true` + 非空 `secondary_keys` 的单字主关键词（如《影之实力者》`努` 已按规加锁） | `validate.mjs` 关键词保护门禁 |
+| **关键词误炸（AI-01）** | 15 条单字名角色档案 `secondary_keys` 为空；且实机证实即便带 `selective: true`，裸单字汉字（如 `努`）与 `<=2` 字母 ASCII（如 `Nu`）仍会因无词边界在日常句中高频误炸 | Gate D 升级为**彻底禁止裸单字汉字与裸 `<=2` 字母 ASCII 主键**（即使 `selective: true`）；统一改用无歧义多字称谓或词边界正则 `/\bNu\b/`，并在 `02_ks_console.js` 配套 `isSafeSpotlightKeyword()` | `validate.mjs` Gate D（`validateWorldbookEntryKeys`）+ `test-regex-and-security.mjs` |
 | **无效元数据残留** | `公共函数` 在 `ext.pos = 0` 时带无效 `depth = 4`；Route B 死代码与幽灵 `_隐藏` 字段残留 | 归零 `extensions.depth: 0`；全面移除 Route B 死引擎与幽灵字段，状态栏壳单源化 | `validate.mjs` 结构与构建一致性门禁 |
-| **Stage 2：中性壳与图床/跨池防线** | 若在正式多世界卡中残留试验词、无回退外链图床或反向抽卡串出本世界角色，会直接出戏或破图 | 全面实施零 `奇趣` 中性壳、受控个人双域名三阶回退（`pic.91qubaobao.com` → `img.ghuaoi.cc.cd` → 主题首字）与 `originWorldId !== activeWorldId` 反向跨界池 | `validate.mjs` Zero-`奇趣` / 白名单图床 / 反向跨界池静态门禁 + `test-phone-apps.mjs` |
+| **Stage 2 / 2.5：中性壳、图床、跨池、防剧透与异步 MVU 防线** | 正式多世界卡易出现试验词/作者行话渗入 UI、无回退外链破图、反向抽卡串池、主线早期剧透马甲/已故角色、异步 `Mvu` 漏绑导致高潮回执未结算 | 全面落地 Gate G 中性壳与玩家面去行话防剧透扫描、`pic.91qubaobao.com` → `img.ghuaoi.cc.cd` → 主题首字三阶回退（含 `avatarCrop` 人脸裁切）、`originWorldId !== activeWorldId` 反向跨界池、`formUnlockChapters`/`deadFromChapter`/`publicCodename`/`phoneGreeting` 契约，以及 `subscribeMvuEventsWhenReady` + `preTurnStatSnapshot` + `settledMessageIds` 异步结算闭环 | `validate.mjs` Gate D / E / G / H + 全套 `tools/tests/` Stage 2.5 回归套件 |

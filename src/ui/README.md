@@ -28,22 +28,23 @@
 | 4 | `变量更新美化` | Display (`[1, 2]`) | 已闭合 `<UpdateVariable>`/`<update>` | `ui/regex/04_var_updated.html` |
 | 5 | `对AI隐藏开局界面` | Prompt (`[2]`) | `#ks-opening-shell`（兼容嵌套 `<div>`） | 内联 `""` |
 | 6 | `[演出]伴侣私语与预兆微章` | Display (`[2]`) | `<ks_whisper>` / `<ks_omen>` | `ui/regex/06_whisper_omen.html` |
-| 7 | `[不发送]对AI隐藏过往楼层选项与控制标签` | Prompt (`[2]`, `minDepth: 1`) | `<ks_options>` / `<selection>` / `<ks_whisper>` / `<ks_omen>` / `<ks_bounty_done>` / `<ks_forum_seed>` | 内联 `""` |
+| 7 | `[不发送]对AI隐藏过往楼层选项与控制标签` | Prompt (`[2]`, `minDepth: 1`) | `<ks_options>` / `<selection>` / `<ks_whisper>` / `<ks_omen>` / `<ks_bounty_done>` / `<ks_forum_seed>` / `<call_tool:*>` | 内联 `""` |
 | 8 | `[演出]委托达成勋带` | Display (`[2]`) | `<ks_bounty_done>` | `ui/regex/08_bounty_ribbon.html` |
 | 9 | `[清理]远楼层开场面板自净` | Display (`[2]`, `minDepth: 2`) | `#ks-opening-shell`（兼容嵌套 `<div>`） | 内联 `""` |
-| 10 | `[隐藏]前台隐藏论坛联动标签` | Display (`[2]`) | `<ks_forum_seed>` | 内联 `""` |
+| 10 | `[隐藏]前台隐藏论坛联动与工具标签` | Display (`[2]`) | `<ks_forum_seed>` / `<call_tool:*>` | 内联 `""` |
 | 11 | `[演出]快捷行动选项默认折叠胶囊` | Display (`[2]`) | `<ks_options>` / `<selection>` | `ui/regex/11_quick_options.html` |
 
 ---
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js`（v0.2.0）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
+已与 `src/scripts/02_ks_console.js`（v0.2.1）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
 - **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">`
 - **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`
 - **交互动作钩子（`data-ks-status-action`）**：
-  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-source="avatar"|"portrait"` 挂载在 `[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏缩放按钮与纯立绘模式缩放按钮）、`toggle-ui`、`toggle-collapse`
+  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-source="avatar"|"portrait"` 挂载在 `[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏「立绘」按钮与纯立绘模式缩放按钮）、`toggle-ui`、`toggle-collapse`
+- **全身立绘头像智能裁切**：`[data-field="avatar"]` 默认 `object-position: center top`，附加 `data-ks-crop="fullbody"` 时启用 `scale(2.15)` + `transform-origin: 50% 14%` 头部聚焦裁切。
 - **原地微编辑钩子（`data-ks-micro-edit`）**：`location`、`time`、`goal`、`money`、`affection`、`trust`、`attitude`
 - **背包搜索/筛选与原地操作钩子（`data-ks-pane="inventory"`）**：
   - 搜索框：`[data-ks-inv-search="1"]`（`.ks-inv-search`）

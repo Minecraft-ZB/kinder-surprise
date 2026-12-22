@@ -1,17 +1,21 @@
-# 健达奇趣蛋（kinder-surprise）项目规则
+# Kinder Surprise（kinder-surprise）项目规则
 
-- **项目定位**：面向 SillyTavern 的多世界观可插拔 V3 工程角色卡框架（`KinderSurprise`），采用单一世界注册表（`src/registry/`）与模块化世界书/脚本架构，内置可卸载验证世界 `demo-hub`（奇趣试验场），按需接入外部原作资料库（位于本地上级 `../../other/work-libraries/`，不随本仓库提交）。
+- **项目定位**：面向 SillyTavern 的多世界观可插拔 V3 工程角色卡框架与实装合集（`KinderSurprise`），采用单一世界注册表（`src/registry/`）与模块化世界书/脚本架构，当前收录《白银之城》与《想要成为影之实力者！》，按需接入外部原作资料库（位于本地上级 `../../other/work-libraries/`，不随本仓库提交）。
 - **沟通风格**：全程中文大白话，先说结论、取舍和影响，再给依据与下一步。
 - **单一进度账本**：所有阶段进度与交接只写 `NEXT.md` 一份，每次完成阶段后同步更新。
 - **工程结构与校验入口**：
-  - `src/card/`（CCv3 卡壳与无版权封面）、`src/registry/`（单一权威世界注册表）、`src/worldbook/`（核心系统 + 世界卡带）、`src/regex/`（12 条 ReDoS 安全正则）、`src/ui/`（状态栏壳与局部正则模板）、`src/scripts/`（5 条 Tavern Helper 脚本与 `shared/` 共享模块）。
-  - 每次改动后使用 `npm run build`、`npm run validate`、`npm run verify`、`npm test`（或一键 `npm run check`）完成构建、安全门禁、无损往返与单元测试。
+  - `src/card/`（CCv3 卡壳与无版权封面）、`src/registry/`（单一权威世界注册表与双域媒体清单）、`src/worldbook/`（核心系统 + 世界卡带分片）、`src/regex/`（12 条 ReDoS 安全正则）、`src/ui/`（状态栏壳与局部正则模板）、`src/scripts/`（5 条 Tavern Helper 脚本与 `shared/` 共享模块）。
+  - 每次改动后使用 `npm run sync-wb`、`npm run build`、`npm run validate`、`npm run verify`、`npm test`（或一键 `npm run check`）完成世界书合并、构建、8 道安全门禁、无损往返与单元测试。
   - 架构规范详见 `docs/framework-patterns-blueprint.md` 与 `docs/character-format-spec.md`。
+- **常驻独立严厉验收官制度（A0 L1/L5 硬性门禁）**：
+  1. **严格权责分离**：今后每个阶段（Stage）交付前，**必须**由未参与本轮代码、提示词、世界书或 UI 编写修改的**独立严厉验收官**执行验收，严禁开发作者自查自批。
+  2. **真图 + 真模型五维审计**：独立严厉验收官必须**亲眼逐张审看**隔离测试酒馆在桌面（`1440×900`）、手机（`390×844`）与窄屏手机（`360×800`）三视口下的实机截图，并核查真实 LLM 输出全文、原始 `<UpdateVariable>` / `<JSONPatch>`、真实提示词与世界书激活命中及回合前后 MVU 差分，按 **5 个维度**严格打分：（1）AI 扮演质量、防剧透与提示词命中；（2）MVU / Zod 与系统机制闭环；（3）视觉审美、构图与排版；（4）真实交互手感与容错；（5）工程红线与安全合规。
+  3. **一票否决权（Veto Power）与复审闭环**：凡检出任意 **P0** 或明确 **P1** 缺陷即**一票否决、强制拦截发布**；必须完成根因修复、补齐 Shift-Left 自动化回归防线、重新构建、在隔离测试环境 `st-test-env`（`8123`）复测取证，并经独立严厉验收官 Round 2 视觉与运行态复审签字确认 **`P0 = 0` 且阻塞级 `P1 = 0`** 后，方可收口提交与发布。
 - **硬红线**：
-  1. 蓝本快照 `blueprint-snapshot/` 与只读参考卡目录（`../xenoblade-world/`）**严格只读**，严禁修改或覆盖原卡任何文件，亦严禁在 `src/` 中残留任何第三方作品资产或外链图片。
-  2. 遵循最简可维护原则与前端安全铁律：`00_mvu_loader.js` 保持单源 MagVarUpdate；UI 禁止 `innerHTML`/`eval`/`new Function`；禁止静默篡改宿主 `character_allowed_regex`；局部 CSS 一律使用 `.ks-*` 前缀隔离。
+  1. 蓝本快照 `blueprint-snapshot/` 与只读参考卡目录（`../xenoblade-world/`）**严格只读**，严禁修改或覆盖原卡任何文件，亦严禁在仓库中打包第三方角色卡文件或未授权外部图床链接。
+  2. 遵循最简可维护原则与前端安全铁律：`00_mvu_loader.js` 保持单源 MagVarUpdate；UI 禁止 `innerHTML`/`eval`/`new Function`；禁止静默篡改宿主 `character_allowed_regex`；局部 CSS 一律使用 `.ks-*` 前缀与移动端 `dvh` 视口定位隔离；全卡保持零「奇趣」中性壳。
   3. 严禁在源码、世界书、配置或文档中写入任何密码、API Key、Token 或本地隐私路径（如用户主目录绝对路径）。
-  4. 自动化构建/校验通过 ≠ 真实可用；涉及酒馆导入、开局页、MVU/Zod 变量、状态栏与小手机交互时，必须区分离线检查与真实酒馆实测证据。
+  4. 自动化构建/校验通过 ≠ 真实可用；涉及酒馆导入、开局页、MVU/Zod 变量、状态栏、通讯终端与真实 LLM 多轮交互时，必须区分离线检查与真实酒馆实测证据。
 - **双对话分工**：
   - 开发施工对话负责拆解设计、写源码、打包校验与测试；
   - 策划总管对话保持严格只读（不改源码），负责翻译汇报、讨论设定与产出清晰改动单。

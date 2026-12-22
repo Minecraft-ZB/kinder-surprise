@@ -41,6 +41,50 @@ function createMonogramSvgDataUri(monogram, bg, accent) {
   return encodeSafeSvgDataUri(svg);
 }
 
+function clonePlainData(value) {
+  if (value === null || value === undefined || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(clonePlainData);
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = clonePlainData(v);
+  }
+  return out;
+}
+
+function normalizeAvatarCrop(value) {
+  return value === 'fullbody' ? 'fullbody' : 'headshot';
+}
+
+function normalizeOptionalNumberMap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    const num = Number(v);
+    if (Number.isFinite(num)) out[k] = num;
+  }
+  return out;
+}
+
+function normalizeOptionalBoolMap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = Boolean(v);
+  }
+  return out;
+}
+
+function normalizeDeadFromChapter(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.trunc(num) : null;
+}
+
+function normalizeStarterContainer(value) {
+  if (!value || typeof value !== 'object') return null;
+  return clonePlainData(value);
+}
+
 const REGISTERED_WORLDS = [
   SILVER_PALACE_WORLD,
   EMINENCE_IN_SHADOW_WORLD,
@@ -49,7 +93,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.2.0',
+  version: '0.2.1',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -89,14 +133,15 @@ for (const world of REGISTERED_WORLDS) {
     }
   }
 
-  if (Array.isArray(world.protagonists)) {
-    for (const p of world.protagonists) {
-      protagonistsList.push({ ...p, worldId: p.worldId || world.id });
-    }
-  }
-
   if (Array.isArray(world.characters)) {
     for (const ch of world.characters) {
+      const buildTags = Array.isArray(ch.buildTags) ? [...ch.buildTags] : [];
+      const buildTagSet = new Set(buildTags);
+      const roleTags = Array.isArray(ch.roleTags)
+        ? ch.roleTags.filter(tag => !buildTagSet.has(tag))
+        : [];
+      const starterEquipment = normalizeStarterContainer(ch.starterEquipment);
+      const starterBag = normalizeStarterContainer(ch.starterBag);
       const normalized = {
         ...ch,
         worldId: ch.worldId || world.id,
@@ -104,6 +149,20 @@ for (const world of REGISTERED_WORLDS) {
         formPortraits: ch.formPortraits && typeof ch.formPortraits === 'object' ? { ...ch.formPortraits } : {},
         forms: Array.isArray(ch.forms) ? [...ch.forms] : [],
         defaultForm: ch.defaultForm || '',
+        roleTags,
+        buildTags,
+        publicCodename: ch.publicCodename || '',
+        publicIdentityTag: ch.publicIdentityTag || '',
+        openingDisplayName: ch.openingDisplayName || '',
+        openingTagline: ch.openingTagline || '',
+        openingSummary: ch.openingSummary || '',
+        phoneGreeting: ch.phoneGreeting || '',
+        formUnlockChapters: normalizeOptionalNumberMap(ch.formUnlockChapters),
+        presenceByChapter: normalizeOptionalBoolMap(ch.presenceByChapter),
+        deadFromChapter: normalizeDeadFromChapter(ch.deadFromChapter),
+        avatarCrop: normalizeAvatarCrop(ch.avatarCrop),
+        ...(starterEquipment !== null ? { starterEquipment } : {}),
+        ...(starterBag !== null ? { starterBag } : {}),
         ...(ch.exclusiveTwinId ? { exclusiveTwinId: ch.exclusiveTwinId } : {}),
       };
       charactersMap[normalized.id] = normalized;
@@ -117,6 +176,40 @@ for (const world of REGISTERED_WORLDS) {
         accent,
         svgDataUri: createMonogramSvgDataUri(monogram, bg, accent),
       };
+    }
+  }
+
+  if (Array.isArray(world.protagonists)) {
+    for (const p of world.protagonists) {
+      const refChar = p.charId ? charactersMap[p.charId] : null;
+      const buildTags = Array.isArray(p.buildTags)
+        ? [...p.buildTags]
+        : (Array.isArray(refChar?.buildTags) ? [...refChar.buildTags] : []);
+      const starterEquipment = normalizeStarterContainer(p.starterEquipment ?? refChar?.starterEquipment);
+      const starterBag = normalizeStarterContainer(p.starterBag ?? refChar?.starterBag);
+      protagonistsList.push({
+        ...p,
+        worldId: p.worldId || world.id,
+        publicCodename: p.publicCodename ?? refChar?.publicCodename ?? '',
+        publicIdentityTag: p.publicIdentityTag ?? refChar?.publicIdentityTag ?? '',
+        openingDisplayName: p.openingDisplayName ?? refChar?.openingDisplayName ?? '',
+        openingTagline: p.openingTagline ?? refChar?.openingTagline ?? '',
+        openingSummary: p.openingSummary ?? refChar?.openingSummary ?? '',
+        phoneGreeting: p.phoneGreeting ?? refChar?.phoneGreeting ?? '',
+        formUnlockChapters: p.formUnlockChapters
+          ? normalizeOptionalNumberMap(p.formUnlockChapters)
+          : (refChar ? { ...refChar.formUnlockChapters } : {}),
+        presenceByChapter: p.presenceByChapter
+          ? normalizeOptionalBoolMap(p.presenceByChapter)
+          : (refChar ? { ...refChar.presenceByChapter } : {}),
+        deadFromChapter: p.deadFromChapter !== undefined
+          ? normalizeDeadFromChapter(p.deadFromChapter)
+          : (refChar ? refChar.deadFromChapter : null),
+        avatarCrop: normalizeAvatarCrop(p.avatarCrop || refChar?.avatarCrop),
+        buildTags,
+        ...(starterEquipment !== null ? { starterEquipment } : {}),
+        ...(starterBag !== null ? { starterBag } : {}),
+      });
     }
   }
 
@@ -205,7 +298,17 @@ for (const world of REGISTERED_WORLDS) {
       defaultForm: item.defaultForm || ref?.defaultForm || (forms[0] || ''),
       forms,
       formPortraits,
+      formUnlockChapters: item.formUnlockChapters
+        ? normalizeOptionalNumberMap(item.formUnlockChapters)
+        : (ref ? { ...ref.formUnlockChapters } : {}),
       portraitUrl: item.portraitUrl || ref?.portraitUrl || '',
+      avatarCrop: normalizeAvatarCrop(item.avatarCrop || ref?.avatarCrop),
+      publicCodename: item.publicCodename ?? ref?.publicCodename ?? '',
+      publicIdentityTag: item.publicIdentityTag ?? ref?.publicIdentityTag ?? '',
+      openingDisplayName: item.openingDisplayName ?? ref?.openingDisplayName ?? '',
+      openingTagline: item.openingTagline ?? ref?.openingTagline ?? '',
+      openingSummary: item.openingSummary ?? ref?.openingSummary ?? '',
+      phoneGreeting: item.phoneGreeting ?? ref?.phoneGreeting ?? '',
       wbProId: item.wbProId ?? ref?.wbProId ?? null,
       wbLiteId: item.wbLiteId ?? ref?.wbLiteId ?? null,
       description: item.description || ref?.summary || '',

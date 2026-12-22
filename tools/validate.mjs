@@ -4,10 +4,10 @@
  *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 四源版本一致 / 世界 maps 槽位校验）
  *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 外部图床白名单 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
- *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 禁止无二级词的单字主键 / 禁止副本兜底函数）
- *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱）
+ *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 严禁裸单字汉字与≤2字母ASCII主键 / 禁止副本兜底函数）
+ *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
- *   Gate G: 去「奇趣」与 Demo 残留清零门禁（全量 src/ 与组装卡 JSON 零「奇趣」与零 demo-hub/DEMO-* 残留）
+ *   Gate G: 去「奇趣」/Demo 清零与玩家面防剧透去行话门禁（全量 src/ 与组装卡 JSON 零「奇趣」/demo-hub/DEMO-* + 玩家面注册表零作者行话与剧透词）
  *   Gate H: Stage 2 双域图床与反向跨界池门禁（55 条注册图床 URL 规范唯一 + 反向跨界结缘池零本世界泄漏）
  */
 
@@ -57,6 +57,198 @@ const DE_QIQU_AND_DEMO_RULES = [
   { label: 'Demo 条目残留 DEMO-MAP-', pattern: /\bDEMO-MAP-/ },
   { label: 'Demo 条目残留 DEMO-EDGE-/RULE-/RES-/BNT-/GACHA-/C01', pattern: /\bDEMO-(?:EDGE|RULE|RES|BNT|GACHA|C01)\b/ },
 ];
+
+const ST_REGEX_KEY_RE = /^\/[\s\S]+\/[dgimsuvy]*$/;
+const BARE_SINGLE_CJK_RE = /^[\u4e00-\u9fff]$/;
+const BARE_SHORT_ASCII_RE = /^[A-Za-z]{1,2}$/;
+
+const PLAYER_FACING_JARGON_RULES = [
+  { label: '详略配对', pattern: /详略配对/ },
+  { label: '单详条目', pattern: /单详条目/ },
+  { label: '前四幕严禁', pattern: /前四幕严禁/ },
+  { label: '后期登基', pattern: /后期登基/ },
+  { label: 'Route A', pattern: /Route\s*A/i },
+  { label: '双子严格互斥', pattern: /双子严格互斥/ },
+  { label: '燃烧属性谐振输出', pattern: /燃烧属性谐振输出/ },
+];
+
+/**
+ * 校验单条世界书条目的主关键词卫生（Shift-Left AI-01）：
+ * - 即使 selective=true，亦严禁裸单字汉字（/^[\u4e00-\u9fff]$/）与裸 1~2 字母 ASCII（/^[A-Za-z]{1,2}$/）主键；
+ * - 允许显式正则键（如 /\bNu\b/）；
+ * - 其他单字符非正则主键仍须 selective=true 且具备非空 secondary_keys。
+ */
+export function validateWorldbookEntryKeys(entry) {
+  const errors = [];
+  const comment = String(entry?.comment || '');
+  const primaryKeys = Array.isArray(entry?.keys)
+    ? entry.keys
+    : (Array.isArray(entry?.key) ? entry.key : []);
+  const secondaryKeys = Array.isArray(entry?.secondary_keys)
+    ? entry.secondary_keys.filter((k) => String(k ?? '').trim().length > 0)
+    : [];
+  const isSelective = entry?.selective === true;
+
+  for (const rawKey of primaryKeys) {
+    const trimmed = String(rawKey ?? '').trim();
+    if (!trimmed) continue;
+    if (ST_REGEX_KEY_RE.test(trimmed)) continue;
+
+    if (BARE_SINGLE_CJK_RE.test(trimmed)) {
+      errors.push(
+        `[防误触发-AI01] 世界书条目 id=${entry?.id} (${comment}) 禁止裸单字汉字主键 "${trimmed}"（即使 selective=true 亦可能因中文无词边界误触发，请改用无歧义多字称谓或边界正则）`
+      );
+      continue;
+    }
+
+    if (BARE_SHORT_ASCII_RE.test(trimmed)) {
+      errors.push(
+        `[防误触发-AI01] 世界书条目 id=${entry?.id} (${comment}) 禁止裸 1~2 字母 ASCII 主键 "${trimmed}"（请改用边界正则如 /\\b${trimmed}\\b/ 或更长无歧义关键词）`
+      );
+      continue;
+    }
+
+    const codepointLen = [...trimmed].length;
+    if (codepointLen === 1 && !(isSelective && secondaryKeys.length > 0)) {
+      errors.push(
+        `[防误触发] 世界书条目 id=${entry?.id} (${comment}) 存在无二级词保护的单字主键 "${trimmed}"（须设为 selective=true 且提供非空 secondary_keys）`
+      );
+    }
+  }
+
+  return errors;
+}
+
+const SP_C02_ACT1_FORBIDDEN_SPOILERS = [
+  { label: 'UVW', pattern: /UVW/i },
+  { label: '沃什', pattern: /沃什/ },
+  { label: '活体提银', pattern: /活体提银/ },
+  { label: '银中毒', pattern: /银中毒/ },
+  { label: '双脚浮肿', pattern: /双脚浮肿/ },
+  { label: '灰姑娘', pattern: /灰姑娘/ },
+  { label: '蝼蚁', pattern: /蝼蚁/ },
+];
+
+const SP_C02_UNLOCKED_MARKER_RE = /(?:UVW|沃什|活体提银|银中毒|双脚浮肿|灰姑娘|蝼蚁)/i;
+
+/**
+ * 校验全量世界的 Route-A 章节世界书条目 comment 均包含 KS_REGISTRY 中对应的防剧透 chapter.title（Shift-Left R2-AI-02）。
+ */
+export function validateChapterWorldbookComments(registrySnapshot, wbEntries) {
+  const errors = [];
+  let checkedChapters = 0;
+  const entryById = new Map((Array.isArray(wbEntries) ? wbEntries : []).map((e) => [e?.id, e]));
+  const worldList = Array.isArray(registrySnapshot?.worldList) ? registrySnapshot.worldList : [];
+
+  for (let wi = 0; wi < worldList.length; wi++) {
+    const world = worldList[wi];
+    const wId = world?.id || `worldList[${wi}]`;
+    const chapters = Array.isArray(world?.chapters) ? world.chapters : [];
+
+    for (let ci = 0; ci < chapters.length; ci++) {
+      const ch = chapters[ci];
+      const chId = ch?.id || `chapters[${ci}]`;
+      const expectedTitle = String(ch?.title || '').trim();
+      const wbId = ch?.wbId;
+      checkedChapters++;
+
+      if (wbId === undefined || wbId === null) {
+        errors.push(`[章节标题一致-R2AI02] 世界 "${wId}" 章节 ${chId} 缺少 wbId`);
+        continue;
+      }
+      const entry = entryById.get(wbId);
+      if (!entry) {
+        errors.push(`[章节标题一致-R2AI02] 世界 "${wId}" 章节 ${chId} 引用的世界书 wbId=${wbId} 不存在`);
+        continue;
+      }
+      const comment = String(entry.comment || '');
+      if (!expectedTitle) {
+        errors.push(`[章节标题一致-R2AI02] 世界 "${wId}" 章节 ${chId} (wbId=${wbId}) 的注册表 title 为空`);
+        continue;
+      }
+      if (!comment.includes(expectedTitle)) {
+        errors.push(
+          `[章节标题一致-R2AI02] 世界 "${wId}" 章节 ${chId} (wbId=${wbId}) 世界书 comment=${JSON.stringify(comment)} 未包含注册表防剧透标题 ${JSON.stringify(expectedTitle)}`
+        );
+      }
+    }
+  }
+
+  return { errors, checkedChapters };
+}
+
+/**
+ * 校验注册表中面向玩家的文案字段（Shift-Left AI-03），拦截内部作者行话与剧透提示词。
+ */
+export function validatePlayerFacingRegistryCopy(registrySnapshot) {
+  const errors = [];
+  let checkedFields = 0;
+
+  const inspectText = (fieldPath, rawVal) => {
+    if (typeof rawVal !== 'string' || rawVal.length === 0) return;
+    checkedFields++;
+    for (const rule of PLAYER_FACING_JARGON_RULES) {
+      if (rule.pattern.test(rawVal)) {
+        errors.push(
+          `[防剧透/去行话-AI03] ${fieldPath} 命中禁用词 "${rule.label}"（内容: ${JSON.stringify(rawVal.slice(0, 80))}）`
+        );
+      }
+    }
+  };
+
+  const inspectCharacter = (basePath, ch) => {
+    if (!ch || typeof ch !== 'object') return;
+    inspectText(`${basePath}.publicCodename`, ch.publicCodename);
+    inspectText(`${basePath}.publicIdentityTag`, ch.publicIdentityTag);
+    inspectText(`${basePath}.phoneGreeting`, ch.phoneGreeting);
+    if (Array.isArray(ch.roleTags)) {
+      for (let ti = 0; ti < ch.roleTags.length; ti++) {
+        inspectText(`${basePath}.roleTags[${ti}]`, ch.roleTags[ti]);
+      }
+    } else {
+      inspectText(`${basePath}.roleTags`, ch.roleTags);
+    }
+  };
+
+  const seenCharIds = new Set();
+  const worldList = Array.isArray(registrySnapshot?.worldList) ? registrySnapshot.worldList : [];
+  for (let wi = 0; wi < worldList.length; wi++) {
+    const world = worldList[wi];
+    const wId = world?.id || `worldList[${wi}]`;
+
+    if (Array.isArray(world?.chapters)) {
+      for (let ci = 0; ci < world.chapters.length; ci++) {
+        const chp = world.chapters[ci];
+        inspectText(`worlds.${wId}.chapters[${ci}].title`, chp?.title);
+      }
+    }
+
+    if (Array.isArray(world?.characters)) {
+      for (let ci = 0; ci < world.characters.length; ci++) {
+        const ch = world.characters[ci];
+        const cid = ch?.id || `characters[${ci}]`;
+        seenCharIds.add(cid);
+        inspectCharacter(`worlds.${wId}.characters.${cid}`, ch);
+      }
+    }
+
+    if (Array.isArray(world?.protagonists)) {
+      for (let pi = 0; pi < world.protagonists.length; pi++) {
+        const p = world.protagonists[pi];
+        inspectText(`worlds.${wId}.protagonists[${pi}].summary`, p?.summary);
+      }
+    }
+  }
+
+  if (registrySnapshot?.characters && typeof registrySnapshot.characters === 'object') {
+    for (const [cid, ch] of Object.entries(registrySnapshot.characters)) {
+      if (seenCharIds.has(cid)) continue;
+      inspectCharacter(`characters.${cid}`, ch);
+    }
+  }
+
+  return { errors, checkedFields };
+}
 
 const PRIVACY_AND_SECRET_RULES = [
   { label: '本地用户路径 (C:\\Users\\...)', pattern: /[A-Za-z]:\\Users\\/i },
@@ -1109,6 +1301,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
+      let versionParityOk = false;
       if (pkgVersion && cardVersion && registryVersion && initVarVersion) {
         if (
           pkgVersion !== cardVersion ||
@@ -1118,6 +1311,8 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
           errors.push(
             `[版本漂移] 四源版本号不一致！package.json=${pkgVersion} | card.json=${cardVersion} | KS_REGISTRY.meta=${registryVersion} | 0004_InitVar=${initVarVersion}`
           );
+        } else {
+          versionParityOk = true;
         }
       }
 
@@ -1129,7 +1324,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         errors.push(...mapAudit.errors);
       }
 
-      summary = `CCv3 v${cardVersion || '?'} (4源一致) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount}`;
+      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount}`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';
@@ -1405,6 +1600,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     let pairedGroupCount = 0;
     let track1Count = 0;
     let track2Count = 0;
+    let keyErrorCount = 0;
 
     if (wbLoadError) {
       errors.push(`[世界书加载失败] ${wbLoadError}`);
@@ -1435,24 +1631,10 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         const comment = String(entry.comment || '');
         const isPublicHelper = entry.id === 10 || comment.includes('公共函数');
 
-        // D1: Single-char primary keyword blocker across ALL worldbook entries
-        const primaryKeys = Array.isArray(entry.keys)
-          ? entry.keys
-          : (Array.isArray(entry.key) ? entry.key : []);
-        const secondaryKeys = Array.isArray(entry.secondary_keys)
-          ? entry.secondary_keys.filter((k) => String(k ?? '').trim().length > 0)
-          : [];
-        const isSelective = entry.selective === true;
-
-        for (const rawKey of primaryKeys) {
-          const trimmed = String(rawKey ?? '').trim();
-          const codepointLen = [...trimmed].length;
-          if (codepointLen === 1 && !(isSelective && secondaryKeys.length > 0)) {
-            errors.push(
-              `[防误触发] 世界书条目 id=${entry.id} (${comment}) 存在无二级词保护的单字主键 "${trimmed}"（须设为 selective=true 且提供非空 secondary_keys）`
-            );
-          }
-        }
+        // D1: Strict primary keyword hygiene (Shift-Left AI-01: forbid bare 1-char CJK & <=2-char ASCII even with selective=true)
+        const keyErrs = validateWorldbookEntryKeys(entry);
+        keyErrorCount += keyErrs.length;
+        errors.push(...keyErrs);
 
         // D2: No copy-pasted xbwReadStatData / ksReadStatData fallback implementations outside 公共函数
         if (!isPublicHelper) {
@@ -1587,92 +1769,134 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       id: 'Gate D',
       name: '角色标准格式 v1 与关键词门禁',
       passed: errors.length === 0,
-      summary: `角色条目 ${charEntryCount} 条 (${pairedGroupCount} 角色组) | 轨道1=${track1Count} / 轨道2=${track2Count} | 全部 ${wbEntries.length} 条关键词安全`,
+      summary: `角色条目 ${charEntryCount} 条 (${pairedGroupCount} 角色组) | 轨道1=${track1Count} / 轨道2=${track2Count} | ${keyErrorCount === 0 ? `全部 ${wbEntries.length} 条关键词安全` : `关键词违规 ${keyErrorCount} 项`}`,
       errors,
     });
   }
 
-  // ==================== Gate E: Offline EJS Rendering Test ====================
+  // ==================== Gate E: Offline EJS Rendering Test (Idle + Detached-this Active Fixtures) ====================
   {
     const errors = [];
     let ejsEntriesTested = 0;
     let idleZeroTokenChecked = 0;
+    let activeFixtureChecks = 0;
     if (wbLoadError) {
       errors.push(`[世界书加载失败] ${wbLoadError}`);
     }
 
-    const statData = createIdleWorldStatData(resolvedCardVersion);
-    const ejsContext = vm.createContext({
-      console,
-      Math,
-      Date,
-      JSON,
-      Object,
-      Array,
-      String,
-      Number,
-      Boolean,
-      RegExp,
-      Set,
-      Map,
-      Error,
-      TypeError,
-      RangeError,
-      parseInt,
-      parseFloat,
-      isNaN,
-      isFinite,
-      encodeURIComponent,
-      decodeURIComponent,
-      generateType: 'normal',
-      define(name, value) {
-        ejsContext[name] = value;
-      },
-      getvar(key, opts) {
-        if (key === 'stat_data') return statData;
-        if (typeof key === 'string' && key.startsWith('stat_data.')) {
-          const val = getByDotPath(statData, key.slice('stat_data.'.length));
-          return val !== undefined ? val : opts?.defaults;
-        }
-        return opts?.defaults;
-      },
-      getMessageVar(key, opts) {
-        if (key === 'stat_data') return statData;
-        if (typeof key === 'string' && key.startsWith('stat_data.')) {
-          const val = getByDotPath(statData, key.slice('stat_data.'.length));
-          return val !== undefined ? val : opts?.defaults;
-        }
-        return opts?.defaults;
-      },
-      setvar() {
-        // read-only offline sandbox no-op
-      },
-      getwi(_bookName, entryKey) {
-        const needle = String(entryKey ?? '').trim();
-        const found = wbEntries.find(
-          (e) => String(e.comment || '').trim() === needle || String(e.id) === needle
-        );
-        return found ? String(found.content || '') : '';
-      },
-      SillyTavern: {
-        getContext() {
-          return {
-            chat: [
-              {
-                is_user: false,
-                is_system: false,
-                swipe_id: 0,
-                variables: [{ stat_data: statData }],
-              },
-            ],
-            chatMetadata: {
-              variables: { stat_data: statData },
-            },
-          };
+    // Simulate real ST-Prompt-Template 1.17.10.1 `define()` method wrapping,
+    // which detaches `this` (this === undefined in strict mode) on every function property.
+    const detachDefinedMethods = (value, seen = new WeakMap()) => {
+      if (typeof value === 'function') {
+        return function detachedDefinedFn(...args) {
+          return value.apply(undefined, args);
+        };
+      }
+      if (!value || typeof value !== 'object') return value;
+      if (seen.has(value)) return seen.get(value);
+      if (Array.isArray(value)) {
+        const arr = [];
+        seen.set(value, arr);
+        for (const item of value) arr.push(detachDefinedMethods(item, seen));
+        return arr;
+      }
+      const wrapped = {};
+      seen.set(value, wrapped);
+      for (const [k, v] of Object.entries(value)) {
+        wrapped[k] = detachDefinedMethods(v, seen);
+      }
+      return wrapped;
+    };
+
+    const createEjsContextForState = (statRef) => {
+      const ctx = vm.createContext({
+        console,
+        Math,
+        Date,
+        JSON,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        Set,
+        Map,
+        Error,
+        TypeError,
+        RangeError,
+        parseInt,
+        parseFloat,
+        isNaN,
+        isFinite,
+        encodeURIComponent,
+        decodeURIComponent,
+        generateType: 'normal',
+        define(name, value) {
+          ctx[name] = detachDefinedMethods(value);
         },
-      },
-    });
-    ejsContext.globalThis = ejsContext;
+        getvar(key, opts) {
+          const cur = statRef.current;
+          if (key === 'stat_data') return cur;
+          if (typeof key === 'string' && key.startsWith('stat_data.')) {
+            const val = getByDotPath(cur, key.slice('stat_data.'.length));
+            return val !== undefined ? val : opts?.defaults;
+          }
+          return opts?.defaults;
+        },
+        getMessageVar(key, opts) {
+          const cur = statRef.current;
+          if (key === 'stat_data') return cur;
+          if (typeof key === 'string' && key.startsWith('stat_data.')) {
+            const val = getByDotPath(cur, key.slice('stat_data.'.length));
+            return val !== undefined ? val : opts?.defaults;
+          }
+          return opts?.defaults;
+        },
+        setvar() {
+          // read-only offline sandbox no-op
+        },
+        getwi(_bookName, entryKey) {
+          const needle = String(entryKey ?? '').trim();
+          const found = wbEntries.find(
+            (e) => String(e.comment || '').trim() === needle || String(e.id) === needle
+          );
+          return found ? String(found.content || '') : '';
+        },
+        SillyTavern: {
+          getContext() {
+            const cur = statRef.current;
+            return {
+              chat: [
+                {
+                  is_user: false,
+                  is_system: false,
+                  swipe_id: 0,
+                  variables: [{ stat_data: cur }],
+                },
+              ],
+              chatMetadata: {
+                variables: { stat_data: cur },
+              },
+            };
+          },
+        },
+      });
+      ctx.globalThis = ctx;
+      return ctx;
+    };
+
+    const runEjsEntryInContext = (entry, ctx, labelSuffix = '') => {
+      const content = String(entry.content || '');
+      const compiledBody = compileEjsTemplate(content);
+      const fnScript = new vm.Script(`(function() {\n'use strict';\n${compiledBody}\n})()`, {
+        filename: `worldbook_${entry.id}${labelSuffix}.ejs.js`,
+      });
+      return String(fnScript.runInContext(ctx, { timeout: 2000 }) ?? '');
+    };
+
+    const statRef = { current: createIdleWorldStatData(resolvedCardVersion) };
+    const ejsContext = createEjsContextForState(statRef);
 
     const ejsEntries = wbEntries.filter((e) => String(e.content || '').includes('<%'));
     const beforeEntries = ejsEntries.filter((e) => /^\s*@@generate_before\b/m.test(String(e.content || '')));
@@ -1693,11 +1917,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
 
       try {
-        const compiledBody = compileEjsTemplate(content);
-        const fnScript = new vm.Script(`(function() {\n${compiledBody}\n})()`, {
-          filename: `worldbook_${entry.id}.ejs.js`,
-        });
-        const output = String(fnScript.runInContext(ejsContext, { timeout: 2000 }) ?? '');
+        const output = runEjsEntryInContext(entry, ejsContext);
         renderedById.set(entry.id, output);
       } catch (err) {
         errors.push(`[EJS执行失败] ${label}: ${err.message}`);
@@ -1758,11 +1978,206 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
     }
 
+    // Verify 0006 & 0007 under detached-this `define()` with active climax + active role-event fixtures
+    const entryId6 = wbEntries.find((e) => e.id === 6);
+    const entryId7 = wbEntries.find((e) => e.id === 7);
+
+    if (entryId6 && entryId7 && ejsContext.ksEventRegistry && typeof ejsContext.ksEventRegistry === 'object') {
+      // Active Fixture 1: Climax trigger on 0006 (exercises registerClimax + getClimaxProfile under detached `this`)
+      activeFixtureChecks++;
+      try {
+        const climaxStat = createIdleWorldStatData(resolvedCardVersion);
+        climaxStat.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 100;
+        climaxStat.剧情状态.待处理事件['高潮事件::SP-CHAR-MUNIN-001'] = true;
+        statRef.current = climaxStat;
+
+        if (typeof ejsContext.ksEventRegistry.registerClimax === 'function') {
+          ejsContext.ksEventRegistry.registerClimax(
+            'silver-palace',
+            'SP-CHAR-MUNIN-001',
+            '雾宁高潮专属测试演出'
+          );
+        }
+
+        const out6Climax = runEjsEntryInContext(entryId6, ejsContext, '_active_climax');
+        if (!out6Climax.includes('高潮') || !out6Climax.includes('SP-CHAR-MUNIN-001')) {
+          errors.push('[EJS活跃态-0006] 高潮活跃夹具未渲染预期高潮导演指令');
+        }
+        if (
+          typeof ejsContext.ksEventRegistry.registerClimax === 'function' &&
+          !out6Climax.includes('雾宁高潮专属测试演出')
+        ) {
+          errors.push('[EJS活跃态-0006] detached-this 下 ksEventRegistry.getClimaxProfile 未返回已注册专属高潮演出');
+        }
+
+        const out7Yield = runEjsEntryInContext(entryId7, ejsContext, '_climax_yield');
+        if (out7Yield.trim().length !== 0) {
+          errors.push('[EJS活跃态-0007] 高潮活跃时 0007 必须让位输出空串');
+        }
+      } catch (err) {
+        errors.push(`[EJS活跃态-高潮] detached-this 执行失败: ${err.message}`);
+      }
+
+      // Active Fixture 2: Role milestone event on 0007 (exercises register + getRoleEvents under detached `this`)
+      activeFixtureChecks++;
+      try {
+        const roleEventStat = createIdleWorldStatData(resolvedCardVersion);
+        roleEventStat.剧情状态.待处理事件['角色事件::SP-CHAR-MUNIN-001::smoke_milestone'] = true;
+        statRef.current = roleEventStat;
+
+        if (typeof ejsContext.ksEventRegistry.register === 'function') {
+          ejsContext.ksEventRegistry.register('silver-palace', 'SP-CHAR-MUNIN-001', [
+            {
+              key: 'smoke_milestone',
+              title: 'detached-this 回归测试里程碑',
+              condition: { minAffection: 20 },
+              promptHint: '测试角色专属演出节拍',
+            },
+          ]);
+        }
+
+        const out7Active = runEjsEntryInContext(entryId7, ejsContext, '_active_role_event');
+        if (
+          !out7Active.includes('角色专属事件导演') ||
+          !out7Active.includes('SP-CHAR-MUNIN-001') ||
+          !out7Active.includes('detached-this 回归测试里程碑')
+        ) {
+          errors.push('[EJS活跃态-0007] detached-this 下角色事件活跃夹具未渲染预期里程碑指令');
+        }
+
+        const out6RoleIdle = runEjsEntryInContext(entryId6, ejsContext, '_role_event_idle');
+        if (out6RoleIdle.trim().length !== 0) {
+          errors.push('[EJS活跃态-0006] 仅有角色事件挂号时 0006 应保持空串');
+        }
+      } catch (err) {
+        errors.push(`[EJS活跃态-角色事件] detached-this 执行失败: ${err.message}`);
+      } finally {
+        statRef.current = createIdleWorldStatData(resolvedCardVersion);
+      }
+    }
+
+    // Shift-Left R2-AI-02: Act-I (locked) vs Act-V / Ch3 / Free Mode (unlocked) EJS anti-spoiler test on 0201 & 0224
+    let spoilerGateChecks = 0;
+    const entryId201 = wbEntries.find((e) => e.id === 201);
+    const entryId224 = wbEntries.find((e) => e.id === 224);
+    const spoilerTargets = [
+      { id: 201, label: '0201(SP-C02第一章)', entry: entryId201 },
+      { id: 224, label: '0224(SP-CHAR-CINDERELLA-001详)', entry: entryId224 },
+    ];
+
+    for (const target of spoilerTargets) {
+      if (!target.entry) {
+        errors.push(`[EJS防剧透-R2AI02] 缺少世界书条目 id=${target.id} (${target.label})`);
+      }
+    }
+
+    if (entryId201 && entryId224) {
+      try {
+        const makeSpCh2State = ({ mode = '主线', chapter = 2, eventText = '', nodeText = '' } = {}) => {
+          const st = createIdleWorldStatData(resolvedCardVersion);
+          st.世界.作品ID = 'silver-palace';
+          st.世界.模式 = mode;
+          st.世界.章节号 = chapter;
+          st.世界.章节名 = chapter === 2 ? '第一章 · 焚尽灰姑娘' : '第二章 · 白银城奇案与暗流';
+          st.世界.地点 = { id: 'SP-LOC-002', 显示名: '莫格街-数探事务所' };
+          st.剧情状态.当前事件 = eventText;
+          st.剧情状态.当前节点 = nodeText;
+          st.剧情状态.上一事件 = '';
+          st.剧情状态.剧情触发器 = {};
+          return st;
+        };
+
+        // 1) Mainline Ch2 Act I (locked) -> MUST contain 0 forbidden Act IV-V spoilers
+        statRef.current = makeSpCh2State({
+          mode: '主线',
+          chapter: 2,
+          eventText: '第一幕 · 莫格街接案与焦尸现场',
+          nodeText: '莫格街数探事务所',
+        });
+        const act1Outputs = new Map();
+        for (const target of spoilerTargets) {
+          spoilerGateChecks++;
+          try {
+            const outAct1 = runEjsEntryInContext(target.entry, ejsContext, `_r2ai02_act1`);
+            act1Outputs.set(target.id, outAct1);
+            if (!outAct1.trim()) {
+              errors.push(`[EJS防剧透-R2AI02] ${target.label} 在主线第2章第一幕渲染结果为空`);
+            }
+            for (const rule of SP_C02_ACT1_FORBIDDEN_SPOILERS) {
+              if (rule.pattern.test(outAct1)) {
+                errors.push(
+                  `[EJS防剧透-R2AI02] ${target.label} 在主线第2章第一幕（锁定态）仍泄漏剧透词 "${rule.label}"`
+                );
+              }
+            }
+          } catch (err) {
+            errors.push(`[EJS防剧透-R2AI02] ${target.label} 第一幕 EJS 渲染抛错: ${err.message}`);
+          }
+        }
+
+        // 2) Unlocked scenarios: Act V, Ch3, and Free Mode -> MUST render unlocked truth with 0 EJS errors
+        const unlockedScenarios = [
+          {
+            tag: 'act5',
+            name: '主线第2章第五幕',
+            state: makeSpCh2State({
+              mode: '主线',
+              chapter: 2,
+              eventText: '第五幕 · 车间真相揭露',
+              nodeText: '工厂深处',
+            }),
+          },
+          {
+            tag: 'ch3',
+            name: '主线第3章',
+            state: makeSpCh2State({
+              mode: '主线',
+              chapter: 3,
+              eventText: '第二章开篇',
+              nodeText: '莫格街数探事务所',
+            }),
+          },
+          {
+            tag: 'free',
+            name: '自由模式',
+            state: makeSpCh2State({
+              mode: '自由模式',
+              chapter: 2,
+              eventText: '',
+              nodeText: '',
+            }),
+          },
+        ];
+
+        for (const sc of unlockedScenarios) {
+          statRef.current = sc.state;
+          for (const target of spoilerTargets) {
+            spoilerGateChecks++;
+            try {
+              const outUnlocked = runEjsEntryInContext(target.entry, ejsContext, `_r2ai02_${sc.tag}`);
+              const outAct1 = act1Outputs.get(target.id) || '';
+              if (!outUnlocked.trim()) {
+                errors.push(`[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name}（解锁态）渲染结果为空`);
+              } else if (!SP_C02_UNLOCKED_MARKER_RE.test(outUnlocked) || outUnlocked === outAct1) {
+                errors.push(
+                  `[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name}（解锁态）未正确解锁第四至六幕真相内容`
+                );
+              }
+            } catch (err) {
+              errors.push(`[EJS防剧透-R2AI02] ${target.label} 在 ${sc.name} EJS 渲染抛错: ${err.message}`);
+            }
+          }
+        }
+      } finally {
+        statRef.current = createIdleWorldStatData(resolvedCardVersion);
+      }
+    }
+
     gates.push({
       id: 'Gate E',
       name: '离线 EJS 渲染测试',
       passed: errors.length === 0,
-      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML 校验 + 0005~0008 (${idleZeroTokenChecked}/4) 空闲 0 Token`,
+      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML + 0005~0008 (${idleZeroTokenChecked}/4) 空闲0Token + ${activeFixtureChecks}/2 活跃夹具 + ${spoilerGateChecks}/8 防剧透门控`,
       errors,
     });
   }
@@ -1880,11 +2295,12 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     });
   }
 
-  // ==================== Gate G: Zero-「奇趣」 De-Qiquification & Demo Removal Gate ====================
+  // ==================== Gate G: Zero-「奇趣」/Demo & Anti-Jargon/Anti-Spoiler Gate ====================
   {
     const errors = [];
     const allSrcFiles = collectTextFiles(srcDir);
     let hitCount = 0;
+    let playerFieldsChecked = 0;
 
     for (const abs of allSrcFiles) {
       const rel = relToRoot(abs);
@@ -1912,11 +2328,36 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
     }
 
+    // Shift-Left AI-03 + R2-AI-02: Anti-jargon / anti-spoiler static lint on player-facing registry copy & WB chapter comments
+    let chaptersChecked = 0;
+    try {
+      if (!loadedRegistryMod) {
+        const registryPath = path.join(srcDir, 'registry', 'index.mjs');
+        loadedRegistryMod = await import(pathToFileURL(registryPath).href);
+      }
+      const regSnap = typeof loadedRegistryMod?.getCompiledRegistrySnapshot === 'function'
+        ? loadedRegistryMod.getCompiledRegistrySnapshot()
+        : loadedRegistryMod?.KS_REGISTRY;
+      if (regSnap) {
+        const copyAudit = validatePlayerFacingRegistryCopy(regSnap);
+        playerFieldsChecked = copyAudit.checkedFields;
+        hitCount += copyAudit.errors.length;
+        errors.push(...copyAudit.errors);
+
+        const chapterAudit = validateChapterWorldbookComments(regSnap, wbEntries);
+        chaptersChecked = chapterAudit.checkedChapters;
+        hitCount += chapterAudit.errors.length;
+        errors.push(...chapterAudit.errors);
+      }
+    } catch (err) {
+      errors.push(`[防剧透/去行话-AI03] 读取注册表玩家面文案或章节标题失败: ${err.message}`);
+    }
+
     gates.push({
       id: 'Gate G',
-      name: '去奇趣与 Demo 清零门禁',
+      name: '去奇趣与玩家面防剧透门禁',
       passed: errors.length === 0,
-      summary: `扫描 src ${allSrcFiles.length} 文件 + 组装卡 JSON | 命中=${hitCount} (须为 0)`,
+      summary: `扫描 src ${allSrcFiles.length} 文件 + 玩家面文案 ${playerFieldsChecked} 项 + 章节标题 ${chaptersChecked} 条 | 命中=${hitCount}`,
       errors,
     });
   }

@@ -36,17 +36,16 @@ function loadManifestWorldbookEntries(ids) {
 }
 
 function buildStage2WorldbookEntries() {
-  // Real Stage 2 dual-world subset:
+  // Real Stage 2.5 dual-world subset:
   // Silver Palace: C01(200), C02(201), LOC-001(203), Munin 详/略(220,221), Cinderella 详/略(224,225), Kaboom 详(250), Bunsen 详(256, defaultDisabled)
-  // Eminence in Shadow: C02(301), LOC-001(308), Cid 详/略(330,331), Alpha 详/略(332,333), Rose 详/略(350,351)
+  // Eminence in Shadow: C02(301), LOC-001(308), Cid 详/略(330,331), Alpha 详/略(332,333), Nu 详/略(348,349), Rose 详/略(350,351)
   const entries = loadManifestWorldbookEntries([
     200, 201, 203, 220, 221, 224, 225, 250, 256,
-    301, 308, 330, 331, 332, 333, 350, 351,
+    301, 308, 330, 331, 332, 333, 348, 349, 350, 351,
   ]);
-  // Ensure initial fixture has active SP entries enabled for D-01 read checks before first sync
   for (const e of entries) {
     if ([200, 203, 220, 225, 250, 301].includes(e.id)) e.enabled = true;
-    if (e.id === 256) e.enabled = false;
+    if (e.id === 256 || e.id === 348 || e.id === 349) e.enabled = false;
   }
   return entries;
 }
@@ -103,7 +102,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.0',
+      卡版本: '0.2.1',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -165,9 +164,9 @@ function buildInitialStatData() {
       }),
       'SP-CHAR-CINDERELLA-001': makeRoleStub({
         显示名: '灰姑娘',
-        代号: '蝼蚁的复仇',
+        代号: '数探事务所文书助手',
         性别: '女',
-        身份标签: '事务所文书助手',
+        身份标签: '莫格街数探事务所助手',
         当前形态: '厄什栗',
         可用形态: ['厄什栗', '灰姑娘'],
         多形态支持: true,
@@ -304,7 +303,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.2.0');
+    assert.equal(api.version, '0.2.1');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -346,16 +345,29 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
     assert.ok(cindRailBtn, '角色导览栏应渲染灰姑娘切换按钮');
     cindRailBtn.click();
 
-    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'), '应渲染角色代号');
+    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('事务所文书助手'), 'UI-02/AI-03: 主线第1~2章应渲染防剧透公开代号');
+    assert.equal(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'), false, 'UI-02: 主线前期严禁在代号区泄露「蝼蚁的复仇」');
     assert.ok(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.length > 10, '应渲染角色多行外貌');
     assert.equal(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.includes('第五幕'), false, '状态栏外貌不得泄露阶段差异');
     assert.ok(statusRoot.querySelector('[data-field="roleExtensions"]').textContent.includes('反应釜属性'), '应渲染扩展特征芯片');
     assert.ok(statusRoot.querySelector('[data-field="roleAbilities"]').textContent.length > 4, '应渲染能力列表');
     assert.ok(statusRoot.querySelector('[data-field="roleGearList"]').textContent.length > 4, '应渲染角色装备列表');
 
-    // Dual-form switch via status bar button (厄什栗 -> 灰姑娘)
+    // UI-02: In Mainline Ch1, locked form 「灰姑娘」 (unlocks at Ch3) MUST be hidden!
+    assert.equal(
+      statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]'),
+      null,
+      'UI-02: 主线第 1 章必须隐藏尚未解锁的「灰姑娘」形态切换按钮',
+    );
+
+    // Advance to Ch3 (where 「灰姑娘」 unlocks per formUnlockChapters) -> verify dual-form switch via status bar button!
+    const ch3Stat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch3Stat.世界.章节号 = 3;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: ch3Stat }, { type: 'message', message_id: 0 });
+    api.hydrateStatusBar(statusRoot);
+
     const cindFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]');
-    assert.ok(cindFormBtn, '灰姑娘双形态栏应渲染「灰姑娘」切换按钮');
+    assert.ok(cindFormBtn, '第 3 章解锁后灰姑娘双形态栏应渲染「灰姑娘」切换按钮');
     cindFormBtn.click();
     await flushMicrotasks(6);
     assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态, '灰姑娘', 'D-07: 切换形态应写入规范显示名「灰姑娘」');
@@ -523,7 +535,7 @@ test('02_ks_console.js: 剧情控制台推章/撤销、世界书控制(detail||b
     api.openWorldbookConsole();
     await flushMicrotasks(8);
     const wbOverlayText = env.document.body.textContent;
-    assert.ok(wbOverlayText.includes('咯噔队长') && wbOverlayText.includes('灰姑娘'), '世界书控制台应展示单详版咯噔队长与详略双版灰姑娘');
+    assert.ok(wbOverlayText.includes('咯噔队长') && (wbOverlayText.includes('厄什栗') || wbOverlayText.includes('灰姑娘')), '世界书控制台应展示单详版咯噔队长与详略双版角色');
     const limitSlider = env.document.querySelector('input[type="range"]');
     assert.ok(limitSlider, '世界书控制台应渲染详细角色上限滑块');
     limitSlider.value = '5';
@@ -627,14 +639,18 @@ test('02_ks_console.js (Shift-Left 回归 #43): ST custom- 类前缀状态栏水
     assert.equal(rolesTab.classList.contains('custom-is-active'), true, 'Shift-Left #43-1: 激活页签必须同步添加 custom-is-active');
     assert.equal(overviewTab.classList.contains('custom-is-active'), false, '非激活页签必须移除 custom-is-active');
 
-    // Select Cinderella on prefixed status bar & verify Character Format v1 + dual-form button click
+    // Select Cinderella on prefixed status bar & verify Character Format v1 + Ch3 dual-form button click
+    const ch3Prefixed = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch3Prefixed.世界.章节号 = 3;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: ch3Prefixed }, { type: 'message', message_id: 0 });
+    api.refreshStatusBars();
     const cindRail = statusRoot.querySelector('[data-ks-role-id="SP-CHAR-CINDERELLA-001"]');
     assert.ok(cindRail, 'roles 页签导览栏应渲染灰姑娘');
     cindRail.click();
-    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'));
+    assert.ok(statusRoot.querySelector('[data-field="roleCodename"]').textContent.length > 0);
 
     const cindFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]');
-    assert.ok(cindFormBtn, 'ST 前缀状态栏中应渲染双形态切换按钮');
+    assert.ok(cindFormBtn, 'ST 前缀状态栏在第 3 章应渲染双形态切换按钮');
     cindFormBtn.click();
     await flushMicrotasks(8);
     assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态, '灰姑娘');
@@ -676,7 +692,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.0');
+    assert.equal(api.version, '0.2.1');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -903,5 +919,406 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
   } finally {
     env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.5 Round 1 QA P0/P1 回归 v0.2.1): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  // --------------------------------------------------------------------------
+  // 1. AI-02 P0: Delayed async HOST.Mvu boot + boolean 2nd arg + MESSAGE_UPDATED non-clobber + 0 double-counting
+  // --------------------------------------------------------------------------
+  const eisStat = buildInitialStatData();
+  eisStat.世界 = {
+    作品ID: 'eminence-in-shadow',
+    大版本: '想要成为影之实力者！',
+    小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+    章节号: 2,
+    章节名: '第1卷 · 米德加尔魔剑士学园篇',
+    地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都-魔剑士学园-正门广场' },
+    时间点: '入学第1年-春季 08:30',
+    模式: '主线',
+  };
+  eisStat.角色状态 = {
+    'EIS-CHAR-CID-001': makeRoleStub({
+      显示名: '希德·卡盖诺',
+      代号: '卡盖诺家次子',
+      性别: '男',
+      当前形态: '希德·卡盖诺',
+      可用形态: ['希德·卡盖诺', '暗影', '吉米纳·塞涅', '约翰·史密斯', '铃木霍普', '开膛手杰克'],
+      多形态支持: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '330', wbLiteId: '331' },
+    }),
+    'EIS-CHAR-ROSE-001': makeRoleStub({
+      显示名: '萝丝·奥里亚纳',
+      代号: '学园学生会长',
+      当前形态: '萝丝·奥里亚纳',
+      可用形态: ['萝丝·奥里亚纳', '编号666'],
+      多形态支持: true,
+      情欲度: 100,
+      初始装备已载入: true,
+      私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
+      已知信息: { wbProId: '350', wbLiteId: '351' },
+    }),
+  };
+  eisStat.剧情状态.待处理事件 = { '高潮事件::EIS-CHAR-ROSE-001': true };
+
+  const envAsync = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(eisStat) },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '楼层0', variables: [{ stat_data: structuredClone(eisStat) }], swipe_id: 0 },
+    ],
+  });
+
+  // Simulate async 00_mvu_loader.js: detach HOST.Mvu BEFORE booting 02_ks_console.js!
+  const savedMvu = envAsync.HOST.Mvu;
+  envAsync.HOST.Mvu = undefined;
+
+  try {
+    mountHtml(envAsync.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envAsync);
+    await flushMicrotasks(4);
+
+    const api = envAsync.HOST.__KS_CONSOLE__;
+    assert.equal(api.isMvuEventsBound(), false, 'AI-02 前置条件：异步 Mvu 尚未就绪时 isMvuEventsBound() 应为 false');
+
+    // Inject HOST.Mvu 30ms later (simulating remote ESM bundle load) & verify polling binds events!
+    await new Promise(r => setTimeout(r, 30));
+    envAsync.HOST.Mvu = savedMvu;
+    await new Promise(r => setTimeout(r, 45));
+    await flushMicrotasks(6);
+    assert.equal(api.isMvuEventsBound(), true, 'AI-02: 异步延迟注入 HOST.Mvu 后必须自动订阅 VARIABLE_UPDATE_ENDED');
+
+    // Trigger pre-turn snapshot via message_sent
+    envAsync.stContext.eventSource.emit('message_sent', 0);
+    await flushMicrotasks(6);
+    assert.ok(api.getPreTurnSnapshot()?.剧情状态?.待处理事件?.['高潮事件::EIS-CHAR-ROSE-001'] === true, 'AI-02: preTurnSnapshot 应保留高潮待处理事件');
+
+    // Simulate AI floor 1 arriving: removes 高潮事件::EIS-CHAR-ROSE-001 & lowers 情欲度 -> 10
+    const aiReplyStat = structuredClone(eisStat);
+    delete aiReplyStat.剧情状态.待处理事件['高潮事件::EIS-CHAR-ROSE-001'];
+    aiReplyStat.角色状态['EIS-CHAR-ROSE-001'].情欲度 = 10;
+    envAsync.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      mes: '萝丝在余韵中渐渐平复呼吸。',
+      variables: [{ stat_data: structuredClone(aiReplyStat) }],
+      swipe_id: 0,
+    });
+    await envAsync.HOST.Mvu.replaceMvuData({ stat_data: structuredClone(aiReplyStat) }, { type: 'message', message_id: 1 });
+
+    // Emit MESSAGE_UPDATED first — MUST NOT clobber preTurnSnapshot or swallow receipt!
+    envAsync.stContext.eventSource.emit('message_updated', 1);
+    await flushMicrotasks(4);
+
+    // Emit MagVarUpdate's REAL VARIABLE_UPDATE_ENDED signature: (variables, out_is_updated: boolean)!
+    const mvuPayload = envAsync.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 });
+    envAsync.stContext.eventSource.emit(envAsync.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, mvuPayload, true);
+    await flushMicrotasks(8);
+
+    const settledNormal = Schema.parse(envAsync.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(settledNormal.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数, 1, 'AI-02: 真实布尔第 2 参 VARIABLE_UPDATE_ENDED 必须将 _总高潮次数 从 0 推进至 1');
+    assert.equal(settledNormal.角色状态['EIS-CHAR-ROSE-001'].情欲度, 10, 'AI-02: 主线高潮结算后情欲度应为 10');
+
+    // Also emit GENERATION_ENDED and wait past deferred fallback timer -> MUST NOT double-increment!
+    envAsync.stContext.eventSource.emit('generation_ended', 1);
+    await new Promise(r => setTimeout(r, 45));
+    await flushMicrotasks(6);
+    assert.equal(
+      envAsync.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数,
+      1,
+      'AI-02: 同楼层 GENERATION_ENDED 兜底绝不能重复累加 _总高潮次数',
+    );
+
+    // Sex scene climax settlement drops desire to 25 (floor 2)
+    const prevSexStat = structuredClone(settledNormal);
+    prevSexStat.世界.模式 = '性爱场景';
+    prevSexStat.角色状态['EIS-CHAR-ROSE-001'].情欲度 = 100;
+    prevSexStat.角色状态['EIS-CHAR-ROSE-001'].即时状态 = { 性爱进行中: true };
+    prevSexStat.剧情状态.待处理事件['高潮事件::EIS-CHAR-ROSE-001'] = true;
+    await envAsync.HOST.Mvu.replaceMvuData({ stat_data: structuredClone(prevSexStat) }, { type: 'message', message_id: 1 });
+    envAsync.stContext.eventSource.emit('message_sent', 1);
+    await flushMicrotasks(6);
+
+    const sexReplyStat = structuredClone(prevSexStat);
+    delete sexReplyStat.剧情状态.待处理事件['高潮事件::EIS-CHAR-ROSE-001'];
+    sexReplyStat.角色状态['EIS-CHAR-ROSE-001'].情欲度 = 15;
+    envAsync.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      mes: '性爱场景余韵。',
+      variables: [{ stat_data: structuredClone(sexReplyStat) }],
+      swipe_id: 0,
+    });
+    await envAsync.HOST.Mvu.replaceMvuData({ stat_data: structuredClone(sexReplyStat) }, { type: 'message', message_id: 2 });
+    envAsync.stContext.eventSource.emit(envAsync.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, envAsync.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }), true);
+    await flushMicrotasks(8);
+    const settledSex = Schema.parse(envAsync.HOST.Mvu.getMvuData({ type: 'message', message_id: 2 }).stat_data);
+    assert.equal(settledSex.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数, 2, 'AI-02: 第 2 次高潮应递增至 2');
+    assert.equal(settledSex.角色状态['EIS-CHAR-ROSE-001'].情欲度, 25, 'AI-02: 性爱场景高潮结算后情欲度应回落至 25');
+
+    // ------------------------------------------------------------------------
+    // 2. UI-02 / UI-06 / UI-07 / UI-09: Status Bar Cid form gating (Ch2), fullbody crop, Lightbox caption & opaque backdrop
+    // ------------------------------------------------------------------------
+    const statusRoot = envAsync.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    const chDisplayText = statusRoot.querySelector('[data-field="chapter"]')?.textContent || '';
+    assert.equal(/第2章\s*·\s*第1卷/.test(chDisplayText), false, `UI-07: 章节标题不得重复拼接前缀：${chDisplayText}`);
+
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EIS-CHAR-CID-001"]').click();
+    const cidFormButtons = statusRoot.querySelectorAll('[data-field="roleFormBar"] button[data-ks-form-target]').map(b => b.getAttribute('data-ks-form-target'));
+    assert.deepEqual(cidFormButtons, ['希德·卡盖诺', '暗影'], 'UI-02: 影实 Ch2 主线状态栏仅允许显示已解锁的希德前 2 态');
+    const attitudeText = statusRoot.querySelector('[data-field="characterAttitude"]').textContent;
+    assert.equal(attitudeText.includes('变化原因：'), false, 'UI-07: 状态栏当前态度应提炼为自然展示，不直出「变化原因：」模板标签');
+    assert.equal(attitudeText.includes('玩家'), false, 'UI-R2-03: 状态栏当前态度展示应将「玩家」替换为世界观内「对方」');
+    assert.ok(attitudeText.includes('对方'), 'UI-R2-03: 状态栏当前态度应包含自然称谓「对方」');
+    assert.equal(statusRoot.querySelector('[data-field="avatar"]')?.getAttribute('data-ks-crop'), 'fullbody', 'UI-06: 影实角色头像必须设置 data-ks-crop="fullbody"');
+
+    // Lightbox omits tautological （希德·卡盖诺） when form === displayName
+    const lbCid = api.openLightbox({ source: 'portrait', roleId: 'EIS-CHAR-CID-001' });
+    assert.equal(lbCid.ok, true);
+    const lbCaption = envAsync.document.getElementById('ks-lightbox-overlay')?.textContent || '';
+    assert.equal(lbCaption.includes('希德·卡盖诺（希德·卡盖诺）'), false, 'UI-09: 灯箱标题在形态名与显示名相同时不得重复括号后缀');
+    api.closeLightbox();
+
+    // ------------------------------------------------------------------------
+    // 3. AI-01: "努力修炼" MUST NOT promote EIS-CHAR-NU-001 (uid:348) in syncWorldbook()
+    // ------------------------------------------------------------------------
+    envAsync.chat.push({
+      name: '旅人',
+      is_user: true,
+      mes: '希德今天也在魔剑士学园努力修炼基础剑术，绝不懈怠！',
+      variables: [],
+      swipe_id: 0,
+    });
+    await api.syncWorldbook({ force: true });
+    const wbAfterNuli = await envAsync.HOST.getWorldbook('KinderSurprise');
+    const nu348 = wbAfterNuli.find(e => e.id === 348);
+    assert.ok(nu348);
+    assert.equal(nu348.enabled, false, 'AI-01: 对话出现「努力修炼」严禁将 uid:348（努·详）提升启用！');
+
+    // ------------------------------------------------------------------------
+    // 4. AI-07: sanitizeWhisperSpeakers() replaces raw SP-CHAR-* / EIS-CHAR-* with Chinese display names
+    // ------------------------------------------------------------------------
+    const w1 = envAsync.document.createElement('span');
+    w1.className = 'ks-whisper-speaker';
+    w1.textContent = 'EIS-CHAR-ALPHA-001';
+    const w2 = envAsync.document.createElement('span');
+    w2.className = 'custom-ks-whisper-speaker';
+    w2.textContent = 'SP-CHAR-CINDERELLA-001';
+    envAsync.document.body.appendChild(w1);
+    envAsync.document.body.appendChild(w2);
+
+    const replaced = api.sanitizeWhisperSpeakers(envAsync.document, settledSex);
+    assert.equal(replaced, 2, 'AI-07: sanitizeWhisperSpeakers 应替换 2 处原始角色 ID');
+    assert.equal(w1.textContent, '阿尔法', 'AI-07: EIS-CHAR-ALPHA-001 应替换为「阿尔法」');
+    assert.equal(w2.textContent, '厄什栗', 'AI-07: 主线前期 SP-CHAR-CINDERELLA-001 应替换为防剧透名「厄什栗」');
+  } finally {
+    envAsync.HOST.__KS_CONSOLE__?.destroy?.();
+    envAsync.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. AI-05: Played protagonist WB entries (扮演原著主角ID = SP-CHAR-MUNIN-001) disabled in syncWorldbook()
+  // --------------------------------------------------------------------------
+  const muninPlayStat = buildInitialStatData();
+  muninPlayStat.世界线.原著主角处理模式 = '扮演原著主角';
+  muninPlayStat.世界线.是否是原著主角 = true;
+  muninPlayStat.世界线.扮演原著主角ID = 'SP-CHAR-MUNIN-001';
+  const envProtag = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: muninPlayStat },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envProtag);
+    await flushMicrotasks(8);
+    await envProtag.HOST.__KS_CONSOLE__.syncWorldbook({ force: true });
+    const wbProtag = await envProtag.HOST.getWorldbook('KinderSurprise');
+    assert.equal(wbProtag.find(e => e.id === 220)?.enabled, false, 'AI-05: 扮演雾宁时 uid:220（雾宁·详）必须关闭');
+    assert.equal(wbProtag.find(e => e.id === 221)?.enabled, false, 'AI-05: 扮演雾宁时 uid:221（雾宁·略）必须关闭');
+  } finally {
+    envProtag.HOST.__KS_CONSOLE__?.destroy?.();
+    envProtag.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. UI-01 & UI-09 static CSS guards on 02_ks_console.js
+  // --------------------------------------------------------------------------
+  assert.ok(
+    /\.ks-rail-item[^{]*\{[^}]*flex\s*:\s*0\s+0\s+auto[^}]*white-space\s*:\s*nowrap/is.test(CONSOLE_SOURCE)
+      || /\.ks-rail-item[^{]*\{[^}]*white-space\s*:\s*nowrap[^}]*flex\s*:\s*0\s+0\s+auto/is.test(CONSOLE_SOURCE),
+    'UI-01: .ks-rail-item 必须声明 flex: 0 0 auto 与 white-space: nowrap 防止垂直香肠胶囊塌陷',
+  );
+  assert.ok(
+    /\.ks-status-rail-items[^{]*\{[^}]*flex-wrap\s*:\s*nowrap/is.test(CONSOLE_SOURCE),
+    'UI-01: .ks-status-rail-items 必须声明 flex-wrap: nowrap 横向滚动',
+  );
+  assert.ok(
+    /\.ks-lightbox-overlay[^{]*\{[^}]*rgba\([^)]*0?\.96\)/is.test(CONSOLE_SOURCE),
+    'UI-09: .ks-lightbox-overlay 必须使用 0.96 不透明摄影棚暗幕背景防底层透字',
+  );
+  assert.ok(
+    /\.ks-status-rail-items::-webkit-scrollbar[^{]*\{[^}]*height\s*:\s*4px/is.test(CONSOLE_SOURCE)
+      || /\.custom-ks-status-rail-items::-webkit-scrollbar[^{]*\{[^}]*height\s*:\s*4px/is.test(CONSOLE_SOURCE),
+    'UI-R2-03: .ks-status-rail-items 必须声明 4px 半透明 ::-webkit-scrollbar 避免 Windows 粗灰滚动条挤压头像',
+  );
+});
+
+test('02_ks_console.js (Stage 2.5 Round 2 QA P0 R2-AI-01): MagVarUpdate 双时序高潮结算（Model A 落盘前同步就地结算 + Model B 克隆后 GENERATION_ENDED 兜底）与零重复累加', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  const makeClimaxEisStat = () => {
+    const s = buildInitialStatData();
+    s.世界 = {
+      作品ID: 'eminence-in-shadow',
+      大版本: '想要成为影之实力者！',
+      小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+      章节号: 2,
+      章节名: '第1卷 · 米德加尔魔剑士学园篇',
+      地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都-魔剑士学园-正门广场' },
+      时间点: '入学第1年-春季 08:30',
+      模式: '主线',
+    };
+    s.角色状态 = {
+      'EIS-CHAR-ROSE-001': makeRoleStub({
+        显示名: '萝丝·奥里亚纳',
+        代号: '学园学生会长',
+        当前形态: '萝丝·奥里亚纳',
+        可用形态: ['萝丝·奥里亚纳'],
+        多形态支持: true,
+        情欲度: 100,
+        初始装备已载入: true,
+        私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
+        已知信息: { wbProId: '350', wbLiteId: '351' },
+      }),
+    };
+    s.剧情状态.待处理事件 = { '高潮事件::EIS-CHAR-ROSE-001': true };
+    return s;
+  };
+
+  // --------------------------------------------------------------------------
+  // Model A: Real MagVarUpdate pre-save timing — VARIABLE_UPDATE_ENDED(draftVars, true)
+  //          fires BEFORE chat[N] is saved while Mvu.getMvuData('latest') still returns stale chat[N-1]!
+  // --------------------------------------------------------------------------
+  const floor0Stat = makeClimaxEisStat();
+  const envA = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(floor0Stat) },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '楼层0', variables: [{ stat_data: structuredClone(floor0Stat) }], swipe_id: 0 },
+    ],
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envA);
+    await flushMicrotasks(8);
+    const api = envA.HOST.__KS_CONSOLE__;
+    assert.equal(api.isMvuEventsBound(), true);
+
+    // Pre-turn snapshot captured on message_sent
+    envA.stContext.eventSource.emit('message_sent', 0);
+    await flushMicrotasks(6);
+
+    // Build draftVars (AI removed 高潮事件::EIS-CHAR-ROSE-001 & set 情欲度 = 10),
+    // WITHOUT pushing chat[1] or saving to Mvu yet -> Mvu.getMvuData('latest') STILL returns stale chat[0]!
+    const draftVars = { stat_data: structuredClone(floor0Stat) };
+    delete draftVars.stat_data.剧情状态.待处理事件['高潮事件::EIS-CHAR-ROSE-001'];
+    draftVars.stat_data.角色状态['EIS-CHAR-ROSE-001'].情欲度 = 10;
+
+    // Emit VARIABLE_UPDATE_ENDED synchronously BEFORE chat[1] exists
+    envA.stContext.eventSource.emit(envA.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, draftVars, true);
+
+    // Assert SYNCHRONOUS in-place mutation BEFORE any await or disk write!
+    assert.equal(
+      draftVars.stat_data.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数,
+      1,
+      'R2-AI-01 Model A: VARIABLE_UPDATE_ENDED 必须在 await 前同步就地将 draftVars._总高潮次数 递增至 1',
+    );
+    assert.equal(draftVars.stat_data.角色状态['EIS-CHAR-ROSE-001'].情欲度, 10, 'R2-AI-01 Model A: 主线高潮结算后情欲度应为 10');
+    assert.equal(
+      envA.chat[0].variables[0].stat_data.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数,
+      0,
+      'R2-AI-01 Model A: 历史楼层 chat[0] 绝不能被误篡改',
+    );
+
+    // Now simulate MagVarUpdate persisting draftVars onto chat[1] & emitting GENERATION_ENDED
+    envA.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      mes: 'AI 楼层1回复',
+      variables: [structuredClone(draftVars)],
+      swipe_id: 0,
+    });
+    await envA.HOST.Mvu.replaceMvuData(structuredClone(draftVars), { type: 'message', message_id: 1 });
+    envA.stContext.eventSource.emit('generation_ended', 1);
+    await new Promise(r => setTimeout(r, 50));
+    await flushMicrotasks(6);
+
+    const finalA = Schema.parse(envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(
+      finalA.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数,
+      1,
+      'R2-AI-01 Model A: GENERATION_ENDED 兜底必须幂等短路，严禁重复累加为 2',
+    );
+  } finally {
+    envA.HOST.__KS_CONSOLE__?.destroy?.();
+    envA.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Model B: Detached clone timing — VARIABLE_UPDATE_ENDED mutates a discarded clone,
+  //          and host later persists un-settled chat[1] -> GENERATION_ENDED fallback settles 0 -> 1!
+  // --------------------------------------------------------------------------
+  const floor0B = makeClimaxEisStat();
+  const envB = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(floor0B) },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '楼层0', variables: [{ stat_data: structuredClone(floor0B) }], swipe_id: 0 },
+    ],
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envB);
+    await flushMicrotasks(8);
+
+    envB.stContext.eventSource.emit('message_sent', 0);
+    await flushMicrotasks(6);
+
+    // Host emits VARIABLE_UPDATE_ENDED on a detached clone that gets thrown away
+    const rawUnsettled = { stat_data: structuredClone(floor0B) };
+    delete rawUnsettled.stat_data.剧情状态.待处理事件['高潮事件::EIS-CHAR-ROSE-001'];
+    rawUnsettled.stat_data.角色状态['EIS-CHAR-ROSE-001'].情欲度 = 10;
+    const discardedClone = structuredClone(rawUnsettled);
+
+    envB.stContext.eventSource.emit(envB.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, discardedClone, true);
+    assert.equal(discardedClone.stat_data.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数, 1);
+
+    // Host persists the un-settled copy (with _总高潮次数 still 0!) onto chat[1], then fires GENERATION_ENDED
+    envB.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      mes: 'AI 楼层1回复（未落盘克隆）',
+      variables: [structuredClone(rawUnsettled)],
+      swipe_id: 0,
+    });
+    await envB.HOST.Mvu.replaceMvuData(structuredClone(rawUnsettled), { type: 'message', message_id: 1 });
+    assert.equal(envB.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数, 0);
+
+    envB.stContext.eventSource.emit('generation_ended', 1);
+    await new Promise(r => setTimeout(r, 50));
+    await flushMicrotasks(8);
+
+    const finalB = Schema.parse(envB.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(
+      finalB.角色状态['EIS-CHAR-ROSE-001'].私密档案._总高潮次数,
+      1,
+      'R2-AI-01 Model B: 当宿主丢弃克隆对象后，GENERATION_ENDED 兜底/镜像回写必须将 chat[1]._总高潮次数 补齐至 1',
+    );
+    assert.equal(finalB.角色状态['EIS-CHAR-ROSE-001'].情欲度, 10);
+  } finally {
+    envB.HOST.__KS_CONSOLE__?.destroy?.();
+    envB.cleanupAllTimers();
   }
 });

@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.2.0';
+  const KS_CONSOLE_VERSION = '0.2.1';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -42,6 +42,10 @@
 
   const ATTITUDE_FORMAT_RE = /^称呼：[^；\n]+；语气：[^；\n]+；行为：[^；\n]+；边界：[^；\n]+；变化原因：[^；\n]+$/;
   const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+  const AUTHOR_JARGON_RE = /(?:详略配对|单详条目|多马甲|前四幕严禁[^\s，。；（）]*|后期登基[^\s，。；（）]*|Route\s*A|双子严格互斥|5★限定|5★|4★|前瞻席位|燃烧属性谐振输出[^\s，。；（）]*)/gi;
+  const SPOILER_CODENAME_RE = /(?:蝼蚁的复仇|前期公开身份|后期登基|暗影庭园盟主|前四幕严禁)/;
+  const STABLE_CHAR_ID_RE = /^[A-Z]{2,6}-CHAR-[A-Z0-9-]+$/;
+  const SPOILER_ROLE_TAGS = new Set(['凶手', '幕后黑手', '详略配对', '单详条目', '多马甲', '前瞻席位', '5★限定', '5★', '4★', '教团', '暗影庭园盟主']);
   const DEFAULT_AFFECTION_STAGES = Object.freeze([
     { min: -100, max: -80, name: '死敌', attitude: '称呼：连名带姓冷斥；语气：冰冷决绝；行为：蓄意敌对与防备；边界：拒绝任何私下接触；变化原因：积怨已深' },
     { min: -79, max: -50, name: '敌视', attitude: '称呼：生硬冷漠称呼；语气：尖锐疏离；行为：刻意回避并警惕动向；边界：只保留必要交涉；变化原因：矛盾未解' },
@@ -109,7 +113,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.2.0',
+        version: '0.2.1',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -746,6 +750,156 @@
     lastCommittedStatData = cloneJson(env.stat_data);
     dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
     return { ok: true, data: env };
+  }
+
+  function isMainlineSpoilerGuarded(state) {
+    const mode = safeText(state?.世界?.模式).trim();
+    if (state?.控制?.自由模式 === true || mode === '自由模式') return false;
+    if (state?.控制?.后日谈模式 === true || mode === '后日谈') return false;
+    return true;
+  }
+
+  function sanitizeDisplayText(raw, fallback = '') {
+    let text = safeText(raw)
+      .replace(AUTHOR_JARGON_RE, '')
+      .replace(/[（(]\s*[）)]/g, '')
+      .replace(/\s*[·/|、，,]\s*(?=[·/|、，,]|$)/g, '')
+      .replace(/^[·/|、，,\s]+|[·/|、，,\s]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (text && SPOILER_ROLE_TAGS.has(text)) text = '';
+    if (text) {
+      const parts = text.split(/[·/|、]+/).map(p => p.trim()).filter(p => p && !SPOILER_ROLE_TAGS.has(p));
+      text = [...new Set(parts)].join(' · ');
+    }
+    return text || safeText(fallback).trim();
+  }
+
+  function formatChapterDisplay(chapterNum, chapterTitle) {
+    const num = Math.max(1, Math.round(Number(chapterNum) || 1));
+    const title = safeText(chapterTitle).trim();
+    if (!title) return `第${num}章`;
+    if (/^(?:序章|终章|尾声|间章|番外|第\s*[0-9一二三四五六七八九十百]+\s*[章卷幕回节])/.test(title)) {
+      return title;
+    }
+    return `第${num}章 · ${title}`;
+  }
+
+  function formatAttitudeForDisplay(rawAttitude) {
+    const text = safeText(rawAttitude).trim();
+    if (!text) return '平淡观望';
+    const cleanInWorld = s => safeText(s).replace(/玩家/g, '对方').trim();
+    const segs = {};
+    text.split(/[；;]/).forEach(part => {
+      const m = part.trim().match(/^(称呼|语气|行为|边界|变化原因)\s*[：:]\s*(.+)$/);
+      if (m) segs[m[1]] = m[2].trim();
+    });
+    if (segs.语气 || segs.行为 || segs.称呼) {
+      const chunks = [];
+      if (segs.语气) chunks.push(cleanInWorld(segs.语气.replace(/[。；，]+$/, '')));
+      if (segs.行为) chunks.push(cleanInWorld(segs.行为.replace(/[。；，]+$/, '')));
+      if (segs.称呼 && chunks.length < 2) chunks.push(`称呼：${cleanInWorld(segs.称呼.replace(/[。；，]+$/, ''))}`);
+      const concise = chunks.filter(Boolean).join('；');
+      if (concise) return concise.length > 110 ? `${concise.slice(0, 109)}…` : concise;
+    }
+    const stripped = cleanInWorld(text.replace(/[；;]?\s*变化原因\s*[：:][\s\S]*$/, ''));
+    return stripped || cleanInWorld(text);
+  }
+
+  function filterUnlockedForms(charId, rawForms, state, currentForm = '') {
+    const forms = Array.isArray(rawForms) ? rawForms.map(f => safeText(f).trim()).filter(Boolean) : [];
+    if (forms.length <= 1) return forms;
+    if (!isMainlineSpoilerGuarded(state)) return forms;
+    const regChar = REG.characters?.[charId];
+    const profile = parsedCharactersById.get(charId);
+    const activeWorkId = safeText(state?.世界?.作品ID || '').trim();
+    const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+    // Cross-world characters are not gated by the active world's mainline chapter progression
+    if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return forms;
+    const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
+      ? regChar.formUnlockChapters
+      : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
+    if (!unlockMap) return forms;
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const cur = safeText(currentForm).trim();
+    const unlocked = forms.filter(f => {
+      if (cur && f === cur) return true;
+      const req = Number(unlockMap[f]);
+      if (!Number.isFinite(req) || req <= 1) return true;
+      return req <= activeChapter;
+    });
+    if (unlocked.length) return unlocked;
+    const defForm = safeText(regChar?.defaultForm || profile?.defaultForm || forms[0]).trim();
+    return defForm ? [defForm] : [forms[0]];
+  }
+
+  function resolveSpoilerSafeCodename(charId, rec, profile, state) {
+    const regChar = REG.characters?.[charId];
+    const guarded = isMainlineSpoilerGuarded(state);
+    const pubCode = sanitizeDisplayText(regChar?.publicCodename || profile?.publicCodename || '');
+    const rawRec = safeText(rec?.代号).trim();
+    const rawProf = safeText(profile?.codename || regChar?.codename || '').trim();
+    const unlockMap = regChar?.formUnlockChapters || profile?.formUnlockChapters || null;
+    const activeWorkId = safeText(state?.世界?.作品ID || '').trim();
+    const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const isLockedFormName = val => {
+      if (!guarded || !unlockMap || !val) return false;
+      if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return false;
+      return Object.entries(unlockMap).some(([fName, ch]) => Number(ch) > activeChapter && val.includes(fName));
+    };
+    const isSpoiler = val => Boolean(val && (SPOILER_CODENAME_RE.test(val) || AUTHOR_JARGON_RE.test(val) || isLockedFormName(val)));
+    if (guarded && pubCode) {
+      if (!rawRec || isSpoiler(rawRec)) return pubCode;
+    }
+    if (rawRec && !isSpoiler(rawRec)) return sanitizeDisplayText(rawRec);
+    if (pubCode) return pubCode;
+    if (rawProf && !isSpoiler(rawProf)) return sanitizeDisplayText(rawProf);
+    return '';
+  }
+
+  function resolveSpoilerSafeIdentityTag(charId, rec, profile, state) {
+    const regChar = REG.characters?.[charId];
+    const guarded = isMainlineSpoilerGuarded(state);
+    const pubTag = sanitizeDisplayText(regChar?.publicIdentityTag || profile?.publicIdentityTag || '');
+    const rawRec = safeText(rec?.身份标签).trim();
+    const cleanRec = sanitizeDisplayText(rawRec);
+    const cleanProf = sanitizeDisplayText(profile?.identityTag || regChar?.identityTag || '');
+    const cleanFaction = sanitizeDisplayText(rec?.阵营 || profile?.faction || regChar?.faction || '');
+    if (guarded && pubTag) {
+      if (!cleanRec || cleanRec === '角色' || SPOILER_CODENAME_RE.test(rawRec) || AUTHOR_JARGON_RE.test(rawRec) || SPOILER_ROLE_TAGS.has(rawRec)) {
+        return pubTag;
+      }
+    }
+    return cleanRec || pubTag || cleanProf || cleanFaction || '同伴';
+  }
+
+  function isSafeSpotlightKeyword(kw) {
+    const s = safeText(kw).trim();
+    if (!s) return false;
+    // Skip 1-char CJK (e.g. '努' matching '努力') & <=2-char ASCII (e.g. 'Nu' matching 'Number')
+    if (/^[\u4e00-\u9fff]$/.test(s)) return false;
+    if (/^[A-Za-z0-9_-]{1,2}$/.test(s)) return false;
+    return s.length >= 2;
+  }
+
+  function resolveCharacterPublicDisplayName(charId, stateOverride = null) {
+    const id = safeText(charId).trim();
+    if (!id) return '';
+    const state = stateOverride || currentState();
+    const rec = state?.角色状态?.[id];
+    const regChar = REG.characters?.[id];
+    const profile = parsedCharactersById.get(id);
+    if (isMainlineSpoilerGuarded(state)) {
+      const openingName = safeText(regChar?.openingDisplayName).trim();
+      if (openingName) return openingName;
+      const curForm = safeText(rec?.当前形态).trim();
+      if (curForm && regChar?.formUnlockChapters) {
+        const unlocked = filterUnlockedForms(id, regChar.forms || [curForm], state, curForm);
+        if (unlocked.includes(curForm)) return curForm;
+      }
+    }
+    return safeText(rec?.显示名 || regChar?.name || profile?.displayName || id).trim();
   }
 
   // =========================================================================
@@ -1489,10 +1643,13 @@
       workId: safeText(meta.workId || meta.worldId || regChar?.worldId || regChar?.workId || pairRecord?.workId || commentWorkId || getWorldEntry().id).trim(),
       displayName,
       name: displayName,
+      openingDisplayName: safeText(regChar?.openingDisplayName || '').trim(),
       codename: safeText(basic.代号 || regChar?.codename || '').trim(),
-      aliases: Array.isArray(meta.aliases) ? meta.aliases : [],
+      publicCodename: safeText(regChar?.publicCodename || '').trim(),
+      aliases: Array.isArray(meta.aliases) ? meta.aliases : (Array.isArray(regChar?.aliases) ? regChar.aliases : []),
       faction: safeText(basic.阵营 || regChar?.faction || '').trim(),
       identityTag: safeText(basic.身份定位 || regChar?.identityTag || '').trim(),
+      publicIdentityTag: safeText(regChar?.publicIdentityTag || '').trim(),
       powerTier: safeText(basic.战力等级 || regChar?.tier || '').trim(),
       gender: safeText(basic.性别 || '').trim(),
       height: safeText(basic.身高 || '').trim(),
@@ -1511,6 +1668,8 @@
       multiForm: Boolean(meta.multiForm || regChar?.multiForm || forms.length > 1),
       defaultForm: safeText(regChar?.defaultForm || forms[0] || '').trim(),
       forms,
+      formUnlockChapters: regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object' ? { ...regChar.formUnlockChapters } : null,
+      avatarCrop: safeText(regChar?.avatarCrop || 'headshot').trim() || 'headshot',
       portraitUrl: safeText(regChar?.portraitUrl || '').trim(),
       formPortraits: regChar?.formPortraits && typeof regChar.formPortraits === 'object' ? { ...regChar.formPortraits } : {},
       defaultDisabled: Boolean(meta.defaultDisabled || regChar?.defaultDisabled),
@@ -1569,9 +1728,10 @@
     return null;
   }
 
-  function applyProfileToRoleRecord(charId, record, profile, activeWorkId = '') {
+  function applyProfileToRoleRecord(charId, record, profile, activeWorkId = '', state = null) {
     if (!record || typeof record !== 'object' || !profile) return false;
     let mutated = false;
+    const effectiveState = state || { 世界: { 作品ID: activeWorkId, 章节号: 1, 模式: '主线' }, 控制: {} };
 
     const fillIfEmpty = (obj, key, val) => {
       if (!val) return;
@@ -1582,27 +1742,40 @@
       }
     };
 
-    fillIfEmpty(record, '显示名', profile.displayName);
-    fillIfEmpty(record, '代号', profile.codename);
+    fillIfEmpty(record, '显示名', (isMainlineSpoilerGuarded(effectiveState) && profile.openingDisplayName) || profile.displayName);
+    const safeCodename = resolveSpoilerSafeCodename(charId, record, profile, effectiveState);
+    if (safeCodename && (!safeText(record.代号).trim() || SPOILER_CODENAME_RE.test(safeText(record.代号)) || AUTHOR_JARGON_RE.test(safeText(record.代号)))) {
+      if (record.代号 !== safeCodename) {
+        record.代号 = safeCodename;
+        mutated = true;
+      }
+    }
     fillIfEmpty(record, '性别', profile.gender);
-    fillIfEmpty(record, '身份标签', profile.identityTag);
-    fillIfEmpty(record, '阵营', profile.faction);
+    const safeIdentity = resolveSpoilerSafeIdentityTag(charId, record, profile, effectiveState);
+    if (safeIdentity && (!safeText(record.身份标签).trim() || safeText(record.身份标签).trim() === '角色' || AUTHOR_JARGON_RE.test(safeText(record.身份标签)) || SPOILER_ROLE_TAGS.has(safeText(record.身份标签).trim()))) {
+      if (record.身份标签 !== safeIdentity) {
+        record.身份标签 = safeIdentity;
+        mutated = true;
+      }
+    }
+    fillIfEmpty(record, '阵营', sanitizeDisplayText(profile.faction));
     if (profile.powerTier) {
       fillIfEmpty(record, '战力基准', profile.powerTier);
       fillIfEmpty(record, '_战斗力', profile.powerTier);
     }
 
-    // Multi-form metadata (canonical display names — D-07!)
+    // Multi-form metadata (canonical display names — D-07 + Mainline formUnlockChapters spoiler guard!)
     if (profile.forms.length > 0) {
+      const visibleForms = filterUnlockedForms(charId, profile.forms, effectiveState, record.当前形态 || profile.defaultForm);
       if (!Array.isArray(record.可用形态) || record.可用形态.length === 0) {
-        record.可用形态 = [...profile.forms];
+        record.可用形态 = [...visibleForms];
         mutated = true;
       }
       if (!safeText(record.当前形态).trim()) {
-        record.当前形态 = profile.defaultForm || profile.forms[0];
+        record.当前形态 = visibleForms[0] || profile.defaultForm || profile.forms[0];
         mutated = true;
       }
-      if (profile.forms.length > 1 && record.多形态支持 !== true) {
+      if (visibleForms.length > 1 && record.多形态支持 !== true) {
         record.多形态支持 = true;
         mutated = true;
       }
@@ -1727,7 +1900,7 @@
           if (!isSafeKey(charId) || !record || typeof record !== 'object') return;
           const profile = getParsedCharacter(charId);
           if (!profile) return;
-          if (applyProfileToRoleRecord(charId, record, profile, activeWorkId)) {
+          if (applyProfileToRoleRecord(charId, record, profile, activeWorkId, stat)) {
             anyChanged = true;
             updatedRoles.push(charId);
           }
@@ -1853,6 +2026,9 @@
     const activeWorkId = safeText(state.世界?.作品ID || getWorldEntry().id).trim();
     const activeChapter = Math.max(1, Math.round(Number(state.世界?.章节号) || 1));
     const isFree = control.自由模式 === true || state.世界?.模式 === '自由模式';
+    const playedProtagId = state.世界线?.是否是原著主角 === true
+      ? safeText(state.世界线?.扮演原著主角ID || '').trim()
+      : '';
     const recentText = getRecentChatText();
 
     const desiredByUid = new Map();
@@ -1875,6 +2051,13 @@
       const sameWork = !charWorkId || charWorkId === activeWorkId;
       const isSummonedOrInState = Boolean(roleRec);
       const isDefaultDisabled = Boolean(profile?.defaultDisabled || regChar?.defaultDisabled);
+
+      // AI-05: Suppress NPC worldbook entries for the canon protagonist currently played by {{user}}
+      if (playedProtagId && charId === playedProtagId && override !== 'on' && !isPinned) {
+        if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
+        if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
+        return;
+      }
 
       // Multi-world isolation: inactive world characters stay OFF unless summoned into 角色状态 or explicitly forced ON
       const visible = sameWork || isSummonedOrInState;
@@ -1917,13 +2100,13 @@
           return;
         }
         const present = roleRec?.当前在场 === true;
-        const mentioned = Boolean(
-          recentText
-          && (
-            (profile?.displayName && recentText.includes(profile.displayName))
-            || (profile?.codename && recentText.includes(profile.codename))
-          ),
-        );
+        // AI-01: Never spotlight on 1-char CJK ('努' vs '努力') or <=2-char ASCII ('Nu')
+        const spotlightTerms = [
+          profile?.displayName,
+          profile?.codename,
+          ...(Array.isArray(profile?.aliases) ? profile.aliases : []),
+        ].filter(isSafeSpotlightKeyword);
+        const mentioned = Boolean(recentText && spotlightTerms.some(term => recentText.includes(term)));
         const stickyRem = Number(nextSticky[charId]?.remainingTurns || 0);
         if (present) {
           nextSticky[charId] = { remainingTurns: ctrl.stickyTurns, updatedAt: Date.now() };
@@ -2186,8 +2369,8 @@
     };
     savePlotBackup(backup);
 
-    const fromLabel = `${backup.workName}·第${backup.chapter}章（${backup.chapterTitle || '当前'}）`;
-    const toLabel = `${targetWorld.name}·第${targetNum}章（${resolvedTitle}）`;
+    const fromLabel = `${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle || '当前')}`;
+    const toLabel = `${targetWorld.name} · ${formatChapterDisplay(targetNum, resolvedTitle)}`;
 
     await commitMvuChanges(stat => {
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
@@ -2252,7 +2435,7 @@
       ok: true,
       restoredWorkId: backup.workId,
       restoredChapter: backup.chapter,
-      restoredTitle: `${backup.workName} · 第${backup.chapter}章 ${backup.chapterTitle}`,
+      restoredTitle: `${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle)}`,
     };
   }
 
@@ -2722,6 +2905,12 @@
   }
 
   function resolveMediaHelper() {
+    const fallbackCrop = (charId, registry = REG) => {
+      const id = safeText(charId).trim();
+      if (!id) return 'headshot';
+      const ch = registry?.characters?.[id];
+      return ch?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot';
+    };
     if (typeof attachDualDomainImage === 'function' && typeof getCharacterPortraitUrl === 'function') {
       return {
         toFallbackMediaUrl: typeof toFallbackMediaUrl === 'function' ? toFallbackMediaUrl : () => '',
@@ -2730,6 +2919,7 @@
           : (url => (url ? [url] : [])),
         attachDualDomainImage,
         getCharacterPortraitUrl,
+        getCharacterAvatarCrop: typeof getCharacterAvatarCrop === 'function' ? getCharacterAvatarCrop : fallbackCrop,
       };
     }
     const primaryOrigin = safeText(REG?.mediaHosts?.primary || '').replace(/\/+$/, '');
@@ -2802,6 +2992,7 @@
       resolveImageCandidates: fallbackResolve,
       attachDualDomainImage: fallbackAttach,
       getCharacterPortraitUrl: fallbackPortrait,
+      getCharacterAvatarCrop: fallbackCrop,
     };
   }
 
@@ -3136,11 +3327,13 @@
       if (!isSafeKey(charId) || !rec || typeof rec !== 'object') return;
       seen.add(charId);
       const profile = getParsedCharacter(charId);
-      const displayName = safeText(rec.显示名 || profile?.displayName || charId).trim();
-      const forms = (Array.isArray(rec.可用形态) && rec.可用形态.length)
+      const regChar = REG.characters?.[charId];
+      const displayName = safeText(rec.显示名 || (isMainlineSpoilerGuarded(state) && regChar?.openingDisplayName) || profile?.displayName || charId).trim();
+      const rawForms = (Array.isArray(rec.可用形态) && rec.可用形态.length)
         ? rec.可用形态
-        : (profile?.forms || []);
-      const currentForm = safeText(rec.当前形态 || profile?.defaultForm || forms[0] || '').trim();
+        : (profile?.forms || (Array.isArray(regChar?.forms) ? regChar.forms : []));
+      const currentForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || rawForms[0] || '').trim();
+      const forms = filterUnlockedForms(charId, rawForms, state, currentForm);
       const rawDesire = rec.情欲度 !== undefined ? rec.情欲度 : rec.情欲值;
       const appearanceSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
         ? rec.外观与衣着
@@ -3154,13 +3347,17 @@
       const gearEquip = nestedBag ? (rec.背包.装备 || {}) : (rec.装备 && typeof rec.装备 === 'object' ? rec.装备 : {});
       const gearBag = nestedBag ? (rec.背包.背包 || {}) : (rec.背包 && typeof rec.背包 === 'object' ? rec.背包 : {});
       const gearMat = nestedBag ? (rec.背包.素材 || {}) : (rec.素材 && typeof rec.素材 === 'object' ? rec.素材 : {});
+      const safeCodename = resolveSpoilerSafeCodename(charId, rec, profile, state);
+      const safeIdentity = resolveSpoilerSafeIdentityTag(charId, rec, profile, state);
+      const safeFaction = sanitizeDisplayText(rec.阵营 || profile?.faction || regChar?.faction || '');
+      const rawAttitude = safeText(rec.当前态度 || affectionStageFor(rec.好感度).attitude);
 
       list.push({
         id: charId,
         displayName,
-        codename: safeText(rec.代号 || profile?.codename || '').trim(),
-        identityTag: safeText(rec.身份标签 || profile?.identityTag || '角色').trim(),
-        faction: safeText(rec.阵营 || profile?.faction || '').trim(),
+        codename: safeCodename,
+        identityTag: safeIdentity,
+        faction: safeFaction,
         presence: rec.当前在场 === true,
         intimacy: safeText(rec.亲密状态 || (rec.即时状态?.性爱进行中 === true ? '亲密互动中' : '非性爱状态')).trim(),
         affection: Math.round(clampNumber(rec.好感度, -100, 100, 0)),
@@ -3170,7 +3367,8 @@
         desire: Math.round(clampNumber(rawDesire, 0, 100, 0)),
         desireStage: safeText(rec._情欲阶段 || desireStageFor(rawDesire).name),
         desireProtected: isDesireProtected(charId, rec, state),
-        attitude: safeText(rec.当前态度 || affectionStageFor(rec.好感度).attitude),
+        attitude: rawAttitude,
+        attitudeDisplay: formatAttitudeForDisplay(rawAttitude),
         power: safeText(rec._战斗力 || rec.战力基准 || profile?.powerTier || 'T6 无战力级'),
         bondAffinity: safeText(rec.羁绊契合度 || '不适用'),
         exclusiveGear: safeText(rec.专属装配 || ''),
@@ -3179,7 +3377,7 @@
         innerThought: safeText(rec.心里话 || ''),
         forms,
         currentForm,
-        multiForm: Boolean(rec.多形态支持 || forms.length > 1),
+        multiForm: Boolean(forms.length > 1),
         extensions: {
           ...(profile?.extensions || {}),
           ...(rec.扩展特征 && typeof rec.扩展特征 === 'object' ? rec.扩展特征 : {}),
@@ -3645,7 +3843,8 @@
 
     orderedRoles.forEach(role => {
       const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
-      const formSuffix = role.currentForm && role.forms.length > 1 ? `（${role.currentForm}）` : '';
+      const showFormSuffix = Boolean(role.currentForm && role.forms.length > 1 && role.currentForm !== role.displayName);
+      const formSuffix = showFormSuffix ? `（${role.currentForm}）` : '';
       if (vis.hasPortrait && vis.portraitUrl) {
         pushItem(vis.portraitUrl, `${role.displayName}${formSuffix} · 立绘`, 'portrait', {
           isDualDomain: vis.portraitIsDualDomain,
@@ -3893,8 +4092,10 @@
           style: { backgroundColor: vis.avatarBg },
         });
         if (vis.avatarIsDualDomain || vis.hasCustomAvatar) {
+          const railCrop = media.getCharacterAvatarCrop(role.id, REG);
           const railImg = el('img', {
             className: 'ks-rail-avatar-img',
+            dataset: { ksCrop: railCrop },
             attrs: { alt: role.displayName, decoding: 'async', referrerpolicy: 'no-referrer' },
           });
           avatarSpan.appendChild(railImg);
@@ -3932,6 +4133,7 @@
     }
 
     const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
+    const activeCrop = media.getCharacterAvatarCrop(activeRole.id, REG);
     const hasAvatar = Boolean(vis.avatarUrl);
     const monoNodes = queryAll(root, '[data-field="monogram"]');
     monoNodes.forEach(mono => {
@@ -3941,6 +4143,7 @@
     queryAll(root, '[data-field="avatar"]').forEach(img => {
       if (img.tagName === 'IMG') {
         img.alt = activeRole.displayName;
+        writeDataAttr(img, 'data-ks-crop', 'ksCrop', activeCrop);
         if (vis.avatarIsDualDomain) {
           media.attachDualDomainImage(img, vis.avatarUrl, {
             hostRef: HOST,
@@ -3981,17 +4184,37 @@
       }
     });
 
+    // Deduplicated, spoiler-safe role header (UI-02 / UI-07: zero triple duplication!)
+    const headerCodename = (activeRole.codename && activeRole.codename !== activeRole.displayName)
+      ? activeRole.codename
+      : '';
+    const headerRoleTag = (activeRole.identityTag && activeRole.identityTag !== activeRole.displayName && activeRole.identityTag !== headerCodename)
+      ? activeRole.identityTag
+      : (activeRole.faction && activeRole.faction !== headerCodename ? activeRole.faction : '同伴');
+    const headerShown = new Set([activeRole.displayName, headerCodename, headerRoleTag].filter(Boolean));
+    const subtitleParts = [];
+    [activeRole.faction, activeRole.codename, activeRole.identityTag].forEach(part => {
+      const clean = safeText(part).trim();
+      if (clean && !headerShown.has(clean) && !subtitleParts.includes(clean)) {
+        subtitleParts.push(clean);
+      }
+    });
+    const finalSubtitle = subtitleParts.join(' · ') || activeRole.faction || '旅途同伴';
+
     setFieldText(root, 'name', activeRole.displayName);
-    setFieldText(root, 'roleCodename', activeRole.codename || '');
-    setFieldText(root, 'characterRoles', activeRole.identityTag || '角色');
-    setFieldText(root, 'characterSubtitle', [activeRole.codename, activeRole.faction, activeRole.identityTag].filter(Boolean).join(' · ') || '旅途同伴');
+    queryAll(root, '[data-field="roleCodename"]').forEach(node => {
+      node.textContent = headerCodename;
+      node.hidden = !headerCodename;
+    });
+    setFieldText(root, 'characterRoles', headerRoleTag);
+    setFieldText(root, 'characterSubtitle', finalSubtitle);
     setFieldText(root, 'presence', activeRole.presence ? '当前在场' : '暂不在场');
     setFieldText(root, 'intimacy', activeRole.intimacy);
     setFieldText(root, 'characterAffection', String(activeRole.affection));
     setFieldText(root, 'characterRelationshipStage', activeRole.affectionStage);
     setFieldText(root, 'characterTrust', `${activeRole.trust} (${activeRole.trustStage})`);
     setFieldText(root, 'characterDesire', activeRole.desireProtected ? '受保护锁' : `${activeRole.desire} (${activeRole.desireStage})`);
-    setFieldText(root, 'characterAttitude', activeRole.attitude);
+    setFieldText(root, 'characterAttitude', activeRole.attitudeDisplay || activeRole.attitude);
     setFieldText(root, 'combatPower', activeRole.power);
     setFieldText(root, 'affinity', activeRole.bondAffinity);
     setFieldText(root, 'exclusiveGear', activeRole.exclusiveGear || '无');
@@ -4341,7 +4564,7 @@
     const locName = safeText(world.地点?.显示名 || identity.所在地点 || '未记录地点');
     const timeStr = safeText(world.时间点 || '时间未知');
     const modeStr = safeText(world.模式 || (state.控制?.自由模式 ? '自由模式' : '主线'));
-    const chapterStr = `第${Number(world.章节号) || 1}章 · ${safeText(world.章节名 || '')}`.trim();
+    const chapterStr = formatChapterDisplay(world.章节号, world.章节名);
 
     setFieldText(root, 'location', locName);
     setFieldText(root, 'storyLocation', locName);
@@ -4416,8 +4639,33 @@
     return true;
   }
 
+  // AI-07: Replace any leaked stable char IDs (SP-CHAR-* / EIS-CHAR-*) inside rendered whisper headers
+  function sanitizeWhisperSpeakers(rootNode = DOC, stateOverride = null) {
+    if (!rootNode) return 0;
+    const nodes = queryAll(rootNode, '.ks-whisper-speaker, .custom-ks-whisper-speaker, [data-ks-whisper-speaker]');
+    if (!nodes.length) return 0;
+    const state = stateOverride || currentState();
+    let replaced = 0;
+    nodes.forEach(node => {
+      const raw = safeText(node.textContent).trim();
+      if (!raw) return;
+      const isKnownId = STABLE_CHAR_ID_RE.test(raw)
+        || Boolean(REG.characters?.[raw])
+        || Boolean(parsedCharactersById.has(raw));
+      if (!isKnownId) return;
+      const displayName = resolveCharacterPublicDisplayName(raw, state);
+      if (displayName && displayName !== raw) {
+        node.textContent = displayName;
+        writeDataAttr(node, 'data-ks-resolved-speaker', 'ksResolvedSpeaker', displayName);
+        replaced += 1;
+      }
+    });
+    return replaced;
+  }
+
   function refreshStatusBars(overrideState = null) {
     if (!DOC || destroyed) return 0;
+    sanitizeWhisperSpeakers(DOC, overrideState);
     const roots = queryAll(DOC, STATUS_ROOT_SELECTOR);
     if (!roots.length) {
       detectRawStatusPlaceholder();
@@ -4466,6 +4714,7 @@
           debounceTimer = scheduleTimeout(() => {
             debounceTimer = 0;
             refreshStatusBars();
+            sanitizeWhisperSpeakers();
             detectRawStatusPlaceholder();
           }, 90);
         }));
@@ -4638,7 +4887,7 @@
 
   // --- Modal 1: Plot Console (/ks-plot-console) ---
   function openPlotConsole() {
-    return openOverlay('剧情控制台', '管理 Route A 章节推演、模式切换、世界卡带与散落线索（推进前自动备份，可一键撤销）。', body => {
+    return openOverlay('剧情控制台', '管理章节推演、模式切换、世界切换与散落线索（推进前自动备份，可一键撤销）。', body => {
       const state = currentState();
       const world = state.世界 || {};
       const control = state.控制 || {};
@@ -4650,14 +4899,14 @@
       // Summary grid
       body.appendChild(el('div', { className: 'ks-stat-grid' }, [
         el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前世界' }), el('strong', { text: activeWorld.name })]),
-        el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前章节' }), el('strong', { text: `第${curCh}章 · ${safeText(world.章节名)}` })]),
+        el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前章节' }), el('strong', { text: formatChapterDisplay(curCh, world.章节名) })]),
         el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前模式' }), el('strong', { text: safeText(world.模式 || '主线') })]),
       ]));
 
       // Undo banner if backup exists
       if (backup) {
         body.appendChild(el('div', { className: 'ks-banner ks-banner-warn' }, [
-          el('span', { text: `已保存回退点：${backup.workName} · 第${backup.chapter}章 ${backup.chapterTitle}` }),
+          el('span', { text: `已保存回退点：${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle)}` }),
           el('button', {
             type: 'button',
             className: 'ks-btn ks-btn-sm ks-btn-primary',
@@ -4696,10 +4945,10 @@
         ]));
       }
 
-      // World cartridge switcher & Chapter selector
-      const worldSelect = el('select', { className: 'ks-input', attrs: { 'aria-label': '选择世界卡带' } });
+      // World switcher & Chapter selector
+      const worldSelect = el('select', { className: 'ks-input', attrs: { 'aria-label': '选择世界' } });
       getWorldList().forEach(w => {
-        const opt = el('option', { value: w.id, text: `${w.name} (${w.id})` });
+        const opt = el('option', { value: w.id, text: w.name });
         if (w.id === activeWorld.id) opt.selected = true;
         worldSelect.appendChild(opt);
       });
@@ -4709,7 +4958,7 @@
         clearNode(chapterSelect);
         const w = getWorldEntry(wId);
         (w.chapters || []).forEach(ch => {
-          const opt = el('option', { value: String(ch.num), text: `第${ch.num}章 · ${ch.title}` });
+          const opt = el('option', { value: String(ch.num), text: formatChapterDisplay(ch.num, ch.title) });
           if (w.id === activeWorld.id && Number(ch.num) === curCh) opt.selected = true;
           chapterSelect.appendChild(opt);
         });
@@ -4718,7 +4967,7 @@
       worldSelect.addEventListener('change', () => fillChapters(worldSelect.value));
 
       body.appendChild(el('div', { className: 'ks-section-box' }, [
-        el('h4', { text: '世界卡带与 Route A 章节推进' }),
+        el('h4', { text: '世界切换与章节推进' }),
         el('div', { className: 'ks-form-row' }, [worldSelect, chapterSelect]),
         el('div', { className: 'ks-btn-row' }, [
           el('button', {
@@ -4911,8 +5160,8 @@
             const curMode = normalizeOverrideMode(overrides[charId]);
             const isPinned = Boolean(pinned[charId]);
             const pairBadge = pair.canSwitch
-              ? '详/略配对'
-              : (pair.hasDetail ? '仅详版' : '仅略版');
+              ? '详/略双档'
+              : (pair.hasDetail ? '标准单档' : '简略单档');
             const activeBadge = pair.detailEntry && isWorldbookEntryEnabled(pair.detailEntry)
               ? '详版启用'
               : (pair.briefEntry && isWorldbookEntryEnabled(pair.briefEntry) ? '略版启用' : '已停用');
@@ -5148,7 +5397,7 @@
           });
           const errLine = el('div', { className: 'ks-error-text', hidden: true });
           charBox.appendChild(el('div', { className: 'ks-list-row' }, [
-            el('strong', { text: `${profile.displayName} (${profile.id})` }),
+            el('strong', { text: profile.displayName }),
             el('div', { className: 'ks-form-row' }, [
               pInput,
               el('button', {
@@ -5214,11 +5463,11 @@
 .ks-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(148,163,184,.18);color:#cbd5e1}
 .ks-tag-accent{background:rgba(56,189,248,.22);color:#7dd3fc}
 .ks-tag-star{background:rgba(245,158,11,.24);color:#fde68a;font-weight:700}
-.ks-lightbox-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99995;background:rgba(6,10,20,.9);backdrop-filter:blur(8px);display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}
-.ks-lightbox-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:rgba(15,23,42,.88);border-bottom:1px solid rgba(148,163,184,.2);color:#f8fafc;flex:0 0 auto}
+.ks-lightbox-overlay{position:fixed;top:0;left:0;right:auto;bottom:auto;width:100vw;height:100vh;height:100dvh;min-height:100dvh;z-index:99995;background:rgba(5,8,16,.96);backdrop-filter:blur(14px);display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden}
+.ks-lightbox-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:rgba(15,23,42,.92);border-bottom:1px solid rgba(148,163,184,.2);color:#f8fafc;flex:0 0 auto}
 .ks-lightbox-caption{font-size:13px;font-weight:600;color:#e2e8f0;overflow-wrap:anywhere}
 .ks-lightbox-zoom-label{min-width:36px;display:inline-block;text-align:center}
-.ks-lightbox-stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;min-height:0}
+.ks-lightbox-stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;min-height:0;background:radial-gradient(circle at 50% 44%,rgba(148,163,184,.18),rgba(15,23,42,.08) 42%,transparent 70%)}
 .ks-lightbox-img{max-width:92vw;max-height:80vh;max-height:80dvh;border-radius:12px;object-fit:contain;box-shadow:0 20px 54px rgba(0,0,0,.6);transition:transform .14s ease;transform-origin:center center}
 .ks-muted{font-size:11px;color:#94a3b8}
 .ks-empty{font-size:12px;color:#94a3b8;padding:6px 0}
@@ -5230,11 +5479,17 @@
 .ks-regex-toast{position:fixed;right:16px;top:calc(100vh - 16px);top:calc(100dvh - 16px);bottom:auto;transform:translateY(-100%);z-index:9980;width:min(360px,calc(100vw - 32px));background:#1e293b;color:#f8fafc;border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box}
 .ks-regex-toast-title{font-size:13px;font-weight:700;color:#fcd34d}
 .ks-regex-toast-body{font-size:12px;line-height:1.5;color:#cbd5e1}
-.ks-rail-item{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.72);color:#e2e8f0;font-size:12px;cursor:pointer}
+.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent}
+.ks-status-rail-items::-webkit-scrollbar,.custom-ks-status-rail-items::-webkit-scrollbar{height:4px}
+.ks-status-rail-items::-webkit-scrollbar-track,.custom-ks-status-rail-items::-webkit-scrollbar-track{background:transparent}
+.ks-status-rail-items::-webkit-scrollbar-thumb,.custom-ks-status-rail-items::-webkit-scrollbar-thumb{background:rgba(148,163,184,.32);border-radius:999px}
+.ks-rail-item{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.72);color:#e2e8f0;font-size:12px;cursor:pointer}
 .ks-rail-item.is-active{border-color:#38bdf8;background:rgba(56,189,248,.2);color:#fff}
+.ks-rail-name{white-space:nowrap;flex:0 0 auto}
 .ks-rail-avatar{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;overflow:hidden;flex:0 0 auto}
-.ks-rail-avatar-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
-.ks-dot-present{width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block}
+.ks-rail-avatar-img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block;border-radius:50%}
+.ks-rail-avatar-img[data-ks-crop="fullbody"],.ks-status-avatar-image[data-ks-crop="fullbody"],.custom-ks-status-avatar-image[data-ks-crop="fullbody"]{object-position:center top;transform:scale(2.15);transform-origin:50% 14%}
+.ks-dot-present{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block}
 .ks-form-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.7);color:#cbd5e1;font-size:11px;cursor:pointer}
 .ks-form-btn.is-active{border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fde68a;font-weight:600}
 .ks-ext-chip{display:inline-flex;align-items:center;gap:2px;padding:3px 8px;border-radius:8px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.24);font-size:11px;color:#e0f2fe}
@@ -5316,6 +5571,345 @@
     }
   }
 
+  // AI-02: Live async MVU subscription + immutable pre-turn snapshot + idempotent per-floor settlement
+  let mvuHooksBound = false;
+  let preTurnStatSnapshot = null;
+  let preTurnFloorId = -1;
+  let pendingMirrorSettlement = null;
+  const settledMessageIds = new Set();
+
+  function capturePreTurnSnapshot(statOverride = null) {
+    const snap = statOverride || currentState();
+    if (snap && typeof snap === 'object') {
+      preTurnStatSnapshot = cloneJson(snap);
+      preTurnFloorId = getLatestChatFloorIndex();
+    }
+    return preTurnStatSnapshot;
+  }
+
+  function resolveLatestAiFloorIndex() {
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+      if (chat[i] && !chat[i].is_user && !chat[i].is_system) return i;
+    }
+    return getLatestChatFloorIndex();
+  }
+
+  function hasPendingSettlementReceipt(stat) {
+    const pending = stat?.剧情状态?.待处理事件;
+    if (!pending || typeof pending !== 'object' || Array.isArray(pending)) return false;
+    return Object.entries(pending).some(([k, v]) => (
+      Boolean(v) && (k.startsWith(PENDING_CLIMAX_PREFIX) || k.startsWith(PENDING_CHAR_EVENT_PREFIX))
+    ));
+  }
+
+  function isStatDifferent(a, b) {
+    if (!a || !b) return Boolean(a) !== Boolean(b);
+    try {
+      return JSON.stringify(a) !== JSON.stringify(b);
+    } catch {
+      return a !== b;
+    }
+  }
+
+  function didReportSettle(report) {
+    return Boolean(
+      report
+      && (
+        (report.settledClimaxIds && report.settledClimaxIds.length > 0)
+        || (report.settledRoleEvents && report.settledRoleEvents.length > 0)
+        || (report.restoredDesireIds && report.restoredDesireIds.length > 0)
+      ),
+    );
+  }
+
+  async function settleTurnPostMvu({
+    incomingVars = null,
+    secondArg = null,
+    source = 'mvu-update-settlement',
+    requireNewFloor = false,
+    markFloorSettledOnNoop = false,
+  } = {}) {
+    if (destroyed) return { ok: false, skipped: true, reason: 'destroyed' };
+    const aiFloorId = resolveLatestAiFloorIndex();
+    if (requireNewFloor && aiFloorId >= 0 && preTurnFloorId >= 0 && aiFloorId <= preTurnFloorId) {
+      if (!hasPendingSettlementReceipt(preTurnStatSnapshot)) {
+        return { ok: true, skipped: true, reason: 'same-floor' };
+      }
+    }
+    const dedupKey = aiFloorId >= 0 ? `${currentChatKey()}::${aiFloorId}` : '';
+    if (dedupKey && settledMessageIds.has(dedupKey)) {
+      return { ok: true, skipped: true, reason: 'already-settled', floorId: aiFloorId };
+    }
+
+    // Handle BOTH real MagVarUpdate (variables, out_is_updated:boolean) AND legacy (vars, varsBefore:object)
+    const legacyPrev = (secondArg && typeof secondArg === 'object' && secondArg.stat_data && typeof secondArg.stat_data === 'object')
+      ? secondArg.stat_data
+      : null;
+    const prevStat = legacyPrev
+      || preTurnStatSnapshot
+      || findPreviousFloorStatData()
+      || lastCommittedStatData;
+
+    const preCommitStat = currentState();
+    let report = null;
+    const committed = await commitMvuChanges(stat => {
+      report = reconcileLiveHostStatDataInPlace(stat, {
+        settleReceipts: true,
+        prevStatData: prevStat,
+      });
+      return report.changed;
+    }, { source });
+
+    const settledSomething = didReportSettle(report);
+    const settledStat = committed?.data?.stat_data || incomingVars?.stat_data || currentState();
+    const genuinelyAdvancedNoop = Boolean(
+      !settledSomething
+      && !report?.changed
+      && settledStat
+      && prevStat
+      && isStatDifferent(preCommitStat || settledStat, prevStat)
+      && !hasPendingSettlementReceipt(prevStat)
+      && !hasPendingSettlementReceipt(settledStat),
+    );
+    const shouldFinalizeFloor = Boolean(
+      settledSomething
+      || report?.changed
+      || genuinelyAdvancedNoop
+      || (markFloorSettledOnNoop && !hasPendingSettlementReceipt(prevStat)),
+    );
+
+    if (dedupKey && shouldFinalizeFloor) {
+      settledMessageIds.add(dedupKey);
+    }
+    if (settledStat && shouldFinalizeFloor) {
+      lastCommittedStatData = cloneJson(settledStat);
+      preTurnStatSnapshot = cloneJson(settledStat);
+      if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
+    }
+    const bf = await backfillCharacterLoadouts(false);
+    const finalStat = bf?.statData || settledStat || null;
+    if (finalStat && shouldFinalizeFloor) {
+      lastCommittedStatData = cloneJson(finalStat);
+      preTurnStatSnapshot = cloneJson(finalStat);
+    }
+    refreshStatusBars(finalStat);
+    await syncWorldbook(false);
+    return { ok: true, floorId: aiFloorId, report, settledSomething, finalized: shouldFinalizeFloor, statData: finalStat };
+  }
+
+  async function applyPendingMirrorIfNeeded() {
+    const pending = pendingMirrorSettlement;
+    if (destroyed || !pending || !pending.incomingStat || !pending.report) return false;
+    const { incomingStat, report } = pending;
+    const liveStat = currentState();
+    if (!liveStat || typeof liveStat !== 'object') return false;
+
+    const livePendingMap = liveStat.剧情状态?.待处理事件 || {};
+    const needsClimaxMirror = (report.settledClimaxIds || []).some(rid => {
+      const want = Number(incomingStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0);
+      const got = Number(liveStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0);
+      const receiptClearedInLive = !livePendingMap[`${PENDING_CLIMAX_PREFIX}${rid}`];
+      const desireCooledInLive = normalizeDesireScore(liveStat?.角色状态?.[rid]?.情欲度) <= 50;
+      return want > got && (receiptClearedInLive || desireCooledInLive);
+    });
+    const needsEventMirror = (report.settledRoleEvents || []).some(doneKey => {
+      const receiptClearedInLive = !livePendingMap[`${PENDING_CHAR_EVENT_PREFIX}${doneKey}`];
+      return incomingStat?.剧情状态?.已完成角色事件?.[doneKey] === true
+        && liveStat?.剧情状态?.已完成角色事件?.[doneKey] !== true
+        && receiptClearedInLive;
+    });
+    const needsDesireMirror = (report.restoredDesireIds || []).some(rid => {
+      const want = Number(incomingStat?.角色状态?.[rid]?.情欲度 || 0);
+      const got = Number(liveStat?.角色状态?.[rid]?.情欲度 || 0);
+      return got < want;
+    });
+
+    if (!needsClimaxMirror && !needsEventMirror && !needsDesireMirror) {
+      // If persisted store already matches settled state, clear pending mirror
+      const alreadySynced = (report.settledClimaxIds || []).every(rid => (
+        Number(liveStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0) >= Number(incomingStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0)
+      )) && (report.settledRoleEvents || []).every(doneKey => (
+        liveStat?.剧情状态?.已完成角色事件?.[doneKey] === true
+      ));
+      if (alreadySynced) pendingMirrorSettlement = null;
+      return false;
+    }
+
+    await commitMvuChanges(stat => {
+      let patched = false;
+      (report.settledClimaxIds || []).forEach(rid => {
+        const srcRec = incomingStat?.角色状态?.[rid];
+        const dstRec = stat?.角色状态?.[rid];
+        if (srcRec && dstRec) {
+          dstRec.私密档案 = dstRec.私密档案 && typeof dstRec.私密档案 === 'object' ? dstRec.私密档案 : {};
+          const want = Number(srcRec.私密档案?._总高潮次数 || 0);
+          if (Number(dstRec.私密档案._总高潮次数 || 0) < want) {
+            dstRec.私密档案._总高潮次数 = want;
+            patched = true;
+          }
+          dstRec.情欲度 = srcRec.情欲度;
+          dstRec._情欲阶段 = srcRec._情欲阶段;
+          if (stat.剧情状态?.待处理事件) delete stat.剧情状态.待处理事件[`${PENDING_CLIMAX_PREFIX}${rid}`];
+          patched = true;
+        }
+      });
+      (report.settledRoleEvents || []).forEach(doneKey => {
+        stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
+        stat.剧情状态.已完成角色事件 = stat.剧情状态.已完成角色事件 && typeof stat.剧情状态.已完成角色事件 === 'object'
+          ? stat.剧情状态.已完成角色事件
+          : {};
+        if (stat.剧情状态.已完成角色事件[doneKey] !== true) {
+          stat.剧情状态.已完成角色事件[doneKey] = true;
+          patched = true;
+        }
+        if (stat.剧情状态.待处理事件) delete stat.剧情状态.待处理事件[`${PENDING_CHAR_EVENT_PREFIX}${doneKey}`];
+      });
+      (report.restoredDesireIds || []).forEach(rid => {
+        const srcRec = incomingStat?.角色状态?.[rid];
+        const dstRec = stat?.角色状态?.[rid];
+        if (srcRec && dstRec && Number(dstRec.情欲度 || 0) < Number(srcRec.情欲度 || 0)) {
+          dstRec.情欲度 = srcRec.情欲度;
+          dstRec._情欲阶段 = srcRec._情欲阶段;
+          patched = true;
+        }
+      });
+      return patched;
+    }, { source: 'mvu-update-settlement-mirror' });
+    pendingMirrorSettlement = null;
+    return true;
+  }
+
+  function tryBindMvuEventsNow() {
+    if (destroyed || mvuHooksBound) return mvuHooksBound;
+    const mvu = HOST.Mvu || globalThis.Mvu || null;
+    if (!mvu?.events) return false;
+    mvuHooksBound = true;
+    if (mvu.events.VARIABLE_INITIALIZED) {
+      onTavernEvent(mvu.events.VARIABLE_INITIALIZED, async vars => {
+        await refreshParsedCharacters(false);
+        const bf = await backfillCharacterLoadouts(false);
+        const initStat = bf?.statData || vars?.stat_data || null;
+        if (initStat) {
+          lastCommittedStatData = cloneJson(initStat);
+          preTurnStatSnapshot = cloneJson(initStat);
+        }
+        refreshStatusBars(initStat);
+      });
+    }
+    if (mvu.events.VARIABLE_UPDATE_ENDED) {
+      // R2-AI-01 (P0): Real MagVarUpdate emits VARIABLE_UPDATE_ENDED(incomingVars, out_is_updated)
+      // BEFORE saving chat[N]! Mutate incomingVars.stat_data SYNCHRONOUSLY before any await so
+      // MagVarUpdate persists the settled _总高潮次数 / 情欲度 / 已完成角色事件 atomically!
+      onTavernEvent(mvu.events.VARIABLE_UPDATE_ENDED, (vars, secondArg) => {
+        if (destroyed) return;
+        const incomingStat = (vars && typeof vars === 'object' && vars.stat_data && typeof vars.stat_data === 'object')
+          ? vars.stat_data
+          : null;
+        const aiFloorId = resolveLatestAiFloorIndex();
+        const dedupKey = aiFloorId >= 0 ? `${currentChatKey()}::${aiFloorId}` : '';
+
+        const legacyPrev = (secondArg && typeof secondArg === 'object' && secondArg.stat_data && typeof secondArg.stat_data === 'object')
+          ? secondArg.stat_data
+          : null;
+        const prevStat = legacyPrev
+          || preTurnStatSnapshot
+          || findPreviousFloorStatData()
+          || lastCommittedStatData;
+
+        let syncSettled = false;
+        let syncReport = null;
+        if (incomingStat && !(dedupKey && settledMessageIds.has(dedupKey))) {
+          syncReport = reconcileLiveHostStatDataInPlace(incomingStat, {
+            settleReceipts: true,
+            prevStatData: prevStat,
+          });
+          const didSettle = didReportSettle(syncReport);
+          const genuinelyAdvancedNoop = Boolean(
+            !didSettle
+            && !syncReport.changed
+            && prevStat
+            && isStatDifferent(incomingStat, prevStat)
+            && !hasPendingSettlementReceipt(prevStat)
+            && !hasPendingSettlementReceipt(incomingStat),
+          );
+          if (syncReport.changed || didSettle) {
+            syncSettled = true;
+            if (dedupKey) settledMessageIds.add(dedupKey);
+            pendingMirrorSettlement = { incomingStat: cloneJson(incomingStat), report: syncReport, floorId: aiFloorId };
+            lastCommittedStatData = cloneJson(incomingStat);
+            preTurnStatSnapshot = cloneJson(incomingStat);
+            if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
+          } else if (genuinelyAdvancedNoop) {
+            if (dedupKey) settledMessageIds.add(dedupKey);
+            lastCommittedStatData = cloneJson(incomingStat);
+            preTurnStatSnapshot = cloneJson(incomingStat);
+            if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
+          }
+        }
+
+        if (syncSettled) {
+          refreshStatusBars(incomingStat);
+          scheduleTimeout(async () => {
+            if (destroyed) return;
+            await applyPendingMirrorIfNeeded();
+            const bf = await backfillCharacterLoadouts(false);
+            refreshStatusBars(bf?.statData || currentState() || incomingStat);
+            await syncWorldbook(false);
+          }, 0);
+          return;
+        }
+
+        // Non-settled / missing incomingStat path: run async settlement with markFloorSettledOnNoop = false
+        // so stale pre-save reads NEVER poison settledMessageIds or clobber preTurnStatSnapshot!
+        Promise.resolve().then(async () => {
+          if (destroyed) return;
+          await settleTurnPostMvu({
+            incomingVars: vars && typeof vars === 'object' ? vars : null,
+            secondArg,
+            source: 'mvu-update-settlement',
+            requireNewFloor: false,
+            markFloorSettledOnNoop: false,
+          });
+        }).catch(() => {});
+      });
+    }
+    return true;
+  }
+
+  function subscribeMvuEventsWhenReady(maxWaitMs = 30000) {
+    if (tryBindMvuEventsNow()) return true;
+    let cancelled = false;
+    addDisposer(() => { cancelled = true; });
+
+    // Track 1: TavernHelper waitGlobalInitialized('Mvu') when available
+    const waitGlobal = typeof waitGlobalInitialized === 'function'
+      ? waitGlobalInitialized
+      : (typeof HOST.waitGlobalInitialized === 'function'
+        ? HOST.waitGlobalInitialized
+        : (typeof HOST.TavernHelper?.waitGlobalInitialized === 'function' ? HOST.TavernHelper.waitGlobalInitialized : null));
+    if (typeof waitGlobal === 'function') {
+      try {
+        Promise.resolve(waitGlobal('Mvu')).then(() => {
+          if (!cancelled && !destroyed) tryBindMvuEventsNow();
+        }).catch(() => {});
+      } catch {}
+    }
+
+    // Track 2: Bounded tracked timer poll up to maxWaitMs (default 30s), cleaned up in destroy()
+    const deadline = Date.now() + Math.max(1000, Number(maxWaitMs) || 30000);
+    const poll = () => {
+      if (cancelled || destroyed || mvuHooksBound) return;
+      if (tryBindMvuEventsNow()) return;
+      if (Date.now() < deadline) {
+        scheduleTimeout(poll, 250);
+      }
+    };
+    scheduleTimeout(poll, 250);
+    return false;
+  }
+
   function installEventHooks() {
     // Phone unread badge listener — EXPLICITLY tracked in disposers (fixes blueprint leak!)
     const onPhoneUnread = ev => {
@@ -5347,54 +5941,45 @@
     onTarget(HOST, 'pagehide', destroy);
     onTarget(HOST, 'unload', destroy);
 
-    // MVU lifecycle events
-    const mvu = HOST.Mvu || globalThis.Mvu || null;
-    if (mvu?.events) {
-      if (mvu.events.VARIABLE_INITIALIZED) {
-        onTavernEvent(mvu.events.VARIABLE_INITIALIZED, async vars => {
-          await refreshParsedCharacters(false);
-          const bf = await backfillCharacterLoadouts(false);
-          const initStat = bf?.statData || vars?.stat_data || null;
-          if (initStat) lastCommittedStatData = cloneJson(initStat);
-          refreshStatusBars(initStat);
-        });
-      }
-      if (mvu.events.VARIABLE_UPDATE_ENDED) {
-        onTavernEvent(mvu.events.VARIABLE_UPDATE_ENDED, async (vars, varsBefore) => {
-          const prevStat = varsBefore?.stat_data && typeof varsBefore.stat_data === 'object'
-            ? varsBefore.stat_data
-            : (findPreviousFloorStatData() || lastCommittedStatData);
-          const committed = await commitMvuChanges(stat => {
-            const report = reconcileLiveHostStatDataInPlace(stat, {
-              settleReceipts: true,
-              prevStatData: prevStat,
-            });
-            return report.changed;
-          }, { source: 'mvu-update-settlement' });
-          const settledStat = committed?.data?.stat_data || vars?.stat_data || null;
-          if (settledStat) lastCommittedStatData = cloneJson(settledStat);
-          const bf = await backfillCharacterLoadouts(false);
-          refreshStatusBars(bf?.statData || settledStat || null);
-          await syncWorldbook(false);
-        });
-      }
-    }
+    // MVU lifecycle events (async-safe for remote ESM 00_mvu_loader.js!)
+    subscribeMvuEventsWhenReady(30000);
 
-    // SillyTavern tavern_events
-    const te = globalThis.tavern_events || HOST.tavern_events || null;
+    // SillyTavern tavern_events (with liveContext().event_types + canonical string fallbacks!)
+    const teRaw = globalThis.tavern_events || HOST.tavern_events || liveContext()?.event_types || HOST.event_types || {};
+    const te = {
+      CHAT_CHANGED: teRaw.CHAT_CHANGED || 'chat_id_changed',
+      GENERATION_AFTER_COMMANDS: teRaw.GENERATION_AFTER_COMMANDS || 'generation_after_commands',
+      GENERATION_STARTED: teRaw.GENERATION_STARTED || 'generation_started',
+      MESSAGE_SENT: teRaw.MESSAGE_SENT || 'message_sent',
+      CHARACTER_MESSAGE_RENDERED: teRaw.CHARACTER_MESSAGE_RENDERED || 'character_message_rendered',
+      MESSAGE_UPDATED: teRaw.MESSAGE_UPDATED || 'message_updated',
+      MESSAGE_SWIPED: teRaw.MESSAGE_SWIPED || 'message_swiped',
+      MESSAGE_EDITED: teRaw.MESSAGE_EDITED || 'message_edited',
+      GENERATION_ENDED: teRaw.GENERATION_ENDED || 'generation_ended',
+    };
     if (te) {
       const onRender = () => scheduleTimeout(() => {
         refreshStatusBars();
+        sanitizeWhisperSpeakers();
         detectRawStatusPlaceholder();
       }, 60);
-      const onPreGenAlign = (_type, _options, dryRun) => {
+      const onPreGenAlign = async (_type, _options, dryRun) => {
         if (dryRun) return;
-        reconcileAndCommitLiveState({ settleReceipts: false, source: 'pregen-align' }).catch(() => {});
+        try {
+          const rep = await reconcileAndCommitLiveState({ settleReceipts: false, source: 'pregen-align' });
+          capturePreTurnSnapshot(rep?.statData || currentState());
+        } catch {
+          capturePreTurnSnapshot();
+        }
       };
       if (te.CHAT_CHANGED) {
         onTavernEvent(te.CHAT_CHANGED, async () => {
           invalidateWorldbookCache();
           lastCommittedStatData = null;
+          preTurnStatSnapshot = null;
+          preTurnFloorId = -1;
+          pendingMirrorSettlement = null;
+          settledMessageIds.clear();
           selectedRoleId = '';
           regexToastDismissed = false;
           closeLightbox();
@@ -5402,7 +5987,10 @@
           await refreshParsedCharacters(true);
           const bf = await backfillCharacterLoadouts(false);
           const chatStat = bf?.statData || currentState();
-          if (chatStat) lastCommittedStatData = cloneJson(chatStat);
+          if (chatStat) {
+            lastCommittedStatData = cloneJson(chatStat);
+            preTurnStatSnapshot = cloneJson(chatStat);
+          }
           refreshStatusBars(chatStat);
           await syncWorldbook(false);
         });
@@ -5410,26 +5998,49 @@
       if (te.GENERATION_AFTER_COMMANDS) onTavernEvent(te.GENERATION_AFTER_COMMANDS, onPreGenAlign);
       if (te.GENERATION_STARTED) onTavernEvent(te.GENERATION_STARTED, onPreGenAlign);
       if (te.MESSAGE_SENT) {
-        onTavernEvent(te.MESSAGE_SENT, () => {
-          reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-sent-align' }).catch(() => {});
+        onTavernEvent(te.MESSAGE_SENT, async () => {
+          const curAiFloor = resolveLatestAiFloorIndex();
+          if (curAiFloor >= 0) settledMessageIds.delete(`${currentChatKey()}::${curAiFloor}`);
+          try {
+            const rep = await reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-sent-align' });
+            capturePreTurnSnapshot(rep?.statData || currentState());
+          } catch {
+            capturePreTurnSnapshot();
+          }
           onRender();
         });
       }
       if (te.CHARACTER_MESSAGE_RENDERED) onTavernEvent(te.CHARACTER_MESSAGE_RENDERED, onRender);
-      if (te.MESSAGE_UPDATED) {
-        onTavernEvent(te.MESSAGE_UPDATED, () => {
-          reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-updated-align' }).catch(() => {});
+      // AI-02: MESSAGE_UPDATED MUST NOT run pre-gen reconcile (avoids pruning climax receipts before settlement or clobbering preTurnStatSnapshot!)
+      if (te.MESSAGE_UPDATED) onTavernEvent(te.MESSAGE_UPDATED, onRender);
+      if (te.MESSAGE_SWIPED) {
+        onTavernEvent(te.MESSAGE_SWIPED, () => {
+          const floorId = resolveLatestAiFloorIndex();
+          if (floorId >= 0) settledMessageIds.delete(`${currentChatKey()}::${floorId}`);
           onRender();
         });
       }
-      if (te.MESSAGE_SWIPED) onTavernEvent(te.MESSAGE_SWIPED, onRender);
       if (te.MESSAGE_EDITED) onTavernEvent(te.MESSAGE_EDITED, onRender);
       if (te.GENERATION_ENDED) {
-        onTavernEvent(te.GENERATION_ENDED, async () => {
+        onTavernEvent(te.GENERATION_ENDED, () => {
           tickTransPromptTurn();
-          await backfillCharacterLoadouts(false);
-          refreshStatusBars();
-          await syncWorldbook(false);
+          // Defer fallback settlement so MagVarUpdate's async VARIABLE_UPDATE_ENDED settles first without race;
+          // if VARIABLE_UPDATE_ENDED already settled this floor, applyPendingMirrorIfNeeded ensures detached clones
+          // are persisted without ever double-incrementing, and dedupKey skips redundant settleTurnPostMvu!
+          scheduleTimeout(async () => {
+            if (destroyed) return;
+            await applyPendingMirrorIfNeeded();
+            const res = await settleTurnPostMvu({
+              source: 'generation-ended-settlement-fallback',
+              requireNewFloor: true,
+              markFloorSettledOnNoop: false,
+            });
+            if (res?.skipped || !res?.settledSomething) {
+              await backfillCharacterLoadouts(false);
+              refreshStatusBars();
+              await syncWorldbook(false);
+            }
+          }, 900);
         });
       }
     }
@@ -5438,6 +6049,11 @@
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    mvuHooksBound = false;
+    preTurnStatSnapshot = null;
+    preTurnFloorId = -1;
+    pendingMirrorSettlement = null;
+    settledMessageIds.clear();
     clearAllTrackedTimers();
     while (disposers.length) {
       const fn = disposers.pop();
@@ -5526,6 +6142,9 @@
     // Status Bar & Lifecycle
     refreshStatusBars,
     hydrateStatusBar,
+    sanitizeWhisperSpeakers,
+    isMvuEventsBound: () => mvuHooksBound,
+    getPreTurnSnapshot: () => (preTurnStatSnapshot ? cloneJson(preTurnStatSnapshot) : null),
     getStatusShellTemplate: () => STATUS_SHELL_TEMPLATE,
     getState: currentState,
     detectRawStatusPlaceholder,
@@ -5546,9 +6165,13 @@
     await refreshParsedCharacters(false);
     const bf = await backfillCharacterLoadouts(false);
     const bootStat = bf?.statData || currentState();
-    if (bootStat) lastCommittedStatData = cloneJson(bootStat);
+    if (bootStat) {
+      lastCommittedStatData = cloneJson(bootStat);
+      preTurnStatSnapshot = cloneJson(bootStat);
+    }
     syncTransPromptInjection();
     refreshStatusBars();
+    sanitizeWhisperSpeakers();
     detectRawStatusPlaceholder();
   }
 

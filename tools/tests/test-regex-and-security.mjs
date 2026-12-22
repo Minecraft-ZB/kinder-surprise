@@ -8,6 +8,9 @@ import {
   PRIMARY_MEDIA_URL_RE,
   validateStage2MediaUrls,
   validateReverseCrossWorldPools,
+  validateWorldbookEntryKeys,
+  validatePlayerFacingRegistryCopy,
+  validateChapterWorldbookComments,
 } from '../validate.mjs';
 import * as mediaMod from '../../src/registry/media-urls.mjs';
 import * as registryMod from '../../src/registry/index.mjs';
@@ -23,7 +26,6 @@ function compileStRegex(findRegex) {
   if (m) {
     return new RegExp(m[1], m[2]);
   }
-  // Literal / plain pattern in ST Regex
   return new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
 }
 
@@ -57,7 +59,65 @@ function walkTextFiles(dir, out = []) {
   return out;
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、全部可编译、UUID 唯一', async () => {
+function matchWorldbookEntryKeys(entry, text) {
+  const source = String(text || '');
+  const keys = Array.isArray(entry?.keys) ? entry.keys : [];
+  const hits = [];
+  for (const rawKey of keys) {
+    const k = String(rawKey || '').trim();
+    if (!k) continue;
+    const reMatch = k.match(/^\/([\s\S]+)\/([dgimsuvy]*)$/);
+    if (reMatch) {
+      const re = new RegExp(reMatch[1], reMatch[2] || 'i');
+      if (re.test(source)) hits.push(k);
+    } else if (source.toLowerCase().includes(k.toLowerCase())) {
+      hits.push(k);
+    }
+  }
+  return hits;
+}
+
+function renderSimpleEjsTemplate(template, ctx = {}) {
+  const code = [];
+  code.push('let __out = "";');
+  const re = /<%([-_=]?)\s*([\s\S]*?)([-_]?)%>/g;
+  let lastIdx = 0;
+  let m;
+  while ((m = re.exec(template)) !== null) {
+    if (m.index > lastIdx) {
+      let chunk = template.slice(lastIdx, m.index);
+      if (m[1] === '_') chunk = chunk.replace(/[ \t]*$/, '');
+      code.push(`__out += ${JSON.stringify(chunk)};`);
+    }
+    const tag = m[1];
+    const expr = m[2];
+    if (tag === '-' || tag === '=') {
+      code.push(`__out += String((${expr.trim().replace(/;+\s*$/, '')}) ?? "");`);
+    } else {
+      code.push(expr);
+    }
+    lastIdx = re.lastIndex;
+    if (m[3] === '-') {
+      if (template[lastIdx] === '\r' && template[lastIdx + 1] === '\n') lastIdx += 2;
+      else if (template[lastIdx] === '\n') lastIdx += 1;
+    } else if (m[3] === '_') {
+      const rest = template.slice(lastIdx);
+      const ws = rest.match(/^[ \t]*\r?\n|^[ \t]*/);
+      if (ws) lastIdx += ws[0].length;
+    }
+  }
+  if (lastIdx < template.length) {
+    code.push(`__out += ${JSON.stringify(template.slice(lastIdx))};`);
+  }
+  code.push('return __out;');
+  const keys = Object.keys(ctx);
+  const vals = keys.map(k => ctx[k]);
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(...keys, `'use strict';\n${code.join('\n')}`);
+  return fn(...vals);
+}
+
+test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.1 版本、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -69,14 +129,14 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.0');
+  assert.equal(card?.data?.character_version, '0.2.1');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
-  assert.equal(wbEntries.length, 148, 'Stage 2 组装产出的世界书必须精确包含 148 条条目');
+  assert.equal(wbEntries.length, 148, 'Stage 2.5 组装产出的世界书必须精确包含 148 条条目');
 });
 
-test('正则 #0~#4：状态栏隐藏/渲染 与 <UpdateVariable>/<update> 流式/闭合美化（严禁裸 CSS 前缀）', () => {
+test('正则 #0~#4 与 UI-06/UI-11/UI-12：状态栏模板、流式/闭合变量美化、零裸 CSS 前缀与移动端排版加固', () => {
   const { rules } = loadRegexManifestAndRules();
   const [r0, r1, r2, r3, r4] = rules;
 
@@ -98,9 +158,31 @@ test('正则 #0~#4：状态栏隐藏/渲染 与 <UpdateVariable>/<update> 流式
   const quickBtnIdx = renderedStatus.indexOf('.ks-status-quick-button');
   const restoreHideIdx = renderedStatus.indexOf('.ks-status-ui-restore{display:none');
   const restoreShowIdx = renderedStatus.indexOf('[data-ui-visible="false"] .ks-status-ui-restore{display:inline-flex');
-  assert.ok(quickBtnIdx > 0 && restoreHideIdx > quickBtnIdx, 'Shift-Left #43-3: .ks-status-ui-restore{display:none} 必须位于 .ks-status-quick-button 之后，防止常态下错误显示恢复按钮');
+  assert.ok(quickBtnIdx > 0 && restoreHideIdx > quickBtnIdx, 'Shift-Left #43-3: .ks-status-ui-restore{display:none} 必须位于 .ks-status-quick-button 之后');
   assert.ok(restoreShowIdx > restoreHideIdx, 'Shift-Left #43-3: [data-ui-visible="false"] .ks-status-ui-restore 必须位于隐藏规则之后');
   assert.ok(renderedStatus.includes('.ks-status-tab[aria-selected="true"]'), 'Shift-Left #43-3: 激活态页签必须使用 [aria-selected="true"] 属性选择器兼容 ST custom- 前缀');
+
+  // Shift-Left #219 UI-06 / UI-11 / UI-12: fullbody crop, location pair, 2-col mobile grid, monochrome tab icon, no dup pencil, 立绘 button
+  assert.ok(
+    renderedStatus.includes('[data-ks-crop="fullbody"]') && /transform\s*:\s*scale\(2\.15\)/.test(renderedStatus),
+    'UI-06: status-bar-shell.html 必须包含 [data-ks-crop="fullbody"] 人像半身缩放裁剪规则',
+  );
+  assert.ok(renderedStatus.includes('ks-status-location-pair'), 'UI-11: status-bar-shell.html 必须包含 .ks-status-location-pair 防止编辑铅笔孤立换行');
+  assert.ok(
+    /@media\s*\(max-width\s*:\s*480px\)[^{]*\{[\s\S]*?\.ks-status-detail-grid\s*\{[^}]*grid-template-columns\s*:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/i.test(renderedStatus),
+    'UI-11: <=480px 移动端概览详情必须采用 2 列紧凑网格',
+  );
+  assert.ok(renderedStatus.includes('◫'), 'UI-12: 持有页签底部图标应采用单色 ◫');
+  assert.equal(renderedStatus.includes('🎒'), false, 'UI-12: 持有页签不应残留彩色 🎒 emoji');
+  assert.ok(renderedStatus.includes('>立绘<') || renderedStatus.includes('立绘</button>'), 'UI-12: 顶栏灯箱按钮应清晰标注为「立绘」');
+  assert.equal(
+    /data-ks-edit-field="money"[\s\S]{0,120}data-ks-edit-field="money"/.test(renderedStatus),
+    false,
+    'UI-12: 货币区标题栏不得保留重复的 ✎ 编辑按钮',
+  );
+
+  const qoptHtml = fs.readFileSync(path.join(SRC_DIR, 'ui', 'regex', '11_quick_options.html'), 'utf8');
+  assert.ok(/\.ks-qopt-wrap\s*\{[^}]*margin\s*:\s*10px\s+auto/i.test(qoptHtml), 'UI-12: 11_quick_options.html 外边距应与 04_var_updated.html 对齐（10px auto）');
 
   // #2 对AI隐藏变量更新 (closed + streaming unclosed)
   assert.equal(r2.promptOnly, true);
@@ -194,13 +276,12 @@ test('正则 #5 & #9：开局壳隐藏与远楼层自净支持嵌套 <div> 且�
   const realOut9 = realFirstMes.replace(r9.regex, r9.replaceString).trim();
   assert.equal(realOut9, '<StatusPlaceHolderImpl/>', '#9 应用于真实 first_mes.html 后应仅余状态栏占位符');
 
-  // Negative fixture: unrelated div stays untouched
   const normalDiv = '<div class="story-box">普通段落</div>';
   assert.equal(normalDiv.replace(r5.regex, r5.replaceString), normalDiv);
   assert.equal(normalDiv.replace(r9.regex, r9.replaceString), normalDiv);
 });
 
-test('正则 #6/#7/#8/#10/#11：演出微章、委托勋带、论坛隐藏、快捷选项与 minDepth=1 过往楼层清理', () => {
+test('正则 #6/#7/#8/#10/#11 (含 AI-07)：演出微章、委托勋带、论坛与 <call_tool:*> 剥离、快捷选项与 minDepth=1 清理', () => {
   const { rules } = loadRegexManifestAndRules();
   const r6 = rules[6];
   const r7 = rules[7];
@@ -224,11 +305,16 @@ test('正则 #6/#7/#8/#10/#11：演出微章、委托勋带、论坛隐藏、快
   assert.ok(bPaired.replace(r8.regex, r8.replaceString).includes('ks-bounty-ribbon'), '#8 应渲染配对委托勋带');
   assert.equal('普通委托文本'.replace(r8.regex, r8.replaceString), '普通委托文本');
 
-  // #10 <ks_forum_seed>
+  // #10 <ks_forum_seed> + AI-07 <call_tool:*> display strip
+  assert.equal(r10.markdownOnly, true);
   const fSelf = '正文前\n<ks_forum_seed board="sp_gazette" title="新帖"/>\n正文后';
   assert.equal(fSelf.replace(r10.regex, r10.replaceString).includes('ks_forum_seed'), false, '#10 必须隐藏自闭合论坛联动标签');
   const fPaired = '正文前\n<ks_forum_seed board="eis_midgar_rumors">帖子正文</ks_forum_seed>\n正文后';
   assert.equal(fPaired.replace(r10.regex, r10.replaceString).includes('ks_forum_seed'), false, '#10 必须隐藏配对论坛联动标签');
+
+  const toolLeakDisplay = '<call_tool:reply_output>\n清晨的微风拂过米德加尔魔剑士学园。\n</call_tool:reply_output>';
+  const cleanedDisplay = toolLeakDisplay.replace(r10.regex, r10.replaceString).trim();
+  assert.equal(cleanedDisplay, '清晨的微风拂过米德加尔魔剑士学园。', 'AI-07: #10 前台显示正则必须完整剥离泄露的 <call_tool:reply_output> 包装标签');
 
   // #11 <ks_options> / <selection>
   const optIn = '<ks_options>\n1. 前往莫格街数探事务所\n2. 查阅白银讯机委托板\n</ks_options>';
@@ -237,10 +323,11 @@ test('正则 #6/#7/#8/#10/#11：演出微章、委托勋带、论坛隐藏、快
   assert.ok(selIn.replace(r11.regex, r11.replaceString).includes('ks-qopt'), '#11 应兼容 <selection> 折叠胶囊');
   assert.equal('普通列表 1. 甲 2. 乙'.replace(r11.regex, r11.replaceString), '普通列表 1. 甲 2. 乙');
 
-  // #7 minDepth=1 过往楼层隐藏全部 6 类控制标签
+  // #7 minDepth=1 过往楼层隐藏全部 6 类控制标签 + AI-07 <call_tool:*>
   assert.equal(r7.minDepth, 1, '#7 minDepth 必须为 1');
   assert.equal(r7.promptOnly, true);
   const pastFloor = [
+    '<call_tool:reply_output>',
     '这是正文段落。',
     wIn,
     oIn,
@@ -249,15 +336,16 @@ test('正则 #6/#7/#8/#10/#11：演出微章、委托勋带、论坛隐藏、快
     optIn,
     selIn,
     '正文结尾。',
+    '</call_tool:reply_output>',
   ].join('\n');
   const strippedPast = pastFloor.replace(r7.regex, r7.replaceString);
   assert.ok(strippedPast.includes('这是正文段落。') && strippedPast.includes('正文结尾。'), '#7 必须保留正文');
-  for (const tag of ['ks_whisper', 'ks_omen', 'ks_bounty_done', 'ks_forum_seed', 'ks_options', 'selection']) {
+  for (const tag of ['ks_whisper', 'ks_omen', 'ks_bounty_done', 'ks_forum_seed', 'ks_options', 'selection', 'call_tool:reply_output']) {
     assert.equal(strippedPast.includes(tag), false, `#7 必须剥离过往楼层的 <${tag}> 标签`);
   }
 });
 
-test('ReDoS 线性时间基准：12 条正则在 5,000+ 字符对抗输入下每条必须 < 50ms', () => {
+test('ReDoS 线性时间基准：12 条正则在 5,000+ 字符对抗输入（含 <call_tool:*>）下每条必须 < 50ms', () => {
   const { rules } = loadRegexManifestAndRules();
   const adversarialPayloads = [
     '<UpdateVariable>' + 'a'.repeat(5000),
@@ -266,6 +354,8 @@ test('ReDoS 线性时间基准：12 条正则在 5,000+ 字符对抗输入下每
     '<ks_whisper ' + 'foo="bar" '.repeat(500) + '>' + 'x'.repeat(5000),
     '<ks_bounty_done ' + 'id="1" '.repeat(500) + '>' + 'y'.repeat(5000),
     '<ks_forum_seed ' + 'a="b" '.repeat(500) + '>' + 'z'.repeat(5000),
+    '<call_tool:' + 'reply_output_'.repeat(450) + 'x'.repeat(5000),
+    '<call_tool:reply_output>'.repeat(400) + 'a'.repeat(2000),
     '<ks_options>' + '1. 选项测试\n'.repeat(600),
     '<selection ' + 'x="1" '.repeat(500) + '>' + 'a'.repeat(5000),
   ];
@@ -286,7 +376,150 @@ test('ReDoS 线性时间基准：12 条正则在 5,000+ 字符对抗输入下每
   }
 });
 
-test('Stage 2 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO- 残留、55/55 双域名媒体与 148 条世界书单字键防护', async () => {
+test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2字ASCII触发词、玩家面反术语反剧透、0003 {{user}} 隔离', () => {
+  // 1. AI-01: validateWorldbookEntryKeys negative & positive proofs + live 148-entry audit + "努力" zero false-trigger proof
+  const badCjkSelective = {
+    id: 991,
+    comment: '[test] bare 1-char CJK with selective',
+    constant: false,
+    selective: true,
+    keys: ['努', '妮可莱塔'],
+    secondary_keys: ['暗影庭园', '希德'],
+  };
+  const badAsciiSelective = {
+    id: 992,
+    comment: '[test] bare <=2-char ASCII with selective',
+    constant: false,
+    selective: true,
+    keys: ['Nu', '妮可莱塔'],
+    secondary_keys: ['暗影庭园'],
+  };
+  const goodRegexKey = {
+    id: 993,
+    comment: '[test] regex word-boundary key',
+    constant: false,
+    selective: false,
+    keys: ['妮可莱塔', '第十三号', '/\\bNu\\b/'],
+    secondary_keys: [],
+  };
+  assert.ok(validateWorldbookEntryKeys(badCjkSelective).length >= 1, 'AI-01: 即使 selective:true 也必须拦截裸 1 字 CJK 主关键词');
+  assert.ok(validateWorldbookEntryKeys(badAsciiSelective).length >= 1, 'AI-01: 即使 selective:true 也必须拦截裸 <=2 字符 ASCII 主关键词');
+  assert.deepEqual(validateWorldbookEntryKeys(goodRegexKey), [], 'AI-01: 正则词边界 /\\bNu\\b/ 与无歧义多字词应通过校验');
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
+  assert.equal(manifest.entries.length, 148, 'src/worldbook/manifest.json 必须精确包含 148 条条目');
+  const keyViolations = [];
+  for (const entry of manifest.entries) {
+    keyViolations.push(...validateWorldbookEntryKeys(entry));
+  }
+  assert.deepEqual(keyViolations, [], `AI-01: 148 条世界书关键词存在违规：\n${keyViolations.join('\n')}`);
+
+  const nuEntries = manifest.entries.filter(e => e.id === 348 || e.id === 349);
+  assert.equal(nuEntries.length, 2);
+  const falseTriggerText = '希德今天在米德加尔学园努力修炼剑术，阿尔法和暗影庭园都不知道。nuclear menu number annual.';
+  for (const nuEntry of nuEntries) {
+    assert.deepEqual(
+      matchWorldbookEntryKeys(nuEntry, falseTriggerText),
+      [],
+      `AI-01: uid:${nuEntry.id} 在「努力修炼+希德+nuclear」下必须 0 误触发！`,
+    );
+    assert.ok(matchWorldbookEntryKeys(nuEntry, '妮可莱塔提交了情报').length >= 1, `uid:${nuEntry.id} 应命中「妮可莱塔」`);
+    assert.ok(matchWorldbookEntryKeys(nuEntry, 'Agent Nu reported back.').length >= 1, `uid:${nuEntry.id} 应命中 /\\bNu\\b/`);
+  }
+
+  // 2. AI-03: validatePlayerFacingRegistryCopy negative proofs + live KS_REGISTRY 0-error check
+  const liveSnapshot = registryMod.getCompiledRegistrySnapshot();
+  const liveCopyRes = validatePlayerFacingRegistryCopy(liveSnapshot);
+  assert.deepEqual(liveCopyRes.errors, [], `AI-03: 官方注册表玩家面文案存在术语/剧透泄漏：\n${liveCopyRes.errors.join('\n')}`);
+
+  const poisonedSnapshot = structuredClone(liveSnapshot);
+  poisonedSnapshot.worldList[0].chapters[0].title = 'Route A 测试章节';
+  const poisonedCind = Array.isArray(poisonedSnapshot.worldList[0].characters)
+    ? poisonedSnapshot.worldList[0].characters.find(c => c.id === 'SP-CHAR-CINDERELLA-001')
+    : poisonedSnapshot.characters['SP-CHAR-CINDERELLA-001'];
+  assert.ok(poisonedCind);
+  poisonedCind.publicCodename = '前四幕严禁剧透';
+  poisonedCind.roleTags.push('详略配对');
+  poisonedCind.phoneGreeting = '后期登基成为女王的测试台词';
+  poisonedSnapshot.worldList[0].protagonists[0].summary = '双子严格互斥测试文案';
+  const badCopyRes = validatePlayerFacingRegistryCopy(poisonedSnapshot);
+  assert.ok(badCopyRes.errors.length >= 5, `AI-03: validatePlayerFacingRegistryCopy 必须拦截全部 5 处注入的作者术语/剧透，实际命中 ${badCopyRes.errors.length}`);
+
+  // 3. AI-04: 0003_id3_核心主持规则.md EJS binds /身份/姓名 and prevents {{user}} Persona bleed
+  const hostRuleRaw = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'core', 'plot', '0003_id3_核心主持规则.md'),
+    'utf8',
+  );
+  // Simulate SillyTavern's pre-EJS {{user}} macro substitution -> "徐空"
+  const macroExpanded = hostRuleRaw.replaceAll('{{user}}', '徐空');
+
+  const renderedWithPlayerName = renderSimpleEjsTemplate(macroExpanded, {
+    ksReadStatData: () => ({ 身份: { 姓名: '米德加见习骑士' } }),
+  });
+  assert.ok(renderedWithPlayerName.includes('米德加见习骑士'), 'AI-04: 0003 必须输出存档 /身份/姓名「米德加见习骑士」');
+  assert.equal(renderedWithPlayerName.includes('徐空'), false, 'AI-04: 当 /身份/姓名 非空时，0003 严禁泄露全局 Persona 名「徐空」');
+
+  const renderedFallback = renderSimpleEjsTemplate(macroExpanded, {
+    ksReadStatData: () => ({ 身份: { 姓名: '' } }),
+  });
+  assert.ok(renderedFallback.includes('徐空'), 'AI-04: 仅当 /身份/姓名 为空时才应回退到 {{user}}');
+
+  // 4. R2-AI-02: validateChapterWorldbookComments parity (positive live manifest + negative spoiler drift)
+  const liveCommentRes = validateChapterWorldbookComments(liveSnapshot, manifest.entries);
+  assert.deepEqual(liveCommentRes.errors, [], `R2-AI-02: 世界书章节 comment 必须与注册表防剧透标题一致：\n${liveCommentRes.errors.join('\n')}`);
+  const eisC02Entry = manifest.entries.find(e => e.id === 301);
+  assert.ok(eisC02Entry?.comment.includes('第1卷 · 米德加尔魔剑士学园篇'), 'R2-AI-02: uid:301 comment 必须为防剧透标题');
+  assert.equal(eisC02Entry?.comment.includes('阿莱克西亚诱拐'), false, 'R2-AI-02: uid:301 comment 严禁残留剧透副标题');
+
+  const driftedEntries = structuredClone(manifest.entries);
+  const drifted301 = driftedEntries.find(e => e.id === 301);
+  drifted301.comment = '[eminence-in-shadow][章节]EIS-C02 第1卷 · 魔剑士学园、阿莱克西亚诱拐与学园恐袭';
+  const driftedRes = validateChapterWorldbookComments(liveSnapshot, driftedEntries);
+  assert.ok(driftedRes.errors.length >= 1, 'R2-AI-02: validateChapterWorldbookComments 必须拦截漂移回剧透标题的章节条目');
+
+  // 5. R2-AI-02: Hard EJS Act I vs Act V / Ch3 / Free-Mode anti-spoiler gate on 0201 & 0224
+  const ch0201Raw = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'chapters', '0201_id201_SP-C02_第一章_焚尽灰姑娘.md'),
+    'utf8',
+  );
+  const char0224Raw = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'characters', '0224_id224_SP-CHAR-CINDERELLA-001_灰姑娘_详.md'),
+    'utf8',
+  );
+  const forbiddenAct1Tokens = ['UVW', '沃什', '活体提银', '银中毒', '双脚浮肿', '灰姑娘', '蝼蚁'];
+
+  const act1State = {
+    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '主线' },
+    剧情状态: { 当前事件: '莫格街初查', 当前节点: '事务所报到', 待处理事件: {}, 剧情触发器: {} },
+    控制: { 自由模式: false },
+  };
+  const act5State = {
+    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '主线' },
+    剧情状态: { 当前事件: '第五幕 炉心真相', 当前节点: '工厂深处对峙', 待处理事件: {}, 剧情触发器: {} },
+    控制: { 自由模式: false },
+  };
+  const freeState = {
+    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '自由模式' },
+    剧情状态: { 当前事件: '自由漫游', 当前节点: '莫格街', 待处理事件: {}, 剧情触发器: {} },
+    控制: { 自由模式: true },
+  };
+
+  for (const [label, raw] of [['0201_SP-C02', ch0201Raw], ['0224_SP-CHAR-CINDERELLA', char0224Raw]]) {
+    const outAct1 = renderSimpleEjsTemplate(raw, { ksReadStatData: () => act1State });
+    assert.ok(outAct1.trim().length > 200, `${label} 第一幕锁定渲染不应为空`);
+    for (const tok of forbiddenAct1Tokens) {
+      assert.equal(outAct1.includes(tok), false, `R2-AI-02: ${label} 第一幕锁定渲染严禁泄露剧透词「${tok}」`);
+    }
+
+    const outAct5 = renderSimpleEjsTemplate(raw, { ksReadStatData: () => act5State });
+    const outFree = renderSimpleEjsTemplate(raw, { ksReadStatData: () => freeState });
+    assert.notEqual(outAct5, outAct1, `R2-AI-02: ${label} 第五幕解锁渲染应展开后期真相`);
+    assert.ok(outAct5.includes('灰姑娘') && outAct5.includes('沃什'), `${label} 第五幕解锁后应正常包含后期真相`);
+    assert.ok(outFree.includes('灰姑娘') && outFree.includes('沃什'), `${label} 自由模式应解锁完整档案`);
+  }
+});
+
+test('Stage 2.5 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {
   const allSrcFiles = walkTextFiles(SRC_DIR);
   assert.ok(allSrcFiles.length >= 160, `应扫描 src/ 下全部文本源文件，实际 ${allSrcFiles.length} 个`);
 
@@ -298,14 +531,14 @@ test('Stage 2 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO- 残留、
     '00_mvu_loader.js 必须严格保持单源 MagVarUpdate 导入铁律',
   );
 
-  // 2. Scan ALL src/ files for High security / leak / Stage 1 demo-hub / 奇趣 remnants
+  // 2. Scan ALL src/ files for High security / leak / Stage 1 demo-hub / 奇趣 / 银镑 remnants
   const highFindings = [];
   const rules = [
     { name: 'innerHTML/outerHTML/insertAdjacentHTML', re: /\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(|document\.write\s*\(/, exts: new Set(['.js', '.mjs']) },
     { name: 'eval/new Function', re: /\beval\s*\(|\bnew\s+Function\s*\(/, exts: new Set(['.js', '.mjs']) },
     { name: 'ensureCardRegexAllowed/character_allowed_regex', re: /ensureCardRegexAllowed|character_allowed_regex/, exts: null },
     { name: 'Xenoblade/unapproved image leak', re: /xbw-|__XBW_|xenoblade-world:|wikia\.nocookie|诺彭金币|核心水晶|御刃者契合度|aegis_whisper|monado_vision/i, exts: null },
-    { name: 'Stage 1 legacy branding/demo leak', re: /奇趣|demo-hub|\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT|ITEM|CURIO|POOL)/, exts: null },
+    { name: 'Stage 1 legacy branding/demo/currency leak', re: /奇趣|银镑|demo-hub|\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT|ITEM|CURIO|POOL)/, exts: null },
     { name: 'Local privacy path leak', re: /[A-Za-z]:\\Users\\|[A-Za-z]:\\AntiGravity\\|\/Users\/[A-Za-z0-9_.-]+\//, exts: null },
     { name: 'Hardcoded secret/token', re: /\b(?:ghp|gho|github_pat)_[A-Za-z0-9_]{20,}|\bsk-[A-Za-z0-9]{24,}|\bAIza[0-9A-Za-z_-]{30,}/, exts: null },
   ];
@@ -323,10 +556,11 @@ test('Stage 2 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO- 残留、
   }
   assert.deepEqual(highFindings, [], `静态安全门必须为 0 High 命中，发现：\n${highFindings.join('\n')}`);
 
-  // 3. Assembled card JSON must also contain ZERO 奇趣 / demo-hub / DEMO- tokens
+  // 3. Assembled card JSON must also contain ZERO 奇趣 / 银镑 / demo-hub / DEMO- tokens
   const { card } = await assembleCardFromSrc(SRC_DIR);
   const cardSerialized = JSON.stringify(card);
   assert.equal(/奇趣/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留「奇趣」');
+  assert.equal(/银镑/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留「银镑」');
   assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
   assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
 
@@ -348,40 +582,12 @@ test('Stage 2 全仓静态安全门：0 High、0 奇趣/demo-hub/DEMO- 残留、
 
   const crossPoolRes = validateReverseCrossWorldPools(registryMod);
   assert.deepEqual(crossPoolRes.errors, [], `validateReverseCrossWorldPools 报错：${crossPoolRes.errors.join('; ')}`);
-
-  // 5. Worldbook manifest (148 entries): ZERO unprotected 1-char primary keys (explicitly checking "努")
-  const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
-  assert.equal(manifest.entries.length, 148, 'src/worldbook/manifest.json 必须精确包含 148 条条目');
-
-  const unprotectedSingleChar = [];
-  let nuChecked = 0;
-  for (const entry of manifest.entries) {
-    if (entry.constant === true) continue;
-    const keys = Array.isArray(entry.keys) ? entry.keys : [];
-    const singleCharKeys = keys.filter(k => [...String(k || '').trim()].length === 1);
-    if (singleCharKeys.length > 0) {
-      if (String(entry.comment || '').includes('EIS-CHAR-NU-001') && singleCharKeys.includes('努')) {
-        nuChecked++;
-      }
-      const hasGuard = entry.selective === true && Array.isArray(entry.secondary_keys) && entry.secondary_keys.length > 0;
-      if (!hasGuard) {
-        unprotectedSingleChar.push(`id=${entry.id} (${entry.comment}): single-char keys=${JSON.stringify(singleCharKeys)}`);
-      }
-    }
-  }
-  assert.equal(nuChecked, 2, '必须覆盖校验 EIS-CHAR-NU-001（「努」）的详/略 2 条记录');
-  assert.deepEqual(
-    unprotectedSingleChar,
-    [],
-    `全部 148 条世界书条目严禁存在未受 selective+secondary_keys 保护的单字主关键词：\n${unprotectedSingleChar.join('\n')}`,
-  );
 });
 
 test('Shift-Left 回归 (#50/#51): 全部脚本 position:fixed 规则严禁依赖 inset / 裸 bottom / 纵向 %（兼容 ST 1.19.1 移动端 html height:0）', () => {
   const inspectFixedCssBlocks = (sourceText, label) => {
     const blocks = [];
     const violations = [];
-    // Normalize JS template interpolations like #${FAB_ID} -> #VAR so selector capture stays intact
     const normalized = String(sourceText || '').replace(/\$\{[^}]+\}/g, 'VAR');
     const blockRe = /([^{}\n;]+)\{([^{}]*position\s*:\s*fixed\b[^{}]*)\}/gi;
     let m;
@@ -409,7 +615,6 @@ test('Shift-Left 回归 (#50/#51): 全部脚本 position:fixed 规则严禁依�
     return { blocks, violations };
   };
 
-  // Self-check: verify detector catches all 3 known #50 regression shapes AND accepts valid dvh rule
   const syntheticBad = [
     '.ks-bad-inset{position:fixed;inset:0;}',
     '.ks-bad-bottom{position:fixed;right:16px;bottom:76px;}',
@@ -454,7 +659,6 @@ test('Shift-Left 回归 (#87/#88): 灯箱与弹窗层级高于悬浮球、物品
     return m ? Number(m[1]) : null;
   };
 
-  // (a) Z-index hierarchy: Console overlay & Lightbox strictly above #ks-phone-fab
   const fabZ = extractZIndex(phoneSrc, '#\\$\\{FAB_ID\\}');
   const phoneOverlayZ = extractZIndex(phoneSrc, '#\\$\\{OVERLAY_ID\\}');
   const consoleOverlayZ = extractZIndex(consoleSrc, '\\.ks-overlay');
@@ -470,7 +674,6 @@ test('Shift-Left 回归 (#87/#88): 灯箱与弹窗层级高于悬浮球、物品
     `Shift-Left #87-2: .ks-lightbox-overlay (${lightboxZ}) 必须严格高于 #ks-phone-fab (${fabZ}) 与 #ks-phone-overlay (${phoneOverlayZ})`,
   );
 
-  // (b) Inventory .ks-inv-item horizontal row layout after & higher-specificity than .ks-list-row
   const listRowIdx = consoleSrc.search(/\.ks-list-row\s*\{[^}]*flex-direction\s*:\s*column/i);
   const invItemIdx = consoleSrc.search(/\.ks-list-row\.ks-inv-item[^{]*\{[^}]*flex-direction\s*:\s*row/i);
   assert.ok(listRowIdx > 0, '应定位到 .ks-list-row 的 column 规则');
@@ -479,7 +682,6 @@ test('Shift-Left 回归 (#87/#88): 灯箱与弹窗层级高于悬浮球、物品
     'Shift-Left #87-1: .ks-list-row.ks-inv-item{flex-direction:row} 必须位于 .ks-list-row 之后且具备更高优先级，防止物品卡被拉高留白',
   );
 
-  // (c) Wish-Track odds badge uses .is-wide & zero 140px truncation on base .ks-p-pill
   assert.ok(
     /\.ks-p-pill\.is-wide\s*\{[^}]*max-width\s*:\s*100%[^}]*white-space\s*:\s*normal/i.test(phoneSrc),
     'Shift-Left #87-3: .ks-p-pill.is-wide 必须声明 max-width:100% 与 white-space:normal',

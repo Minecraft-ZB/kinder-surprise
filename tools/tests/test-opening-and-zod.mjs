@@ -23,6 +23,7 @@ import {
   resolveImageCandidates,
   attachDualDomainImage,
   getCharacterPortraitUrl,
+  getCharacterAvatarCrop,
 } from '../../src/scripts/shared/media-helper.js';
 import {
   KS_REGISTRY,
@@ -54,7 +55,7 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.deepEqual(state.持有.多币种, { cross_beacon: 10 }, 'Stage 2 默认多币种应包含 10 枚跨界信标 cross_beacon');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.2.0');
+  assert.equal(state.元数据.卡版本, '0.2.1');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.equal(state.控制.特殊角色情欲保护, true, '特殊角色情欲保护默认开启');
   assert.equal(state.控制.跨作品启用, true);
@@ -259,6 +260,54 @@ test('mvu-bridge.js (D-04): 单例幂等安装、默认非阻塞保存、显式 
   }
 });
 
+test('mvu-bridge.js (Shift-Left 回归 #170 P0 #1): 调用方省略 envelope 字段时强制保留 initialized_lorebooks（数组/对象）与 schema', async () => {
+  // Case A: Array initialized_lorebooks + schema preserved even when caller passes bare { stat_data }
+  const envArr = createMockHost({
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      schema: { type: 'object', marker: 'arr-schema-v1' },
+      stat_data: { 元数据: { schema版本: 1 }, 持有: { 金钱: 1500 } },
+    },
+  });
+  // Case B: Object-map initialized_lorebooks preserved too
+  const envObj = createMockHost({
+    initialMvuData: {
+      initialized_lorebooks: { KinderSurprise: [] },
+      schema: { type: 'object', marker: 'obj-schema-v1' },
+      stat_data: { 元数据: { schema版本: 1 }, 持有: { 金钱: 1500 } },
+    },
+  });
+
+  try {
+    const bArr = installKsMvuHostBridge(envArr.HOST);
+    await bArr.replaceMvuDataSafe(
+      { stat_data: { 元数据: { schema版本: 1 }, 持有: { 金钱: 2100 } } },
+      { type: 'message', message_id: 0 },
+    );
+    const savedArr = envArr.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 });
+    assert.ok(Array.isArray(savedArr.initialized_lorebooks) && savedArr.initialized_lorebooks.includes('KinderSurprise'), '数组形态 initialized_lorebooks 必须保留 KinderSurprise');
+    assert.equal(savedArr.schema?.marker, 'arr-schema-v1', '调用方省略 schema 时必须保留原 schema');
+    assert.equal(savedArr.stat_data.持有.金钱, 2100);
+    assert.ok(envArr.chat[0].variables[0].initialized_lorebooks.includes('KinderSurprise'), 'chat[0].variables[0] 宿主持久槽必须保留 initialized_lorebooks');
+
+    const bObj = installKsMvuHostBridge(envObj.HOST);
+    await bObj.replaceMvuDataSafe(
+      { stat_data: { 元数据: { schema版本: 1 }, 持有: { 金钱: 2200 } } },
+      { type: 'message', message_id: 0 },
+    );
+    const savedObj = envObj.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 });
+    assert.ok(savedObj.initialized_lorebooks && typeof savedObj.initialized_lorebooks === 'object' && 'KinderSurprise' in savedObj.initialized_lorebooks, '对象形态 initialized_lorebooks 必须保留 KinderSurprise');
+    assert.equal(savedObj.schema?.marker, 'obj-schema-v1', '对象形态写入时必须保留原 schema');
+    assert.equal(savedObj.stat_data.持有.金钱, 2200);
+
+    uninstallKsMvuHostBridge(envArr.HOST);
+    uninstallKsMvuHostBridge(envObj.HOST);
+  } finally {
+    envArr.cleanupAllTimers();
+    envObj.cleanupAllTimers();
+  }
+});
+
 // ============================================================================
 // Part 3: media-helper.js — Stage 2 Dual-Domain Fallback & Multi-Form Portraits
 // ============================================================================
@@ -346,6 +395,13 @@ test('media-helper.js (Stage 2): 主/备双域名回退、2 次失败熔断切�
       f => getCharacterPortraitUrl('EIS-CHAR-AKANE-001', f, KS_REGISTRY),
     );
     assert.equal(new Set(akanePortraits).size, 2, '西野茜双形态必须映射 2 张独立立绘');
+
+    // Shift-Left #219 UI-06: getCharacterAvatarCrop SSOT ('fullbody' for Eminence cutouts, 'headshot' for Silver Palace)
+    assert.equal(getCharacterAvatarCrop('EIS-CHAR-CID-001', KS_REGISTRY), 'fullbody', 'UI-06: 影实全身立绘角色应返回 fullbody 裁剪');
+    assert.equal(getCharacterAvatarCrop('EIS-CHAR-ALPHA-001', KS_REGISTRY), 'fullbody');
+    assert.equal(getCharacterAvatarCrop('EIS-CHAR-ROSE-001', KS_REGISTRY), 'fullbody');
+    assert.equal(getCharacterAvatarCrop('SP-CHAR-MUNIN-001', KS_REGISTRY), 'headshot', 'UI-06: 白银胸像立绘角色应返回 headshot');
+    assert.equal(getCharacterAvatarCrop('SP-CHAR-CINDERELLA-001', KS_REGISTRY), 'headshot');
   } finally {
     env.cleanupAllTimers();
   }
@@ -431,19 +487,38 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
       assert.equal(env.HOST.__KS_OPENING__.getState().draft.protagonistMode, mode);
     }
 
-    // 5. Switch back to Silver Palace (存在且顶替), pick Cinderella form '厄什栗', and test Cross-World Pool sleep switch!
+    // Verify non-masked multi-form character (Cid) DOES expose form selector in Eminence Mainline
+    env.document.querySelector('[data-ks-protagonist-mode="存在且不顶替"]').click();
+    const cidToggle = env.document.querySelector('[data-ks-companion-toggle="EIS-CHAR-CID-001"]');
+    if (cidToggle && !cidToggle.checked) cidToggle.click();
+    const cidFormSelect = env.document.querySelector('[data-ks-companion-form="EIS-CHAR-CID-001"]');
+    assert.ok(cidFormSelect, '非防剧透遮罩的多形态角色希德在主线大厅应渲染形态选择器');
+    cidFormSelect.value = '暗影';
+    cidFormSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    assert.equal(env.HOST.__KS_OPENING__.getState().draft.companions['EIS-CHAR-CID-001'].form, '暗影');
+
+    // 5. Switch back to Silver Palace (存在且顶替), verify Cinderella is spoiler-masked in Mainline (selector hidden)
+    //    and form selector IS exposed in Free Mode, then test Cross-World Pool sleep switch!
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
     env.document.querySelector('[data-ks-protagonist-mode="存在且顶替"]').click();
 
     const cindToggle = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
-    assert.ok(cindToggle, '应渲染灰姑娘同行者勾选框');
+    assert.ok(cindToggle, '应渲染厄什栗同行者勾选框');
     if (!cindToggle.checked) cindToggle.click();
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.companions['SP-CHAR-CINDERELLA-001'].present, true);
+    assert.equal(
+      env.document.querySelector('[data-ks-companion-form="SP-CHAR-CINDERELLA-001"]'),
+      null,
+      'Shift-Left #170 P1 #3: 主线开局大厅必须隐藏防剧透遮罩角色（厄什栗）的形态下拉框，防止泄露「灰姑娘」',
+    );
 
-    const cindFormSelect = env.document.querySelector('[data-ks-companion-form="SP-CHAR-CINDERELLA-001"]');
-    assert.ok(cindFormSelect, '双形态角色灰姑娘应渲染形态选择器');
-    cindFormSelect.value = '厄什栗';
-    cindFormSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    // Free Mode exposes full form selector; switch back to Mainline afterwards
+    env.document.querySelector('[data-ks-play-mode="free"]').click();
+    const freeCindForm = env.document.querySelector('[data-ks-companion-form="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(freeCindForm, '自由模式下应开放双形态角色完整形态选择器');
+    freeCindForm.value = '厄什栗';
+    freeCindForm.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    env.document.querySelector('[data-ks-play-mode="mainline"]').click();
 
     // Uncheck Cross-World Pool sleep switch (纯原著模式 -> 控制.跨作品启用 = false)
     const cwSwitch = env.document.getElementById('ks-crossworld-switch');
@@ -469,7 +544,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.2.0');
+    assert.equal(validated.元数据.卡版本, '0.2.1');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -507,6 +582,115 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     assert.equal(env.HOST.getListenerCount('pagehide'), 0, 'destroy() 应移除 pagehide 监听');
     assert.equal(env.document._innerHtmlWriteCount, 0, '全程零 innerHTML 写入');
   } finally {
+    env.cleanupAllTimers();
+  }
+});
+
+test('01_ks_opening.js (Shift-Left 回归 #170 P0 #1 + P1 #3): lockOpening 保留 initialized_lorebooks/schema、按章更新起始时间与开局选人防剧透', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '侦探测试员',
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      schema: { type: 'object', marker: 'keep-mvu-schema' },
+      stat_data: { 元数据: { schema版本: 1, 身份锁定: false } },
+    },
+  });
+  const { Schema } = await loadZodSchemaInMock();
+
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+
+    // 1. Verify Silver Palace Mainline Opening Lobby masks SP-CHAR-CINDERELLA-001 (厄什栗 / 莫格街数探事务所助手, ZERO 灰姑娘/蝼蚁的复仇!)
+    const cindCard = env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindCard, '白银之城开局同伴列表应包含 SP-CHAR-CINDERELLA-001 卡片');
+    const cindCardText = cindCard.textContent;
+    assert.ok(cindCardText.includes('厄什栗'), 'P1 #3: 开局同伴卡片必须显示防剧透名称「厄什栗」');
+    assert.ok(cindCardText.includes('莫格街数探事务所助手'), 'P1 #3: 开局同伴卡片应显示防剧透副标「莫格街数探事务所助手」');
+    assert.equal(cindCardText.includes('灰姑娘'), false, 'P1 #3: 主线开局同伴卡片严禁泄露「灰姑娘」');
+    assert.equal(cindCardText.includes('蝼蚁的复仇'), false, 'P1 #3: 主线开局同伴卡片严禁泄露「蝼蚁的复仇」');
+    assert.equal(env.document.querySelector('[data-ks-companion-form="SP-CHAR-CINDERELLA-001"]'), null, 'P1 #3: 主线开局严禁渲染含「灰姑娘」选项的下拉框');
+
+    // 2. Also verify Eminence in Shadow Ch4 defaultTime & anti-spoiler on Rose (no 编号666 leak)
+    env.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
+    const roseCard = env.document.querySelector('[data-ks-companion-card="EIS-CHAR-ROSE-001"]');
+    assert.ok(roseCard, '影之实力者开局同伴列表应包含萝丝卡片');
+    assert.equal(roseCard.textContent.includes('编号666'), false, 'P1 #3: 影实主线开局萝丝卡片严禁泄露「编号666」');
+    const eisChSelect = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    assert.ok(eisChSelect);
+    eisChSelect.value = '4';
+    eisChSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    assert.equal(env.HOST.__KS_OPENING__.getState().draft.chapterNum, 4);
+
+    // 3. Switch back to Silver Palace, select Ch2 (第一章 焚尽灰姑娘), enable 厄什栗 & Lock Floor 0
+    env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
+    env.document.querySelector('[data-ks-protagonist-mode="存在且顶替"]').click();
+
+    const spChSelect = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    assert.ok(spChSelect, '应渲染章节下拉框');
+    spChSelect.value = '2';
+    spChSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    assert.equal(env.HOST.__KS_OPENING__.getState().draft.chapterNum, 2);
+
+    const cindToggle = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindToggle);
+    if (!cindToggle.checked) cindToggle.click();
+
+    const lockBtn = env.document.getElementById('ks-opening-lock');
+    assert.ok(lockBtn);
+    lockBtn.click();
+    await flushMicrotasks(10);
+
+    // 4. Assert P0 #1: Floor-0 MVU envelope preserves initialized_lorebooks (['KinderSurprise']) & schema!
+    const mvuWritten = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 });
+    assert.ok(mvuWritten?.stat_data, '锁定后必须写入 stat_data');
+    assert.ok(
+      Array.isArray(mvuWritten.initialized_lorebooks) && mvuWritten.initialized_lorebooks.includes('KinderSurprise'),
+      'Shift-Left #170 P0 #1: lockOpening() 写入 0 楼 MVU 后必须保留 initialized_lorebooks: ["KinderSurprise"]，严禁触发 [InitVar] 清空覆写！',
+    );
+    assert.equal(mvuWritten.schema?.marker, 'keep-mvu-schema', 'Shift-Left #170 P0 #1: lockOpening() 必须保留原 MVU schema 对象');
+    assert.equal(mvuWritten.__ksFallback, undefined, '持久化载荷严禁残留 __ksFallback 标记');
+    assert.ok(
+      Array.isArray(env.chat[0].variables[0].initialized_lorebooks)
+        && env.chat[0].variables[0].initialized_lorebooks.includes('KinderSurprise'),
+      'chat[0].variables[0] 必须同步保留 initialized_lorebooks',
+    );
+
+    // 5. Assert P1 #3: Ch2 defaultTime ('菲莉亚娜3年 · 秋 09:00') & location ('SP-LOC-002') + anti-spoiler locked summary
+    const validated = Schema.parse(mvuWritten.stat_data);
+    assert.equal(validated.世界.作品ID, 'silver-palace');
+    assert.equal(validated.世界.章节号, 2);
+    assert.equal(validated.世界.地点.id, 'SP-LOC-002');
+    assert.ok(validated.世界.时间点.includes('菲莉亚娜3年'), `Shift-Left #170 P1 #3: 白银之城第 2 章起始时间应为菲莉亚娜3年，实际：${validated.世界.时间点}`);
+    assert.equal(validated.世界.时间点.includes('三年前'), false, '第 2 章严禁错误沿用序章「三年前」时间点');
+    assert.equal(validated.角色状态['SP-CHAR-CINDERELLA-001']?.当前形态, '厄什栗');
+    assert.equal(validated.角色状态['SP-CHAR-CINDERELLA-001']?.多形态支持, true);
+
+    const lockedRoot = env.document.getElementById('ks-opening-root');
+    const lockedRootText = lockedRoot?.textContent || '';
+    assert.ok(lockedRootText.includes('菲莉亚娜3年'), '锁定态摘要卡应展示第 2 章起始时间');
+    assert.ok(lockedRootText.includes('厄什栗'), '锁定态摘要卡应展示防剧透名「厄什栗」');
+    const lockedItems = lockedRoot?.querySelectorAll('.ks-opening-locked-item') || [];
+    const companionCell = lockedItems.find(it => /同行|同伴/.test(it.textContent));
+    assert.ok(companionCell, '锁定态摘要卡应包含同行角色摘要格');
+    assert.ok(companionCell.textContent.includes('厄什栗'), '同行角色摘要格必须显示「厄什栗」');
+    assert.equal(companionCell.textContent.includes('灰姑娘'), false, '同行角色摘要格严禁泄露「灰姑娘」');
+    assert.equal(companionCell.textContent.includes('蝼蚁的复仇'), false, '同行角色摘要格严禁泄露「蝼蚁的复仇」');
+    if (env.spies.setChatMessageCalls.length > 0) {
+      // Strip official chapter title 「焚尽灰姑娘」 before asserting zero character spoiler leak
+      const lockedMesWithoutChTitle = env.spies.setChatMessageCalls[0].message.replaceAll('焚尽灰姑娘', '');
+      assert.equal(lockedMesWithoutChTitle.includes('灰姑娘'), false, '0 楼锁定消息除章节名外严禁泄露「灰姑娘」');
+      assert.equal(lockedMesWithoutChTitle.includes('蝼蚁的复仇'), false, '0 楼锁定消息严禁泄露「蝼蚁的复仇」');
+    }
+
+    assert.equal(env.document._innerHtmlWriteCount, 0, '全程零 innerHTML 写入');
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
     env.cleanupAllTimers();
   }
 });
@@ -594,7 +778,182 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
   }
 });
 
-test('Stage 2 (v0.2.0): 5 源版本一致校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
+test('01_ks_opening.js (Stage 2.5 Round 1 QA 回归 v0.2.1): 未指定性别填充、死去女王禁现、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const { Schema } = await loadZodSchemaInMock();
+  const JARGON_RE = /详略配对|单详条目|Route\s*A|双子严格互斥|前四幕严禁|后期登基|多马甲|凶手/;
+
+  // Scenario A: Silver Palace Ch1 -> Ch2 (雾宁 gender overwrite from 未指定, Auguria Ch1 present vs Ch2 absent, starter gear, formUnlockChapters)
+  const envSp = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '测试访客',
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.1', 身份锁定: false } },
+    },
+  });
+  try {
+    mountHtml(envSp.document.body, firstMesHtml);
+    envSp.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', envSp);
+    await flushMicrotasks(6);
+
+    // Raw world slugs must NOT appear in #ks-world-select option labels (UI-12)
+    const worldSelectText = envSp.document.getElementById('ks-world-select')?.textContent || '';
+    assert.equal(/\(silver-palace\)|\(eminence-in-shadow\)/.test(worldSelectText), false, 'UI-12: 世界下拉框不得暴露内部 slug');
+
+    // Ch1: SP-CHAR-AUGURIA-001 (奥古莉亚三世, deadFromChapter: 2) IS present in Ch1
+    assert.ok(
+      envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
+      'AI-05: 白银之城序章（Ch1）中奥古莉亚三世尚在世，应可出现在同伴区',
+    );
+
+    // Switch to Ch2 -> SP-CHAR-AUGURIA-001 MUST disappear!
+    const spChSel = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSel.value = '2';
+    spChSel.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
+    assert.equal(
+      envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
+      null,
+      'AI-05: 白银之城第 2 章起奥古莉亚三世已故（deadFromChapter: 2），严禁出现在同伴选择区',
+    );
+
+    // UI-08: Set draft gender explicitly to '未指定', then choose 扮演原著主角 -> 雾宁 -> gender MUST become '女'!
+    const genderInput = envSp.document.querySelector('[data-ks-field="gender"]');
+    if (genderInput) {
+      genderInput.value = '未指定';
+      genderInput.dispatchEvent(new envSp.HOST.Event('input', { bubbles: true }));
+    }
+    envSp.document.querySelector('[data-ks-protagonist-mode="扮演原著主角"]').click();
+    envSp.document.querySelector('[data-ks-protag-preset="SP-CHAR-MUNIN-001"]').click();
+    const afterMuninDraft = envSp.HOST.__KS_OPENING__.getState().draft;
+    assert.equal(afterMuninDraft.gender, '女', 'UI-08: 当原性别为「未指定」时选择扮演雾宁必须立即覆盖填充为「女」');
+    assert.equal(afterMuninDraft.playerName, '雾宁');
+
+    // Shift-Left #244 R2-AI-03: Zero internal ' · 双子互斥' badge suffix in Opening DOM,
+    // AND playing 雾宁 in Ch2 Mainline MUST keep twin 海基 absent (present === false),
+    // while Ch1 Prologue auto-pairs 海基 (present === true)!
+    assert.equal(
+      envSp.document.getElementById('ks-opening-root').textContent.includes('双子互斥'),
+      false,
+      'R2-AI-03: 开局大厅 DOM 严禁出现内部术语「双子互斥」',
+    );
+    assert.equal(
+      afterMuninDraft.companions['SP-CHAR-HUGIN-001']?.present,
+      false,
+      'R2-AI-03: 白银之城 Ch2 主线扮演雾宁时，双子弟弟海基处于失联口径，默认不得自动在场！',
+    );
+
+    // Briefly switch back to Ch1 Prologue to verify Ch1 auto-pairs twin 海基 -> then return to Ch2 (海基 returns absent!)
+    const chSelR2 = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
+    chSelR2.value = '1';
+    chSelR2.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
+    assert.equal(
+      envSp.HOST.__KS_OPENING__.getState().draft.companions['SP-CHAR-HUGIN-001']?.present,
+      true,
+      'R2-AI-03: 白银之城 Ch1 序章扮演雾宁时，海基应自动作为序章搭档同行',
+    );
+    const chSelBack2 = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
+    chSelBack2.value = '2';
+    chSelBack2.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
+    assert.equal(
+      envSp.HOST.__KS_OPENING__.getState().draft.companions['SP-CHAR-HUGIN-001']?.present,
+      false,
+      'R2-AI-03: 从 Ch1 切回 Ch2 主线后，海基必须自动恢复离场/失联状态',
+    );
+
+    // Enable 厄什栗 (Cinderella) in Ch2 Mainline & Lock
+    const cindTgl = envSp.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindTgl);
+    if (!cindTgl.checked) cindTgl.click();
+
+    envSp.document.getElementById('ks-opening-lock').click();
+    await flushMicrotasks(10);
+
+    const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(spValidated.元数据.卡版本, '0.2.1');
+    assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
+    assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
+    assert.equal(
+      Boolean(spValidated.角色状态['SP-CHAR-HUGIN-001']?.当前在场),
+      false,
+      'R2-AI-03: 白银 Ch2 主线扮演雾宁锁定后，海基严禁作为在场同伴出现在 角色状态 中！',
+    );
+    assert.ok(Object.keys(spValidated.持有.装备).length >= 1, 'UI-08: 雾宁开局 Turn-1 持有.装备 必须非空');
+    assert.ok(Object.keys(spValidated.持有.背包).length >= 1, 'UI-08: 雾宁开局 Turn-1 持有.背包 必须非空');
+
+    // UI-02 / AI-03: Ch2 Mainline 可用形态 filtered by formUnlockChapters + zero jargon in 身份标签 / 开局设定摘要
+    const cindStat = spValidated.角色状态['SP-CHAR-CINDERELLA-001'];
+    assert.deepEqual([...cindStat.可用形态], ['厄什栗'], 'UI-02: 白银 Ch2 主线厄什栗可用形态必须按 formUnlockChapters 过滤，严禁提前解锁「灰姑娘」');
+    assert.equal(JARGON_RE.test(cindStat.身份标签), false, `AI-03: 身份标签不得含作者术语/剧透：${cindStat.身份标签}`);
+    assert.equal(JARGON_RE.test(cindStat.代号), false, `AI-03: 代号不得含剧透：${cindStat.代号}`);
+    assert.equal(JARGON_RE.test(spValidated.身份.开局设定摘要), false, `UI-07: 开局设定摘要不得含作者术语：${spValidated.身份.开局设定摘要}`);
+    assert.equal(spValidated.身份.开局设定摘要.includes('主角处理：'), false, 'UI-07: 开局设定摘要应为自然世界观文案，不得直出原始配置键值');
+  } finally {
+    envSp.HOST.__KS_OPENING__?.destroy?.();
+    envSp.cleanupAllTimers();
+  }
+
+  // Scenario B: Eminence in Shadow Ch2 Custom OC (UI-06 fullbody crop, starter gear, formUnlockChapters on Cid & Rose)
+  const envEis = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '米德加见习骑士',
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.1', 身份锁定: false } },
+    },
+  });
+  try {
+    mountHtml(envEis.document.body, firstMesHtml);
+    envEis.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', envEis);
+    await flushMicrotasks(6);
+
+    envEis.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
+    envEis.document.querySelector('[data-ks-protagonist-mode="存在且不顶替"]').click();
+
+    // UI-06: Eminence companion portraits carry data-ks-crop="fullbody"
+    const cidImg = envEis.document.querySelector('[data-ks-companion-card="EIS-CHAR-CID-001"] img');
+    assert.ok(cidImg, '影实同伴卡应渲染希德头像 <img>');
+    assert.equal(cidImg.getAttribute('data-ks-crop'), 'fullbody', 'UI-06: 影实全身立绘同伴缩略图必须标记 data-ks-crop="fullbody"');
+
+    // Enable Cid & Rose in Ch2 Mainline & Lock
+    for (const id of ['EIS-CHAR-CID-001', 'EIS-CHAR-ROSE-001']) {
+      const tgl = envEis.document.querySelector(`[data-ks-companion-toggle="${id}"]`);
+      assert.ok(tgl, `应存在同伴勾选框：${id}`);
+      if (!tgl.checked) tgl.click();
+    }
+    envEis.document.getElementById('ks-opening-lock').click();
+    await flushMicrotasks(10);
+
+    const eisValidated = Schema.parse(envEis.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(eisValidated.世界.作品ID, 'eminence-in-shadow');
+    assert.equal(eisValidated.世界.章节号, 2);
+    assert.ok(Object.keys(eisValidated.持有.装备).length >= 1, 'UI-08: 自定义 OC 开局 Turn-1 持有.装备 必须非空');
+    assert.ok(Object.keys(eisValidated.持有.背包).length >= 1, 'UI-08: 自定义 OC 开局 Turn-1 持有.背包 必须非空');
+    assert.deepEqual(
+      [...eisValidated.角色状态['EIS-CHAR-CID-001'].可用形态],
+      ['希德·卡盖诺', '暗影'],
+      'UI-02: 影实 Ch2 主线希德可用形态应仅解锁前两态，隐藏 V2–V6 马甲',
+    );
+    assert.deepEqual(
+      [...eisValidated.角色状态['EIS-CHAR-ROSE-001'].可用形态],
+      ['萝丝·奥里亚纳'],
+      'UI-02: 影实 Ch2 主线萝丝可用形态不得提前暴露「编号666」',
+    );
+    for (const [id, rec] of Object.entries(eisValidated.角色状态)) {
+      assert.equal(JARGON_RE.test(rec.身份标签), false, `AI-03: ${id} 身份标签含禁用作者术语：${rec.身份标签}`);
+    }
+    assert.equal(envEis.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEis.HOST.__KS_OPENING__?.destroy?.();
+    envEis.cleanupAllTimers();
+  }
+});
+
+test('Stage 2.5 (v0.2.1): 5 源版本一致校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
   const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
   const initVarMd = fs.readFileSync(
@@ -605,11 +964,11 @@ test('Stage 2 (v0.2.0): 5 源版本一致校验、双世界 maps[] 槽位注册�
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  assert.equal(pkg.version, '0.2.0', 'package.json 版本必须为 0.2.0');
-  assert.equal(cardJson.data.character_version, '0.2.0', 'card.json 版本必须为 0.2.0');
-  assert.equal(KS_REGISTRY.meta.version, '0.2.0', 'KS_REGISTRY.meta.version 必须为 0.2.0');
-  assert.equal(initVerMatch?.[1], '0.2.0', '0004 [InitVar] 卡版本必须为 0.2.0');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.2.0', 'Zod 元数据.卡版本 prefault 必须为 0.2.0');
+  assert.equal(pkg.version, '0.2.1', 'package.json 版本必须为 0.2.1');
+  assert.equal(cardJson.data.character_version, '0.2.1', 'card.json 版本必须为 0.2.1');
+  assert.equal(KS_REGISTRY.meta.version, '0.2.1', 'KS_REGISTRY.meta.version 必须为 0.2.1');
+  assert.equal(initVerMatch?.[1], '0.2.1', '0004 [InitVar] 卡版本必须为 0.2.1');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.2.1', 'Zod 元数据.卡版本 prefault 必须为 0.2.1');
 
   // Dual-world maps[] slot & KS_MAPS
   const spMaps = KS_REGISTRY.worlds['silver-palace']?.maps;

@@ -22,7 +22,7 @@
   // ---------------------------------------------------------------------------
   // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
   // ---------------------------------------------------------------------------
-  const CARD_VERSION = '0.2.0';
+  const CARD_VERSION = '0.2.1';
   const STYLE_ID = 'ks-opening-style';
   const MOUNT_ID = 'ks-opening-mount';
   const ROOT_ID = 'ks-opening-root';
@@ -183,6 +183,7 @@
             id: 'SP-C01',
             title: '序章 浮行之宫授勋遇袭案',
             wbId: 200,
+            defaultTime: '三年前 · 浮行之宫授勋日 19:30',
             defaultLocation: Object.freeze({
               id: 'SP-LOC-001',
               name: '白银城-浮行之宫-授勋大厅',
@@ -194,7 +195,7 @@
           id: 'SP-LOC-001',
           name: '白银城-浮行之宫-授勋大厅',
         }),
-        defaultTime: '菲莉亚娜0年-01-01 09:00',
+        defaultTime: '三年前 · 浮行之宫授勋日 19:30',
         currency: Object.freeze({
           primaryName: '盎司',
           primarySymbol: 'Oz',
@@ -220,7 +221,18 @@
             origin: '白银城·双子侦探',
             personality: '冷静敏锐、逻辑缜密、行动果断，重视兄妹羁绊与案件真相',
             goal: '查明浮行之宫授勋遇袭案与白银城液态白银异变背后的真相',
-            summary: '白银城双子侦探中的姐姐，担任数探事务所核心侦探。选择扮演雾宁时，海基将作为双子搭档同行。',
+            summary: '白银城莫格街数探事务所双子侦探中的姐姐，常年与弟弟海基搭档勘破奇案。',
+            publicCodename: '双子侦探·姐',
+            publicIdentityTag: '数探事务所侦探',
+            avatarCrop: 'headshot',
+            starterEquipment: Object.freeze([
+              Object.freeze({ 显示名: '银雕左轮手枪', 品质: '精良', 类型: '装备', 位置: '随身佩枪', 描述: '数探事务所配发的银雕左轮，握柄刻有细密防滑纹。', 已装备: true }),
+              Object.freeze({ 显示名: '渡鸦手杖剑', 品质: '精良', 类型: '装备', 位置: '右手武器', 描述: '暗藏细刃的黑木手杖，兼顾仪态与近身防卫。', 已装备: true }),
+            ]),
+            starterBag: Object.freeze([
+              Object.freeze({ 显示名: '便携液态白银反应釜', 品质: '精良', 类型: '道具', 位置: '随身背包', 描述: '用于现场检定液态白银残留与异常反应的便携仪器。' }),
+              Object.freeze({ 显示名: '莫格街证物袋', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '内含放大镜、密封证物纸袋与炭笔勘查册。' }),
+            ]),
             appearance: Object.freeze({
               外貌: '银灰长发与清澈冷静双眸的维多利亚青年女侦探',
               上装: '深色修身双排扣侦探大衣配白色立领衬衫与银扣领结',
@@ -246,7 +258,18 @@
             origin: '白银城·双子侦探',
             personality: '沉着观察力强、务实护短，擅长现场勘查与协防断后',
             goal: '协助查明浮行之宫授勋遇袭案真相，守护事务所与白银城日常',
-            summary: '白银城双子侦探中的弟弟。选择扮演海基时，雾宁将作为双子搭档同行。',
+            summary: '白银城莫格街数探事务所双子侦探中的弟弟，沉稳务实，与姐姐雾宁配合默契。',
+            publicCodename: '双子侦探·弟',
+            publicIdentityTag: '数探事务所侦探',
+            avatarCrop: 'headshot',
+            starterEquipment: Object.freeze([
+              Object.freeze({ 显示名: '双管防身左轮', 品质: '精良', 类型: '装备', 位置: '随身佩枪', 描述: '海基惯用的短管左轮，出枪干脆利落。', 已装备: true }),
+              Object.freeze({ 显示名: '铜框单片勘查镜', 品质: '精良', 类型: '装备', 位置: '饰品栏', 描述: '可切换焦距观察微痕与液银结晶的单片眼镜。', 已装备: true }),
+            ]),
+            starterBag: Object.freeze([
+              Object.freeze({ 显示名: '便携重力反应釜', 品质: '精良', 类型: '道具', 位置: '随身背包', 描述: '常备于风衣内袋的重力属性便携反应釜。' }),
+              Object.freeze({ 显示名: '现场勘查记录本', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '密密麻麻记着线索草图与街区人脉联络方式。' }),
+            ]),
             appearance: Object.freeze({
               外貌: '银灰短发与锐利沉稳眼眸的维多利亚青年男侦探',
               上装: '深色长款侦探风衣配马甲与浅色衬衫',
@@ -414,6 +437,22 @@
     return safeText(explicitUrl).trim();
   }
 
+  function resolveAvatarCropSafe(charId, explicitCrop = '') {
+    const id = safeText(charId).trim();
+    if (id && typeof getCharacterAvatarCrop === 'function') {
+      try {
+        const crop = safeText(getCharacterAvatarCrop(id, REGISTRY)).trim();
+        if (crop === 'fullbody' || crop === 'headshot') return crop;
+      } catch {}
+    }
+    const direct = safeText(explicitCrop).trim();
+    if (direct === 'fullbody' || direct === 'headshot') return direct;
+    const chars = REGISTRY.characters || REGISTRY.KS_CHARACTERS || {};
+    const ch = id ? chars[id] : null;
+    if (ch && ch.avatarCrop === 'fullbody') return 'fullbody';
+    return 'headshot';
+  }
+
   function attachSafeDualImage(imgEl, primaryUrl, options = {}) {
     const url = safeText(primaryUrl).trim();
     if (!imgEl || !url) {
@@ -480,6 +519,8 @@
         title: '第一章 启程',
         wbId: null,
         defaultLocation: loc,
+        defaultTime: safeText(world?.defaultTime || '').trim(),
+        stage: '',
         summary: safeText(world?.tagline || '从起点展开新的故事。'),
       }];
     }
@@ -494,7 +535,9 @@
         id: safeText(ch?.id || `${safeText(world?.idPrefix || world?.id || 'W').toUpperCase()}-C${pad2(num)}`),
         title: safeText(ch?.title || ch?.name || `第 ${num} 章`),
         wbId: ch?.wbId ?? null,
+        stage: safeText(ch?.stage || '').trim(),
         defaultLocation: loc,
+        defaultTime: safeText(ch?.defaultTime || ch?.timePoint || world?.defaultTime || '').trim(),
         summary: safeText(ch?.summary || ''),
       };
     });
@@ -576,19 +619,67 @@
     return forms[0] || '';
   }
 
+  const INTERNAL_ROLE_TAG_RE = /^(?:详略配对|单详条目|单详档|详\+略双档|双形态|多形态|多马甲|凶手|暗影庭园盟主|前瞻席位|前瞻角色|教团|主角|5★限定|5★|4★|SSR|SR|R)$/i;
+  const BANNED_PLAYER_TAG_SUBSTR_RE = /详略配对|单详条目|前四幕严禁|后期登基|Route\s*A|双子严格互斥|燃烧属性谐振输出/i;
+
+  function sanitizePlayerRoleTags(rawTags, buildTags) {
+    if (!Array.isArray(rawTags)) return [];
+    const buildSet = new Set(Array.isArray(buildTags) ? buildTags.map(t => safeText(t).trim()) : []);
+    return rawTags
+      .map(t => safeText(t).trim())
+      .filter(t => t && !buildSet.has(t) && !INTERNAL_ROLE_TAG_RE.test(t) && !BANNED_PLAYER_TAG_SUBSTR_RE.test(t));
+  }
+
+  function normalizeFormUnlockChapters(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.entries(raw).forEach(([formName, chNum]) => {
+      const k = safeText(formName).trim();
+      const n = Number(chNum);
+      if (k && Number.isFinite(n) && n >= 1) {
+        out[k] = Math.trunc(n);
+      }
+    });
+    return out;
+  }
+
+  function normalizePresenceByChapter(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    Object.entries(raw).forEach(([chKey, flag]) => {
+      const n = Number(chKey);
+      if (Number.isFinite(n) && n >= 1) {
+        out[Math.trunc(n)] = Boolean(flag);
+      }
+    });
+    return out;
+  }
+
   function normalizeCharacterDef(idKey, raw, fallbackWorldId = '') {
     if (!raw || typeof raw !== 'object') return null;
     const id = safeText(raw.id || raw.roleId || idKey).trim();
     if (!id) return null;
     const forms = normalizeCharForms(raw);
     const inferredWorld = safeText(raw.worldId || fallbackWorldId || '').trim() || inferWorldIdFromCharId(id);
-    const roleTagStr = Array.isArray(raw.roleTags) ? raw.roleTags.filter(Boolean).join(' / ') : '';
+    const cleanRoleTags = sanitizePlayerRoleTags(raw.roleTags, raw.buildTags);
+    const roleTagStr = cleanRoleTags.join(' / ');
+    const publicCodename = safeText(raw.publicCodename || '').trim();
+    const publicIdentityTag = safeText(raw.publicIdentityTag || '').trim();
+    const deadNum = (raw.deadFromChapter !== undefined && raw.deadFromChapter !== null && raw.deadFromChapter !== '')
+      ? Number(raw.deadFromChapter)
+      : NaN;
     return {
       id,
       worldId: inferredWorld,
       name: safeText(raw.displayName || raw.name || id).trim(),
+      publicCodename,
+      publicIdentityTag,
+      openingDisplayName: safeText(raw.openingDisplayName || '').trim(),
+      openingTagline: safeText(raw.openingTagline || '').trim(),
+      openingSummary: safeText(raw.openingSummary || '').trim(),
+      phoneGreeting: safeText(raw.phoneGreeting || '').trim(),
       codename: safeText(raw.codename || raw.codeName || raw.title || '').trim(),
-      roleLabel: safeText(raw.roleLabel || raw.title || roleTagStr || raw.faction || '同行伙伴').trim(),
+      roleLabel: safeText(publicIdentityTag || raw.roleLabel || roleTagStr || raw.faction || '同行伙伴').trim(),
       gender: safeText(raw.gender || '').trim(),
       faction: safeText(raw.faction || '').trim(),
       tier: normalizeCombatTier(raw.tier || raw.combatPower || 'T4 常规战斗级·中阶'),
@@ -597,6 +688,10 @@
       multiForm: Boolean(raw.multiForm || forms.length > 1),
       defaultForm: resolveCanonicalFormName(raw, raw.defaultForm),
       forms,
+      formUnlockChapters: normalizeFormUnlockChapters(raw.formUnlockChapters),
+      presenceByChapter: normalizePresenceByChapter(raw.presenceByChapter),
+      deadFromChapter: Number.isFinite(deadNum) && deadNum >= 1 ? Math.trunc(deadNum) : null,
+      avatarCrop: safeText(raw.avatarCrop || 'headshot').trim() === 'fullbody' ? 'fullbody' : 'headshot',
       initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
       initialTrust: clampInt(raw.initialTrust ?? raw.starterDefaults?.trust, 0, 100, 30),
       protectedDesire: Boolean(raw.protectedDesire),
@@ -611,6 +706,94 @@
       monogram: safeText(raw.monogram || (raw.displayName || raw.name || id).slice(0, 1)).trim() || '?',
       summary: safeText(raw.summary || raw.intro || '').trim(),
       goal: safeText(raw.goal || '').trim(),
+    };
+  }
+
+  function isCharDeadAtChapter(ch, chapterNum = 1, isFreeMode = false) {
+    if (isFreeMode || !ch) return false;
+    return ch.deadFromChapter !== null && ch.deadFromChapter !== undefined && Number(chapterNum) >= ch.deadFromChapter;
+  }
+
+  function resolveDefaultPresenceForChapter(ch, chapterNum = 1, isFreeMode = false) {
+    if (!ch || ch.defaultDisabled) return false;
+    if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
+    const chInt = clampInt(chapterNum, 1, 999, 1);
+    if (!isFreeMode && ch.presenceByChapter && Object.prototype.hasOwnProperty.call(ch.presenceByChapter, chInt)) {
+      return Boolean(ch.presenceByChapter[chInt]);
+    }
+    return ch.defaultPresence !== undefined ? Boolean(ch.defaultPresence) : undefined;
+  }
+
+  function getUnlockedFormsForChapter(ch, chapterNum = 1, isFreeMode = false) {
+    const allForms = normalizeCharForms(ch);
+    if (isFreeMode || allForms.length <= 1) return allForms;
+    const chInt = clampInt(chapterNum, 1, 999, 1);
+    const unlockMap = ch?.formUnlockChapters;
+    if (unlockMap && typeof unlockMap === 'object' && Object.keys(unlockMap).length > 0) {
+      const unlocked = allForms.filter(formName => {
+        const req = Number(unlockMap[formName]);
+        return !Number.isFinite(req) || req <= chInt;
+      });
+      if (unlocked.length > 0) return unlocked;
+      const fallback = resolveCanonicalFormName(ch, ch?.defaultForm);
+      return fallback ? [fallback] : [allForms[0]];
+    }
+    const implicitMask = Boolean(ch?.openingDisplayName || ch?.openingTagline || (ch?.defaultForm && ch.defaultForm !== ch.name));
+    if (implicitMask) {
+      const fallback = resolveCanonicalFormName(ch, ch?.defaultForm);
+      return fallback ? [fallback] : [allForms[0]];
+    }
+    return allForms;
+  }
+
+  function resolveOpeningCharPresentation(ch, isFreeMode = false, chapterNum = 1) {
+    const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
+    const hasExplicitMask = !isFreeMode && Boolean(
+      ch?.openingDisplayName
+      || ch?.openingTagline
+      || ch?.openingSummary
+      || (ch?.defaultForm && ch.defaultForm !== ch.name && unlockedForms.length <= 1),
+    );
+    const hasSpoilerMask = hasExplicitMask || (!isFreeMode && Boolean(
+      ch?.publicCodename && ch?.codename && ch.publicCodename !== ch.codename,
+    ));
+    const openingName = safeText(
+      (!isFreeMode && ch?.openingDisplayName)
+      || (hasExplicitMask ? ch?.defaultForm : ch?.name)
+      || ch?.name
+      || ch?.id,
+    ).trim();
+    const codename = !isFreeMode
+      ? safeText(ch?.publicCodename || (hasExplicitMask ? '' : ch?.codename) || '').trim()
+      : safeText(ch?.codename || ch?.publicCodename || '').trim();
+    const identityTag = !isFreeMode
+      ? safeText(ch?.publicIdentityTag || ch?.openingTagline || ch?.faction || '同行伙伴').trim()
+      : safeText(ch?.publicIdentityTag || ch?.roleLabel || ch?.faction || '同行伙伴').trim();
+    const titleText = hasExplicitMask
+      ? openingName
+      : (codename && codename !== openingName ? `${openingName} · ${codename}` : openingName);
+    const subLabel = !isFreeMode
+      ? safeText(ch?.openingTagline || ch?.publicIdentityTag || ch?.faction || '自由身').trim()
+      : safeText(ch?.publicIdentityTag || ch?.faction || '自由身').trim();
+    const summaryText = hasExplicitMask
+      ? safeText(ch?.openingSummary || '').trim()
+      : safeText(ch?.summary || '').trim();
+    const monogram = hasExplicitMask
+      ? (openingName.slice(0, 1) || ch?.monogram || '?')
+      : (ch?.monogram || openingName.slice(0, 1) || '?');
+    const showFormSelector = unlockedForms.length > 1;
+    return {
+      hasSpoilerMask,
+      hasExplicitMask,
+      openingName,
+      codename,
+      identityTag,
+      titleText,
+      subLabel,
+      summaryText,
+      monogram,
+      unlockedForms,
+      showFormSelector,
     };
   }
 
@@ -652,11 +835,12 @@
     return [...byId.values()];
   }
 
-  function getCharactersForView(worldId, isFreeMode, excludeCharId = '') {
+  function getCharactersForView(worldId, isFreeMode, excludeCharId = '', chapterNum = 1) {
     const all = getAllCharacters();
     const excluded = safeText(excludeCharId).trim();
     return all.filter(ch => {
       if (excluded && ch.id === excluded) return false;
+      if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
       if (isFreeMode) return true;
       return !ch.worldId || ch.worldId === worldId || ch.worldId === 'global' || ch.worldId === 'guest';
     });
@@ -711,6 +895,9 @@
       outfitOther: appObj.其他,
       goal: safeText(item.goal || '').trim(),
       summary: safeText(item.summary || item.originSummary || '').trim(),
+      avatarCrop: safeText(item.avatarCrop || 'headshot').trim() === 'fullbody' ? 'fullbody' : 'headshot',
+      starterEquipment: item.starterEquipment || null,
+      starterBag: item.starterBag || null,
     };
   }
 
@@ -898,6 +1085,18 @@
       },
       async replaceMvuDataSafe(data, opts = { type: 'message', message_id: 0 }) {
         const cloned = cloneJson(data);
+        if (cloned && typeof cloned === 'object') {
+          delete cloned.__ksFallback;
+          const prevSlot = readHostSlot(opts);
+          if (prevSlot && typeof prevSlot === 'object') {
+            if (cloned.initialized_lorebooks === undefined && prevSlot.initialized_lorebooks !== undefined) {
+              cloned.initialized_lorebooks = cloneJson(prevSlot.initialized_lorebooks);
+            }
+            if (cloned.schema === undefined && prevSlot.schema !== undefined) {
+              cloned.schema = cloneJson(prevSlot.schema);
+            }
+          }
+        }
         const mvuInst = readMvuInstance();
         let wroteNative = false;
         try {
@@ -1025,7 +1224,7 @@
           id: chapter.defaultLocation.id,
           显示名: chapter.defaultLocation.name,
         },
-        时间点: safeText(world.defaultTime || '0001-01-01 08:00'),
+        时间点: safeText(chapter.defaultTime || world.defaultTime || '0001-01-01 08:00'),
         模式: '主线',
       },
       剧情状态: {
@@ -1180,26 +1379,61 @@
   // ---------------------------------------------------------------------------
   // 5. Draft & Runtime State Management
   // ---------------------------------------------------------------------------
-  function buildDefaultCompanionsState(worldId, isFreeMode) {
-    const chars = getCharactersForView(worldId, isFreeMode);
+  function buildDefaultCompanionsState(worldId, isFreeMode, chapterNum = 1) {
+    const chars = getAllCharacters();
     const map = {};
     let pickedCount = 0;
     chars.forEach((ch, idx) => {
-      const eligible = !ch.defaultDisabled && ch.worldId === worldId;
+      const eligible = !ch.defaultDisabled && ch.worldId === worldId && !isCharDeadAtChapter(ch, chapterNum, isFreeMode);
+      const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
       const defaultPres = eligible && (
-        ch.defaultPresence !== undefined
-          ? Boolean(ch.defaultPresence)
+        resolvedPres !== undefined
+          ? Boolean(resolvedPres)
           : (idx === 0 && pickedCount === 0)
       );
       if (defaultPres) pickedCount += 1;
+      const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
+      const initForm = resolveCanonicalFormName(ch, ch.defaultForm);
       map[ch.id] = {
         present: defaultPres,
-        form: resolveCanonicalFormName(ch, ch.defaultForm),
+        form: unlockedForms.length && !unlockedForms.includes(initForm) ? unlockedForms[0] : initForm,
         affection: ch.initialAffection,
         trust: ch.initialTrust,
       };
     });
     return map;
+  }
+
+  function syncCompanionsForChapter(worldId, chapterNum, isFreeMode) {
+    const chars = getAllCharacters().filter(c => c.worldId === worldId);
+    chars.forEach(ch => {
+      const prev = draft.companions[ch.id] || {
+        present: false,
+        form: resolveCanonicalFormName(ch, ch.defaultForm),
+        affection: ch.initialAffection,
+        trust: ch.initialTrust,
+      };
+      const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
+      const nextForm = unlockedForms.length && !unlockedForms.includes(prev.form)
+        ? unlockedForms[0]
+        : prev.form;
+      let nextPresent = Boolean(prev.present);
+      if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) {
+        nextPresent = false;
+      } else if (!isFreeMode && ch.presenceByChapter && Object.prototype.hasOwnProperty.call(ch.presenceByChapter, chapterNum)) {
+        nextPresent = Boolean(ch.presenceByChapter[chapterNum]);
+      }
+      draft.companions[ch.id] = {
+        ...prev,
+        present: nextPresent,
+        form: nextForm,
+      };
+    });
+  }
+
+  function shouldAutoPairTwin(world, chapterNum = 1, isFreeMode = false) {
+    if (isFreeMode) return true;
+    return clampInt(chapterNum, 1, 999, 1) === 1;
   }
 
   function applyTwinSelectionRules(world, playedProtag) {
@@ -1212,8 +1446,9 @@
     if (twinId) {
       const twinChar = getAllCharacters().find(c => c.id === twinId);
       const prev = draft.companions[twinId];
+      const autoPair = shouldAutoPairTwin(world, draft.chapterNum, draft.playMode === 'free');
       draft.companions[twinId] = {
-        present: true,
+        present: autoPair,
         form: resolveCanonicalFormName(twinChar, prev?.form || twinChar?.defaultForm || ''),
         affection: clampInt(prev?.affection, -100, 100, twinChar?.initialAffection ?? 30),
         trust: clampInt(prev?.trust, 0, 100, twinChar?.initialTrust ?? 50),
@@ -1225,18 +1460,24 @@
     if (!nextWorld) return;
     const nextProtags = getWorldProtagonists(nextWorld);
     const nextCanon = nextProtags.find(p => p.isCanon) || nextProtags[0] || null;
+    const nextChapterNum = resolveDefaultChapterNum(nextWorld);
     draft.worldId = nextWorld.id;
-    draft.chapterNum = resolveDefaultChapterNum(nextWorld);
+    draft.chapterNum = nextChapterNum;
     draft.location = '';
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
 
+    const isFreeMode = draft.playMode === 'free';
+    syncCompanionsForChapter(nextWorld.id, nextChapterNum, isFreeMode);
+
     // Ensure the newly selected world has sensible default companions if none are selected yet.
-    const nextWorldChars = getAllCharacters().filter(c => c.worldId === nextWorld.id && !c.defaultDisabled);
+    const nextWorldChars = getAllCharacters().filter(
+      c => c.worldId === nextWorld.id && !c.defaultDisabled && !isCharDeadAtChapter(c, nextChapterNum, isFreeMode),
+    );
     const hasSelectedInWorld = nextWorldChars.some(c => draft.companions[c.id]?.present);
     if (!hasSelectedInWorld && nextWorldChars.length > 0) {
       let anyMarked = false;
       nextWorldChars.forEach(ch => {
-        if (ch.defaultPresence === true) {
+        if (resolveDefaultPresenceForChapter(ch, nextChapterNum, isFreeMode) === true) {
           draft.companions[ch.id] = {
             ...(draft.companions[ch.id] || {}),
             present: true,
@@ -1291,7 +1532,7 @@
       outfitOther: '',
       goal: '',
       summary: '',
-      companions: buildDefaultCompanionsState(world.id, false),
+      companions: buildDefaultCompanionsState(world.id, false, defaultChapterNum),
       crossWorldEnabled: true,
       specialDesireProtection: true,
       detailLimit: 3,
@@ -1320,18 +1561,26 @@
       : (fallbackProtag ? fallbackProtag.id : '');
 
     const rawCompanions = raw.companions && typeof raw.companions === 'object' ? raw.companions : {};
+    const isFreeMode = playMode === 'free';
     const companions = {};
     getAllCharacters().forEach((ch, idx) => {
       const saved = rawCompanions[ch.id];
-      const eligible = !ch.defaultDisabled && ch.worldId === world.id;
+      const deadNow = isCharDeadAtChapter(ch, chapterNum, isFreeMode);
+      const eligible = !ch.defaultDisabled && ch.worldId === world.id && !deadNow;
+      const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
       const defaultPres = eligible && (
-        ch.defaultPresence !== undefined
-          ? Boolean(ch.defaultPresence)
+        resolvedPres !== undefined
+          ? Boolean(resolvedPres)
           : (idx === 0)
       );
+      const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
+      const candidateForm = resolveCanonicalFormName(ch, saved?.form || ch.defaultForm);
+      const safeForm = unlockedForms.length && !unlockedForms.includes(candidateForm)
+        ? unlockedForms[0]
+        : candidateForm;
       companions[ch.id] = {
-        present: saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres,
-        form: resolveCanonicalFormName(ch, saved?.form || ch.defaultForm),
+        present: deadNow ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
+        form: safeForm,
         affection: clampInt(saved?.affection, -100, 100, ch.initialAffection),
         trust: clampInt(saved?.trust, 0, 100, ch.initialTrust),
       };
@@ -1408,10 +1657,17 @@
   // 6. Zod-Valid 9-Domain Stat Data Builder (D-02, D-05, D-06, D-07, D-08, D-09, D-10)
   // ---------------------------------------------------------------------------
   function buildCompanionStatEntry(charDef, sel, contextInfo) {
-    const forms = normalizeCharForms(charDef);
-    const hasMultiForm = Boolean(charDef.multiForm || forms.length > 1);
-    // D-07: Canonical display name for current form and available forms.
-    const chosenForm = resolveCanonicalFormName(charDef, sel?.form || charDef.defaultForm);
+    const isFreeMode = Boolean(contextInfo.isFreeMode);
+    const chapterNum = clampInt(contextInfo.chapterNum, 1, 999, 1);
+    const allForms = normalizeCharForms(charDef);
+    const hasMultiForm = Boolean(charDef.multiForm || allForms.length > 1);
+    const presentation = resolveOpeningCharPresentation(charDef, isFreeMode, chapterNum);
+    const availableForms = presentation.unlockedForms;
+    // D-07: Canonical display name for current form and chapter-unlocked available forms.
+    const rawChosenForm = resolveCanonicalFormName(charDef, sel?.form || charDef.defaultForm);
+    const chosenForm = availableForms.length && !availableForms.includes(rawChosenForm)
+      ? availableForms[0]
+      : rawChosenForm;
     const affection = clampInt(sel?.affection, -100, 100, charDef.initialAffection);
     const trust = clampInt(sel?.trust, 0, 100, charDef.initialTrust);
     const affStage = affectionStageFor(affection);
@@ -1430,12 +1686,12 @@
     });
 
     return {
-      显示名: charDef.name,
-      代号: charDef.codename || '',
+      显示名: presentation.hasExplicitMask ? presentation.openingName : charDef.name,
+      代号: presentation.codename,
       性别: charDef.gender || '',
-      身份标签: charDef.roleLabel || charDef.faction || '同行伙伴',
+      身份标签: presentation.identityTag,
       当前形态: chosenForm,
-      可用形态: forms,
+      可用形态: availableForms,
       // D-06: Declared Zod fields for multi-form and breakthrough tier.
       多形态支持: hasMultiForm,
       突破阶: 0,
@@ -1512,6 +1768,123 @@
     return out;
   }
 
+  function normalizeStarterItemsRecord(rawItems, defaultType = '道具', isEquipped = false, sourceLabel = '开局随身') {
+    const out = {};
+    if (!rawItems) return out;
+    const addOne = (rawKey, rawVal) => {
+      if (typeof rawVal === 'string') {
+        const name = safeText(rawVal).trim();
+        if (!name) return;
+        out[name] = {
+          显示名: name,
+          数量: 1,
+          位置: isEquipped ? '随身装备' : '随身背包',
+          描述: '',
+          品质: '精良',
+          类型: defaultType,
+          标签: [],
+          效果: {},
+          估值: 0,
+          已装备: Boolean(isEquipped),
+          标星: false,
+          来源: sourceLabel,
+          剧情关键: false,
+        };
+        return;
+      }
+      if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) return;
+      const name = safeText(rawVal.显示名 || rawVal.name || rawVal.title || rawKey).trim();
+      const key = safeText(rawKey || rawVal.id || name).trim() || name;
+      if (!key || !name) return;
+      out[key] = {
+        显示名: name,
+        数量: clampInt(rawVal.数量 ?? rawVal.count ?? rawVal.qty, 1, 999999, 1),
+        位置: safeText(rawVal.位置 ?? rawVal.slot ?? (isEquipped ? '随身装备' : '随身背包')).trim(),
+        描述: safeText(rawVal.描述 ?? rawVal.desc ?? rawVal.description ?? '').trim(),
+        品质: safeText(rawVal.品质 ?? rawVal.rarity ?? '精良').trim() || '精良',
+        类型: safeText(rawVal.类型 ?? rawVal.type ?? defaultType).trim() || defaultType,
+        标签: Array.isArray(rawVal.标签 ?? rawVal.tags) ? (rawVal.标签 ?? rawVal.tags).map(v => safeText(v).trim()).filter(Boolean) : [],
+        效果: stringifyStringRecord(rawVal.效果 ?? rawVal.effects ?? {}),
+        估值: clampInt(rawVal.估值 ?? rawVal.value, 0, 999999999, 0),
+        已装备: rawVal.已装备 !== undefined ? Boolean(rawVal.已装备) : Boolean(isEquipped),
+        标星: Boolean(rawVal.标星 ?? rawVal.starred ?? false),
+        来源: safeText(rawVal.来源 ?? rawVal.source ?? sourceLabel).trim() || sourceLabel,
+        剧情关键: Boolean(rawVal.剧情关键 ?? rawVal.keyItem ?? false),
+      };
+    };
+
+    if (Array.isArray(rawItems)) {
+      rawItems.forEach(item => {
+        if (typeof item === 'string') {
+          addOne(item, item);
+        } else if (item && typeof item === 'object') {
+          addOne(safeText(item.显示名 || item.name || item.id).trim(), item);
+        }
+      });
+    } else if (typeof rawItems === 'object') {
+      Object.entries(rawItems).forEach(([k, v]) => addOne(k, v));
+    }
+    return out;
+  }
+
+  function resolveStarterGearForDraft(world, d, playedProtagonist, existingEquip, existingBag) {
+    const protags = getWorldProtagonists(world);
+    const customPreset = protags.find(p => p.isCustom) || null;
+    const activePreset = (d.protagonistMode === '扮演原著主角' && playedProtagonist)
+      ? playedProtagonist
+      : customPreset;
+
+    const fallbackGearByWorld = world?.id === 'silver-palace'
+      ? {
+        equip: [
+          { 显示名: '维多利亚防身短杖', 品质: '精良', 类型: '装备', 位置: '随身装备', 描述: '轻巧耐用的黑木防身短杖，街头夜行时的可靠依仗。', 已装备: true },
+          { 显示名: '银壳怀表', 品质: '精良', 类型: '装备', 位置: '饰品栏', 描述: '走时精准的机械怀表，表盖内侧刻有街区刻度。', 已装备: true },
+        ],
+        bag: [
+          { 显示名: '随身勘查记事本', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '夹着铅笔与白银城十二街区略图的皮面记事本。' },
+        ],
+      }
+      : (world?.id === 'eminence-in-shadow'
+        ? {
+          equip: [
+            { 显示名: '学园制式铁剑', 品质: '普通', 类型: '装备', 位置: '随身武器', 描述: '米德加尔魔剑士学园配发的标准魔力传导铁剑。', 已装备: true },
+            { 显示名: '米德加尔学园徽章', 品质: '精良', 类型: '装备', 位置: '胸徽', 描述: '证明在籍魔剑士身份的银蓝纹章。', 已装备: true },
+          ],
+          bag: [
+            { 显示名: '四越商会试用礼券', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '可在四越商会门市兑换日用品或点心的迎新礼券。' },
+          ],
+        }
+        : {
+          equip: [
+            { 显示名: '旅人防身短刃', 品质: '普通', 类型: '装备', 位置: '随身装备', 描述: '轻便趁手的随身防身兵刃。', 已装备: true },
+          ],
+          bag: [
+            { 显示名: '旅人随身手记', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '用于记录行程、见闻与重要线索的皮面手记。' },
+          ],
+        });
+
+    const rawEquip = activePreset?.starterEquipment && (Array.isArray(activePreset.starterEquipment) ? activePreset.starterEquipment.length > 0 : Object.keys(activePreset.starterEquipment).length > 0)
+      ? activePreset.starterEquipment
+      : fallbackGearByWorld.equip;
+    const rawBag = activePreset?.starterBag && (Array.isArray(activePreset.starterBag) ? activePreset.starterBag.length > 0 : Object.keys(activePreset.starterBag).length > 0)
+      ? activePreset.starterBag
+      : fallbackGearByWorld.bag;
+
+    const seededEquip = normalizeStarterItemsRecord(rawEquip, '装备', true, '开局随身');
+    const seededBag = normalizeStarterItemsRecord(rawBag, '道具', false, '开局随身');
+
+    return {
+      装备: {
+        ...seededEquip,
+        ...(existingEquip && typeof existingEquip === 'object' && !Array.isArray(existingEquip) ? cloneJson(existingEquip) : {}),
+      },
+      背包: {
+        ...seededBag,
+        ...(existingBag && typeof existingBag === 'object' && !Array.isArray(existingBag) ? cloneJson(existingBag) : {}),
+      },
+    };
+  }
+
   function buildStatData(inputDraft = draft, existingStat = null) {
     const d = normalizeDraft(inputDraft);
     const meta = getRegistryMeta();
@@ -1535,13 +1908,20 @@
       ? (playedProtagonist.charId || playedProtagonist.id)
       : '';
     const twinPartnerId = playedProtagonist?.exclusiveTwinId || '';
+    const twinAutoPair = Boolean(twinPartnerId && shouldAutoPairTwin(world, chapter.num, isFreeMode));
 
-    const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId);
+    const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId, chapter.num);
     const nextRoles = {
       ...(existingStat?.角色状态 && typeof existingStat.角色状态 === 'object' ? cloneJson(existingStat.角色状态) : {}),
     };
     delete nextRoles.__player__;
     if (excludedCharId) delete nextRoles[excludedCharId];
+    // AI-05: Never keep chapter-dead prologue characters alive in initial 角色状态.
+    getAllCharacters().forEach(ch => {
+      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) {
+        delete nextRoles[ch.id];
+      }
+    });
 
     // D-05: Structured cross-world guest/companion config in 元数据.跨界嘉宾配置.
     const guestConfig = {};
@@ -1549,13 +1929,18 @@
     const presentNames = [];
 
     visibleChars.forEach(ch => {
+      const resolvedDefPres = resolveDefaultPresenceForChapter(ch, chapter.num, isFreeMode);
       const sel = d.companions[ch.id] || {
-        present: twinPartnerId ? ch.id === twinPartnerId : false,
+        present: (twinPartnerId && ch.id === twinPartnerId) ? twinAutoPair : Boolean(resolvedDefPres),
         form: resolveCanonicalFormName(ch, ch.defaultForm),
         affection: ch.initialAffection,
         trust: ch.initialTrust,
       };
-      const canonicalForm = resolveCanonicalFormName(ch, sel.form);
+      const unlockedForms = getUnlockedFormsForChapter(ch, chapter.num, isFreeMode);
+      const rawCanonicalForm = resolveCanonicalFormName(ch, sel.form);
+      const canonicalForm = unlockedForms.length && !unlockedForms.includes(rawCanonicalForm)
+        ? unlockedForms[0]
+        : rawCanonicalForm;
       guestConfig[ch.id] = {
         worldId: ch.worldId,
         present: Boolean(sel.present),
@@ -1564,9 +1949,12 @@
         trust: clampInt(sel.trust, 0, 100, ch.initialTrust),
       };
       if (sel.present) {
-        presentNames.push(ch.name);
+        const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+        presentNames.push(pres.openingName);
         const roleEntry = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, present: true }, {
           worldId: world.id,
+          chapterNum: chapter.num,
+          isFreeMode,
           locationName: resolvedLocationName,
           specialDesireProtection,
         });
@@ -1574,7 +1962,7 @@
           roleEntry.当前关系标签 = { ...roleEntry.当前关系标签, 双子搭档: true };
           roleEntry.已知信息 = stringifyStringRecord({
             ...roleEntry.已知信息,
-            双子关系: `与玩家扮演的${playedProtagonist.defaultName || playedProtagonist.name}互为双子搭档`,
+            双子关系: `与${playedProtagonist.defaultName || playedProtagonist.name}互为双子搭档`,
           });
         }
         nextRoles[ch.id] = roleEntry;
@@ -1589,19 +1977,24 @@
       const twinDef = getAllCharacters().find(c => c.id === twinPartnerId);
       const selfLabel = playedProtagonist.defaultName || playedProtagonist.name;
       const twinLabel = twinDef?.name || twinPartnerId;
-      worldlineChanges['双子主角选择'] = `玩家扮演${selfLabel}（${excludedCharId}），${twinLabel}（${twinPartnerId}）作为序章双子搭档同行`;
+      const twinIsPresentNow = Boolean(nextRoles[twinPartnerId]?.当前在场);
+      worldlineChanges['双子主角选择'] = twinIsPresentNow
+        ? `以${selfLabel}身份启程，${twinLabel}作为搭档同行`
+        : `以${selfLabel}身份启程，${twinLabel}目前处于失联状态`;
     }
 
-    const autoSummaryParts = [
-      `世界：${world.name}`,
-      isFreeMode ? '模式：自由模式（跨界沙盒）' : `模式：主线 · ${chapter.title}`,
-      `主角处理：${d.protagonistMode}`,
-      `地点：${resolvedLocationName}`,
-      presentNames.length ? `初始同行：${presentNames.join('、')}` : '初始同行：独自启程',
-    ];
-    const resolvedSummary = safeText(d.summary).trim() || autoSummaryParts.join('；');
     const resolvedGoal = safeText(d.goal).trim()
-      || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `推进${chapter.title}`);
+      || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `在${resolvedLocationName}展开调查与历练`);
+
+    // UI-07 / AI-03: Natural in-world bio instead of raw config dump.
+    const roleIntro = d.raceOrigin ? `${d.raceOrigin}出身的${resolvedPlayerName}` : resolvedPlayerName;
+    const compPhrase = presentNames.length ? `与${presentNames.join('、')}同行` : '独自启程';
+    const scenePhrase = isFreeMode
+      ? `自${resolvedLocationName}展开跨界游历`
+      : `身处${resolvedLocationName}`;
+    const autoNaturalSummary = `${roleIntro}${scenePhrase}，${compPhrase}，正准备${resolvedGoal}。`;
+    const resolvedSummary = safeText(d.summary).trim() || autoNaturalSummary;
+    const starterGear = resolveStarterGearForDraft(world, d, playedProtagonist, existingStat?.持有?.装备, existingStat?.持有?.背包);
 
     // D-09: Money defaults cleanly to 1500 (KS_REGISTRY.meta.defaultMoney).
     const existingMoney = existingStat?.持有?.金钱;
@@ -1660,7 +2053,7 @@
           id: resolvedLocationId,
           显示名: resolvedLocationName,
         },
-        时间点: safeText(world.defaultTime || '0001-01-01 08:00'),
+        时间点: safeText(chapter.defaultTime || world.defaultTime || '0001-01-01 08:00'),
         模式: resolvedWorldMode,
       },
       剧情状态: {
@@ -1682,8 +2075,8 @@
         金钱: resolvedMoney,
         多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种),
         资产: { ...(existingStat?.持有?.资产 || {}) },
-        装备: { ...(existingStat?.持有?.装备 || {}) },
-        背包: { ...(existingStat?.持有?.背包 || {}) },
+        装备: starterGear.装备,
+        背包: starterGear.背包,
         素材: { ...(existingStat?.持有?.素材 || {}) },
         _收支账本: Array.isArray(existingStat?.持有?._收支账本)
           ? existingStat.持有._收支账本.slice(-10)
@@ -1719,16 +2112,33 @@
   // ---------------------------------------------------------------------------
   // 7. Floor-0 Lock Transaction (MVU + Metadata + Worldbook + Floor Message + Event)
   // ---------------------------------------------------------------------------
+  function formatLockedRoleLabel(roleId, roleEntry, isFreeMode = false, includeForm = false, chapterNum = 1) {
+    if (!roleEntry || typeof roleEntry !== 'object') return '';
+    const ch = getAllCharacters().find(item => item.id === roleId);
+    if (ch) {
+      const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapterNum);
+      if (pres.hasExplicitMask) return pres.openingName;
+    }
+    const baseName = safeText(roleEntry.显示名 || roleId).trim();
+    const formName = safeText(roleEntry.当前形态 || '').trim();
+    if (includeForm && formName && formName !== baseName) {
+      return `${baseName}（${formName}）`;
+    }
+    return baseName;
+  }
+
   function buildLockedFloorMessageHtml(statData) {
     const worldName = escapeHtmlText(statData?.世界?.大版本 || statData?.世界?.作品ID || '白银之城');
-    const modeLabel = statData?.控制?.自由模式
+    const isFreeMode = Boolean(statData?.控制?.自由模式);
+    const chapterNum = clampInt(statData?.世界?.章节号, 1, 999, 1);
+    const modeLabel = isFreeMode
       ? '自由模式'
-      : `主线 · ${escapeHtmlText(statData?.世界?.章节名 || `第${statData?.世界?.章节号 || 1}章`)}`;
+      : `主线 · ${escapeHtmlText(statData?.世界?.章节名 || `第${chapterNum}章`)}`;
     const playerName = escapeHtmlText(statData?.身份?.姓名 || '旅人');
     const protagMode = escapeHtmlText(statData?.世界线?.原著主角处理模式 || '存在且顶替');
-    const companionNames = Object.values(statData?.角色状态 || {})
-      .filter(r => r && r.当前在场)
-      .map(r => escapeHtmlText(r.显示名))
+    const companionNames = Object.entries(statData?.角色状态 || {})
+      .filter(([, r]) => r && r.当前在场)
+      .map(([roleId, r]) => escapeHtmlText(formatLockedRoleLabel(roleId, r, isFreeMode, false, chapterNum)))
       .filter(Boolean);
     const compSummary = companionNames.length ? companionNames.join('、') : '独自启程';
     const summaryLine = `开局已锁定｜${worldName}（${modeLabel}）｜主角：${playerName}（${protagMode}）｜同行：${compSummary}`;
@@ -1840,10 +2250,29 @@
       const existingStat = existingData && !existingData.__ksFallback ? existingData.stat_data : null;
       const nextStatData = buildStatData(draft, existingStat);
 
+      // P0 #1: Preserve FULL MVU envelope (initialized_lorebooks, schema, etc.) so editing floor 0
+      // NEVER triggers MagVarUpdate [InitVar] re-initialization wipe.
+      const baseEnvelope = (existingData && typeof existingData === 'object' && !Array.isArray(existingData))
+        ? cloneJson(existingData)
+        : {};
+      delete baseEnvelope.__ksFallback;
+      const wbName = getRegistryMeta().worldbookName || 'KinderSurprise';
+      const prevInitLb = baseEnvelope.initialized_lorebooks;
+      let initializedLorebooks;
+      if (Array.isArray(prevInitLb)) {
+        initializedLorebooks = prevInitLb.includes(wbName) ? prevInitLb : [...prevInitLb, wbName];
+      } else if (prevInitLb && typeof prevInitLb === 'object') {
+        initializedLorebooks = { ...prevInitLb, [wbName]: prevInitLb[wbName] ?? [] };
+      } else {
+        initializedLorebooks = [wbName];
+      }
+
       const nextMvuPayload = {
+        ...baseEnvelope,
+        initialized_lorebooks: initializedLorebooks,
         stat_data: nextStatData,
-        display_data: cloneJson(existingData?.display_data || {}),
-        delta_data: cloneJson(existingData?.delta_data || {}),
+        display_data: cloneJson(baseEnvelope.display_data || {}),
+        delta_data: cloneJson(baseEnvelope.delta_data || {}),
       };
 
       await bridge.replaceMvuDataSafe(nextMvuPayload, targetOption);
@@ -2270,22 +2699,31 @@
 }
 #ks-opening-root .ks-opening-world-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin-bottom: 6px;
 }
 #ks-opening-root .ks-opening-world-name {
   font-size: 15px;
   font-weight: 700;
+  line-height: 1.35;
   color: #f8fafc;
+  overflow-wrap: anywhere;
 }
 #ks-opening-root .ks-opening-world-ver {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
+  line-height: 1.2;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.16);
   color: var(--ks-muted);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #ks-opening-root .ks-opening-world-tag {
   font-size: 12.5px;
@@ -2477,8 +2915,13 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: top center;
+  object-position: center top;
   display: block;
+}
+#ks-opening-root .ks-opening-avatar-img[data-ks-crop="fullbody"] {
+  object-position: center top;
+  transform: scale(2.15);
+  transform-origin: 50% 14%;
 }
 #ks-opening-root .ks-opening-badge-twin {
   display: inline-flex;
@@ -2780,12 +3223,20 @@
     return sec;
   }
 
+  function isPlaceholderDraftValue(key, value) {
+    const text = safeText(value).trim();
+    if (!text) return true;
+    if (key === 'gender' && (text === '未指定' || text === '未设定' || text === '未知')) return true;
+    if (key === 'playerName' && text === getHostUserName()) return true;
+    return false;
+  }
+
   function applyProtagonistPreset(preset, forceOverwrite = false) {
     if (!preset) return;
     const fill = (key, val) => {
       const next = safeText(val).trim();
       if (!next) return;
-      if (forceOverwrite || !safeText(draft[key]).trim() || (key === 'playerName' && draft.playerName === getHostUserName())) {
+      if (forceOverwrite || isPlaceholderDraftValue(key, draft[key])) {
         draft[key] = next;
       }
     };
@@ -2808,7 +3259,7 @@
     fill('summary', preset.summary);
   }
 
-  function buildAvatarNode(monogram, bgColor, portraitUrl, altText) {
+  function buildAvatarNode(monogram, bgColor, portraitUrl, altText, avatarCrop = 'headshot') {
     const box = el('div', 'ks-opening-avatar');
     if (box.style) box.style.background = safeCssColor(bgColor, '#475569');
     box.appendChild(el('span', 'ks-opening-avatar-monogram', monogram || '?'));
@@ -2820,6 +3271,9 @@
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.draggable = false;
+      if (avatarCrop === 'fullbody') {
+        img.setAttribute('data-ks-crop', 'fullbody');
+      }
       attachSafeDualImage(img, cleanUrl, {
         onAllFailed: () => {
           if (img.style) img.style.display = 'none';
@@ -2870,9 +3324,12 @@
     const world = getWorldById(stat?.世界?.作品ID);
     const currency = getWorldCurrency(world);
     const terminalLabel = safeText(world?.terminalTitle || meta.terminalTitleFallback || '通讯终端');
-    const presentRoles = Object.values(stat?.角色状态 || {})
-      .filter(r => r && r.当前在场)
-      .map(r => (r.当前形态 ? `${r.显示名}（${r.当前形态}）` : r.显示名));
+    const isFreeLocked = Boolean(stat?.控制?.自由模式);
+    const lockedChapterNum = clampInt(stat?.世界?.章节号, 1, 999, 1);
+    const presentRoles = Object.entries(stat?.角色状态 || {})
+      .filter(([, r]) => r && r.当前在场)
+      .map(([roleId, r]) => formatLockedRoleLabel(roleId, r, isFreeLocked, true, lockedChapterNum))
+      .filter(Boolean);
 
     const root = el('div', 'ks-opening-root is-locked');
     root.id = ROOT_ID;
@@ -2899,6 +3356,7 @@
     addCell('游玩模式', stat?.控制?.自由模式 ? '自由模式（跨界沙盒）' : `主线 · ${safeText(stat?.世界?.章节名 || '第 1 章')}`);
     addCell('主角身份', `${safeText(stat?.身份?.姓名 || '旅人')} · ${safeText(stat?.世界线?.原著主角处理模式 || '存在且顶替')}`);
     addCell('起始地点', safeText(stat?.世界?.地点?.显示名 || stat?.身份?.所在地点 || '初始地点'));
+    addCell('起始时间', safeText(stat?.世界?.时间点 || '0001-01-01 08:00'));
     addCell('初始同行者', presentRoles.length ? presentRoles.join('、') : '独自启程');
     addCell('初始资金', `${clampInt(stat?.持有?.金钱, 0, 999999999, meta.defaultMoney)} ${currency.primaryName}`);
     addCell('跨界结缘池', stat?.控制?.跨作品启用 !== false ? '已启用' : '休眠中（纯原著）');
@@ -2955,7 +3413,7 @@
       ? (playedProtag.charId || playedProtag.id)
       : '';
     const twinPartnerId = playedProtag?.exclusiveTwinId || '';
-    const companions = getCharactersForView(world.id, isFreeMode, excludedCharId);
+    const companions = getCharactersForView(world.id, isFreeMode, excludedCharId, chapter.num);
     const selectedCompCount = companions.filter(ch => draft.companions[ch.id]?.present).length;
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
 
@@ -3066,7 +3524,7 @@
     worldSelect.id = 'ks-world-select';
     worldSelect.setAttribute('data-ks-field', 'worldId');
     worlds.forEach(w => {
-      const opt = el('option', '', `${w.name || w.id} (${w.id})`);
+      const opt = el('option', '', w.name || w.id);
       opt.value = w.id;
       worldSelect.appendChild(opt);
     });
@@ -3084,7 +3542,7 @@
     body.appendChild(worldSec);
 
     // --- Section 02: Dual Mode & Chapter Selector ---
-    const modeSec = makeSection('02', '游玩模式与起点章节', isFreeMode ? '跨界沙盒已解锁' : '路线 A 章节沙盒');
+    const modeSec = makeSection('02', '游玩模式与起点章节', isFreeMode ? '跨界沙盒已解锁' : '主线章节推进');
     const modeRow = el('div', 'ks-opening-mode-row');
     const makeModeBtn = (modeVal, title, desc) => {
       const active = draft.playMode === modeVal;
@@ -3097,6 +3555,12 @@
       onUi(btn, 'click', () => {
         if (draft.playMode === modeVal) return;
         draft.playMode = modeVal;
+        if (modeVal === 'mainline') {
+          syncCompanionsForChapter(world.id, draft.chapterNum, false);
+        }
+        if (draft.protagonistMode === '扮演原著主角' && playedProtag) {
+          applyTwinSelectionRules(world, playedProtag);
+        }
         persistDraft();
         renderLobby();
       });
@@ -3112,8 +3576,15 @@
     const chapterSelect = el('select', 'ks-opening-select');
     chapterSelect.id = 'ks-chapter-select';
     chapterSelect.setAttribute('data-ks-field', 'chapterNum');
+    const formatChapterOptionLabel = ch => {
+      const rawTitle = safeText(ch.title).trim();
+      if (/^(?:序章|第[0-9一二三四五六七八九十百]+[章卷幕回])/.test(rawTitle)) {
+        return rawTitle;
+      }
+      return `第 ${ch.num} 章 · ${rawTitle}`;
+    };
     chapters.forEach(ch => {
-      const opt = el('option', '', `第 ${ch.num} 章 · ${ch.title}`);
+      const opt = el('option', '', formatChapterOptionLabel(ch));
       opt.value = String(ch.num);
       chapterSelect.appendChild(opt);
     });
@@ -3121,6 +3592,10 @@
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
       draft.chapterNum = clampInt(chapterSelect.value, 1, 999, chapters[0].num);
+      syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
+      if (draft.protagonistMode === '扮演原著主角' && playedProtag) {
+        applyTwinSelectionRules(world, playedProtag);
+      }
       persistDraft();
       renderLobby();
     });
@@ -3181,7 +3656,10 @@
     if (draft.protagonistMode === '扮演原著主角' && playedProtag?.exclusiveTwinId) {
       const twinChar = getAllCharacters().find(c => c.id === playedProtag.exclusiveTwinId);
       const twinName = twinChar?.name || playedProtag.exclusiveTwinId;
-      protagNoteText += ` 当前已选扮演「${playedProtag.defaultName || playedProtag.name}」，双子搭档「${twinName}」将自动作为序章伙伴同行，且不会重复生成你本人 NPC。`;
+      const selfDisplay = playedProtag.defaultName || playedProtag.name;
+      protagNoteText += shouldAutoPairTwin(world, chapter.num, isFreeMode)
+        ? ` 当前已选扮演「${selfDisplay}」，双子搭档「${twinName}」将作为初始伙伴同行。`
+        : ` 当前已选扮演「${selfDisplay}」，本章节中「${twinName}」默认暂未同行。`;
     }
     protagSec.appendChild(el('div', 'ks-opening-note', protagNoteText));
 
@@ -3195,15 +3673,17 @@
         pBtn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
         const pChar = getAllCharacters().find(c => c.id === (p.charId || p.id));
         const pPortrait = resolvePortraitUrlSafe(p.charId || p.id, pChar?.defaultForm || '', p.portraitUrl);
+        const pCrop = resolveAvatarCropSafe(p.charId || p.id, p.avatarCrop || pChar?.avatarCrop);
         pBtn.appendChild(buildAvatarNode(
           pChar?.monogram || (p.defaultName || p.name).slice(0, 1),
           pChar?.avatarBg || world?.themeColor || '#475569',
           pPortrait,
           p.defaultName || p.name,
+          pCrop,
         ));
         const pMeta = el('div', 'ks-opening-preset-meta');
         pMeta.appendChild(el('div', 'ks-opening-preset-name', p.name));
-        const badgeSuffix = p.exclusiveTwinId ? ' · 双子互斥' : (p.isPovPreset ? ' · 视角预设' : '');
+        const badgeSuffix = p.isPovPreset ? ' · 视角预设' : '';
         pMeta.appendChild(el('div', 'ks-opening-preset-role', `${p.roleLabel}${badgeSuffix}`));
         pBtn.appendChild(pMeta);
         onUi(pBtn, 'click', () => {
@@ -3359,19 +3839,22 @@
         card.setAttribute('data-ks-companion-card', ch.id);
 
         const head = el('div', 'ks-opening-comp-head');
-        const currentForm = resolveCanonicalFormName(ch, sel.form);
+        const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+        const rawForm = resolveCanonicalFormName(ch, sel.form);
+        const currentForm = pres.unlockedForms.length && !pres.unlockedForms.includes(rawForm)
+          ? pres.unlockedForms[0]
+          : rawForm;
         const portraitUrl = resolvePortraitUrlSafe(ch.id, currentForm, ch.portraitUrl);
-        const avatar = buildAvatarNode(ch.monogram, ch.avatarBg, portraitUrl, ch.name);
+        const avatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop);
+        const avatar = buildAvatarNode(pres.monogram, ch.avatarBg, portraitUrl, pres.openingName, avatarCrop);
         const info = el('div', 'ks-opening-comp-info');
-        const nameText = ch.codename ? `${ch.name} · ${ch.codename}` : ch.name;
-        info.appendChild(el('div', 'ks-opening-comp-name', nameText));
-        const pairLabel = (ch.wbProId && ch.wbLiteId) ? '详+略双档' : '单详档';
-        info.appendChild(el('div', 'ks-opening-comp-sub', `${ch.faction || '自由身'} · ${ch.tier} · ${pairLabel}`));
+        info.appendChild(el('div', 'ks-opening-comp-name', pres.titleText));
+        info.appendChild(el('div', 'ks-opening-comp-sub', `${pres.subLabel} · ${ch.tier}`));
         appendAll(head, [avatar, info]);
         card.appendChild(head);
 
-        if (ch.summary) {
-          card.appendChild(el('p', 'ks-opening-comp-summary', ch.summary));
+        if (pres.summaryText) {
+          card.appendChild(el('p', 'ks-opening-comp-summary', pres.summaryText));
         }
 
         const ctrlRow = el('div', 'ks-opening-comp-controls');
@@ -3398,12 +3881,12 @@
         toggleLabel.appendChild(el('span', '', sel.present ? '开局在场同行' : '开局暂不同行'));
         ctrlRow.appendChild(toggleLabel);
 
-        if (ch.multiForm && ch.forms.length > 1) {
+        if (pres.showFormSelector) {
           const formSelect = el('select', 'ks-opening-select');
           formSelect.setAttribute('data-ks-companion-form', ch.id);
           formSelect.style.width = 'auto';
           formSelect.style.minWidth = '120px';
-          ch.forms.forEach(formName => {
+          pres.unlockedForms.forEach(formName => {
             const opt = el('option', '', formName);
             opt.value = formName;
             formSelect.appendChild(opt);

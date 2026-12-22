@@ -117,18 +117,27 @@ test('角色ID正则与 Stage 2 五份旗舰角色元信息解析（雾宁/灰�
   assert.equal(nu.meta.multiForm, true);
   assert.deepEqual(nu.meta.forms, ['努', '妮可莱塔']);
 
-  // Verify 1-char primary key "努" is strictly guarded by selective: true + secondary_keys in manifest.json
+  // Shift-Left #219 AI-01: 1-char CJK "努" and <=2-char ASCII "Nu" are strictly forbidden even with selective:true;
+  // manifest entries 348/349 must use unambiguous triggers (incl. regex /\bNu\b/) with selective: false.
   const manifest = JSON.parse(fs.readFileSync(WB_MANIFEST_PATH, 'utf8'));
   const nuManifestEntries = manifest.entries.filter(e => String(e.comment || '').includes('EIS-CHAR-NU-001'));
   assert.equal(nuManifestEntries.length, 2, 'manifest.json 应包含努的详/略 2 条记录');
   for (const entry of nuManifestEntries) {
-    assert.ok(entry.keys.includes('努'), `条目 ${entry.id} 应保留主关键词「努」`);
-    assert.equal(entry.selective, true, `单字关键词条目 ${entry.id}（「努」）必须启用 selective: true`);
-    assert.ok(
-      Array.isArray(entry.secondary_keys) && entry.secondary_keys.length >= 6,
-      `单字关键词条目 ${entry.id}（「努」）必须配置充足的 secondary_keys 防误触发`,
-    );
+    assert.equal(entry.keys.includes('努'), false, `AI-01: 条目 ${entry.id} 严禁包含裸单字主关键词「努」`);
+    assert.equal(entry.keys.includes('Nu'), false, `AI-01: 条目 ${entry.id} 严禁包含裸两字母主关键词「Nu」`);
+    assert.ok(entry.keys.includes('妮可莱塔'), `条目 ${entry.id} 应包含无歧义关键词「妮可莱塔」`);
+    assert.ok(entry.keys.includes('第十三号'), `条目 ${entry.id} 应包含无歧义关键词「第十三号」`);
+    assert.ok(entry.keys.includes('/\\bNu\\b/'), `条目 ${entry.id} 应使用单词边界正则 /\\bNu\\b/`);
+    assert.equal(entry.selective, false, `条目 ${entry.id} 使用无歧义触发词后应为 selective: false`);
   }
+
+  // Shift-Left #219 AI-03: Cinderella base 基本信息 must stay spoiler-free (no 蝼蚁的复仇 / 凶手)
+  assert.equal(cind.basicInfo.代号, '数探事务所文书助手', 'AI-03: 灰姑娘基础代号必须为防剧透公开身份');
+  assert.equal(cind.basicInfo.代号.includes('蝼蚁的复仇'), false, 'AI-03: 基础代号严禁泄露「蝼蚁的复仇」');
+  assert.equal(cind.basicInfo.阵营, '数探事务所', 'AI-03: 基础阵营必须为数探事务所');
+
+  // Shift-Left #219 AI-08: Cid detail profile reinforces Shadow first-person 「吾」 voice anchor
+  assert.ok(cidDetailRaw.includes('吾名暗影') || cidDetailRaw.includes('「吾」'), 'AI-08: 希德详版必须强化暗影形态「吾」自称语音锚点');
 });
 
 test('多行 "- " 列表分区永不返回空字符串（外貌/服装/武器/工具/物品/能力/经历/秘密/语言示例）', () => {
@@ -187,7 +196,7 @@ test('双世界专属扩展字段（反应釜属性/动机身份/魔力与史莱
   const munin = parseCharacterFormatV1(muninDetailRaw);
   assert.ok(munin.basicInfo.extensions['反应釜属性']?.includes('重力'), '白银之城角色应自动捕获「反应釜属性」');
   assert.ok(munin.basicInfo.extensions['动机身份']?.includes('英雄'), '白银之城角色应自动捕获「动机身份」');
-  assert.ok(munin.basicInfo.extensions['稀有度']?.includes('5★'), '白银之城角色应自动捕获「稀有度」');
+  assert.equal(munin.basicInfo.extensions['稀有度'], undefined, 'AI-03: 玩家面基础档案不应包含「稀有度/5★」抽卡元术语');
 
   const cid = parseCharacterFormatV1(cidDetailRaw);
   assert.ok(cid.basicInfo.extensions['魔力与史莱姆适配'], '影之实力者角色应自动捕获「魔力与史莱姆适配」');
@@ -244,7 +253,11 @@ test('阶段差异分区剥离：灰姑娘与希德的基础 appearanceSummary �
   const cindStripped = stripStageDiffSection(cindDetailRaw);
   assert.ok(cindStripped.includes('初始装备与背包:'), 'stripStageDiffSection 不应误删后续顶层 YAML 块');
   assert.ok(cindStripped.includes('外貌：') && cindStripped.includes('服装：'), 'stripStageDiffSection 应完整保留基础外貌与服装');
-  assert.equal(cindStripped.includes(cind.stageDiff.split('\n')[0].trim()), false, 'stripStageDiffSection 必须完整剥离阶段差异正文');
+  const cindStageContentLines = cind.stageDiff.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('<%'));
+  assert.ok(cindStageContentLines.length >= 3, '灰姑娘阶段差异应包含多条阶段内容行');
+  for (const line of cindStageContentLines) {
+    assert.equal(cindStripped.includes(line), false, `stripStageDiffSection 必须完整剥离阶段差异正文行：${line.slice(0, 32)}`);
+  }
   assert.equal(cindAppCombined.includes('第五幕'), false, '灰姑娘基础 appearanceSummary 严禁泄露第五幕剧透');
 
   // 2. Eminence in Shadow: Cid (希德·卡盖诺 / 暗影)

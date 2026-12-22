@@ -15,9 +15,11 @@
   <div class="ks-status-topbar">
     <div class="ks-status-location-wrap">
       <span class="ks-status-world-tag" data-field="worldName">当前世界</span>
-      <span class="ks-status-pin" aria-hidden="true">●</span>
-      <strong class="ks-status-location" data-field="location">未记录地点</strong>
-      <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="location" title="编辑当前地点" aria-label="编辑当前地点">✎</button>
+      <span class="ks-status-location-pair">
+        <span class="ks-status-pin" aria-hidden="true">●</span>
+        <strong class="ks-status-location" data-field="location">未记录地点</strong>
+        <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="location" title="编辑当前地点" aria-label="编辑当前地点">✎</button>
+      </span>
     </div>
     <div class="ks-status-world-meta">
       <span class="ks-status-time-wrap">
@@ -38,7 +40,7 @@
           <span class="ks-status-dock-badge" data-field="phoneUnreadBadge" hidden>0</span>
         </button>
         <button type="button" class="ks-status-quick-button ks-status-visual-entry" data-ks-status-action="open-visuals" title="自定义头像、立绘与状态栏背景" aria-label="自定义头像、立绘与状态栏背景">视觉</button>
-        <button type="button" class="ks-status-quick-button ks-status-zoom-btn" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍</button>
+        <button type="button" class="ks-status-quick-button ks-status-zoom-btn" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">立绘</button>
         <button type="button" class="ks-status-quick-button ks-status-ui-toggle" data-ks-status-action="toggle-ui" aria-pressed="false" title="隐藏状态栏界面，仅欣赏立绘" aria-label="隐藏状态栏界面，仅欣赏立绘">
           <span>UI</span>
           <span data-field="uiToggleLabel">隐藏界面</span>
@@ -71,10 +73,7 @@
             </div>
           </section>
           <section class="ks-status-section">
-            <div class="ks-status-sec-head">
-              <h4>资金与多币种</h4>
-              <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="money" title="调整持有资金" aria-label="调整持有资金">✎</button>
-            </div>
+            <h4>资金与多币种</h4>
             <div class="ks-status-currencies" data-field="currencies"></div>
           </section>
           <section class="ks-status-section">
@@ -172,10 +171,7 @@
       <section class="ks-status-pane" data-ks-pane="inventory" role="tabpanel" hidden>
         <div class="ks-status-status-content" data-field="inventoryContent">
           <section class="ks-status-section">
-            <div class="ks-status-sec-head">
-              <h4>钱包与多币种</h4>
-              <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="money" title="调整持有资金" aria-label="调整持有资金">✎</button>
-            </div>
+            <h4>钱包与多币种</h4>
             <div class="ks-status-currencies" data-field="currencies"></div>
           </section>
           <section class="ks-status-section">
@@ -230,7 +226,7 @@
   <nav class="ks-status-footer" style="--ks-status-tab-count:4" role="tablist" aria-label="状态栏分区">
     <button type="button" class="ks-status-tab is-active" data-ks-tab="overview" role="tab" aria-selected="true"><span class="ks-status-tab-icon" aria-hidden="true">◈</span><span>概览</span></button>
     <button type="button" class="ks-status-tab" data-ks-tab="roles" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◉</span><span>角色</span></button>
-    <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">🎒</span><span>持有</span></button>
+    <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◫</span><span>持有</span></button>
     <button type="button" class="ks-status-tab" data-ks-tab="plot" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">▤</span><span>剧情</span></button>
   </nav>
 </div>
@@ -250,14 +246,17 @@
 .ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}
 .ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}
 .ks-status-codename:empty{display:none}
-.ks-status-location{overflow-wrap:anywhere;word-break:break-word}
+.ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}
+.ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}
+.ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
 .ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
 .ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}
 .ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}
 .ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}
-.ks-status-avatar-image{width:100%;height:100%;object-fit:cover}
+.ks-status-avatar-image{width:100%;height:100%;object-fit:cover;object-position:center top}
+.ks-status-avatar-image[data-ks-crop="fullbody"]{transform:scale(2.15);transform-origin:50% 14%}
 .ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
 .ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
 .ks-status-portrait-zoom-hint{right:10px;bottom:10px;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
@@ -304,7 +303,7 @@
 .ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
 .ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-equip"][aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
 @media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
-@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr))}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
 @media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}}
 @media (prefers-reduced-motion:reduce){.ks-status-zoom-hint{transition:none!important}}
 </style>

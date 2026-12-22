@@ -141,7 +141,7 @@
     {
       "id": "7a8f909d-5fb4-479f-aab9-38a8327f1247",
       "scriptName": "[不发送]对AI隐藏过往楼层选项与控制标签",
-      "findRegex": "/(?:^[ \\t]*)?<(ks_options|selection|ks_whisper|ks_omen|ks_bounty_done|ks_forum_seed)\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,8000}?<\\/\\1\\s*>)[ \\t]*(?:\\r?\\n)?/gim",
+      "findRegex": "/(?:^[ \\t]*)?(?:<(ks_options|selection|ks_whisper|ks_omen|ks_bounty_done|ks_forum_seed)\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,8000}?<\\/\\1\\s*>)|<\\/?call_tool:[^<>\\r\\n]{0,400}>)[ \\t]*(?:\\r?\\n)?/gim",
       "replaceString": "",
       "trimStrings": [],
       "placement": [
@@ -191,8 +191,8 @@
     },
     {
       "id": "0a8ce032-2740-4be7-a84f-6a66a243d9d2",
-      "scriptName": "[隐藏]前台隐藏论坛联动标签",
-      "findRegex": "/(?:^[ \\t]*)?<ks_forum_seed\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,4000}?<\\/ks_forum_seed\\s*>)[ \\t]*(?:\\r?\\n)?/gim",
+      "scriptName": "[隐藏]前台隐藏论坛联动与工具标签",
+      "findRegex": "/(?:^[ \\t]*)?(?:<ks_forum_seed\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,4000}?<\\/ks_forum_seed\\s*>)|<\\/?call_tool:[^<>\\r\\n]{0,400}>)[ \\t]*(?:\\r?\\n)?/gim",
       "replaceString": "",
       "trimStrings": [],
       "placement": [

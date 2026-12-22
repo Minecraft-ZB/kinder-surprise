@@ -762,7 +762,7 @@
       "id": 300,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C01 序章 · 童年建庭与七影离巢",
+      "comment": "[eminence-in-shadow][章节]EIS-C01 序章 · 林间木屋与暗影初临",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0300_id300_EIS-C01_序章_童年建庭与七影离巢.md",
       "constant": true,
       "selective": false,
@@ -808,7 +808,7 @@
       "id": 301,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C02 第1卷 · 魔剑士学园、阿莱克西亚诱拐与学园恐袭",
+      "comment": "[eminence-in-shadow][章节]EIS-C02 第1卷 · 米德加尔魔剑士学园篇",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0301_id301_EIS-C02_第1卷_魔剑士学园与学园恐袭.md",
       "constant": true,
       "selective": false,
@@ -854,7 +854,7 @@
       "id": 302,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C03 第2卷 · 林德布尔姆圣地、女神试炼与武神祭",
+      "comment": "[eminence-in-shadow][章节]EIS-C03 第2卷 · 林德布尔姆圣地与武神祭",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0302_id302_EIS-C03_第2卷_林德布尔姆圣地与武神祭.md",
       "constant": true,
       "selective": false,
@@ -900,7 +900,7 @@
       "id": 303,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C04 第3卷 · 无法都市血月与大商会信用危机",
+      "comment": "[eminence-in-shadow][章节]EIS-C04 第3卷 · 无法都市血月与王都商潮",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0303_id303_EIS-C04_第3卷_无法都市血月与信用危机.md",
       "constant": true,
       "selective": false,
@@ -946,7 +946,7 @@
       "id": 304,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C05 第4卷 · 奥里亚纳黑蔷薇与地球回归篇",
+      "comment": "[eminence-in-shadow][章节]EIS-C05 第4卷 · 奥里亚纳冬雪与漆黑蔷薇",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0304_id304_EIS-C05_第4卷_奥里亚纳黑蔷薇与地球回归.md",
       "constant": true,
       "selective": false,
@@ -992,7 +992,7 @@
       "id": 305,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C06 第5卷 · 学园白雾失踪案与芬里尔派阴谋",
+      "comment": "[eminence-in-shadow][章节]EIS-C06 第5卷 · 魔剑士学园白雾疑云",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0305_id305_EIS-C06_第5卷_学园白雾失踪案与芬里尔派.md",
       "constant": true,
       "selective": false,
@@ -1038,7 +1038,7 @@
       "id": 306,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][章节]EIS-C07 第6卷 · 米德加尔十三夜剑与开膛手杰克",
+      "comment": "[eminence-in-shadow][章节]EIS-C07 第6卷 · 王都暗夜与黑桃怪客",
       "contentFile": "worldbook/worlds/eminence-in-shadow/chapters/0306_id306_EIS-C07_第6卷_十三夜剑与开膛手杰克.md",
       "constant": true,
       "selective": false,
@@ -2909,31 +2909,22 @@
     {
       "id": 348,
       "keys": [
-        "努",
         "妮可莱塔",
         "妮可莱塔·马尔克斯",
+        "第十三号",
+        "编号13",
         "暗影庭园努",
-        "第十三号",
-        "Nu"
+        "努大人",
+        "努小姐",
+        "努前辈",
+        "努阁下",
+        "/\\bNu\\b/"
       ],
-      "secondary_keys": [
-        "暗影庭园",
-        "四越商会",
-        "伽玛",
-        "妮可莱塔",
-        "第十三号",
-        "史莱姆",
-        "审讯",
-        "拷问",
-        "贝塔",
-        "阿尔法",
-        "希德",
-        "暗影"
-      ],
+      "secondary_keys": [],
       "comment": "[eminence-in-shadow][角色-详]EIS-CHAR-NU-001 努",
       "contentFile": "worldbook/worlds/eminence-in-shadow/characters/0348_id348_EIS-CHAR-NU-001_努_详.md",
       "constant": false,
-      "selective": true,
+      "selective": false,
       "insertion_order": 448,
       "enabled": false,
       "position": "after_char",
@@ -2975,31 +2966,22 @@
     {
       "id": 349,
       "keys": [
-        "努",
         "妮可莱塔",
         "妮可莱塔·马尔克斯",
+        "第十三号",
+        "编号13",
         "暗影庭园努",
-        "第十三号",
-        "Nu"
+        "努大人",
+        "努小姐",
+        "努前辈",
+        "努阁下",
+        "/\\bNu\\b/"
       ],
-      "secondary_keys": [
-        "暗影庭园",
-        "四越商会",
-        "伽玛",
-        "妮可莱塔",
-        "第十三号",
-        "史莱姆",
-        "审讯",
-        "拷问",
-        "贝塔",
-        "阿尔法",
-        "希德",
-        "暗影"
-      ],
+      "secondary_keys": [],
       "comment": "[eminence-in-shadow][角色-略]EIS-CHAR-NU-001 努",
       "contentFile": "worldbook/worlds/eminence-in-shadow/characters/0349_id349_EIS-CHAR-NU-001_努_略.md",
       "constant": false,
-      "selective": true,
+      "selective": false,
       "insertion_order": 449,
       "enabled": false,
       "position": "after_char",
@@ -4407,7 +4389,7 @@
       "id": 200,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[silver-palace][章节]SP-C01 序章 浮行之宫授勋遇袭案",
+      "comment": "[silver-palace][章节]SP-C01 序章 · 浮行之宫授勋遇袭案",
       "contentFile": "worldbook/worlds/silver-palace/chapters/0200_id200_SP-C01_序章_浮行之宫授勋遇袭案.md",
       "constant": true,
       "selective": false,
@@ -4453,7 +4435,7 @@
       "id": 201,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[silver-palace][章节]SP-C02 第一章 焚尽灰姑娘",
+      "comment": "[silver-palace][章节]SP-C02 第一章 · 焚尽灰姑娘",
       "contentFile": "worldbook/worlds/silver-palace/chapters/0201_id201_SP-C02_第一章_焚尽灰姑娘.md",
       "constant": true,
       "selective": false,
@@ -4499,7 +4481,7 @@
       "id": 202,
       "keys": [],
       "secondary_keys": [],
-      "comment": "[silver-palace][章节]SP-C03 自由调查 白银城奇案与蝼蚁的复仇",
+      "comment": "[silver-palace][章节]SP-C03 第二章 · 白银城奇案与暗流",
       "contentFile": "worldbook/worlds/silver-palace/chapters/0202_id202_SP-C03_自由调查_白银城奇案与蝼蚁的复仇.md",
       "constant": true,
       "selective": false,
@@ -4602,8 +4584,7 @@
         "备忘录酒吧",
         "福荣区",
         "S.T.A.T.S.",
-        "Memoir Bar",
-        "乔恩披萨"
+        "Memoir Bar"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][地点]SP-LOC-002 莫格街与数探事务所",
@@ -4654,8 +4635,6 @@
         "中心环塔",
         "托雷德脊柱",
         "自旋极管",
-        "极锥",
-        "望塔公馆",
         "中心环塔下水道",
         "Central Toroid"
       ],
@@ -4763,13 +4742,11 @@
         "四冠街",
         "布客区",
         "仲夏夜宴会厅",
-        "公司分部",
+        "公司分部区",
         "首冠区",
-        "金融区",
-        "哨区",
+        "哨区5号",
         "雀鸟邮政处",
-        "皇家银行",
-        "自由民广场"
+        "皇家银行"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][地点]SP-LOC-005 四冠街商圈与公司分部区",
@@ -4822,10 +4799,10 @@
         "光明大教堂",
         "窄门公墓",
         "白日大道",
-        "砾区",
+        "砾区工厂",
+        "砾区工业带",
         "联合时械",
-        "重温往昔",
-        "盎世冶金学校"
+        "重温往昔"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][地点]SP-LOC-006 教堂南北区与砾区工业带",
@@ -4877,7 +4854,7 @@
         "白日大道交汇",
         "拟银河水道",
         "液态银马",
-        "钩索"
+        "立体钩索"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][连线]SP-EDGE-001 莫格街至四冠街与中心环塔",
@@ -4927,7 +4904,7 @@
       "keys": [
         "临河桥梁",
         "桥前区水岸",
-        "交通枢纽",
+        "临河交通枢纽",
         "河岸通道",
         "环河警局路线"
       ],
@@ -4980,7 +4957,7 @@
         "下水道入口",
         "集体噩梦",
         "认知钉",
-        "污染清理",
+        "下水道污染清理",
         "街角诊所路线"
       ],
       "secondary_keys": [],
@@ -5030,7 +5007,7 @@
       "id": 212,
       "keys": [
         "砾区边界",
-        "货运列车",
+        "液银货运列车",
         "白银宫空域",
         "禁飞空域",
         "垂缘田野"
@@ -5082,10 +5059,9 @@
       "id": 213,
       "keys": [
         "液态白银",
-        "液银",
         "反应釜",
-        "谐振",
-        "催化剂",
+        "反应釜谐振",
+        "反应釜催化剂",
         "Silverium",
         "仿生液银"
       ],
@@ -5137,11 +5113,11 @@
       "keys": [
         "重案追踪",
         "奇案调查",
-        "线索板",
         "思维殿堂",
         "记忆潜行",
         "洞察之眼",
-        "银念力"
+        "银念力",
+        "重启推演"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][规则]SP-RULE-002 侦探调查体系与线索推演规则",
@@ -5195,7 +5171,7 @@
         "风途斯家族",
         "潮汐骑士团",
         "联合矿物公司",
-        "女仆协会",
+        "M.I.S.S.",
         "纯粹派",
         "猎人公会",
         "盎世冶金学校"
@@ -5247,13 +5223,12 @@
       "id": 216,
       "keys": [
         "双子互斥",
-        "弑君者",
         "刻纹弹壳",
-        "埃德加",
+        "埃德加·威廉姆斯",
+        "绯落拉家族·埃德加",
         "剧透边界",
-        "石蜡",
-        "沃什",
-        "信息差"
+        "纯净者石蜡",
+        "联合时械沃什"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][规则]SP-RULE-004 剧透隔离双子互斥与同名消歧铁律",
@@ -5301,11 +5276,10 @@
     {
       "id": 217,
       "keys": [
-        "盎司",
-        "证券",
+        "白银城货币",
+        "盎司流通",
         "古董币",
         "反应晶",
-        "跨界信标",
         "银河商港",
         "流动沙龙"
       ],
@@ -5355,13 +5329,13 @@
     {
       "id": 218,
       "keys": [
-        "左轮手枪",
-        "放大镜",
+        "数探左轮",
         "遗失包裹",
         "审视弹",
         "解谜弹",
         "演绎弹",
-        "命运剪报"
+        "命运剪报",
+        "城市追忆"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][资源]SP-RES-002 侦探武装液态银马与调查器物",
@@ -5413,9 +5387,8 @@
         "望塔公馆",
         "自由民广场",
         "三色堇酒店",
-        "情报区",
-        "核心建筑",
-        "外围建筑"
+        "爵区地产",
+        "情报驻守"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][资源]SP-RES-003 爵区核心地产与情报驻守据点",

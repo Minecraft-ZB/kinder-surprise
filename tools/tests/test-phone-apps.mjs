@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  PROJECT_ROOT,
   createMockHost,
   loadZodSchemaInMock,
   runScriptInMockHost,
@@ -8,6 +11,8 @@ import {
 } from './_dom-mock.mjs';
 import { validateReverseCrossWorldPools } from '../validate.mjs';
 import * as registryMod from '../../src/registry/index.mjs';
+
+const PHONE_SOURCE = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '04_ks_phone.js'), 'utf8');
 
 const ATTITUDE_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
 
@@ -18,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.0',
+      卡版本: '0.2.1',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -211,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.2.0');
+    assert.equal(phone.version, '0.2.1');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -526,7 +531,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.0');
+    assert.equal(phone.version, '0.2.1');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -812,4 +817,175 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
     env.HOST.__KS_PHONE__?.destroy?.();
     env.cleanupAllTimers();
   }
+});
+
+test('04_ks_phone.js (Stage 2.5 Round 1 QA P0/P1 回归 v0.2.1): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  // --------------------------------------------------------------------------
+  // 1. AI-06 / UI-10: autoSyncToStory default UI send, in-flight lock + typing indicator,
+  //    LLM failure visible error toast, and [已确认收款] automatic escrow settlement!
+  // --------------------------------------------------------------------------
+  let releasePendingReply;
+  let shouldRejectNext = false;
+  let nextReplyText = '收到你的消息了！';
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: makePhoneBaseStatData() },
+  });
+  // Override TavernHelper.generateRaw so we can control pending / reject / [已确认收款] replies deterministically!
+  const controlledGenerateRaw = async () => {
+    if (shouldRejectNext) {
+      shouldRejectNext = false;
+      throw new Error('Mock LLM 504 Timeout');
+    }
+    if (releasePendingReply === 'WAIT') {
+      await new Promise(resolve => { releasePendingReply = resolve; });
+    }
+    return nextReplyText;
+  };
+  env.HOST.TavernHelper.generateRaw = controlledGenerateRaw;
+  env.HOST.generateRaw = controlledGenerateRaw;
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(6);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.setLlmMode('raw_main');
+    phone.open();
+    phone.switchApp('messages');
+    // Open Munin's DM thread view so renderMessageThread() renders live typing indicator
+    const openMuninBtn = env.document.querySelectorAll('#ks-phone-overlay button').find(b => b.textContent.includes('雾宁'));
+    assert.ok(openMuninBtn, '消息列表应渲染雾宁快捷私聊入口');
+    openMuninBtn.click();
+
+    // (a) In-flight lock + typing indicator while reply is pending, AND default autoSyncToStory pushes 终端同步::*
+    releasePendingReply = 'WAIT';
+    nextReplyText = '案卷我已经放进莫格街抽屉了。';
+    const sendPromise = phone.sendMessage('SP-CHAR-MUNIN-001', '雾宁，证物袋放哪里了？');
+    // Check immediately via microtask (0ms) so clamped mock timers never fire the 35s LLM timeout prematurely
+    await Promise.resolve();
+
+    assert.ok(env.document.querySelector('[data-ks-typing-indicator="1"]'), 'UI-10: 发送期间必须渲染 [data-ks-typing-indicator="1"] 输入中气泡');
+    const dupAttempt = await phone.sendMessage('SP-CHAR-MUNIN-001', '并发重复点击测试');
+    assert.equal(dupAttempt.ok, false, 'AI-06: 同会话发送中锁必须拦截并发重复发送');
+    assert.equal(dupAttempt.busy, true);
+
+    releasePendingReply();
+    const sendRes = await sendPromise;
+    assert.equal(sendRes.ok, true);
+    const statAfterSend = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    const syncKeys = Object.keys(statAfterSend.剧情状态?.待处理事件 || {}).filter(k => k.startsWith('终端同步::'));
+    assert.ok(syncKeys.length >= 1, 'AI-06: 默认 UI 私聊发送必须触发 autoSyncToStory 并写入 终端同步::* 待处理事件');
+
+    // (b) LLM error surfaces visible error toast instead of swallowing silently
+    shouldRejectNext = true;
+    await phone.sendMessage('SP-CHAR-MUNIN-001', '触发超时报错测试');
+    const toastNode = env.document.querySelector('.ks-p-toast');
+    assert.ok(toastNode && toastNode.textContent.trim().length > 0, 'AI-06: LLM 失败时必须通过 .ks-p-toast 展示可见错误提示');
+
+    // (c) [已确认收款] automatic escrow settlement -> credits NPC 角色状态[id].金钱 & clears _终端托管 & appends _收支账本!
+    const muninMoneyBefore = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-MUNIN-001'].金钱;
+    const txRes = await phone.sendTransfer({
+      toId: 'SP-CHAR-MUNIN-001',
+      currencyId: 'primary',
+      amount: 200,
+      note: '线人报酬',
+    });
+    assert.equal(txRes.ok, true);
+    assert.ok(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有._终端托管?.[txRes.txId]);
+
+    nextReplyText = '好，这笔线人费我收下了。[已确认收款]';
+    const ackRes = await phone.sendMessage('SP-CHAR-MUNIN-001', '钱转你了，查收一下');
+    assert.equal(ackRes.ok, true);
+
+    const statAfterAck = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(statAfterAck.持有._终端托管?.[txRes.txId], undefined, 'AI-06: NPC 回复 [已确认收款] 后必须自动清除 _终端托管 对应单据');
+    assert.equal(statAfterAck.角色状态['SP-CHAR-MUNIN-001'].金钱, muninMoneyBefore + 200, 'AI-06: 自动结清后 NPC 金钱必须精确入账 +200');
+    assert.ok(statAfterAck.持有._收支账本.some(l => l.includes('200') || l.includes('收款') || l.includes('雾宁')), 'AI-06: 自动结清必须记录到 _收支账本');
+
+    // ------------------------------------------------------------------------
+    // 2. UI-02 / AI-03: Spoiler-free phoneGreeting (NEVER wiki bio), clean cross-world 心里话, Mainline form gating
+    // ------------------------------------------------------------------------
+    const deployRes = await phone.deployCrossWorldCharacter('EIS-CHAR-BETA-001', 'dm_intro');
+    assert.equal(deployRes.ok, true);
+    const betaRec = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['EIS-CHAR-BETA-001'];
+    assert.equal(betaRec.心里话, '初抵异界，先静观其变。', 'AI-03: 新召唤跨界角色心里话应为简短世界观内心独白，严禁灌入百科简介');
+    assert.equal(betaRec.心里话.includes('七影'), false);
+
+    // Contacts view renders spoiler-free greetings & hides locked forms / author jargon
+    phone.switchApp('contacts');
+    const contactsText = env.document.getElementById('ks-phone-overlay')?.textContent || '';
+    assert.equal(/详略配对|单详条目|前四幕严禁|后期登基|蝼蚁的复仇/.test(contactsText), false, 'UI-02/AI-03: 通讯录严禁泄露作者术语或后期剧透');
+
+    // ------------------------------------------------------------------------
+    // 3. UI-10 & UI-R2-03: All 7 apps on Free Desktop Page 1 (balanced 4+3 grid)
+    //    AND .ks-p-pager hidden when Page 2 has 0 apps (appears once an app moves to Page 2)
+    // ------------------------------------------------------------------------
+    phone.setDesktopMode('free');
+    phone.switchApp('home');
+    const page1AppBtns = env.document.querySelectorAll('.ks-p-app-tile, [data-ks-app-open]');
+    assert.ok(page1AppBtns.length >= 7, `UI-10: 自由桌面第 1 页默认应展示全部 7 个应用图标（4+3 均衡排布），实际 ${page1AppBtns.length}`);
+    assert.equal(
+      env.document.querySelector('.ks-p-pager'),
+      null,
+      'UI-R2-03: 当第 2 页无应用且非编辑态时，自由桌面分页点 .ks-p-pager 应自动隐藏',
+    );
+    phone.setAppDesktopPage('settings', 1);
+    assert.ok(
+      env.document.querySelector('.ks-p-pager'),
+      'UI-R2-03: 将应用移至第 2 页后，自由桌面分页点 .ks-p-pager 应自动显示',
+    );
+    phone.resetDesktopLayout();
+
+    // ------------------------------------------------------------------------
+    // 4. UI-06: Eminence fullbody crop on contacts (deployed Beta) & Gacha SSR 84x108 showcase after pull!
+    // ------------------------------------------------------------------------
+    phone.switchApp('contacts');
+    const contactFullbodyImgs = env.document.querySelectorAll('img[data-ks-crop="fullbody"]');
+    assert.ok(contactFullbodyImgs.length >= 1, 'UI-06: 通讯录中已召唤的影实角色头像必须带有 data-ks-crop="fullbody"');
+
+    phone.switchApp('gacha');
+    phone.setWishTarget('cross_character_up', 'EIS-CHAR-CID-001', 100);
+    phone.saveGachaRates({ SSR: 100, SR: 0, R: 0 }, 'cross_character_up');
+    const ssrShowcasePull = await phone.performGachaPull(1, { poolId: 'cross_character_up' });
+    assert.equal(ssrShowcasePull.ok, true);
+    assert.ok(env.document.querySelector('.ks-p-gacha-showcase'), 'UI-06: SSR 抽卡结果必须渲染 .ks-p-gacha-showcase 独立展示框');
+    assert.ok(
+      env.document.querySelector('.ks-p-gacha-showcase img[data-ks-crop="fullbody"]'),
+      'UI-06: 白银之城跨界结缘池展示影实 SSR 角色立绘框必须带有 data-ks-crop="fullbody"',
+    );
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. UI-03 / UI-R2-01 / UI-R2-02 / UI-05 / UI-06 / UI-12 static CSS & copy guards on 04_ks_phone.js
+  // --------------------------------------------------------------------------
+  assert.ok(
+    /calc\(100dvh\s*-\s*196px\)/.test(PHONE_SOURCE) && /bottom\s*:\s*auto/.test(PHONE_SOURCE),
+    'UI-03: 移动端 #ks-phone-fab 必须上移至 calc(100dvh - 196px) 且 bottom: auto 避开 ST 底部快捷栏',
+  );
+  assert.ok(
+    /\.ks-p-toast[^{]*\{[^}]*top\s*:\s*96px[^}]*left\s*:\s*50%[^}]*right\s*:\s*auto[^}]*bottom\s*:\s*auto[^}]*pointer-events\s*:\s*none/is.test(PHONE_SOURCE),
+    'UI-R2-01: .ks-p-toast 必须锚定在应用标题栏下方（top: 96px; left: 50%; right: auto; bottom: auto; pointer-events: none），同时避开 .ks-p-app-header 与 .ks-p-footer-nav',
+  );
+  assert.ok(
+    /\.ks-p-memory-dock[^{]*\{[^}]*max-height\s*:\s*40%/is.test(PHONE_SOURCE),
+    'UI-05: .ks-p-memory-dock 必须限制 max-height: 40% 并独立停靠滚动',
+  );
+  assert.ok(
+    /\.ks-p-memory-dock\s+\.ks-p-textarea[^{]*\{[^}]*min-height\s*:\s*40px/is.test(PHONE_SOURCE),
+    'UI-R2-02: .ks-p-memory-dock .ks-p-textarea 必须紧缩至 min-height: 40px 避免底部操作按钮裁切',
+  );
+  assert.ok(
+    /\.ks-p-gacha-showcase[^{]*\{[^}]*(?:84px|108px)/is.test(PHONE_SOURCE)
+      && PHONE_SOURCE.includes('84px') && PHONE_SOURCE.includes('108px'),
+    'UI-06: 跨界结缘 SSR 展示卡必须使用 84×108px 独立暗玻璃立绘框 (.ks-p-gacha-showcase)',
+  );
+  assert.ok(PHONE_SOURCE.includes('撤回转账'), 'UI-12: 转账撤回按钮文案必须为「撤回转账」');
+  assert.equal(PHONE_SOURCE.includes('退还托管'), false, 'UI-12: 源码中不得残留旧文案「退还托管」');
 });
