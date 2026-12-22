@@ -1,8 +1,8 @@
-# Kinder Surprise（`v0.2.4`）
+# Kinder Surprise（`v0.2.5`）
 
-**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.4`** 实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带，已完成开局大厅全面美化、全面「所见即能改」、跨世界本人常驻人设与多主角逐个剔除（含全链路世界线隔离），并在用户原样配置下通过 **常驻三席独立验收团（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）** 全票签字。
+**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.2.5`** 实装 **《白银之城》（`silver-palace`）** 与 **《想要成为影之实力者！》（`eminence-in-shadow`）** 两张完整作品世界卡带，已完成开局大厅全面「所见即能改」改造、多楼层状态栏稳态切角、角色与原著主角清晰大立绘展柜、世界观自适应字段隐藏及窄屏零遮挡体验优化，并在用户原样配置下通过 **常驻三席独立验收团（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）** 全票签字。
 
-> **English Summary**: *Kinder Surprise* (`v0.2.4`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, a redesigned WYSIWYG auto-send Opening Lobby (cross-chat presets, reusable cross-world personal persona, per-protagonist/NPC worldline exclusion, inline money/multi-currency/affinity/trust/form/relation editing), dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
+> **English Summary**: *Kinder Surprise* (`v0.2.5`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping two full world cartridges — **Silver Palace** (`silver-palace`) and **The Eminence in Shadow** (`eminence-in-shadow`) — featuring a single authoritative world registry, a redesigned WYSIWYG auto-send Opening Lobby (cross-chat presets, reusable cross-world personal persona, per-protagonist/NPC worldline exclusion, inline money/multi-currency/affinity/trust/form/relation editing), multi-floor isolated Status Bar with high-clarity character & canon-protagonist portrait showcases and world-adaptive field cleanup, dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
 
 ---
 
@@ -17,8 +17,8 @@
 - **世界书角色标准格式 v1 与分片清单同步**：支持 `元信息` 机读头、多行 `- ` 列表、二级嵌套人际关系、`阶段差异` 防剧透剥离、可选扩展属性映射、松弛配对（`detail || brief`）与双轨初始装备推演；通过 `tools/sync-worldbook-manifest.mjs` 将核心条目与各世界分片清单确定性合并为 `src/worldbook/manifest.json`。
 - **事件回执闭环、完整双端交互与零 `innerHTML` 安全门禁**：
   - 生成前事件入队 + `VARIABLE_UPDATE_ENDED` 回执核销（彻底根治同回合离场竞态 **D-11** + 情欲单调防误降），`0005`~`0008` 条件导演空闲保持 0 Token；
-  - 状态栏支持头像/立绘 **Lightbox 大图鉴赏**、背包/装备 **原位搜索/筛选/穿戴/标星** 与 **历史楼层只读保护**；
-  - 便携通讯终端支持 **650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动来信规则（含跨午夜免打扰）**、**自由拖拽 + 7 叶风车双桌面**，以及 **4 模式独立 LLM 配置**；
+  - 状态栏支持 **多楼层按实例隔离与零弹回稳态切角**、**`196×212` 角色清晰大立绘展柜** 与 **扮演原著主角总览立绘 / 全屏 Lightbox 大图鉴赏**、**世界观自适应隐藏不适用占位字段**、主角/角色 **本地选图与外链双轨自定义视觉**、背包/装备 **原位搜索/筛选/穿戴/标星** 与 **历史楼层只读保护**；
+  - 便携通讯终端支持窄屏右侧贴边 `38×38` 零遮挡悬浮球、**650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动来信规则（含跨午夜免打扰）**、**自由拖拽 + 7 叶风车双桌面**，以及 **4 模式独立 LLM 配置**；
   - 前端 UI 100% 使用 `createElement` / `textContent` 构建，局部 CSS 严格使用 `.ks-*` 前缀与移动端 `dvh` 视口定位，不篡改宿主 `character_allowed_regex`，全量 12 条局部正则均通过线性时间 ReDoS 防护审计。
 
 ---
@@ -45,8 +45,8 @@ flowchart LR
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.2.4.json"]
-    PNG["KinderSurprise-v0.2.4.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.2.5.json"]
+    PNG["KinderSurprise-v0.2.5.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -76,7 +76,7 @@ npm run cover
 # 合并核心与各世界分片清单生成 src/worldbook/manifest.json
 npm run sync-wb
 
-# 组装并原子输出 dist/KinderSurprise-v0.2.4.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.2.5.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、跨界池隔离、离线 EJS 与 ReDoS 全量门禁
@@ -92,7 +92,7 @@ npm test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.2.4.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.2.5.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -108,8 +108,9 @@ npm run check
 ├── docs/                            # 长期架构蓝图、角色格式规范、UX 审计与独立验收报告
 │   ├── framework-patterns-blueprint.md
 │   ├── character-format-spec.md
+│   ├── qa-report-v0.2.5.md          # 最新有效三席独立验收团全票签字报告（v0.2.5）
 │   ├── opening-ux-audit-v0.2.4.md   # Stage 2.8 开局大厅三视角 UX/WYSIWYG 深度审计
-│   ├── qa-report-v0.2.4.md          # 最新有效三席独立验收团全票签字报告（v0.2.4）
+│   ├── qa-report-v0.2.4.md          # 历史原样配置三席验收归档（v0.2.4）
 │   ├── qa-report-v0.2.3.md          # 历史原样配置验收归档（v0.2.3）
 │   ├── qa-report-v0.2.2.md          # 历史原样配置验收归档（v0.2.2）
 │   ├── qa-report-v0.2.1-pristine.md # 历史原样配置验收归档（v0.2.1）
@@ -177,7 +178,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
-- [常驻三席独立验收团全票签字报告（`v0.2.4` 原样配置三轮实测，`docs/qa-report-v0.2.4.md`）](docs/qa-report-v0.2.4.md) — Stage 2.8 开局美化、全面「所见即能改」与多主角逐个剔除在用户原样零改动配置下的三轮实机审计与三席（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.2.3.md`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
+- [常驻三席独立验收团全票签字报告（`v0.2.5` 原样配置两轮实测，`docs/qa-report-v0.2.5.md`）](docs/qa-report-v0.2.5.md) — Stage 2.9 多楼层稳态切角、角色/主角清晰大立绘展柜、世界观自适应与视觉弹窗本地传图在用户原样零改动配置下的三席（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.2.4.md`](docs/qa-report-v0.2.4.md) / [`v0.2.3`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
 - [开局大厅三视角 UX 与「所见即能改」深度审计（`docs/opening-ux-audit-v0.2.4.md`）](docs/opening-ux-audit-v0.2.4.md) — 蒙眼盲测玩家 + 视觉审美 + WYSIWYG 交互体检与 Stage 2.8 改造清单。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。
 

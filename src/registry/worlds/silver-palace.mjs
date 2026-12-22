@@ -104,6 +104,7 @@ export const SILVER_PALACE_WORLD = Object.freeze({
   version: '白银之城 / 公测 1.0',
   tagline: '维多利亚液态白银奇幻都市与双子侦探悬疑破局',
   terminalTitle: '白银讯机',
+  statusBarConfig: Object.freeze({ showBondAffinity: false }),
   themeColor: '#7dd3fc',
   accentColor: '#d97706',
   removable: true,

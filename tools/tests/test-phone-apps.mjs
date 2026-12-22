@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.4',
+      卡版本: '0.2.5',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.2.4');
+    assert.equal(phone.version, '0.2.5');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -531,7 +531,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.4');
+    assert.equal(phone.version, '0.2.5');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -819,7 +819,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
   }
 });
 
-test('04_ks_phone.js (Stage 2.8 QA P0/P1 回归 v0.2.4): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
+test('04_ks_phone.js (Stage 2.9 QA P0/P1 回归 v0.2.5): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
@@ -988,6 +988,21 @@ test('04_ks_phone.js (Stage 2.8 QA P0/P1 回归 v0.2.4): autoSyncToStory、发�
   );
   assert.ok(PHONE_SOURCE.includes('撤回转账'), 'UI-12: 转账撤回按钮文案必须为「撤回转账」');
   assert.equal(PHONE_SOURCE.includes('退还托管'), false, 'UI-12: 源码中不得残留旧文案「退还托管」');
+
+  // Stage 2.9 P2-UX-04: Narrow-mobile @media (max-width: 480px) docks #ks-phone-fab compactly on right edge without obstructing prose!
+  const narrowFabMedia = PHONE_SOURCE.match(/@media\s*\(max-width\s*:\s*480px\)\s*\{([\s\S]*?)\n\}/i);
+  assert.ok(narrowFabMedia, 'P2-UX-04: 04_ks_phone.js 必须声明 @media (max-width: 480px) 窄屏悬浮球贴边样式');
+  const narrowFabCss = narrowFabMedia[1];
+  assert.ok(
+    /top\s*:\s*calc\(100dvh\s*-\s*198px\)/i.test(narrowFabCss)
+      && /right\s*:\s*0\b/i.test(narrowFabCss)
+      && /bottom\s*:\s*auto\b/i.test(narrowFabCss),
+    'P2-UX-04: <=480px #ks-phone-fab 必须右贴边停靠（right: 0; top: calc(100dvh - 198px); bottom: auto）',
+  );
+  assert.ok(
+    /\.ks-p-fab-label\s*\{\s*display\s*:\s*none/i.test(narrowFabCss),
+    'P2-UX-04: <=480px 窄屏应折叠 .ks-p-fab-label 文字仅保留紧凑图标贴边钮',
+  );
 });
 
 test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯录/主动来信/论坛与动态/委托板）与开局锁定前隐藏移动端悬浮球', async () => {
@@ -1012,7 +1027,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.4');
+    assert.equal(phone.version, '0.2.5');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1085,6 +1100,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     const phoneFab = envFab.HOST.__KS_PHONE__;
     const fabEl = envFab.document.getElementById('ks-phone-fab');
     assert.ok(fabEl, '应挂载 #ks-phone-fab 节点');
+    assert.equal(fabEl.getAttribute('aria-label'), '通讯终端', 'P2-UX-04: 窄屏折叠文字标签时 #ks-phone-fab 必须提供 aria-label="通讯终端"');
     assert.equal(phoneFab.isOpeningPreLockActive(), true, '开局未锁且 #ks-opening-root 在场时 isOpeningPreLockActive() 必须为 true');
     assert.equal(fabEl.classList.contains('is-opening-hidden'), true, '开局锁定前必须给 #ks-phone-fab 添加 .is-opening-hidden');
     assert.equal(fabEl.getAttribute('data-ks-opening-hidden'), '1', '开局锁定前必须标记 data-ks-opening-hidden="1"');

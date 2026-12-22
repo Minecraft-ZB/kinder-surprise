@@ -102,7 +102,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.4',
+      卡版本: '0.2.5',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -303,7 +303,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.2.4');
+    assert.equal(api.version, '0.2.5');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -692,7 +692,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.4');
+    assert.equal(api.version, '0.2.5');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -922,7 +922,7 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
   }
 });
 
-test('02_ks_console.js (Stage 2.8 QA P0/P1 回归 v0.2.4): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
+test('02_ks_console.js (Stage 2.9 QA P0/P1 回归 v0.2.5): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
@@ -2013,7 +2013,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.4');
+    assert.equal(api.version, '0.2.5');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2177,5 +2177,400 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
   } finally {
     envRose.HOST.__KS_CONSOLE__?.destroy?.();
     envRose.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Stage 2.9 (v0.2.5) Tasks 1, 2 & 3 — Multi-Floor Role Switch P0 Fix,
+// Clear Role/Player Portraits + Lightbox + Visuals, World-Adaptive Status Bar
+// ============================================================================
+test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回弹、独立 per-root 状态、原地复用导览栏(scrollLeft 保留)与 MutationObserver 零自激', async () => {
+  const floor0Stat = buildInitialStatData();
+  floor0Stat.世界.章节号 = 2;
+  floor0Stat.世界.章节名 = '第一章 焚尽灰姑娘';
+  floor0Stat.角色状态 = {
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({
+      显示名: '灰姑娘',
+      代号: '数探事务所文书助手',
+      当前形态: '厄什栗',
+      可用形态: ['厄什栗'],
+      当前在场: true,
+      初始装备已载入: true,
+      好感度: 40,
+      已知信息: { wbProId: '224', wbLiteId: '225' },
+    }),
+    'SP-CHAR-ALF-001': makeRoleStub({
+      显示名: '阿芙',
+      代号: '第49号女仆',
+      当前在场: true,
+      初始装备已载入: true,
+      好感度: 30,
+      已知信息: {},
+    }),
+  };
+
+  const floor2Stat = structuredClone(floor0Stat);
+  floor2Stat.角色状态['SP-CHAR-FASSO-001'] = makeRoleStub({
+    显示名: '法索',
+    代号: '莫格街街角医师',
+    性别: '男',
+    当前在场: true,
+    初始装备已载入: true,
+    好感度: 22,
+    已知信息: {},
+  });
+  floor2Stat.角色状态['SP-CHAR-LAUREN-001'] = makeRoleStub({
+    显示名: '劳伦',
+    代号: '环河警局警长',
+    性别: '男',
+    当前在场: true,
+    初始装备已载入: true,
+    好感度: 18,
+    已知信息: {},
+  });
+
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(floor2Stat) },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '0楼开局', variables: [{ stat_data: structuredClone(floor0Stat) }], swipe_id: 0 },
+      { name: '侦探', is_user: true, mes: '1楼用户行动', variables: [{ stat_data: structuredClone(floor0Stat) }], swipe_id: 0 },
+      { name: 'KinderSurprise', is_user: false, mes: '2楼最新回复', variables: [{ stat_data: structuredClone(floor2Stat) }], swipe_id: 0 },
+    ],
+  });
+
+  try {
+    for (const mesId of ['0', '2']) {
+      const mesEl = env.document.createElement('div');
+      mesEl.className = 'mes';
+      mesEl.setAttribute('mesid', mesId);
+      mountHtml(mesEl, STATUS_SHELL_HTML);
+      env.document.body.appendChild(mesEl);
+    }
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.2.5');
+
+    const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
+    assert.equal(roots.length, 2);
+    const root0 = roots[0];
+    const root2 = roots[1];
+    api.refreshStatusBars();
+
+    root0.querySelector('[data-ks-tab="roles"]').click();
+    root2.querySelector('[data-ks-tab="roles"]').click();
+
+    const rail2 = root2.querySelector('[data-field="relationRail"]');
+    assert.ok(rail2, '2楼状态栏应渲染角色导览栏');
+    const rail2BtnsBefore = rail2.querySelectorAll('.ks-rail-item');
+    assert.equal(rail2BtnsBefore.length, 4, '2楼应渲染全部 4 名角色按钮');
+    rail2.scrollLeft = 84;
+
+    // Rapidly click through all 4 roles on Floor 2, landing on SP-CHAR-FASSO-001
+    for (const rid of ['SP-CHAR-ALF-001', 'SP-CHAR-FASSO-001', 'SP-CHAR-LAUREN-001', 'SP-CHAR-FASSO-001']) {
+      const btn = root2.querySelector(`.ks-rail-item[data-ks-role-id="${rid}"]`);
+      assert.ok(btn, `2楼应存在角色切换按钮 ${rid}`);
+      btn.click();
+      assert.equal(root2.getAttribute('data-ks-selected-role'), rid, `点击 ${rid} 后 2楼 data-ks-selected-role 必须立刻切换`);
+    }
+
+    // Trigger a FULL multi-floor refreshStatusBars() (traversing Floor 0 -> Floor 2!)
+    api.refreshStatusBars();
+    assert.equal(
+      root2.getAttribute('data-ks-selected-role'),
+      'SP-CHAR-FASSO-001',
+      'Task 1 P0: 全量 refreshStatusBars() 遍历 0 楼后绝不能将 2 楼选中角色回弹覆盖！',
+    );
+    assert.ok(root2.querySelector('[data-field="name"]').textContent.includes('法索'), '2楼详情区必须保持在「法索」');
+    assert.equal(root0.getAttribute('data-ks-selected-role'), 'SP-CHAR-CINDERELLA-001', '0楼必须独立保留自身选中的角色');
+
+    // Click SP-CHAR-ALF-001 on Floor 0 -> Floor 0 switches independently without disturbing Floor 2!
+    root0.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-ALF-001"]').click();
+    api.refreshStatusBars();
+    assert.equal(root0.getAttribute('data-ks-selected-role'), 'SP-CHAR-ALF-001', '0楼点击阿芙应独立切到阿芙');
+    assert.equal(root2.getAttribute('data-ks-selected-role'), 'SP-CHAR-FASSO-001', '0楼切换角色后 2楼仍必须牢牢锁在「法索」');
+
+    // Differential in-place .ks-rail-item reuse & scrollLeft preservation!
+    const rail2BtnsAfter = rail2.querySelectorAll('.ks-rail-item');
+    assert.equal(rail2BtnsAfter.length, 4);
+    for (let i = 0; i < 4; i++) {
+      assert.equal(rail2BtnsAfter[i], rail2BtnsBefore[i], `Task 1 P0: 第 ${i} 枚 .ks-rail-item 节点必须原地复用，严禁 clearNode 重建`);
+    }
+    assert.equal(rail2.scrollLeft, 84, 'Task 1 P0: 原地复用导览栏必须原样保留 rail.scrollLeft === 84');
+
+    // MutationObserver self-trigger guard: mutations strictly inside [data-ks-hydrated="1"] MUST schedule 0 refresh timers!
+    assert.equal(root2.getAttribute('data-ks-hydrated'), '1');
+    const timersBeforeInternalMut = env.spies.activeTimeouts.size;
+    const dummyChip = env.document.createElement('span');
+    for (const obs of env.spies.mutationObservers) {
+      obs._trigger([{ type: 'childList', target: rail2, addedNodes: [dummyChip], removedNodes: [] }]);
+    }
+    assert.equal(
+      env.spies.activeTimeouts.size,
+      timersBeforeInternalMut,
+      'Task 1 P0: 已水合状态栏 [data-ks-hydrated="1"] 内部 DOM 变更绝不能自激触发 90ms 刷新循环',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.9 v0.2.5 Task 2): 清晰角色/主角立绘展框、扮演雾宁官图解析、__KS_PLAYER__ 自定义覆写导入导出清空与灯箱', async () => {
+  const muninPlayStat = buildInitialStatData();
+  muninPlayStat.身份.姓名 = '雾宁';
+  muninPlayStat.世界线.原著主角处理模式 = '扮演原著主角';
+  muninPlayStat.世界线.是否是原著主角 = true;
+  muninPlayStat.世界线.扮演原著主角ID = 'SP-CHAR-MUNIN-001';
+
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: muninPlayStat },
+  });
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(typeof api.resolvePlayerVisual, 'function', 'HOST.__KS_CONSOLE__ 必须暴露 resolvePlayerVisual()');
+
+    // 1. Playing SP-CHAR-MUNIN-001 resolves official dual-domain Munin portrait
+    const canonVis = api.resolvePlayerVisual();
+    assert.equal(canonVis.source, 'canon', '扮演原著主角雾宁时 resolvePlayerVisual.source 必须为 canon');
+    assert.equal(canonVis.hasPortrait, true);
+    assert.equal(canonVis.isDualDomain, true);
+    assert.ok(canonVis.portraitUrl.startsWith('https://pic.91qubaobao.com/i/'), `应解析到雾宁官方图床立绘：${canonVis.portraitUrl}`);
+
+    // 2. Overview [data-field="playerPortrait"] & Roles [data-field="roleShowcasePortrait"] hydrate cleanly
+    const statusRoot = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    const playerImg = statusRoot.querySelector('[data-field="playerPortrait"]');
+    assert.ok(playerImg, '概览页签应包含 [data-field="playerPortrait"]');
+    assert.equal(playerImg.hidden, false, '扮演雾宁时主角立绘 <img> 必须显示');
+    assert.equal(playerImg.src, canonVis.portraitUrl, '概览主角立绘 src 必须与雾宁官图一致');
+
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    const roleImg = statusRoot.querySelector('[data-field="roleShowcasePortrait"]');
+    assert.ok(roleImg && roleImg.hidden === false, '角色页签独立清晰立绘展框 [data-field="roleShowcasePortrait"] 必须可见');
+    const firstRoleSrc = roleImg.src;
+    assert.ok(firstRoleSrc.startsWith('https://pic.91qubaobao.com/i/'), '角色展框应加载当前角色真实双域名立绘');
+
+    // Switch role -> roleShowcasePortrait swaps immediately
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    assert.notEqual(roleImg.src, firstRoleSrc, '切换角色后 [data-field="roleShowcasePortrait"] 必须即时切换为对应角色立绘');
+
+    // 3. Lightbox opens real Player portrait (「雾宁 · 主角立绘」) instead of blank SVG 「身份徽章」!
+    const lbPlayer = api.openLightbox({ source: 'player' });
+    assert.equal(lbPlayer.ok, true);
+    const lbOverlay = env.document.getElementById('ks-lightbox-overlay');
+    assert.ok(lbOverlay);
+    assert.ok(lbOverlay.textContent.includes('雾宁 · 主角立绘'), '灯箱主角项标题必须为「雾宁 · 主角立绘」');
+    assert.equal(lbOverlay.textContent.includes('身份徽章'), false, '有真实主角立绘时灯箱不得退化为「身份徽章」');
+    const lbImg = lbOverlay.querySelector('img');
+    assert.ok(lbImg && lbImg.src === canonVis.portraitUrl, '灯箱展示的 <img> src 必须为真实雾宁立绘');
+    api.closeLightbox();
+
+    // 4. Visuals Console __KS_PLAYER__ custom HTTPS override -> export/import (blocking javascript:) -> clearCustomVisualUrls reverts to Munin!
+    api.openVisualsConsole();
+    const playerSec = env.document.querySelector('[data-ks-visual-player-section="1"]');
+    assert.ok(playerSec, '自定义立绘弹窗顶部必须渲染 [data-ks-visual-player-section="1"]');
+    const playerInput = playerSec.querySelector('[data-ks-visual-player-input="1"]');
+    const playerSaveBtn = playerSec.querySelector('[data-ks-visual-player-save="1"]');
+    assert.ok(playerInput && playerSaveBtn);
+    playerInput.value = 'https://cdn.example.com/custom-munin-hero.png';
+    playerSaveBtn.click();
+
+    const customVis = api.resolvePlayerVisual();
+    assert.equal(customVis.source, 'custom', '__KS_PLAYER__ 自定义外链必须优先覆盖官图');
+    assert.equal(customVis.portraitUrl, 'https://cdn.example.com/custom-munin-hero.png');
+
+    const exported = api.exportVisualsConfig();
+    assert.equal(exported.characters['__KS_PLAYER__']?.portraitUrl, 'https://cdn.example.com/custom-munin-hero.png', '导出图床配置必须包含 __KS_PLAYER__ 自定义外链');
+
+    const badImport = api.importVisualsConfig(JSON.stringify({
+      characters: { __KS_PLAYER__: { portraitUrl: 'javascript:alert(1)' } },
+    }));
+    assert.equal(badImport.ok, false, '导入 __KS_PLAYER__ 恶意 javascript: 协议必须被拦截');
+
+    const goodImport = api.importVisualsConfig(JSON.stringify({
+      characters: { __KS_PLAYER__: { portraitUrl: 'https://cdn.example.com/imported-player-hero.webp' } },
+    }));
+    assert.equal(goodImport.ok, true);
+    assert.equal(api.resolvePlayerVisual().portraitUrl, 'https://cdn.example.com/imported-player-hero.webp');
+
+    // Clear custom external URLs -> cleanly reverts to official Munin canon portrait!
+    api.clearCustomVisualUrls();
+    const revertedVis = api.resolvePlayerVisual();
+    assert.equal(revertedVis.source, 'canon', 'clearCustomVisualUrls() 后应自动回退至雾宁官方立绘');
+    assert.equal(revertedVis.portraitUrl, canonVis.portraitUrl);
+    api.closeOverlay();
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 2.9 v0.2.5 Task 3): 双世界状态栏自适应隐藏（bondAffinity/空白专属装配/空白特殊印记/空扩展特征）与非空即时显露', async () => {
+  for (const [workId, workName, roleId, roleName] of [
+    ['silver-palace', '白银之城', 'SP-CHAR-TEST-EMPTY-001', '见习文书'],
+    ['eminence-in-shadow', '想要成为影之实力者！', 'EIS-CHAR-TEST-EMPTY-001', '学园学员'],
+  ]) {
+    const stat = buildInitialStatData();
+    stat.世界.作品ID = workId;
+    stat.世界.大版本 = workName;
+    stat.角色状态 = {
+      [roleId]: makeRoleStub({
+        显示名: roleName,
+        当前在场: true,
+        初始装备已载入: true,
+        羁绊契合度: '不适用',
+        专属装配: '',
+        身体资料: { 身高: '', 体重: '', 躯体特征: '', 特殊印记: '' },
+        扩展特征: {},
+      }),
+    };
+
+    const env = createMockHost({
+      worldbookEntries: buildStage2WorldbookEntries(),
+      initialMvuData: { stat_data: stat },
+    });
+    try {
+      mountHtml(env.document.body, STATUS_SHELL_HTML);
+      await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+      await flushMicrotasks(8);
+      const api = env.HOST.__KS_CONSOLE__;
+      const statusRoot = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+      api.hydrateStatusBar(statusRoot);
+      statusRoot.querySelector('[data-ks-tab="roles"]').click();
+
+      const bondEl = statusRoot.querySelector('[data-ks-detail="bondAffinity"]');
+      const gearEl = statusRoot.querySelector('[data-ks-detail="signatureGear"]');
+      const markEl = statusRoot.querySelector('[data-ks-detail="specialMark"]');
+      const traitsSec = statusRoot.querySelector('[data-ks-section="extraTraits"]');
+      assert.ok(bondEl && gearEl && markEl && traitsSec, `${workId}: 状态栏必须包含全部世界自适应隐藏容器`);
+
+      assert.equal(bondEl.hidden, true, `${workId}: statusBarConfig.showBondAffinity=false 时 bondAffinity 必须隐藏`);
+      assert.equal(gearEl.hidden, true, `${workId}: 空白专属装配必须自动隐藏`);
+      assert.equal(markEl.hidden, true, `${workId}: 空白特殊印记必须自动隐藏`);
+      assert.equal(traitsSec.hidden, true, `${workId}: 空扩展特征分区必须自动隐藏`);
+
+      // Populate non-blank 专属装配, 特殊印记, and 扩展特征 -> immediately revealed while bondAffinity remains hidden!
+      const populated = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+      populated.角色状态[roleId].专属装配 = '秘银便携怀表';
+      populated.角色状态[roleId].身体资料.特殊印记 = '左腕淡银印纹';
+      populated.角色状态[roleId].扩展特征 = { 反应釜属性: '重力' };
+      await env.HOST.Mvu.replaceMvuData({ stat_data: populated }, { type: 'message', message_id: 0 });
+      api.hydrateStatusBar(statusRoot);
+
+      assert.equal(gearEl.hidden, false, `${workId}: 填入非空专属装配后 signatureGear 必须即时显露`);
+      assert.equal(markEl.hidden, false, `${workId}: 填入非空特殊印记后 specialMark 必须即时显露`);
+      assert.equal(traitsSec.hidden, false, `${workId}: 存在有效扩展特征芯片后 extraTraits 分区必须即时显露`);
+      assert.equal(bondEl.hidden, true, `${workId}: showBondAffinity=false 的世界仍必须保持 bondAffinity 隐藏`);
+      assert.equal(env.document._innerHtmlWriteCount, 0);
+    } finally {
+      env.HOST.__KS_CONSOLE__?.destroy?.();
+      env.cleanupAllTimers();
+    }
+  }
+});
+
+test('02_ks_console.js (Stage 2.9 Round 2 Shift-Left 回归): V025-UI-01 本地选图按钮免疫 ST 隐藏与输入框防纵轴拉伸、P2-UX-29-01 去黑话与 V025-UI-02/03 模板排版', async () => {
+  // 1. V025-UI-02 & V025-UI-03 static guards on status-bar-shell.html
+  assert.ok(
+    /\.ks-status-meter\s*\{[^}]*white-space\s*:\s*nowrap/i.test(STATUS_SHELL_HTML),
+    'V025-UI-02: .ks-status-meter 必须声明 white-space:nowrap 防止信任度与编辑铅笔 [✎] 孤立换行',
+  );
+  assert.ok(
+    /\.ks-status-role-portrait-box\s*\{[^}]*width\s*:\s*196px[^}]*height\s*:\s*212px/i.test(STATUS_SHELL_HTML),
+    'V025-UI-03: 桌面端 .ks-status-role-portrait-box 展柜尺寸必须为 196px × 212px 贴近 1:1 比例消除黑带',
+  );
+
+  // 2. V025-UI-01 / P1-UX-29-01 / P2-UX-29-01 runtime Visuals Console verification
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: buildInitialStatData() },
+  });
+  try {
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+
+    // Style guard: ensureStyles() injects .ks-section-box>.ks-input { flex:0 0 auto } preventing 160px vertical stretch
+    const consoleStyleEl = env.document.getElementById('ks-console-style');
+    assert.ok(consoleStyleEl, '应注入 #ks-console-style 样式表');
+    assert.ok(
+      /\.ks-section-box\s*>\s*\.ks-input[^{]*\{[^}]*flex\s*:\s*0\s+0\s+auto/i.test(consoleStyleEl.textContent),
+      'V025-UI-01: ensureStyles() 必须包含 .ks-section-box>.ks-input { flex:0 0 auto } 防止列排 flex 纵轴拉伸为 160px',
+    );
+
+    api.openVisualsConsole();
+    await flushMicrotasks(6);
+    const overlay = env.document.querySelector('.ks-overlay');
+    assert.ok(overlay, '自定义立绘与状态栏背景弹窗应打开');
+
+    // P2-UX-29-01: Zero developer jargon ks_custom_visuals_db_v1 in player-facing modal text
+    assert.equal(
+      overlay.textContent.includes('ks_custom_visuals_db_v1'),
+      false,
+      'P2-UX-29-01: 自定义立绘弹窗玩家面文案严禁暴露底层存储名 ks_custom_visuals_db_v1',
+    );
+
+    // Every <input type="file"> inside Visuals Console MUST be explicitly hidden (immune to ST global CSS hide)
+    const fileInputs = overlay.querySelectorAll('input[type="file"]');
+    assert.ok(fileInputs.length >= 4, `视觉弹窗应包含导入/主角/背景/角色隐藏文件域，实际 ${fileInputs.length} 个`);
+    for (const fi of fileInputs) {
+      assert.ok(
+        fi.hidden === true || fi.style.display === 'none',
+        'V025-UI-01: 弹窗内每个 <input type="file"> 必须显式隐藏并改由可见 <button type="button"> 代理触发',
+      );
+    }
+
+    // Visible <button type="button"> upload triggers in player, background & character sections
+    const playerUploadBtn = overlay.querySelector('[data-ks-visual-player-upload-btn="1"]');
+    const bgUploadBtn = overlay.querySelector('[data-ks-visual-bg-upload-btn="1"]');
+    const roleUploadBtns = overlay.querySelectorAll('[data-ks-visual-role-upload-btn]');
+    assert.ok(playerUploadBtn && playerUploadBtn.tagName === 'BUTTON' && playerUploadBtn.getAttribute('type') === 'button' && !playerUploadBtn.hidden, '主角区必须渲染可见的 <button type="button" data-ks-visual-player-upload-btn="1">');
+    assert.ok(bgUploadBtn && bgUploadBtn.tagName === 'BUTTON' && bgUploadBtn.getAttribute('type') === 'button' && !bgUploadBtn.hidden, '背景区必须渲染可见的 <button type="button" data-ks-visual-bg-upload-btn="1">');
+    assert.ok(roleUploadBtns.length >= 2, '角色区必须为角色行渲染可见的 <button type="button" data-ks-visual-role-upload-btn>');
+    for (const rb of roleUploadBtns) {
+      assert.equal(rb.tagName, 'BUTTON');
+      assert.equal(rb.getAttribute('type'), 'button');
+      assert.ok(!rb.hidden && rb.style.display !== 'none', '角色区上传按钮必须可见');
+    }
+
+    // Clicking visible upload buttons genuinely triggers paired hidden <input type="file">.click()!
+    const playerFileInput = overlay.querySelector('[data-ks-visual-player-file="1"]');
+    const bgFileInput = overlay.querySelector('[data-ks-visual-bg-file="1"]');
+    assert.ok(playerFileInput && bgFileInput, '主角与背景隐藏文件输入节点应存在');
+    let playerFileClicks = 0;
+    let bgFileClicks = 0;
+    playerFileInput.addEventListener('click', () => { playerFileClicks++; });
+    bgFileInput.addEventListener('click', () => { bgFileClicks++; });
+
+    playerUploadBtn.click();
+    bgUploadBtn.click();
+    assert.equal(playerFileClicks, 1, 'V025-UI-01: 点击主角区上传按钮必须触发对应 <input type="file">.click()');
+    assert.equal(bgFileClicks, 1, 'V025-UI-01: 点击背景区上传按钮必须触发对应 <input type="file">.click()');
+
+    // Player & background URL inputs must declare type="url"
+    const playerUrlInput = overlay.querySelector('[data-ks-visual-player-input="1"]');
+    const bgUrlInput = overlay.querySelector('[data-ks-visual-bg-input="1"]');
+    assert.ok(playerUrlInput && bgUrlInput);
+    assert.equal(playerUrlInput.getAttribute('type'), 'url', 'V025-UI-01: 主角外链输入框必须声明 type="url"');
+    assert.equal(bgUrlInput.getAttribute('type'), 'url', 'V025-UI-01: 背景外链输入框必须声明 type="url"');
+
+    api.closeOverlay();
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });

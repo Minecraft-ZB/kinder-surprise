@@ -58,18 +58,25 @@
         <div class="ks-status-status-content" data-field="overviewContent">
           <section class="ks-status-section">
             <h4>主角概览</h4>
-            <div class="ks-status-detail-grid">
-              <div class="ks-status-detail"><span>姓名</span><strong data-field="playerName">尚未创建身份</strong></div>
-              <div class="ks-status-detail"><span>性别与代词</span><strong data-field="playerGender">未记录</strong></div>
-              <div class="ks-status-detail"><span>年龄或外观年龄</span><strong data-field="playerAge">未记录</strong></div>
-              <div class="ks-status-detail"><span>种族或出身</span><strong data-field="playerRaceOrigin">未记录</strong></div>
-              <div class="ks-status-detail"><span>身份来历</span><strong data-field="playerIdentityOrigin">未记录</strong></div>
-              <div class="ks-status-detail"><span>所在地点</span><strong data-field="playerLocation">未记录</strong></div>
-              <div class="ks-status-detail ks-status-detail--wide">
-                <span>当前目标 <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑当前目标" aria-label="编辑当前目标">✎</button></span>
-                <strong data-field="playerGoal">未设置</strong>
+            <div class="ks-status-player-hero">
+              <div class="ks-status-player-portrait-box" data-ks-player-portrait-box="1" data-action="open-lightbox" data-ks-status-action="open-lightbox" data-ks-lightbox-target="player" data-ks-lightbox-source="player" role="button" tabindex="0" title="点击放大查看主角立绘" aria-label="点击放大查看主角立绘">
+                <img class="ks-status-player-portrait-img" data-field="playerPortrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+                <div class="ks-status-player-monogram" data-field="playerMonogram">?</div>
+                <span class="ks-status-player-portrait-tag" data-field="playerPortraitTag">点击放大</span>
               </div>
-              <div class="ks-status-detail ks-status-detail--wide"><span>身份档案</span><strong data-field="playerSummary">未记录</strong></div>
+              <div class="ks-status-detail-grid">
+                <div class="ks-status-detail"><span>姓名</span><strong data-field="playerName">尚未创建身份</strong></div>
+                <div class="ks-status-detail"><span>性别与代词</span><strong data-field="playerGender">未记录</strong></div>
+                <div class="ks-status-detail"><span>年龄或外观年龄</span><strong data-field="playerAge">未记录</strong></div>
+                <div class="ks-status-detail"><span>种族或出身</span><strong data-field="playerRaceOrigin">未记录</strong></div>
+                <div class="ks-status-detail"><span>身份来历</span><strong data-field="playerIdentityOrigin">未记录</strong></div>
+                <div class="ks-status-detail"><span>所在地点</span><strong data-field="playerLocation">未记录</strong></div>
+                <div class="ks-status-detail ks-status-detail--wide">
+                  <span>当前目标 <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑当前目标" aria-label="编辑当前目标">✎</button></span>
+                  <strong data-field="playerGoal">未设置</strong>
+                </div>
+                <div class="ks-status-detail ks-status-detail--wide"><span>身份档案</span><strong data-field="playerSummary">未记录</strong></div>
+              </div>
             </div>
           </section>
           <section class="ks-status-section">
@@ -87,42 +94,52 @@
           <div class="ks-status-rail-items" data-field="relationRail" data-swipe-ignore="true"></div>
         </div>
         <div class="ks-status-status-content" data-field="roleContent">
-          <div class="ks-status-current">
-            <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame" data-ks-status-action="open-lightbox" data-ks-lightbox-source="avatar" role="button" tabindex="0" title="点击放大查看头像与立绘" aria-label="放大查看角色头像与立绘">
-              <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-              <span data-field="monogram">?</span>
-              <span class="ks-status-zoom-hint ks-status-avatar-zoom-hint" aria-hidden="true">🔍</span>
+          <div class="ks-status-role-hero">
+            <div class="ks-status-role-portrait-box" data-ks-role-portrait-box="1" data-action="open-lightbox" data-ks-status-action="open-lightbox" data-ks-lightbox-target="role" data-ks-lightbox-source="portrait" role="button" tabindex="0" title="点击查看大图" aria-label="点击放大查看当前角色立绘">
+              <img class="ks-status-role-showcase-img" data-field="roleShowcasePortrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+              <div class="ks-status-role-showcase-fallback" data-field="roleShowcaseFallback">?</div>
+              <span class="ks-status-role-showcase-feather" aria-hidden="true"></span>
+              <span class="ks-status-portrait-zoom-hint">点击查看大图</span>
             </div>
-            <div class="ks-status-identity-col">
-              <div class="ks-status-name-row">
-                <strong class="ks-status-name" data-field="name">尚未邂逅角色</strong>
-                <span class="ks-status-codename" data-field="roleCodename"></span>
-                <span class="ks-status-role" data-field="characterRoles">角色</span>
+            <div class="ks-status-role-hero-meta">
+              <div class="ks-status-current">
+                <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame" data-ks-status-action="open-lightbox" data-ks-lightbox-source="avatar" role="button" tabindex="0" title="点击放大查看头像与立绘" aria-label="放大查看角色头像与立绘">
+                  <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+                  <span data-field="monogram">?</span>
+                  <span class="ks-status-zoom-hint ks-status-avatar-zoom-hint" aria-hidden="true">🔍</span>
+                </div>
+                <div class="ks-status-identity-col">
+                  <div class="ks-status-name-row">
+                    <strong class="ks-status-name" data-field="name">尚未邂逅角色</strong>
+                    <span class="ks-status-codename" data-field="roleCodename"></span>
+                    <span class="ks-status-role" data-field="characterRoles">角色</span>
+                  </div>
+                  <div class="ks-status-subtitle" data-field="characterSubtitle">在对话中结识伙伴后将在此展示档案</div>
+                  <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
+                </div>
+                <div class="ks-status-affection">
+                  <div class="ks-status-affection-head">
+                    <span>好感度</span>
+                    <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
+                  </div>
+                  <strong data-field="characterAffection">--</strong>
+                  <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
+                  <div class="ks-status-meters">
+                    <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
+                    <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
+                  </div>
+                </div>
               </div>
-              <div class="ks-status-subtitle" data-field="characterSubtitle">在对话中结识伙伴后将在此展示档案</div>
-              <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
-            </div>
-            <div class="ks-status-affection">
-              <div class="ks-status-affection-head">
-                <span>好感度</span>
-                <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
+              <div class="ks-status-badges">
+                <div class="ks-status-badge" data-field="presence">当前在场</div>
+                <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
               </div>
-              <strong data-field="characterAffection">--</strong>
-              <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
-              <div class="ks-status-meters">
-                <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
-                <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
-              </div>
+              <section class="ks-status-section ks-status-thought-box">
+                <h4>心里话</h4>
+                <blockquote class="ks-status-quote" data-field="innerThought">本轮心里话尚未更新</blockquote>
+              </section>
             </div>
           </div>
-          <div class="ks-status-badges">
-            <div class="ks-status-badge" data-field="presence">当前在场</div>
-            <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
-          </div>
-          <section class="ks-status-section">
-            <h4>心里话</h4>
-            <blockquote class="ks-status-quote" data-field="innerThought">本轮心里话尚未更新</blockquote>
-          </section>
           <section class="ks-status-section">
             <div class="ks-status-sec-head">
               <h4>当前态度</h4>
@@ -131,15 +148,15 @@
             <div class="ks-status-attitude" data-field="characterAttitude">未记录</div>
           </section>
           <section class="ks-status-section">
-            <h4>战力与羁绊</h4>
+            <h4>战力与特征</h4>
             <div class="ks-status-detail-grid">
-              <div class="ks-status-detail"><span>当前战斗力</span><strong data-field="combatPower">T6 无战力级</strong></div>
-              <div class="ks-status-detail"><span>羁绊契合度</span><strong data-field="affinity">不适用</strong></div>
-              <div class="ks-status-detail"><span>专属装配</span><strong data-field="exclusiveGear">无</strong></div>
-              <div class="ks-status-detail"><span>特殊印记</span><strong data-field="specialMark">无</strong></div>
+              <div class="ks-status-detail" data-ks-detail="combatPower"><span>当前战斗力</span><strong data-field="combatPower">未评定</strong></div>
+              <div class="ks-status-detail" data-ks-detail="bondAffinity" hidden><span>羁绊契合度</span><strong data-field="affinity">—</strong></div>
+              <div class="ks-status-detail" data-ks-detail="signatureGear" hidden><span>专属装配</span><strong data-field="exclusiveGear">—</strong></div>
+              <div class="ks-status-detail" data-ks-detail="specialMark" hidden><span>特殊印记</span><strong data-field="specialMark">—</strong></div>
             </div>
           </section>
-          <section class="ks-status-section">
+          <section class="ks-status-section" data-ks-section="extraTraits" hidden>
             <h4>扩展特征</h4>
             <div class="ks-status-chips" data-field="roleExtensions" hidden></div>
           </section>
@@ -250,8 +267,25 @@
 .ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}
 .ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
-.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-status-role-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
+.ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}
+.ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}
+.ks-status-player-portrait-box{position:relative;flex:0 0 auto;width:88px;height:116px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.38);background:radial-gradient(circle at 50% 24%,rgba(56,189,248,.22),rgba(15,23,42,.94) 78%);box-shadow:0 6px 16px rgba(0,0,0,.32);cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}
+.ks-status-player-portrait-box:hover,.ks-status-player-portrait-box:focus-visible{border-color:rgba(125,211,252,.78);box-shadow:0 8px 22px rgba(56,189,248,.24)}
+.ks-status-player-portrait-img{width:100%;height:100%;object-fit:cover;object-position:center 15%;display:block;opacity:1}
+.ks-status-player-portrait-img[data-ks-crop="fullbody"]{object-fit:contain;object-position:center top}
+.ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}
+.ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}
+.ks-status-role-hero{display:flex;align-items:stretch;gap:12px;margin-bottom:8px;min-width:0;max-width:100%}
+.ks-status-role-portrait-box{position:relative;flex:0 0 auto;width:196px;height:212px;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.36);background:radial-gradient(circle at 50% 22%,rgba(56,189,248,.22),rgba(15,23,42,.95) 68%,rgba(7,11,22,.98) 100%);box-shadow:0 10px 26px rgba(0,0,0,.38);cursor:pointer;opacity:1;transition:border-color .18s ease,box-shadow .18s ease}
+.ks-status-role-portrait-box:hover,.ks-status-role-portrait-box:focus-visible{border-color:rgba(125,211,252,.8);box-shadow:0 12px 30px rgba(56,189,248,.24)}
+.ks-status-role-showcase-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;object-position:center top;display:block;opacity:1}
+.ks-status-role-showcase-fallback{position:relative;z-index:1;font-size:44px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 4px 16px rgba(56,189,248,.36);user-select:none}
+.ks-status-role-showcase-feather{position:absolute;left:0;right:0;bottom:0;height:34px;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(7,11,22,0),rgba(7,11,22,.72))}
+.ks-status-role-hero-meta{flex:1 1 220px;min-width:0;max-width:100%;display:flex;flex-direction:column;gap:6px}
+.ks-status-role-hero-meta .ks-status-current{margin-bottom:0}
+.ks-status-thought-box{margin:2px 0 0}
 .ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}
 .ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}
 .ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}
@@ -260,7 +294,14 @@
 .ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
 .ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
 .ks-status-portrait-zoom-hint{right:10px;bottom:10px;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
-.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 130px;min-width:0;max-width:100%}
+.ks-status-role-portrait-box .ks-status-portrait-zoom-hint{display:inline-flex;position:absolute;right:8px;bottom:8px;z-index:2;padding:2px 8px;border-radius:999px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10.5px;line-height:1.3;opacity:.88;pointer-events:none;transition:opacity .16s ease}
+.ks-status-role-portrait-box:hover .ks-status-portrait-zoom-hint,.ks-status-role-portrait-box:focus-visible .ks-status-portrait-zoom-hint{opacity:1;border-color:rgba(125,211,252,.85)}
+.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 180px;min-width:0;max-width:100%}
+.ks-status-affection-head{flex-wrap:nowrap;justify-content:space-between}
+.ks-status-meters{gap:4px 10px;margin-top:4px}
+.ks-status-meter{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;flex-wrap:nowrap;max-width:100%;font-size:12px}
+.ks-status-meter strong{white-space:nowrap}
+.ks-status-affection-head .ks-micro-edit-btn,.ks-status-meter .ks-micro-edit-btn{flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
 .ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}
 .ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}
 .ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}
@@ -303,7 +344,8 @@
 .ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
 .ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-equip"][aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
 @media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
-@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+@media (max-width:600px){.ks-status-role-hero{flex-direction:column;align-items:stretch}.ks-status-role-portrait-box{width:100%;max-width:220px;height:232px;margin:0 auto}}
+@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
 @media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}}
-@media (prefers-reduced-motion:reduce){.ks-status-zoom-hint{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.ks-status-zoom-hint,.ks-status-player-portrait-box,.ks-status-role-portrait-box,.ks-status-role-portrait-box .ks-status-portrait-zoom-hint{transition:none!important}}
 </style>

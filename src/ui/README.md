@@ -38,13 +38,18 @@
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js`（v0.2.4）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
+已与 `src/scripts/02_ks_console.js`（v0.2.5）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
 - **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">`
 - **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`
-- **交互动作钩子（`data-ks-status-action`）**：
-  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-source="avatar"|"portrait"` 挂载在 `[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏「立绘」按钮与纯立绘模式缩放按钮）、`toggle-ui`、`toggle-collapse`
-- **全身立绘头像智能裁切**：`[data-field="avatar"]` 默认 `object-position: center top`，附加 `data-ks-crop="fullbody"` 时启用 `scale(2.15)` + `transform-origin: 50% 14%` 头部聚焦裁切。
+- **交互动作钩子（`data-ks-status-action` / `data-action`）**：
+  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-target="player"|"role"` 与 `data-ks-lightbox-source` 挂载在主角立绘框 `[data-ks-player-portrait-box="1"]`、角色清晰立绘展框 `[data-ks-role-portrait-box="1"]`、`[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏「立绘」按钮与纯立绘模式缩放按钮）、`toggle-ui`、`toggle-collapse`
+- **清晰立绘展框与全身立绘智能裁切**：
+  - 概览区主角展框 `[data-ks-player-portrait-box="1"]`（`88×116px` / 移动端 `76×100px`，`opacity: 1`，含 `[data-field="playerPortrait"]`、`[data-field="playerMonogram"]`、`[data-field="playerPortraitTag"]`，`[data-ks-crop="fullbody"]` 自动切 `object-fit: contain; object-position: center top` 防裁头）。
+  - 角色区清晰立绘展框 `[data-ks-role-portrait-box="1"]`（`184×240px` / 移动端居中 `max-width: 220px; height: 232px`，`opacity: 1`，`object-fit: contain; object-position: center top` 完整兼容半身透明 PNG 与全身立绘，含 `[data-field="roleShowcasePortrait"]` 与 `[data-field="roleShowcaseFallback"]`）。
+  - 头像小框 `[data-field="avatar"]` 默认 `object-position: center top`，附加 `data-ks-crop="fullbody"` 时启用 `scale(2.15)` + `transform-origin: 50% 14%` 头部聚焦裁切。
+- **世界观自适应隐藏容器（`data-ks-detail` / `data-ks-section`）**：
+  - `战力与特征` 内含 `[data-ks-detail="combatPower"]`、`[data-ks-detail="bondAffinity"]`（默认 `hidden`，仅 `statusBarConfig.showBondAffinity === true` 时显示）、`[data-ks-detail="signatureGear"]`（空值隐藏）、`[data-ks-detail="specialMark"]`（空值隐藏）；`扩展特征` 外层为 `[data-ks-section="extraTraits"]`（无可见徽章时整体隐藏）。
 - **原地微编辑钩子（`data-ks-micro-edit`）**：`location`、`time`、`goal`、`money`、`affection`、`trust`、`attitude`
 - **背包搜索/筛选与原地操作钩子（`data-ks-pane="inventory"`）**：
   - 搜索框：`[data-ks-inv-search="1"]`（`.ks-inv-search`）
@@ -55,8 +60,8 @@
   - 提示徽章：`[data-field="readonlyBadge"]`（`.ks-status-readonly-badge`，默认 `hidden`，历史楼层由控制台显示）
 - **核心数据补液钩子（`data-field`）**：
   - 顶栏与立绘舞台：`portraitStage`、`portraitPrev`、`portrait`、`uiToggleLabel`、`worldName`、`location`、`time`、`mode`、`readonlyBadge`、`actionOptionsCount`、`phoneUnreadBadge`
-  - 概览区（`overview`）：`playerName`、`playerGender`、`playerAge`、`playerRaceOrigin`、`playerIdentityOrigin`、`playerLocation`、`playerGoal`、`playerSummary`、`currencies`、`playerHoldings`
-  - 角色区（`roles`，完整对接角色标准格式 v1）：`relationRail`、`avatarFrame`、`avatar`、`monogram`、`name`、`roleCodename`、`characterRoles`、`characterSubtitle`、`roleFormBar`、`characterAffection`、`characterRelationshipStage`、`characterTrust`、`characterDesire`、`presence`、`intimacy`、`innerThought`、`characterAttitude`、`combatPower`、`affinity`、`exclusiveGear`、`specialMark`、`roleExtensions`、`roleAppearance`、`roleOutfit`、`outfitTop`、`outfitBottom`、`outfitAccessory`、`outfitOther`、`roleGearList`、`roleAbilities`、`roleRelationships`
+  - 概览区（`overview`）：`playerPortrait`、`playerMonogram`、`playerPortraitTag`、`playerName`、`playerGender`、`playerAge`、`playerRaceOrigin`、`playerIdentityOrigin`、`playerLocation`、`playerGoal`、`playerSummary`、`currencies`、`playerHoldings`
+  - 角色区（`roles`，完整对接角色标准格式 v1）：`relationRail`、`roleShowcasePortrait`、`roleShowcaseFallback`、`avatarFrame`、`avatar`、`monogram`、`name`、`roleCodename`、`characterRoles`、`characterSubtitle`、`roleFormBar`、`characterAffection`、`characterRelationshipStage`、`characterTrust`、`characterDesire`、`presence`、`intimacy`、`innerThought`、`characterAttitude`、`combatPower`、`affinity`、`exclusiveGear`、`specialMark`、`roleExtensions`、`roleAppearance`、`roleOutfit`、`outfitTop`、`outfitBottom`、`outfitAccessory`、`outfitOther`、`roleGearList`、`roleAbilities`、`roleRelationships`
   - 持有区（`inventory`）：`currencies`、`inventoryItems`
   - 剧情区（`plot`）：`version`、`chapter`、`storyLocation`、`storyTime`、`storyMode`、`goal`、`event`、`lastEvent`、`storyTriggers`、`worldlineChanges`
 

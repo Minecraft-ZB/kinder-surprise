@@ -6,7 +6,7 @@
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.2.4';
+  const VERSION = '0.2.5';
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
   const LLM_TIMEOUT_MS = 35000;
@@ -149,7 +149,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.2.4',
+      version: '0.2.5',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -5129,6 +5129,25 @@
     border-radius: 0; border: none;
   }
 }
+@media (max-width: 480px) {
+  #${FAB_ID} {
+    top: calc(100vh - 198px); top: calc(100dvh - 198px);
+    right: 0; left: auto; bottom: auto;
+    width: 38px; min-width: 38px; max-width: 40px; height: 38px;
+    padding: 0 3px 0 6px; gap: 0;
+    justify-content: center;
+    border-radius: 19px 0 0 19px; border-right: none;
+    background: rgba(15,23,42,0.88); opacity: 0.92;
+    box-shadow: -4px 6px 18px rgba(2,6,23,0.45);
+  }
+  #${FAB_ID}:hover, #${FAB_ID}:active { opacity: 1; transform: none; }
+  #${FAB_ID} .ks-p-fab-icon { font-size: 16px; line-height: 1; }
+  #${FAB_ID} .ks-p-fab-label { display: none; }
+  #${FAB_ID} .ks-p-fab-badge {
+    position: absolute; top: -5px; left: -5px;
+    min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px;
+  }
+}
 #${OVERLAY_ID} .ks-p-statusbar {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding: 10px 14px 8px; background: rgba(15,23,42,0.78);
@@ -7573,11 +7592,12 @@
     const fab = h('button', {
       id: FAB_ID,
       type: 'button',
-      title: '打开通讯终端（便携小手机）',
+      'aria-label': BUTTON_LABEL,
+      title: BUTTON_LABEL,
       onClick: () => togglePhone(),
     }, [
-      h('span', { text: '📱' }),
-      h('span', { text: BUTTON_LABEL }),
+      h('span', { className: 'ks-p-fab-icon', 'aria-hidden': 'true', text: '📱' }),
+      h('span', { className: 'ks-p-fab-label', text: BUTTON_LABEL }),
     ]);
     DOC.body.appendChild(fab);
     updateFabBadge();

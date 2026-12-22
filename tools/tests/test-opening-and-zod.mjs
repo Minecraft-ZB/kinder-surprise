@@ -55,7 +55,7 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.deepEqual(state.持有.多币种, { cross_beacon: 10 }, 'Stage 2 默认多币种应包含 10 枚跨界信标 cross_beacon');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.2.4');
+  assert.equal(state.元数据.卡版本, '0.2.5');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
@@ -553,7 +553,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.元数据.卡版本, '0.2.5');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -791,7 +791,7 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
   }
 });
 
-test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
+test('01_ks_opening.js (Stage 2.9 QA 回归 v0.2.5): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
   const { Schema } = await loadZodSchemaInMock();
   const JARGON_RE = /详略配对|单详条目|Route\s*A|双子严格互斥|前四幕严禁|后期登基|多马甲|凶手/;
@@ -802,7 +802,7 @@ test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.5', 身份锁定: false } },
     },
   });
   try {
@@ -888,7 +888,7 @@ test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.2.4');
+    assert.equal(spValidated.元数据.卡版本, '0.2.5');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -917,7 +917,7 @@ test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.5', 身份锁定: false } },
     },
   });
   try {
@@ -971,7 +971,7 @@ test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死
   }
 });
 
-test('Stage 2.8 (v0.2.4): 4 源版本一致 + 0004 冻结基线校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
+test('Stage 2.9 (v0.2.5): 4 源版本一致 + 0004 冻结基线校验、statusBarConfig 声明、双世界 maps[] 槽位注册与 validateWorldMaps 异常拦截', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
   const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
   const initVarMd = fs.readFileSync(
@@ -982,11 +982,11 @@ test('Stage 2.8 (v0.2.4): 4 源版本一致 + 0004 冻结基线校验、双世�
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.2.4): 4 non-worldbook sources must match 0.2.4 exactly; frozen 0004 stays at valid semver baseline <= 0.2.4
-  assert.equal(pkg.version, '0.2.4', 'package.json 版本必须为 0.2.4');
-  assert.equal(cardJson.data.character_version, '0.2.4', 'card.json 版本必须为 0.2.4');
-  assert.equal(KS_REGISTRY.meta.version, '0.2.4', 'KS_REGISTRY.meta.version 必须为 0.2.4');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.2.4', 'Zod 元数据.卡版本 prefault 必须为 0.2.4');
+  // Gate A (v0.2.5): 4 non-worldbook sources must match 0.2.5 exactly; frozen 0004 stays at valid semver baseline <= 0.2.5
+  assert.equal(pkg.version, '0.2.5', 'package.json 版本必须为 0.2.5');
+  assert.equal(cardJson.data.character_version, '0.2.5', 'card.json 版本必须为 0.2.5');
+  assert.equal(KS_REGISTRY.meta.version, '0.2.5', 'KS_REGISTRY.meta.version 必须为 0.2.5');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.2.5', 'Zod 元数据.卡版本 prefault 必须为 0.2.5');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
   const compareSemver = (a, b) => {
     const pa = a.split('.').map(Number);
@@ -996,8 +996,10 @@ test('Stage 2.8 (v0.2.4): 4 源版本一致 + 0004 冻结基线校验、双世�
     }
     return 0;
   };
-  assert.ok(compareSemver(initVerMatch[1], '0.2.4') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.2.4`);
+  assert.ok(compareSemver(initVerMatch[1], '0.2.5') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.2.5`);
   assert.equal(initVerMatch[1], '0.2.2', '冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
+  assert.equal(KS_REGISTRY.worlds['silver-palace']?.statusBarConfig?.showBondAffinity, false, 'Stage 2.9: 白银之城 statusBarConfig.showBondAffinity 必须为 false');
+  assert.equal(KS_REGISTRY.worlds['eminence-in-shadow']?.statusBarConfig?.showBondAffinity, false, 'Stage 2.9: 影之实力者 statusBarConfig.showBondAffinity 必须为 false');
 
   // Dual-world maps[] slot & KS_MAPS
   const spMaps = KS_REGISTRY.worlds['silver-palace']?.maps;
@@ -1058,7 +1060,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.2.4', 'HOST.__KS_OPENING__.version 必须为 0.2.4');
+    assert.equal(api.version, '0.2.5', 'HOST.__KS_OPENING__.version 必须为 0.2.5');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1131,7 +1133,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.2.4');
+    assert.equal(expOne.payload.appVersion, '0.2.5');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1251,7 +1253,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.5', 身份锁定: false } },
     },
   });
   try {
@@ -1335,7 +1337,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.元数据.卡版本, '0.2.5');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1639,7 +1641,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.元数据.卡版本, '0.2.5');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1767,7 +1769,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.元数据.卡版本, '0.2.5');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);

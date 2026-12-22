@@ -117,7 +117,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.4 版本、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.5 版本、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -129,7 +129,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.4');
+  assert.equal(card?.data?.character_version, '0.2.5');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -180,6 +180,17 @@ test('正则 #0~#4 与 UI-06/UI-11/UI-12：状态栏模板、流式/闭合变量
     false,
     'UI-12: 货币区标题栏不得保留重复的 ✎ 编辑按钮',
   );
+
+  // Stage 2.9 (v0.2.5): Clear player/role portrait showcase containers + world-adaptive section/detail hooks + zero Xenoblade/placeholder jargon
+  assert.ok(renderedStatus.includes('战力与特征'), 'Stage 2.9: 状态栏角色详情应采用泛用标题「战力与特征」');
+  assert.equal(renderedStatus.includes('战力与羁绊'), false, 'Stage 2.9: 状态栏模板不得残留异度系标题「战力与羁绊」');
+  assert.equal(renderedStatus.includes('不适用'), false, 'Stage 2.9: 状态栏模板不得残留无意义「不适用」默认占位符');
+  assert.ok(renderedStatus.includes('data-ks-player-portrait-box="1"') && renderedStatus.includes('data-field="playerPortrait"'), 'Stage 2.9: 概览页签必须包含清晰主角立绘展框 [data-ks-player-portrait-box="1"]');
+  assert.ok(renderedStatus.includes('data-ks-role-portrait-box="1"') && renderedStatus.includes('data-field="roleShowcasePortrait"'), 'Stage 2.9: 角色页签必须包含无遮挡独立角色立绘展框 [data-ks-role-portrait-box="1"]');
+  for (const detailKey of ['bondAffinity', 'signatureGear', 'specialMark']) {
+    assert.ok(renderedStatus.includes(`data-ks-detail="${detailKey}"`), `Stage 2.9: 状态栏模板必须声明 data-ks-detail="${detailKey}" 容器以支持按世界/空值自适应隐藏`);
+  }
+  assert.ok(renderedStatus.includes('data-ks-section="extraTraits"'), 'Stage 2.9: 扩展特征分区必须声明 data-ks-section="extraTraits" 容器');
 
   const qoptHtml = fs.readFileSync(path.join(SRC_DIR, 'ui', 'regex', '11_quick_options.html'), 'utf8');
   assert.ok(/\.ks-qopt-wrap\s*\{[^}]*margin\s*:\s*10px\s+auto/i.test(qoptHtml), 'UI-12: 11_quick_options.html 外边距应与 04_var_updated.html 对齐（10px auto）');

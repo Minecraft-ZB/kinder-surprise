@@ -1023,7 +1023,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.2.4') {
+function createIdleWorldStatData(cardVersion = '0.2.5') {
   return {
     元数据: {
       schema版本: 1,
@@ -1200,7 +1200,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.2.4';
+  let resolvedCardVersion = '0.2.5';
   let loadedRegistryMod = null;
   {
     const errors = [];

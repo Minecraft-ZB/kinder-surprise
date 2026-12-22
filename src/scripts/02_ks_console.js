@@ -19,7 +19,8 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.2.4';
+  const KS_CONSOLE_VERSION = '0.2.5';
+  const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -112,12 +113,13 @@
           { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
         ],
       },
+      statusBarConfig: { showBondAffinity: false },
       characters: {},
     };
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.2.4',
+        version: '0.2.5',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -3270,6 +3272,88 @@
     };
   }
 
+  function resolvePlayerVisual(stateOverride = null) {
+    const state = stateOverride || currentState();
+    const identity = state?.身份 || {};
+    const worldCfg = getWorldEntry(state?.世界?.作品ID);
+    const playerName = safeText(identity.姓名 || '旅人').trim() || '旅人';
+    const monogram = playerName.slice(0, 1).toUpperCase() || '我';
+    const fallbackSvg = buildMonogramSvgDataUri(
+      monogram,
+      worldCfg?.themeColor || '#0ea5e9',
+      worldCfg?.accentColor || '#f59e0b',
+    );
+
+    // Priority 1: Custom player protagonist visual (__KS_PLAYER__ in IndexedDB or HTTPS URL)
+    const customCfg = customVisualConfig.characters?.[PLAYER_VISUAL_KEY] || {};
+    const customLocal = (customCfg.portraitLocalId && blobUrlMap.get(customCfg.portraitLocalId))
+      || (customCfg.avatarLocalId && blobUrlMap.get(customCfg.avatarLocalId))
+      || '';
+    const customUrl = customLocal
+      || (normalizeCustomImageUrl(customCfg.portraitUrl).ok ? customCfg.portraitUrl : '')
+      || (normalizeCustomImageUrl(customCfg.avatarUrl).ok ? customCfg.avatarUrl : '');
+    if (customUrl) {
+      return {
+        hasPortrait: true,
+        portraitUrl: customUrl,
+        avatarUrl: customUrl,
+        isDualDomain: false,
+        source: 'custom',
+        crop: 'headshot',
+        monogram,
+        fallbackSvg,
+        displayName: playerName,
+        charId: PLAYER_VISUAL_KEY,
+      };
+    }
+
+    // Priority 2: Canon protagonist official dual-domain portrait (Munin, Hugin, Cid, etc.)
+    const isCanonProtag = state?.世界线?.是否是原著主角 === true;
+    const protagId = isCanonProtag ? safeText(state?.世界线?.扮演原著主角ID || '').trim() : '';
+    if (protagId) {
+      const media = resolveMediaHelper();
+      const protagRoleRec = state?.角色状态?.[protagId] || null;
+      const protagForm = safeText(protagRoleRec?.当前形态 || '').trim();
+      const regChar = REG.characters?.[protagId] || null;
+      const worldProtag = Array.isArray(worldCfg?.protagonists)
+        ? worldCfg.protagonists.find(p => p && (p.charId === protagId || p.id === protagId))
+        : null;
+      const rawUrl = media.getCharacterPortraitUrl(protagId, protagForm, REG)
+        || safeText(worldProtag?.portraitUrl || regChar?.portraitUrl || regChar?.avatarUrl || '').trim();
+      if (rawUrl && normalizeCustomImageUrl(rawUrl).ok) {
+        const crop = worldProtag?.avatarCrop === 'fullbody'
+          ? 'fullbody'
+          : media.getCharacterAvatarCrop(protagId, REG);
+        return {
+          hasPortrait: true,
+          portraitUrl: rawUrl,
+          avatarUrl: rawUrl,
+          isDualDomain: true,
+          source: 'canon',
+          crop,
+          monogram,
+          fallbackSvg,
+          displayName: playerName || safeText(regChar?.name || worldProtag?.defaultName || '主角'),
+          charId: protagId,
+        };
+      }
+    }
+
+    // Priority 3: Refined monogram fallback (zero broken images)
+    return {
+      hasPortrait: false,
+      portraitUrl: '',
+      avatarUrl: fallbackSvg,
+      isDualDomain: false,
+      source: 'monogram',
+      crop: 'headshot',
+      monogram,
+      fallbackSvg,
+      displayName: playerName,
+      charId: PLAYER_VISUAL_KEY,
+    };
+  }
+
   function applyDualDomainBackdrop(stageEl, sceneUrl) {
     if (!stageEl || !stageEl.style) return false;
     const raw = safeText(sceneUrl).trim();
@@ -3698,11 +3782,28 @@
   // =========================================================================
   // 13. v3 4-Section Status Bar Hydration & Lazy IntersectionObserver
   // =========================================================================
-  let selectedRoleId = '';
+  const selectedRoleByRoot = new WeakMap();
+  const roleContextByRoot = new WeakMap();
+  let lastClickedRoleId = '';
   let phoneUnreadCount = 0;
   let statusDomObserver = null;
   let statusLazyObserver = null;
   const boundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  function getSelectedRoleForRoot(root) {
+    if (root) {
+      const fromMap = selectedRoleByRoot.get(root);
+      if (fromMap) return fromMap;
+      const fromAttr = readDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole');
+      if (fromAttr) return fromAttr;
+    }
+    return lastClickedRoleId || '';
+  }
+
+  function isBlankDisplayValue(v) {
+    const s = safeText(v).trim();
+    return !s || s === '无' || s === '暂无' || s === '不适用' || s === '—' || s === '-' || s === '未设定';
+  }
 
   function bindOnce(node, eventName, handler) {
     if (!node || typeof node.addEventListener !== 'function') return;
@@ -3815,9 +3916,9 @@
         attitude: rawAttitude,
         attitudeDisplay: formatAttitudeForDisplay(rawAttitude),
         power: safeText(rec._战斗力 || rec.战力基准 || profile?.powerTier || 'T6 无战力级'),
-        bondAffinity: safeText(rec.羁绊契合度 || '不适用'),
+        bondAffinity: safeText(rec.羁绊契合度 || ''),
         exclusiveGear: safeText(rec.专属装配 || ''),
-        specialMark: safeText(rec.身体资料?.特殊印记 || '无'),
+        specialMark: safeText(rec.身体资料?.特殊印记 || ''),
         breakthrough: Math.round(clampNumber(rec.突破阶, 0, 10, 0)),
         innerThought: safeText(rec.心里话 || ''),
         forms,
@@ -4282,8 +4383,23 @@
       });
     };
 
+    const hint = safeText(sourceHint).trim().toLowerCase();
+    const playerVis = resolvePlayerVisual(state);
+    const pushPlayerItem = () => {
+      if (playerVis.hasPortrait && playerVis.portraitUrl) {
+        pushItem(playerVis.portraitUrl, `${playerVis.displayName} · 主角立绘`, 'player', {
+          isDualDomain: playerVis.isDualDomain,
+          fallbackSrc: playerVis.fallbackSvg,
+        });
+      }
+    };
+
+    // When clicking Overview player portrait, put Player first
+    if (hint === 'player') pushPlayerItem();
+
+    const targetRoleId = focusRoleId || lastClickedRoleId;
     const orderedRoles = [...roles].sort((a, b) => (
-      Number(b.id === (focusRoleId || selectedRoleId)) - Number(a.id === (focusRoleId || selectedRoleId))
+      Number(b.id === targetRoleId) - Number(a.id === targetRoleId)
     ));
 
     orderedRoles.forEach(role => {
@@ -4304,6 +4420,8 @@
       }
     });
 
+    if (hint !== 'player') pushPlayerItem();
+
     // Include custom status-bar background if configured
     const bgLocal = customVisualConfig.backgroundLocalId ? blobUrlMap.get(customVisualConfig.backgroundLocalId) : '';
     const bgUrl = bgLocal || (normalizeCustomImageUrl(customVisualConfig.backgroundUrl).ok ? customVisualConfig.backgroundUrl : '');
@@ -4315,15 +4433,15 @@
 
     // Guarantee at least 1 valid non-broken inline SVG fallback artwork!
     if (!items.length) {
-      const playerName = safeText(state.身份?.姓名 || '旅人');
-      const fallbackUri = REG.visualFallbacks?.defaultAvatarSvg
-        || buildMonogramSvgDataUri(playerName.slice(0, 1) || '旅', worldCfg.themeColor || '#0ea5e9', worldCfg.accentColor || '#f59e0b');
-      pushItem(fallbackUri, `${playerName} · 身份徽章`, 'avatar');
+      const fallbackUri = REG.visualFallbacks?.defaultAvatarSvg || playerVis.fallbackSvg;
+      pushItem(fallbackUri, `${playerVis.displayName} · 身份徽章`, 'player');
     }
 
     let initialIndex = 0;
-    const hint = safeText(sourceHint).trim().toLowerCase();
-    if (hint) {
+    if (hint === 'role') {
+      const idx = items.findIndex(it => it.kind === 'portrait' || it.kind === 'avatar');
+      if (idx >= 0) initialIndex = idx;
+    } else if (hint) {
       const idx = items.findIndex(it => it.kind === hint);
       if (idx >= 0) initialIndex = idx;
     }
@@ -4338,7 +4456,7 @@
     const media = resolveMediaHelper();
     const { items, initialIndex } = buildLightboxGallery(
       options.source || '',
-      options.roleId || selectedRoleId,
+      options.roleId || lastClickedRoleId,
       options.state || null,
     );
     let currentIndex = initialIndex;
@@ -4512,6 +4630,7 @@
   }
 
   function hydrateRoleSection(root, state, roles) {
+    roleContextByRoot.set(root, { state, roles });
     const rail = queryOne(root, '[data-field="relationRail"]');
     if (!roles.length) {
       if (rail) {
@@ -4521,21 +4640,41 @@
       setFieldText(root, 'name', '尚未邂逅角色');
       setFieldText(root, 'roleCodename', '');
       setFieldText(root, 'characterSubtitle', '在对话中结识伙伴后将在此展示档案');
+      queryAll(root, '[data-field="roleShowcasePortrait"]').forEach(img => {
+        if (img.tagName === 'IMG') {
+          try { img.__ksMediaCleanup?.(); } catch {}
+          img.hidden = true;
+        }
+      });
+      queryAll(root, '[data-field="roleShowcaseFallback"]').forEach(fb => {
+        fb.textContent = '?';
+        fb.hidden = false;
+      });
       return;
     }
 
-    let activeRole = roles.find(r => r.id === selectedRoleId) || roles[0];
-    selectedRoleId = activeRole.id;
+    // Stage 2.9 P0 Fix: Per-root isolated selected role state (historical floors NEVER clobber latest floor!)
+    const roleReadOnly = isHistoricalFloor(root);
+    const isLatestRoot = !roleReadOnly;
+    const preferredRoleId = selectedRoleByRoot.get(root)
+      || readDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole')
+      || (isLatestRoot ? lastClickedRoleId : '');
+    let activeRole = roles.find(r => r.id === preferredRoleId) || roles[0];
+    selectedRoleByRoot.set(root, activeRole.id);
+    writeDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole', activeRole.id);
+    if (isLatestRoot && !lastClickedRoleId) {
+      lastClickedRoleId = activeRole.id;
+    }
 
     const media = resolveMediaHelper();
     if (rail) {
-      clearNode(rail);
-      roles.forEach(role => {
-        const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
-        const avatarSpan = el('span', {
-          className: 'ks-rail-avatar',
-          style: { backgroundColor: vis.avatarBg },
-        });
+      const existingBtns = queryAll(rail, 'button[data-ks-role-id]');
+      const canReuseInPlace = existingBtns.length === roles.length
+        && roles.every((r, idx) => readDataAttr(existingBtns[idx], 'data-ks-role-id', 'ksRoleId') === r.id);
+
+      const applyRailAvatar = (avatarSpan, role, vis) => {
+        clearNode(avatarSpan);
+        if (avatarSpan.style) avatarSpan.style.backgroundColor = vis.avatarBg;
         if (vis.avatarIsDualDomain || vis.hasCustomAvatar) {
           const railCrop = media.getCharacterAvatarCrop(role.id, REG);
           const railImg = el('img', {
@@ -4558,23 +4697,114 @@
         } else {
           avatarSpan.textContent = vis.monogram;
         }
-        const btn = el('button', {
-          type: 'button',
-          className: `ks-rail-item${role.id === activeRole.id ? ' is-active' : ''}`,
-          dataset: { ksRoleId: role.id },
-          on: {
-            click: () => {
-              selectedRoleId = role.id;
-              hydrateRoleSection(root, state, roles);
+      };
+
+      if (canReuseInPlace) {
+        // Zero destroy/rebuild on click — preserves rail.scrollLeft verbatim!
+        const prevScrollLeft = rail.scrollLeft;
+        roles.forEach((role, idx) => {
+          const btn = existingBtns[idx];
+          const isActive = role.id === activeRole.id;
+          btn.classList?.toggle?.('is-active', isActive);
+          btn.classList?.toggle?.('custom-is-active', isActive);
+          btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
+          const nameNode = queryOne(btn, '.ks-rail-name, .custom-ks-rail-name');
+          if (nameNode && nameNode.textContent !== role.displayName) {
+            nameNode.textContent = role.displayName;
+          }
+          const dotNode = queryOne(btn, '.ks-dot-present, .custom-ks-dot-present');
+          if (dotNode) dotNode.hidden = !role.presence;
+          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+          const prevAvatarUrl = readDataAttr(btn, 'data-ks-avatar-url', 'ksAvatarUrl');
+          if (prevAvatarUrl !== (vis.avatarUrl || '')) {
+            writeDataAttr(btn, 'data-ks-avatar-url', 'ksAvatarUrl', vis.avatarUrl || '');
+            const avatarSpan = queryOne(btn, '.ks-rail-avatar, .custom-ks-rail-avatar');
+            if (avatarSpan) applyRailAvatar(avatarSpan, role, vis);
+          }
+        });
+        if (typeof prevScrollLeft === 'number' && rail.scrollLeft !== prevScrollLeft) {
+          rail.scrollLeft = prevScrollLeft;
+        }
+      } else {
+        const prevScrollLeft = rail.scrollLeft || 0;
+        clearNode(rail);
+        roles.forEach(role => {
+          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+          const isActive = role.id === activeRole.id;
+          const avatarSpan = el('span', {
+            className: 'ks-rail-avatar',
+            style: { backgroundColor: vis.avatarBg },
+          });
+          applyRailAvatar(avatarSpan, role, vis);
+          const btn = el('button', {
+            type: 'button',
+            className: `ks-rail-item${isActive ? ' is-active' : ''}`,
+            dataset: { ksRoleId: role.id, ksAvatarUrl: vis.avatarUrl || '' },
+            attrs: { 'aria-pressed': isActive ? 'true' : 'false' },
+            on: {
+              click: ev => {
+                ev?.stopPropagation?.();
+                selectedRoleByRoot.set(root, role.id);
+                writeDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole', role.id);
+                lastClickedRoleId = role.id;
+                const latestCtx = roleContextByRoot.get(root);
+                const floorIdx = getStatusRootFloorIndex(root);
+                const floorState = Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null;
+                const liveCandidates = isHistoricalFloor(root)
+                  ? [latestCtx?.state, floorState, currentState()]
+                  : [latestCtx?.state, currentState(), floorState];
+                const liveState = liveCandidates.find(st => st && st.角色状态?.[role.id])
+                  || liveCandidates.find(Boolean)
+                  || currentState();
+                const liveRoles = collectMergedRoles(liveState);
+                hydrateRoleSection(root, liveState, liveRoles.length ? liveRoles : (latestCtx?.roles || roles));
+              },
             },
-          },
-        }, [
-          avatarSpan,
-          el('span', { className: 'ks-rail-name', text: role.displayName }),
-          role.presence ? el('span', { className: 'ks-dot-present', title: '当前在场' }) : null,
-        ]);
-        rail.appendChild(btn);
-      });
+          }, [
+            avatarSpan,
+            el('span', { className: 'ks-rail-name', text: role.displayName }),
+            el('span', { className: 'ks-dot-present', title: '当前在场', hidden: !role.presence }),
+          ]);
+          rail.appendChild(btn);
+        });
+        if (prevScrollLeft > 0) rail.scrollLeft = prevScrollLeft;
+      }
+
+      // P2-UX-29-03: Gently scroll active rail pill into view ONLY if genuinely clipped outside visible rail viewport
+      const activeRailBtn = queryAll(rail, 'button[data-ks-role-id]')
+        .find(b => readDataAttr(b, 'data-ks-role-id', 'ksRoleId') === activeRole.id);
+      if (
+        activeRailBtn
+        && typeof rail.clientWidth === 'number'
+        && rail.clientWidth > 0
+        && typeof rail.scrollWidth === 'number'
+        && rail.scrollWidth > rail.clientWidth
+      ) {
+        const curScroll = Number(rail.scrollLeft) || 0;
+        const railRect = typeof rail.getBoundingClientRect === 'function' ? rail.getBoundingClientRect() : null;
+        const btnRect = typeof activeRailBtn.getBoundingClientRect === 'function' ? activeRailBtn.getBoundingClientRect() : null;
+        let itemLeft = 0;
+        let itemWidth = 0;
+        if (railRect && btnRect && btnRect.width > 0) {
+          itemLeft = curScroll + (btnRect.left - railRect.left);
+          itemWidth = btnRect.width;
+        } else if (typeof activeRailBtn.offsetLeft === 'number' && typeof activeRailBtn.offsetWidth === 'number' && activeRailBtn.offsetWidth > 0) {
+          itemLeft = activeRailBtn.offsetLeft;
+          itemWidth = activeRailBtn.offsetWidth;
+        }
+        if (itemWidth > 0) {
+          const itemRight = itemLeft + itemWidth;
+          const pad = 8;
+          if (itemLeft < curScroll) {
+            rail.scrollLeft = Math.max(0, Math.floor(itemLeft - pad));
+          } else if (itemRight > curScroll + rail.clientWidth) {
+            rail.scrollLeft = Math.min(
+              Math.max(0, rail.scrollWidth - rail.clientWidth),
+              Math.ceil(itemRight - rail.clientWidth + pad),
+            );
+          }
+        }
+      }
     }
 
     const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
@@ -4629,6 +4859,47 @@
       }
     });
 
+    // Stage 2.9 Task 2: Clear unobstructed Role Portrait Showcase (opacity: 1, zero stretch, instant swap!)
+    const showcaseUrl = (vis.hasPortrait && vis.portraitUrl)
+      ? vis.portraitUrl
+      : ((vis.hasCustomAvatar || vis.avatarIsDualDomain) ? vis.avatarUrl : '');
+    const showcaseIsDualDomain = (vis.hasPortrait && vis.portraitUrl)
+      ? vis.portraitIsDualDomain
+      : vis.avatarIsDualDomain;
+    const hasShowcase = Boolean(showcaseUrl);
+    const showcaseFallbacks = queryAll(root, '[data-field="roleShowcaseFallback"]');
+    showcaseFallbacks.forEach(fb => {
+      fb.textContent = vis.monogram;
+      fb.hidden = hasShowcase;
+    });
+    queryAll(root, '[data-field="roleShowcasePortrait"]').forEach(img => {
+      if (img.tagName !== 'IMG') return;
+      img.alt = activeRole.displayName;
+      writeDataAttr(img, 'data-ks-crop', 'ksCrop', activeCrop);
+      if (hasShowcase) {
+        if (showcaseIsDualDomain) {
+          media.attachDualDomainImage(img, showcaseUrl, {
+            hostRef: HOST,
+            onAllFailed: () => {
+              img.hidden = true;
+              showcaseFallbacks.forEach(fb => {
+                fb.textContent = vis.monogram;
+                fb.hidden = false;
+              });
+            },
+          });
+        } else {
+          try { img.__ksMediaCleanup?.(); } catch {}
+          img.src = showcaseUrl;
+          img.hidden = false;
+          if (img.style && img.style.display === 'none') img.style.display = '';
+        }
+      } else {
+        try { img.__ksMediaCleanup?.(); } catch {}
+        img.hidden = true;
+      }
+    });
+
     // Deduplicated, spoiler-safe role header (UI-02 / UI-07: zero triple duplication!)
     const headerCodename = (activeRole.codename && activeRole.codename !== activeRole.displayName)
       ? activeRole.codename
@@ -4673,14 +4944,29 @@
       ]));
     };
 
+    // Stage 2.9 Task 3: World-adaptive detail boxes (hide bondAffinity unless world enables it; hide blank gear/mark!)
+    const roleWorldCfg = getWorldEntry(state?.世界?.作品ID);
+    const showBondAffinity = roleWorldCfg?.statusBarConfig?.showBondAffinity === true;
+    const gearDisplay = activeRole.exclusiveGear ? maskFieldText(activeRole.exclusiveGear) : '';
+    const markDisplay = activeRole.specialMark ? maskFieldText(activeRole.specialMark) : '';
+
     setFieldText(root, 'combatPower', activeRole.power);
-    setFieldText(root, 'affinity', activeRole.bondAffinity);
-    setFieldText(root, 'exclusiveGear', activeRole.exclusiveGear ? maskFieldText(activeRole.exclusiveGear) : '无');
-    setFieldText(root, 'specialMark', activeRole.specialMark ? maskFieldText(activeRole.specialMark) : '无');
+    setFieldText(root, 'affinity', activeRole.bondAffinity || '');
+    setFieldText(root, 'exclusiveGear', gearDisplay || '无');
+    setFieldText(root, 'specialMark', markDisplay || '无');
     setFieldText(root, 'innerThought', activeRole.innerThought || '本轮心里话尚未更新');
 
+    queryAll(root, '[data-ks-detail="bondAffinity"]').forEach(box => {
+      box.hidden = !showBondAffinity || isBlankDisplayValue(activeRole.bondAffinity);
+    });
+    queryAll(root, '[data-ks-detail="signatureGear"]').forEach(box => {
+      box.hidden = isBlankDisplayValue(gearDisplay);
+    });
+    queryAll(root, '[data-ks-detail="specialMark"]').forEach(box => {
+      box.hidden = isBlankDisplayValue(markDisplay);
+    });
+
     // Dual-Form / Alias Switcher (D-07 canonical display names!)
-    const roleReadOnly = isHistoricalFloor(root);
     const formBars = queryAll(root, '[data-field="roleFormBar"], [data-field="formSwitchSlot"]');
     formBars.forEach(bar => {
       clearNode(bar);
@@ -4716,10 +5002,11 @@
       }
     });
 
-    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking when spoilerMasked)
+    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + Stage 2.9 hide empty section)
+    let hasVisibleExtraTraits = false;
     queryAll(root, '[data-field="roleExtensions"]').forEach(extBox => {
       clearNode(extBox);
-      let entries = Object.entries(activeRole.extensions || {}).filter(([, v]) => safeText(v).trim());
+      let entries = Object.entries(activeRole.extensions || {}).filter(([, v]) => !isBlankDisplayValue(v));
       if (spoilerMasked) {
         entries = entries.filter(([k, v]) => {
           const valStr = safeText(v);
@@ -4730,6 +5017,7 @@
         extBox.hidden = true;
         return;
       }
+      hasVisibleExtraTraits = true;
       extBox.hidden = false;
       entries.forEach(([k, v]) => {
         extBox.appendChild(el('span', { className: 'ks-ext-chip' }, [
@@ -4737,6 +5025,9 @@
           el('strong', { text: safeText(v) }),
         ]));
       });
+    });
+    queryAll(root, '[data-ks-section="extraTraits"]').forEach(sec => {
+      sec.hidden = !hasVisibleExtraTraits;
     });
 
     // Appearance & Outfit (Character Format v1 multi-line clean, 阶段差异 stripped + V022-UI-01 pure DOM masking!)
@@ -4963,12 +5254,13 @@
       });
     });
 
-    // Action buttons & accessible role="button" triggers (incl. Lightbox!)
-    queryAll(root, '[data-ks-action], [data-ks-status-action]').forEach(btn => {
+    // Action buttons & accessible role="button" triggers (incl. Lightbox on player & role portrait showcases!)
+    queryAll(root, '[data-ks-action], [data-ks-status-action], [data-action]').forEach(btn => {
       const invoke = ev => {
         ev.stopPropagation?.();
         const action = readDataAttr(btn, 'data-ks-action', 'ksAction')
-          || readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction');
+          || readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction')
+          || readDataAttr(btn, 'data-action', 'action');
         handleStatusBarAction(action, root, btn);
       };
       bindOnce(btn, 'click', invoke);
@@ -4992,7 +5284,7 @@
         }
         const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
           || readDataAttr(btn, 'data-micro-edit', 'microEdit');
-        const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || selectedRoleId;
+        const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
         openMicroEditPopover(kind, btn, { roleId });
       });
     });
@@ -5035,10 +5327,13 @@
     if (action === 'open-phone') return HOST.__KS_PHONE__?.open?.();
     if (action === 'open-visuals') return openVisualsConsole();
     if (action === 'open-lightbox') {
-      const source = btn ? readDataAttr(btn, 'data-ks-lightbox-source', 'ksLightboxSource') : '';
+      const source = btn
+        ? (readDataAttr(btn, 'data-ks-lightbox-target', 'ksLightboxTarget')
+          || readDataAttr(btn, 'data-ks-lightbox-source', 'ksLightboxSource'))
+        : '';
       const floorIdx = getStatusRootFloorIndex(root);
       const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
-      return openLightbox({ source, roleId: selectedRoleId, state });
+      return openLightbox({ source, roleId: getSelectedRoleForRoot(root), state });
     }
     if (action === 'toggle-ui') {
       const cur = readDataAttr(root, 'data-ui-visible', 'uiVisible') !== 'false';
@@ -5099,6 +5394,9 @@
       if (root.dataset) delete root.dataset.ksPrelockHidden;
     }
 
+    // Mark hydrated upfront so synchronous DOM writes inside hydrateStatusBar never self-trigger statusDomObserver!
+    writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
+
     const world = state.世界 || {};
     const identity = state.身份 || {};
     const plot = state.剧情状态 || {};
@@ -5156,7 +5454,7 @@
     setFieldText(root, 'event', safeText(plot.当前事件 || '暂无进行中事件'));
     setFieldText(root, 'lastEvent', safeText(plot.上一事件 || '无'));
 
-    // Player overview
+    // Player overview + Clear Player Avatar / Portrait Showcase (Stage 2.9 Task 2)
     setFieldText(root, 'playerName', safeText(identity.姓名 || '旅人'));
     setFieldText(root, 'playerGender', safeText(identity.性别与代词 || '未设定'));
     setFieldText(root, 'playerAge', safeText(identity.年龄或外观年龄 || '未设定'));
@@ -5165,6 +5463,44 @@
     setFieldText(root, 'playerGoal', safeText(identity.当前目标 || '未设置'));
     setFieldText(root, 'playerLocation', safeText(identity.所在地点 || locName));
     setFieldText(root, 'playerSummary', safeText(identity.开局设定摘要 || '未记录'));
+
+    const playerVis = resolvePlayerVisual(state);
+    const playerMedia = resolveMediaHelper();
+    const playerMonoNodes = queryAll(root, '[data-field="playerMonogram"]');
+    playerMonoNodes.forEach(mono => {
+      mono.textContent = playerVis.monogram;
+      mono.hidden = playerVis.hasPortrait;
+    });
+    queryAll(root, '[data-field="playerPortrait"]').forEach(img => {
+      if (img.tagName !== 'IMG') return;
+      img.alt = playerVis.displayName;
+      writeDataAttr(img, 'data-ks-crop', 'ksCrop', playerVis.crop);
+      if (playerVis.hasPortrait && playerVis.portraitUrl) {
+        if (playerVis.isDualDomain) {
+          playerMedia.attachDualDomainImage(img, playerVis.portraitUrl, {
+            hostRef: HOST,
+            onAllFailed: () => {
+              img.hidden = true;
+              playerMonoNodes.forEach(mono => {
+                mono.textContent = playerVis.monogram;
+                mono.hidden = false;
+              });
+            },
+          });
+        } else {
+          try { img.__ksMediaCleanup?.(); } catch {}
+          img.src = playerVis.portraitUrl;
+          img.hidden = false;
+          if (img.style && img.style.display === 'none') img.style.display = '';
+        }
+      } else {
+        try { img.__ksMediaCleanup?.(); } catch {}
+        img.hidden = true;
+      }
+    });
+    queryAll(root, '[data-field="playerPortraitTag"]').forEach(tag => {
+      tag.textContent = playerVis.hasPortrait ? '点击放大' : '点击预览';
+    });
 
     // Currencies (Overview & Inventory)
     queryAll(root, '[data-field="currencies"]').forEach(box => renderCurrenciesInto(box, state, readOnly));
@@ -5264,6 +5600,64 @@
     return hydratedCount;
   }
 
+  function isNodeInsideHydratedStatusRoot(node) {
+    let cur = node && node.nodeType === 1 ? node : (node?.parentElement || node?.parentNode || null);
+    while (cur) {
+      if (cur.nodeType === 1) {
+        const isStatusRoot = readDataAttr(cur, 'data-ks-status', 'ksStatus') === '1'
+          || cur.classList?.contains?.('ks-status-root')
+          || cur.classList?.contains?.('custom-ks-status-root');
+        if (isStatusRoot) {
+          return readDataAttr(cur, 'data-ks-hydrated', 'ksHydrated') === '1';
+        }
+      }
+      cur = cur.parentElement || cur.parentNode || null;
+    }
+    return false;
+  }
+
+  function doesMutationNeedStatusRefresh(mutations) {
+    if (!Array.isArray(mutations) || mutations.length === 0) return true;
+    for (const rec of mutations) {
+      if (!rec) continue;
+      if (isNodeInsideHydratedStatusRoot(rec.target)) continue;
+      const added = rec.addedNodes ? Array.from(rec.addedNodes) : [];
+      for (const n of added) {
+        if (!n) continue;
+        if (n.nodeType === 3) {
+          if (safeText(n.textContent).includes('<StatusPlaceHolderImpl')) return true;
+          continue;
+        }
+        if (n.nodeType !== 1) continue;
+        if (isNodeInsideHydratedStatusRoot(n)) continue;
+        const isUnhydratedRoot = (
+          readDataAttr(n, 'data-ks-status', 'ksStatus') === '1'
+          || n.classList?.contains?.('ks-status-root')
+          || n.classList?.contains?.('custom-ks-status-root')
+        ) && readDataAttr(n, 'data-ks-hydrated', 'ksHydrated') !== '1';
+        if (
+          isUnhydratedRoot
+          || n.id === 'ks-opening-root'
+          || n.classList?.contains?.('mes')
+          || n.classList?.contains?.('mes_text')
+          || n.classList?.contains?.('ks-whisper-speaker')
+          || n.classList?.contains?.('custom-ks-whisper-speaker')
+          || queryOne(n, `${STATUS_ROOT_SELECTOR}, #ks-opening-root, .ks-whisper-speaker, .custom-ks-whisper-speaker`)
+          || safeText(n.textContent).includes('<StatusPlaceHolderImpl')
+        ) {
+          return true;
+        }
+      }
+      const removed = rec.removedNodes ? Array.from(rec.removedNodes) : [];
+      for (const n of removed) {
+        if (n && n.nodeType === 1 && (n.id === 'ks-opening-root' || queryOne(n, '#ks-opening-root'))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function installStatusObservers() {
     if (!DOC) return;
     const IO = HOST.IntersectionObserver || globalThis.IntersectionObserver;
@@ -5287,7 +5681,9 @@
       let debounceTimer = 0;
       const targetNode = queryOne(DOC, '#chat') || DOC.body;
       try {
-        statusDomObserver = trackObserver(new MO(() => {
+        statusDomObserver = trackObserver(new MO(mutations => {
+          // Stage 2.9 P0 Fix: Sever 90ms self-trigger loop — ignore mutations inside already-hydrated status roots!
+          if (!doesMutationNeedStatusRefresh(mutations)) return;
           if (debounceTimer) return;
           debounceTimer = scheduleTimeout(() => {
             debounceTimer = 0;
@@ -5330,7 +5726,7 @@
     closeMicroEditPopover();
 
     const state = currentState();
-    const roleId = contextInfo.roleId || selectedRoleId;
+    const roleId = contextInfo.roleId || lastClickedRoleId;
     const rec = roleId ? state.角色状态?.[roleId] : null;
     let title = '快捷编辑';
     let initialVal = '';
@@ -6032,7 +6428,7 @@
 
   // --- Modal 4: Custom Visuals Manager (/ks-visuals) ---
   function openVisualsConsole() {
-    return openOverlay('自定义立绘与状态栏背景', '支持安全的 https:// 图床直链或本地选图（保存在本机 IndexedDB：ks_custom_visuals_db_v1）。', body => {
+    return openOverlay('自定义立绘与状态栏背景', '支持安全的 https:// 图床直链或本地选图（离线保存在当前浏览器）。', body => {
       // Visuals Config Export / Import + One-Click Clear Toolbar
       const importStatusEl = el('div', { className: 'ks-hint-text', hidden: true });
       const readJsonFileText = file => new Promise((resolve, reject) => {
@@ -6055,6 +6451,7 @@
       const importFileInput = el('input', {
         type: 'file',
         hidden: true,
+        style: { display: 'none' },
         attrs: { accept: '.json,application/json', 'aria-label': '导入图床配置 JSON 文件' },
         dataset: { ksVisualsImportInput: '1' },
         on: {
@@ -6137,7 +6534,7 @@
               click: () => {
                 openInModalConfirm(body, {
                   title: '清空本机图片缓存确认',
-                  message: '将清空本机 IndexedDB（ks_custom_visuals_db_v1）中保存的所有上传图片，自定义外链与内置立绘不受影响。确认继续吗？',
+                  message: '将清空当前浏览器中保存的所有本地上传图片，自定义外链与内置立绘不受影响。确认继续吗？',
                   confirmText: '确认清空缓存',
                   cancelText: '取消',
                   confirmActionKey: 'visuals-clear-local',
@@ -6177,18 +6574,112 @@
         importStatusEl,
       ]));
 
+      // Dedicated Player Protagonist Custom Avatar / Portrait Section (__KS_PLAYER__)
+      const playerState = currentState();
+      const playerVis = resolvePlayerVisual(playerState);
+      const playerCfg = customVisualConfig.characters?.[PLAYER_VISUAL_KEY] || {};
+      const playerInput = el('input', {
+        type: 'url',
+        className: 'ks-input',
+        placeholder: `${playerVis.displayName} 主角立绘直链（https://...）`,
+        value: playerCfg.portraitUrl || playerCfg.avatarUrl || '',
+        dataset: { ksVisualPlayerInput: '1' },
+      });
+      const playerErr = el('div', { className: 'ks-error-text', hidden: true });
+      const playerFile = el('input', {
+        type: 'file',
+        hidden: true,
+        style: { display: 'none' },
+        attrs: { accept: 'image/*', 'aria-label': '上传玩家主角本地立绘' },
+        dataset: { ksVisualPlayerFile: '1' },
+        on: {
+          change: async () => {
+            const file = playerFile.files?.[0];
+            playerFile.value = '';
+            if (!file) return;
+            const res = await uploadCustomVisualBlob(`${PLAYER_VISUAL_KEY}::portrait`, file);
+            if (!res.ok) {
+              playerErr.textContent = res.error || '上传失败';
+              playerErr.hidden = false;
+            } else {
+              showToast('success', '已保存玩家主角本地立绘');
+              openVisualsConsole();
+            }
+          },
+        },
+      });
+      const playerSourceLabel = playerVis.source === 'custom'
+        ? '当前生效：玩家自定义立绘'
+        : (playerVis.source === 'canon' ? '当前生效：原著主角官方立绘' : '当前生效：默认徽章（可上传或填写直链自定义）');
+
+      body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksVisualPlayerSection: '1' } }, [
+        el('h4', { text: '玩家主角自定义头像 / 立绘' }),
+        el('div', { className: 'ks-hint-text', text: `${playerVis.displayName} · ${playerSourceLabel}` }),
+        playerInput,
+        playerErr,
+        el('div', { className: 'ks-btn-row' }, [
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm ks-btn-primary',
+            text: '保存主角立绘',
+            dataset: { ksVisualPlayerSave: '1' },
+            on: {
+              click: () => {
+                const res = setCustomVisualUrl('portrait', playerInput.value, PLAYER_VISUAL_KEY);
+                if (!res.ok) {
+                  playerErr.textContent = res.error || '链接无效';
+                  playerErr.hidden = false;
+                } else {
+                  playerErr.hidden = true;
+                  showToast('success', `已更新 ${playerVis.displayName} 主角立绘`);
+                  openVisualsConsole();
+                }
+              },
+            },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '选择本地头像/立绘',
+            dataset: { ksVisualPlayerUploadBtn: '1' },
+            on: { click: () => { try { playerFile.click?.(); } catch {} } },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
+            text: '恢复默认',
+            dataset: { ksVisualPlayerClear: '1' },
+            on: {
+              click: () => {
+                setCustomVisualUrl('portrait', '', PLAYER_VISUAL_KEY);
+                setCustomVisualUrl('avatar', '', PLAYER_VISUAL_KEY);
+                showToast('success', '已恢复玩家主角默认视觉');
+                openVisualsConsole();
+              },
+            },
+          }),
+        ]),
+        playerFile,
+      ]));
+
       const bgInput = el('input', {
+        type: 'url',
         className: 'ks-input',
         placeholder: '输入安全背景图片直链（https://...）',
         value: customVisualConfig.backgroundUrl || '',
+        dataset: { ksVisualBgInput: '1' },
       });
       const bgErr = el('div', { className: 'ks-error-text', hidden: true });
       const bgFile = el('input', {
         type: 'file',
-        attrs: { accept: 'image/*' },
+        hidden: true,
+        style: { display: 'none' },
+        attrs: { accept: 'image/*', 'aria-label': '上传本地状态栏背景图' },
+        dataset: { ksVisualBgFile: '1' },
         on: {
           change: async () => {
             const file = bgFile.files?.[0];
+            bgFile.value = '';
             if (!file) return;
             const res = await uploadCustomVisualBlob('background', file);
             if (!res.ok) {
@@ -6202,7 +6693,7 @@
         },
       });
 
-      body.appendChild(el('div', { className: 'ks-section-box' }, [
+      body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksVisualBgSection: '1' } }, [
         el('h4', { text: '状态栏背景' }),
         bgInput,
         bgErr,
@@ -6227,11 +6718,17 @@
           el('button', {
             type: 'button',
             className: 'ks-btn ks-btn-sm',
+            text: '选择本地背景图片',
+            dataset: { ksVisualBgUploadBtn: '1' },
+            on: { click: () => { try { bgFile.click?.(); } catch {} } },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm',
             text: '清除背景',
             on: { click: () => { setCustomVisualUrl('background', ''); openVisualsConsole(); } },
           }),
         ]),
-        el('div', { className: 'ks-hint-text', text: '或从本地选择背景图片（离线存储在当前浏览器）：' }),
         bgFile,
       ]));
 
@@ -6264,11 +6761,34 @@
           const curCfg = customVisualConfig.characters?.[profile.id] || {};
           const displayName = resolveConsoleMaskedDisplayName(profile.id, profile, visualsState);
           const pInput = el('input', {
+            type: 'url',
             className: 'ks-input',
             placeholder: `${displayName} 立绘直链 (https://...)`,
             value: curCfg.portraitUrl || '',
           });
           const errLine = el('div', { className: 'ks-error-text', hidden: true });
+          const pFile = el('input', {
+            type: 'file',
+            hidden: true,
+            style: { display: 'none' },
+            attrs: { accept: 'image/*', 'aria-label': `上传 ${displayName} 本地立绘` },
+            dataset: { ksVisualRoleFile: profile.id },
+            on: {
+              change: async () => {
+                const file = pFile.files?.[0];
+                pFile.value = '';
+                if (!file) return;
+                const res = await uploadCustomVisualBlob(`${profile.id}::portrait`, file);
+                if (!res.ok) {
+                  errLine.textContent = res.error || '上传失败';
+                  errLine.hidden = false;
+                } else {
+                  showToast('success', `已保存 ${displayName} 本地立绘`);
+                  openVisualsConsole();
+                }
+              },
+            },
+          });
           charBox.appendChild(el('div', { className: 'ks-list-row', dataset: { ksVisualChar: profile.id } }, [
             el('strong', { text: displayName }),
             el('div', { className: 'ks-form-row' }, [
@@ -6290,7 +6810,15 @@
                   },
                 },
               }),
+              el('button', {
+                type: 'button',
+                className: 'ks-btn ks-btn-sm',
+                text: '选择本地立绘',
+                dataset: { ksVisualRoleUploadBtn: profile.id },
+                on: { click: () => { try { pFile.click?.(); } catch {} } },
+              }),
             ]),
+            pFile,
             errLine,
           ]));
         });
@@ -6326,6 +6854,7 @@
 .ks-form-row,.ks-btn-row,.ks-row-between,.ks-limit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ks-row-between{justify-content:space-between}
 .ks-input{flex:1 1 160px;min-width:0;background:#0f172a;color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:7px 10px;font-size:13px;box-sizing:border-box}
+.ks-section-box>.ks-input,.ks-popover>.ks-input{flex:0 0 auto;width:100%;min-height:36px;height:auto;box-sizing:border-box}
 .ks-btn{appearance:none;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.88);color:#e2e8f0;border-radius:8px;padding:7px 12px;font-size:12px;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .ks-btn:hover{border-color:#38bdf8;background:rgba(56,189,248,.16)}
 .ks-btn-primary{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#38bdf8;color:#fff;font-weight:600}
@@ -6872,7 +7401,7 @@
           preTurnFloorId = -1;
           pendingMirrorSettlement = null;
           settledMessageIds.clear();
-          selectedRoleId = '';
+          lastClickedRoleId = '';
           regexToastDismissed = false;
           closeLightbox();
           syncTransPromptInjection();
@@ -7026,6 +7555,7 @@
     clearLocalVisualCache,
     clearCustomVisualUrls,
     resolveCharacterVisual,
+    resolvePlayerVisual,
     getPrimaryCurrencyName,
     openLightbox,
     closeLightbox,

@@ -23,6 +23,7 @@ export const EMINENCE_IN_SHADOW_WORLD = Object.freeze({
   defaultChapter: 2,
   maxChapters: 7,
   terminalTitle: '四越讯网',
+  statusBarConfig: Object.freeze({ showBondAffinity: false }),
   sceneUrl: scene('scene-01-season1-key-visual.jpg'),
   sceneUrls: Object.freeze({
     season1: scene('scene-01-season1-key-visual.jpg'),

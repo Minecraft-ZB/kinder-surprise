@@ -85,6 +85,16 @@ function normalizeStarterContainer(value) {
   return clonePlainData(value);
 }
 
+function normalizeStatusBarConfig(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { showBondAffinity: false };
+  }
+  return {
+    ...clonePlainData(value),
+    showBondAffinity: value.showBondAffinity === true,
+  };
+}
+
 const REGISTERED_WORLDS = [
   SILVER_PALACE_WORLD,
   EMINENCE_IN_SHADOW_WORLD,
@@ -93,7 +103,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.2.4',
+  version: '0.2.5',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -105,6 +115,7 @@ export const KS_META = deepFreeze({
 });
 
 const worldsMap = {};
+const normalizedWorldList = [];
 const mapsMap = {};
 const protagonistsList = [];
 const charactersMap = {};
@@ -123,7 +134,12 @@ const mergedMilestones = [];
 const crossWorldSourcesMap = {};
 
 for (const world of REGISTERED_WORLDS) {
-  worldsMap[world.id] = world;
+  const normalizedWorld = {
+    ...world,
+    statusBarConfig: normalizeStatusBarConfig(world.statusBarConfig),
+  };
+  worldsMap[world.id] = normalizedWorld;
+  normalizedWorldList.push(normalizedWorld);
 
   if (Array.isArray(world.maps)) {
     for (const m of world.maps) {
@@ -339,7 +355,7 @@ for (const world of REGISTERED_WORLDS) {
 }
 
 export const KS_WORLDS = deepFreeze(worldsMap);
-export const KS_WORLD_LIST = deepFreeze([...REGISTERED_WORLDS]);
+export const KS_WORLD_LIST = deepFreeze(normalizedWorldList);
 export const KS_MAPS = deepFreeze(mapsMap);
 export const KS_PROTAGONISTS = deepFreeze(protagonistsList);
 export const KS_CHARACTERS = deepFreeze(charactersMap);
