@@ -5,7 +5,7 @@
  *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 外部图床白名单 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
  *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 严禁裸单字汉字与≤2字母ASCII主键 / 禁止副本兜底函数）
- *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具）
+ *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具 & 0003 世界线剔除 0 开销夹具）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
  *   Gate G: 去「奇趣」/Demo 清零与玩家面防剧透去行话门禁（全量 src/ 与组装卡 JSON 零「奇趣」/demo-hub/DEMO-* + 玩家面注册表零作者行话与剧透词）
  *   Gate H: Stage 2 双域图床与反向跨界池门禁（55 条注册图床 URL 规范唯一 + 反向跨界结缘池零本世界泄漏）
@@ -1023,7 +1023,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.2.3') {
+function createIdleWorldStatData(cardVersion = '0.2.4') {
   return {
     元数据: {
       schema版本: 1,
@@ -1144,6 +1144,8 @@ function createIdleWorldStatData(cardVersion = '0.2.3') {
       原著主角处理模式: '存在且不顶替',
       是否是原著主角: false,
       扮演原著主角ID: '',
+      排除角色ID列表: [],
+      排除后主线交接策略: '平滑交棒',
     },
     控制: {
       详细角色上限: 3,
@@ -1198,7 +1200,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.2.3';
+  let resolvedCardVersion = '0.2.4';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -2096,11 +2098,151 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
     }
 
+    // Active Fixture 3: 0003_id3_核心主持规则 dynamic exclusion statement (0 extra chars when empty; strictly 2 lines when non-empty)
+    const entryId3 = wbEntries.find((e) => e.id === 3);
+    let exclusionFixtureOk = false;
+    if (!entryId3) {
+      errors.push('[EJS-0003] 缺少世界书条目 id=3 (0003_id3_核心主持规则)');
+    } else {
+      const prevErrCount = errors.length;
+      try {
+        const stat3Empty = createIdleWorldStatData(resolvedCardVersion);
+        stat3Empty.世界线.排除角色ID列表 = [];
+        statRef.current = stat3Empty;
+        const out3Empty = runEjsEntryInContext(entryId3, ejsContext, '_excl_empty');
+
+        const stat3Omitted = createIdleWorldStatData(resolvedCardVersion);
+        delete stat3Omitted.世界线.排除角色ID列表;
+        delete stat3Omitted.世界线.排除后主线交接策略;
+        statRef.current = stat3Omitted;
+        const out3Omitted = runEjsEntryInContext(entryId3, ejsContext, '_excl_omitted');
+
+        const stat3BlankIds = createIdleWorldStatData(resolvedCardVersion);
+        stat3BlankIds.世界线.排除角色ID列表 = ['', '   '];
+        statRef.current = stat3BlankIds;
+        const out3BlankIds = runEjsEntryInContext(entryId3, ejsContext, '_excl_blank');
+
+        if (out3Empty !== out3Omitted) {
+          errors.push(
+            `[EJS-0003剔除空态] 排除角色ID列表=[] 与缺省字段渲染不一致（长度 ${out3Empty.length} vs ${out3Omitted.length}）`
+          );
+        }
+        if (out3BlankIds !== out3Empty) {
+          errors.push(
+            `[EJS-0003剔除空态] 仅含空白ID时应输出 0 额外字符（长度 ${out3BlankIds.length} vs ${out3Empty.length}）`
+          );
+        }
+        if (out3Empty.includes('【世界线剔除声明】') || out3Empty.includes('【世界线交接策略')) {
+          errors.push('[EJS-0003剔除空态] 排除角色ID列表为空时严禁输出世界线剔除声明或交接策略');
+        }
+        const emptyBlankLineCount = out3Empty
+          .replace(/\n$/, '')
+          .split('\n')
+          .filter((line) => line.trim() === '').length;
+        if (
+          /\n{3,}/.test(out3Empty) ||
+          /\n[ \t]*\n[ \t]*$/.test(out3Empty) ||
+          emptyBlankLineCount > 5 ||
+          !out3Empty.trimEnd().endsWith('</Optional_Story_Tags>')
+        ) {
+          errors.push(
+            `[EJS-0003剔除空态] 排除列表为空时存在多余空行或尾随内容（空行数=${emptyBlankLineCount}，期望 <= 5 且洁净收尾于 </Optional_Story_Tags>）`
+          );
+        }
+
+        const extractAddedNonEmptyLines = (baseline, rendered) => {
+          const baseCounts = new Map();
+          for (const line of baseline.split('\n')) {
+            if (!line.trim()) continue;
+            baseCounts.set(line, (baseCounts.get(line) || 0) + 1);
+          }
+          const added = [];
+          for (const line of rendered.split('\n')) {
+            if (!line.trim()) continue;
+            const remain = baseCounts.get(line) || 0;
+            if (remain > 0) {
+              baseCounts.set(line, remain - 1);
+            } else {
+              added.push(line);
+            }
+          }
+          return added;
+        };
+
+        const emptyLineCount = out3Empty.replace(/\n$/, '').split('\n').length;
+
+        // Case 2: Non-empty exclusion + 平滑交棒
+        const stat3Smooth = createIdleWorldStatData(resolvedCardVersion);
+        stat3Smooth.世界线.排除角色ID列表 = ['SP-CHAR-HUGIN-001'];
+        stat3Smooth.世界线.排除后主线交接策略 = '平滑交棒';
+        stat3Smooth.元数据.跨界嘉宾配置 = {
+          'SP-CHAR-HUGIN-001': { openingName: '海基', displayName: '海基', excluded: true },
+        };
+        statRef.current = stat3Smooth;
+        const out3Smooth = runEjsEntryInContext(entryId3, ejsContext, '_excl_smooth');
+        const smoothAdded = extractAddedNonEmptyLines(out3Empty, out3Smooth);
+        const smoothDeltaLines = out3Smooth.replace(/\n$/, '').split('\n').length - emptyLineCount;
+        if (smoothAdded.length !== 2 || smoothDeltaLines < 2 || smoothDeltaLines > 3) {
+          errors.push(
+            `[EJS-0003剔除平滑交棒] 非空剔除列表应严格新增 2 行有效声明（总行增幅 2~3），实际新增有效行=${smoothAdded.length}，总行增幅=${smoothDeltaLines}`
+          );
+        } else {
+          if (!smoothAdded[0].includes('【世界线剔除声明】') || !smoothAdded[0].includes('海基')) {
+            errors.push(`[EJS-0003剔除平滑交棒] 第1行缺少【世界线剔除声明】或角色显示名「海基」: ${smoothAdded[0]}`);
+          }
+          if (
+            !smoothAdded[1].includes('【世界线交接策略：平滑交棒】') ||
+            smoothAdded[1].includes('自由蝴蝶效应')
+          ) {
+            errors.push(`[EJS-0003剔除平滑交棒] 第2行缺少【世界线交接策略：平滑交棒】: ${smoothAdded[1]}`);
+          }
+        }
+
+        // Case 3: Multi-ID dedup + openingName priority + 自由蝴蝶效应
+        const stat3Butterfly = createIdleWorldStatData(resolvedCardVersion);
+        stat3Butterfly.世界线.排除角色ID列表 = ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-HUGIN-001'];
+        stat3Butterfly.世界线.排除后主线交接策略 = '自由蝴蝶效应';
+        stat3Butterfly.元数据.跨界嘉宾配置 = {
+          'SP-CHAR-MUNIN-001': { openingName: '雾宁', displayName: '雾宁（完整）', excluded: true },
+          'SP-CHAR-HUGIN-001': { displayName: '海基', excluded: true },
+        };
+        statRef.current = stat3Butterfly;
+        const out3Butterfly = runEjsEntryInContext(entryId3, ejsContext, '_excl_butterfly');
+        const butterflyAdded = extractAddedNonEmptyLines(out3Empty, out3Butterfly);
+        const butterflyDeltaLines = out3Butterfly.replace(/\n$/, '').split('\n').length - emptyLineCount;
+        if (butterflyAdded.length !== 2 || butterflyDeltaLines < 2 || butterflyDeltaLines > 3) {
+          errors.push(
+            `[EJS-0003剔除自由蝴蝶] 多角色剔除应严格新增 2 行有效声明（总行增幅 2~3），实际新增有效行=${butterflyAdded.length}，总行增幅=${butterflyDeltaLines}`
+          );
+        } else {
+          if (
+            !butterflyAdded[0].includes('【世界线剔除声明】') ||
+            !butterflyAdded[0].includes('雾宁、海基') ||
+            butterflyAdded[0].includes('海基、海基')
+          ) {
+            errors.push(`[EJS-0003剔除自由蝴蝶] 第1行未按去重与 openingName 优先输出「雾宁、海基」: ${butterflyAdded[0]}`);
+          }
+          if (
+            !butterflyAdded[1].includes('【世界线交接策略：自由蝴蝶效应】') ||
+            butterflyAdded[1].includes('平滑交棒')
+          ) {
+            errors.push(`[EJS-0003剔除自由蝴蝶] 第2行缺少【世界线交接策略：自由蝴蝶效应】: ${butterflyAdded[1]}`);
+          }
+        }
+
+        exclusionFixtureOk = errors.length === prevErrCount;
+      } catch (err) {
+        errors.push(`[EJS-0003剔除夹具] 执行失败: ${err.message}`);
+      } finally {
+        statRef.current = createIdleWorldStatData(resolvedCardVersion);
+      }
+    }
+
     gates.push({
       id: 'Gate E',
       name: '离线 EJS 渲染测试',
       passed: errors.length === 0,
-      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML + 0005~0008 (${idleZeroTokenChecked}/4) 空闲0Token + ${activeFixtureChecks}/2 detached-this 活跃夹具`,
+      summary: `执行 ${ejsEntriesTested} 条 EJS | 0001 YAML + 0005~0008 (${idleZeroTokenChecked}/4) 空闲0Token + ${activeFixtureChecks}/2 detached-this 活跃夹具 + 0003 剔除(${exclusionFixtureOk ? 'PASS' : 'FAIL'})`,
       errors,
     });
   }

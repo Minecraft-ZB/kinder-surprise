@@ -22,7 +22,7 @@
   // ---------------------------------------------------------------------------
   // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
   // ---------------------------------------------------------------------------
-  const CARD_VERSION = '0.2.3';
+  const CARD_VERSION = '0.2.4';
   const STYLE_ID = 'ks-opening-style';
   const MOUNT_ID = 'ks-opening-mount';
   const ROOT_ID = 'ks-opening-root';
@@ -33,6 +33,7 @@
   const STORAGE_DRAFT_PREFIX = 'kinder-surprise:opening:draft:v1:';
   const STORAGE_LAST_CONFIG_KEY = 'kinder-surprise:opening:last-config:v1';
   const STORAGE_PRESETS_KEY = 'kinder-surprise:opening:presets:v1';
+  const STORAGE_MY_PERSONA_KEY = 'kinder-surprise:opening:my-persona:v1';
 
   const PROTAGONIST_MODES = Object.freeze([
     Object.freeze({
@@ -355,6 +356,8 @@
   }
 
   function clampInt(value, min, max, fallback) {
+    if (value === null || value === undefined) return fallback;
+    if (typeof value === 'string' && value.trim() === '') return fallback;
     const num = Number(value);
     if (!Number.isFinite(num)) return fallback;
     return Math.max(min, Math.min(max, Math.trunc(num)));
@@ -1289,6 +1292,14 @@
   let previewExpanded = false;
   let lockedPreviewExpanded = false;
   let depsPanelExpanded = null; // null = auto (collapsed when all ok, expanded if warnings)
+  let presetDrawerOpen = false;
+  let compFilterMode = 'selected'; // 'selected' | 'all'
+  let compSearchQuery = '';
+  let compWorldFilter = 'all';
+  let excludeNpcSearch = '';
+  let activeTipId = '';
+  let customIdentityStash = null;
+  const openAccordions = new Set();
   let lastOpeningPromptText = '';
   let activeToastMessage = '';
   let activeToastError = false;
@@ -1466,6 +1477,241 @@
     }
   }
 
+  function getCanonProtagonistsForDisposition(world) {
+    const protags = getWorldProtagonists(world);
+    const canonWithChar = protags.filter(p => p.isCanon && (p.charId || p.id));
+    const primary = canonWithChar.filter(p => !p.isPovPreset);
+    return primary.length ? primary : canonWithChar;
+  }
+
+  function getWorldMapLocations(world, chapter) {
+    const seen = new Set();
+    const out = [];
+    const addLoc = name => {
+      const clean = safeText(name).trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    };
+    if (chapter?.defaultLocation?.name) addLoc(chapter.defaultLocation.name);
+    if (world?.defaultLocation?.name) addLoc(world.defaultLocation.name);
+    const maps = Array.isArray(world?.maps) ? world.maps : [];
+    maps.forEach(m => {
+      const nodes = Array.isArray(m?.nodes) ? m.nodes : [];
+      nodes.forEach(n => {
+        if (n?.name) addLoc(n.name);
+      });
+    });
+    return out;
+  }
+
+  function isValidOpeningTimeSuffix(timeStr) {
+    const clean = safeText(timeStr).trim();
+    if (!clean) return true;
+    return /(?:^|\s|·|-)([01]?\d|2[0-3]):[0-5]\d$/.test(clean);
+  }
+
+  function resolveWorldDefaultMoney(world) {
+    const wDef = Number(world?.currency?.defaultMoney);
+    if (Number.isFinite(wDef) && wDef >= 0) return Math.trunc(wDef);
+    return getRegistryMeta().defaultMoney;
+  }
+
+  function seedInitialCurrenciesForWorld(world, existingMap = null) {
+    const out = {};
+    if (existingMap && typeof existingMap === 'object' && !Array.isArray(existingMap)) {
+      Object.entries(existingMap).forEach(([k, v]) => {
+        const key = safeText(k).trim();
+        if (!key) return;
+        out[key] = clampInt(v, 0, 999999999, 0);
+      });
+    }
+    const currency = getWorldCurrency(world);
+    currency.specialCurrencies.forEach(sc => {
+      if (out[sc.id] === undefined) {
+        out[sc.id] = clampInt(sc.defaultAmount, 0, 999999999, 0);
+      }
+    });
+    if (out.cross_beacon === undefined) {
+      out.cross_beacon = 10;
+    }
+    return out;
+  }
+
+  function normalizeIdentityMode(rawMode, legacyProtagMode) {
+    if (rawMode === 'canon' || rawMode === 'self' || rawMode === 'custom') {
+      return rawMode === 'canon' ? 'canon' : 'self';
+    }
+    return legacyProtagMode === '扮演原著主角' ? 'canon' : 'self';
+  }
+
+  function normalizeTransitionStyle(rawStyle) {
+    const text = safeText(rawStyle).trim();
+    if (text === '自由蝴蝶效应' || text === 'butterfly') return '自由蝴蝶效应';
+    return '平滑交棒';
+  }
+
+  function getExcludedCharIdSet(inputDraft = draft, worldRef = null) {
+    const d = inputDraft || draft;
+    const world = worldRef || getWorldById(d?.worldId);
+    const set = new Set();
+    const isCanonPlay = normalizeIdentityMode(d?.identityMode, d?.protagonistMode) === 'canon';
+    const protags = getWorldProtagonists(world);
+    const playedProtag = isCanonPlay
+      ? (protags.find(p => p.id === d?.playedProtagonistId) || null)
+      : null;
+    const playedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
+
+    const dispMap = d?.protagonistDispositions && typeof d.protagonistDispositions === 'object'
+      ? d.protagonistDispositions
+      : {};
+    getCanonProtagonistsForDisposition(world).forEach(p => {
+      const cid = p.charId || p.id;
+      if (!cid || cid === playedCharId) return;
+      if (dispMap[cid] === 'exclude') set.add(cid);
+    });
+
+    if (Array.isArray(d?.excludedNpcIds)) {
+      d.excludedNpcIds.forEach(rawId => {
+        const cid = safeText(rawId).trim();
+        if (cid && cid !== playedCharId) set.add(cid);
+      });
+    }
+    return set;
+  }
+
+  function getExcludedCharIds(inputDraft = draft) {
+    return [...getExcludedCharIdSet(inputDraft)];
+  }
+
+  function deriveLegacyProtagonistMode(d, worldRef = null) {
+    const world = worldRef || getWorldById(d?.worldId);
+    if (normalizeIdentityMode(d?.identityMode, d?.protagonistMode) === 'canon') {
+      return '扮演原著主角';
+    }
+    const canonProtags = getCanonProtagonistsForDisposition(world);
+    if (!canonProtags.length) {
+      return PROTAGONIST_MODES.some(m => m.value === d?.protagonistMode) ? d.protagonistMode : '存在且顶替';
+    }
+    const dispMap = d?.protagonistDispositions && typeof d.protagonistDispositions === 'object'
+      ? d.protagonistDispositions
+      : {};
+    const states = canonProtags.map(p => dispMap[p.charId || p.id] || 'replace');
+    if (states.every(s => s === 'exclude')) return '不存在';
+    if (states.every(s => s === 'keep')) return '存在且不顶替';
+    if (states.some(s => s === 'replace')) return '存在且顶替';
+    return '存在且不顶替';
+  }
+
+  function syncDraftWithExclusions(targetDraft = draft) {
+    const world = getWorldById(targetDraft.worldId);
+    const excludedSet = getExcludedCharIdSet(targetDraft, world);
+    excludedSet.forEach(cid => {
+      if (targetDraft.companions[cid]) {
+        targetDraft.companions[cid] = { ...targetDraft.companions[cid], present: false };
+      }
+    });
+    targetDraft.protagonistMode = deriveLegacyProtagonistMode(targetDraft, world);
+  }
+
+  const PERSONAL_PERSONA_KEYS = Object.freeze([
+    'playerName',
+    'gender',
+    'age',
+    'raceOrigin',
+    'identityOrigin',
+    'speechStyle',
+    'personality',
+    'appearance',
+    'outfitTop',
+    'outfitBottom',
+    'outfitAccessory',
+    'outfitOther',
+    'customAbilities',
+    'customItems',
+  ]);
+
+  function extractPersonalPersonaFields(sourceDraft) {
+    const src = sourceDraft && typeof sourceDraft === 'object' ? sourceDraft : {};
+    return {
+      playerName: safeText(src.playerName).trim(),
+      gender: safeText(src.gender || '未指定').trim(),
+      age: clampInt(src.age, 0, 9999, 18),
+      raceOrigin: safeText(src.raceOrigin).trim(),
+      identityOrigin: safeText(src.identityOrigin).trim(),
+      speechStyle: safeText(src.speechStyle).trim(),
+      personality: safeText(src.personality).trim(),
+      appearance: safeText(src.appearance).trim(),
+      outfitTop: safeText(src.outfitTop).trim(),
+      outfitBottom: safeText(src.outfitBottom).trim(),
+      outfitAccessory: safeText(src.outfitAccessory).trim(),
+      outfitOther: safeText(src.outfitOther).trim(),
+      customAbilities: normalizeCustomAbilities(src.customAbilities, false),
+      customItems: normalizeCustomItems(src.customItems, false),
+    };
+  }
+
+  function loadMyPersona() {
+    const raw = readStorageJson(STORAGE_MY_PERSONA_KEY, null);
+    if (!raw || typeof raw !== 'object') return null;
+    const p = raw.persona && typeof raw.persona === 'object' ? raw.persona : raw;
+    if (!safeText(p.playerName).trim() && !safeText(p.personality).trim() && !safeText(p.appearance).trim()) {
+      return null;
+    }
+    return {
+      schemaVersion: 1,
+      updatedAt: safeText(raw.updatedAt || ''),
+      persona: extractPersonalPersonaFields(p),
+    };
+  }
+
+  function saveMyPersona(sourceDraft = draft) {
+    const persona = extractPersonalPersonaFields(sourceDraft || draft);
+    if (!persona.playerName) {
+      return { ok: false, reason: '请先填写角色姓名再保存为本人常驻人设' };
+    }
+    const record = {
+      schemaVersion: 1,
+      updatedAt: nowIso(),
+      persona,
+    };
+    writeStorageJson(STORAGE_MY_PERSONA_KEY, record);
+    return { ok: true, persona: cloneJson(persona), data: cloneJson(record) };
+  }
+
+  function applyMyPersona() {
+    const loaded = loadMyPersona();
+    if (!loaded || !loaded.persona) {
+      return { ok: false, reason: '尚未保存本人常驻人设' };
+    }
+    const p = loaded.persona;
+    PERSONAL_PERSONA_KEYS.forEach(k => {
+      if (k === 'customAbilities') {
+        draft.customAbilities = normalizeCustomAbilities(p.customAbilities, false);
+      } else if (k === 'customItems') {
+        draft.customItems = normalizeCustomItems(p.customItems, false);
+      } else {
+        draft[k] = p[k];
+      }
+    });
+    draft.identityMode = 'self';
+    draft.protagonistMode = deriveLegacyProtagonistMode(draft);
+    customIdentityStash = extractPersonalPersonaFields(draft);
+    persistDraft();
+    if (!destroyed && activeMount && !isOpeningLocked()) {
+      renderLobby();
+    }
+    return { ok: true, persona: cloneJson(p), draft: cloneJson(draft) };
+  }
+
+  function clearMyPersona() {
+    removeStorageItem(STORAGE_MY_PERSONA_KEY);
+    if (!destroyed && activeMount && !isOpeningLocked()) {
+      renderLobby();
+    }
+    return { ok: true };
+  }
+
   function switchDraftWorld(nextWorld) {
     if (!nextWorld) return;
     const nextProtags = getWorldProtagonists(nextWorld);
@@ -1474,14 +1720,28 @@
     draft.worldId = nextWorld.id;
     draft.chapterNum = nextChapterNum;
     draft.location = '';
+    draft.startTime = '';
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
+    draft.initialCurrencies = seedInitialCurrenciesForWorld(nextWorld, draft.initialCurrencies);
+
+    // Ensure canon protagonists of the newly selected world have valid dispositions.
+    if (!draft.protagonistDispositions || typeof draft.protagonistDispositions !== 'object') {
+      draft.protagonistDispositions = {};
+    }
+    getCanonProtagonistsForDisposition(nextWorld).forEach(p => {
+      const cid = p.charId || p.id;
+      if (cid && !draft.protagonistDispositions[cid]) {
+        draft.protagonistDispositions[cid] = 'replace';
+      }
+    });
 
     const isFreeMode = draft.playMode === 'free';
     syncCompanionsForChapter(nextWorld.id, nextChapterNum, isFreeMode);
+    syncDraftWithExclusions(draft);
 
-    // Ensure the newly selected world has sensible default companions if none are selected yet.
+    const excludedSet = getExcludedCharIdSet(draft, nextWorld);
     const nextWorldChars = getAllCharacters().filter(
-      c => c.worldId === nextWorld.id && !c.defaultDisabled && !isCharDeadAtChapter(c, nextChapterNum, isFreeMode),
+      c => c.worldId === nextWorld.id && !c.defaultDisabled && !isCharDeadAtChapter(c, nextChapterNum, isFreeMode) && !excludedSet.has(c.id),
     );
     const hasSelectedInWorld = nextWorldChars.some(c => draft.companions[c.id]?.present);
     if (!hasSelectedInWorld && nextWorldChars.length > 0) {
@@ -1510,9 +1770,10 @@
       }
     }
 
-    if (draft.protagonistMode === '扮演原著主角' && nextCanon) {
+    if (draft.identityMode === 'canon' && nextCanon) {
       applyTwinSelectionRules(nextWorld, nextCanon);
     }
+    draft.protagonistMode = deriveLegacyProtagonistMode(draft, nextWorld);
   }
 
   function normalizeCustomAbilities(raw, keepBlankRows = false) {
@@ -1547,10 +1808,12 @@
     const out = [];
     raw.slice(0, 24).forEach(entry => {
       if (!entry || typeof entry !== 'object') return;
+      const charId = safeText(entry.charId).trim();
+      const mode = entry.mode === 'character' || (!entry.mode && charId) ? 'character' : 'custom';
       const target = safeText(entry.target ?? entry.对象 ?? entry.name).trim();
       const desc = safeText(entry.desc ?? entry.说明 ?? entry.关系).trim();
-      if (!keepBlankRows && !target && !desc) return;
-      out.push({ target, desc });
+      if (!keepBlankRows && !charId && !target && !desc) return;
+      out.push({ mode, charId, target, desc });
     });
     return out;
   }
@@ -1560,13 +1823,25 @@
     const world = getWorldById(defaultId);
     const defaultChapterNum = resolveDefaultChapterNum(world);
     const protags = getWorldProtagonists(world);
-    const canonProtag = protags.find(p => !p.isCustom) || protags[0] || null;
+    const canonProtag = protags.find(p => p.isCanon) || protags[0] || null;
+    const defaultDispositions = {};
+    getWorldList().forEach(w => {
+      getCanonProtagonistsForDisposition(w).forEach(p => {
+        const cid = p.charId || p.id;
+        if (cid) defaultDispositions[cid] = 'replace';
+      });
+    });
     return {
       worldId: world.id,
       playMode: 'mainline', // 'mainline' | 'free'
       chapterNum: defaultChapterNum,
       location: '',
+      startTime: '',
+      identityMode: 'self', // 'self' | 'canon'
       protagonistMode: '存在且顶替',
+      protagonistDispositions: defaultDispositions,
+      worldlineTransitionStyle: '平滑交棒', // '平滑交棒' | '自由蝴蝶效应'
+      excludedNpcIds: [],
       playedProtagonistId: canonProtag ? canonProtag.id : '',
       keyEventBearer: '其他原作角色',
       playerName: getHostUserName(),
@@ -1574,6 +1849,7 @@
       age: 18,
       raceOrigin: '',
       faction: '',
+      identityOrigin: '',
       speechStyle: '',
       personality: '',
       appearance: '',
@@ -1587,6 +1863,9 @@
       customAbilities: [],
       customItems: [],
       customRelations: [],
+      includeStarterGear: true,
+      initialMoney: resolveWorldDefaultMoney(world),
+      initialCurrencies: seedInitialCurrenciesForWorld(world, null),
       companions: buildDefaultCompanionsState(world.id, false, defaultChapterNum),
       crossWorldEnabled: true,
       specialDesireProtection: true,
@@ -1605,16 +1884,50 @@
     const defaultCh = resolveDefaultChapterNum(world);
     const reqChapter = clampInt(raw.chapterNum, 1, 999, defaultCh);
     const chapterNum = validChapterNums.includes(reqChapter) ? reqChapter : defaultCh;
+
     const validProtagModes = PROTAGONIST_MODES.map(m => m.value);
-    const protagonistMode = validProtagModes.includes(raw.protagonistMode)
-      ? raw.protagonistMode
-      : base.protagonistMode;
+    const legacyMode = validProtagModes.includes(raw.protagonistMode) ? raw.protagonistMode : base.protagonistMode;
+    const hasExplicitIdentityMode = raw.identityMode === 'self' || raw.identityMode === 'custom' || raw.identityMode === 'canon';
+    const identityMode = normalizeIdentityMode(hasExplicitIdentityMode ? raw.identityMode : '', legacyMode);
 
     const protags = getWorldProtagonists(world);
-    const fallbackProtag = protags.find(p => !p.isCustom) || protags[0] || null;
+    const fallbackProtag = protags.find(p => p.isCanon) || protags[0] || null;
     const playedProtagonistId = protags.some(p => p.id === raw.playedProtagonistId)
       ? raw.playedProtagonistId
       : (fallbackProtag ? fallbackProtag.id : '');
+
+    // Build per-protagonist dispositions (auto-migrating legacy protagonistMode when absent).
+    const protagonistDispositions = { ...base.protagonistDispositions };
+    if (raw.protagonistDispositions && typeof raw.protagonistDispositions === 'object') {
+      Object.entries(raw.protagonistDispositions).forEach(([cid, disp]) => {
+        if (disp === 'keep' || disp === 'replace' || disp === 'exclude') {
+          protagonistDispositions[cid] = disp;
+        }
+      });
+    } else if (validProtagModes.includes(raw.protagonistMode) && raw.protagonistMode !== '扮演原著主角') {
+      const mapped = raw.protagonistMode === '不存在'
+        ? 'exclude'
+        : (raw.protagonistMode === '存在且不顶替' ? 'keep' : 'replace');
+      getCanonProtagonistsForDisposition(world).forEach(p => {
+        const cid = p.charId || p.id;
+        if (cid) protagonistDispositions[cid] = mapped;
+      });
+    }
+
+    const validAllCharIds = new Set(getAllCharacters().map(c => c.id));
+    const excludedNpcIds = Array.isArray(raw.excludedNpcIds)
+      ? [...new Set(raw.excludedNpcIds.map(v => safeText(v).trim()).filter(id => id && validAllCharIds.has(id)))]
+      : [];
+    const worldlineTransitionStyle = normalizeTransitionStyle(raw.worldlineTransitionStyle);
+
+    const partialForExcl = {
+      worldId: world.id,
+      identityMode,
+      playedProtagonistId,
+      protagonistDispositions,
+      excludedNpcIds,
+    };
+    const excludedSet = getExcludedCharIdSet(partialForExcl, world);
 
     const rawCompanions = raw.companions && typeof raw.companions === 'object' ? raw.companions : {};
     const isFreeMode = playMode === 'free';
@@ -1622,7 +1935,8 @@
     getAllCharacters().forEach((ch, idx) => {
       const saved = rawCompanions[ch.id];
       const deadNow = isCharDeadAtChapter(ch, chapterNum, isFreeMode);
-      const eligible = !ch.defaultDisabled && ch.worldId === world.id && !deadNow;
+      const excludedNow = excludedSet.has(ch.id);
+      const eligible = !ch.defaultDisabled && ch.worldId === world.id && !deadNow && !excludedNow;
       const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
       const defaultPres = eligible && (
         resolvedPres !== undefined
@@ -1635,19 +1949,32 @@
         ? unlockedForms[0]
         : candidateForm;
       companions[ch.id] = {
-        present: deadNow ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
+        present: (deadNow || excludedNow) ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
         form: safeForm,
         affection: clampInt(saved?.affection, -100, 100, ch.initialAffection),
         trust: clampInt(saved?.trust, 0, 100, ch.initialTrust),
       };
     });
 
-    return {
+    const initialMoney = clampInt(
+      raw.initialMoney !== undefined ? raw.initialMoney : resolveWorldDefaultMoney(world),
+      0,
+      999999999,
+      resolveWorldDefaultMoney(world),
+    );
+    const initialCurrencies = seedInitialCurrenciesForWorld(world, raw.initialCurrencies);
+
+    const normalized = {
       worldId: world.id,
       playMode,
       chapterNum,
       location: safeText(raw.location).trim(),
-      protagonistMode,
+      startTime: safeText(raw.startTime).trim(),
+      identityMode,
+      protagonistMode: legacyMode,
+      protagonistDispositions,
+      worldlineTransitionStyle,
+      excludedNpcIds,
       playedProtagonistId,
       keyEventBearer: safeText(raw.keyEventBearer || base.keyEventBearer).trim(),
       playerName: safeText(raw.playerName !== undefined ? raw.playerName : base.playerName),
@@ -1655,6 +1982,7 @@
       age: clampInt(raw.age, 0, 9999, base.age),
       raceOrigin: safeText(raw.raceOrigin).trim(),
       faction: safeText(raw.faction).trim(),
+      identityOrigin: safeText(raw.identityOrigin).trim(),
       speechStyle: safeText(raw.speechStyle).trim(),
       personality: safeText(raw.personality).trim(),
       appearance: safeText(raw.appearance).trim(),
@@ -1668,6 +1996,9 @@
       customAbilities: normalizeCustomAbilities(raw.customAbilities, false),
       customItems: normalizeCustomItems(raw.customItems, false),
       customRelations: normalizeCustomRelations(raw.customRelations, false),
+      includeStarterGear: raw.includeStarterGear !== false,
+      initialMoney,
+      initialCurrencies,
       companions,
       crossWorldEnabled: raw.crossWorldEnabled !== false,
       // D-09: strictly default to true unless explicitly false.
@@ -1675,6 +2006,8 @@
       autoSendOpening: raw.autoSendOpening !== false,
       detailLimit: clampInt(raw.detailLimit, 1, 8, 3),
     };
+    normalized.protagonistMode = deriveLegacyProtagonistMode(normalized, world);
+    return normalized;
   }
 
   let draft = normalizeDraft(readStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, null));
@@ -1971,6 +2304,13 @@
 
     store.selectedPresetId = imported[0].id;
     writePresetStore(store);
+    // H-06: Auto-load first imported preset into draft when requested so dropdown never desyncs.
+    if (rawInput && typeof rawInput === 'object' && rawInput.__autoApply === false) {
+      // Explicit caller opt-out
+    } else if (imported.length === 1) {
+      draft = normalizeDraft(imported[0].draft);
+      persistDraft();
+    }
     if (!destroyed && activeMount && !isOpeningLocked()) {
       renderLobby();
     }
@@ -2069,6 +2409,7 @@
     ).trim();
     const startTime = safeText(
       stat?.世界?.时间点
+      || safeText(d.startTime).trim()
       || chapter?.defaultTime
       || world?.defaultTime
       || '',
@@ -2078,9 +2419,15 @@
     const age = stat?.身份?.年龄或外观年龄 ?? d.age;
     const raceOrigin = safeText(stat?.身份?.种族或出身 || d.raceOrigin).trim();
     const faction = safeText(stat?.身份?.阵营 || d.faction).trim();
+    const identityOrigin = safeText(
+      stat?.身份?.身份来历
+      || d.identityOrigin
+      || (isFreeMode ? '跨界旅人' : '原作世界本地人'),
+    ).trim();
     const speechStyle = safeText(stat?.身份?.语言口音与称呼偏好 || d.speechStyle).trim();
     const personality = safeText(stat?.身份?.性格 || d.personality).trim();
-    const goal = safeText(stat?.身份?.当前目标 || d.goal).trim();
+    const goal = safeText(stat?.身份?.当前目标 || d.goal).trim()
+      || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `在${locationName}展开调查与历练`);
     const appObj = stat?.身份?.外观与衣着 || {
       外貌: d.appearance,
       上装: d.outfitTop,
@@ -2096,20 +2443,34 @@
       safeText(appObj.其他).trim(),
     ].filter(Boolean);
 
-    const protagMode = safeText(stat?.世界线?.原著主角处理模式 || d.protagonistMode || '存在且顶替').trim();
-    const playedProtag = protagMode === '扮演原著主角'
-      ? getWorldProtagonists(world).find(p => p.id === (stat?.世界线?.扮演原著主角ID || d.playedProtagonistId)) || null
+    const isCanonPlay = stat
+      ? Boolean(stat?.世界线?.是否是原著主角)
+      : (normalizeIdentityMode(d.identityMode, d.protagonistMode) === 'canon');
+    const protags = getWorldProtagonists(world);
+    const playedProtag = isCanonPlay
+      ? (protags.find(p => p.id === (stat?.世界线?.扮演原著主角ID || d.playedProtagonistId)) || null)
       : null;
-    const excludedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
+    const playedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
+    const excludedSet = new Set(
+      Array.isArray(stat?.世界线?.排除角色ID列表)
+        ? stat.世界线.排除角色ID列表
+        : getExcludedCharIds(d),
+    );
+    const transitionStyle = normalizeTransitionStyle(
+      stat?.世界线?.排除后主线交接策略 || d.worldlineTransitionStyle,
+    );
+
+    const visibleChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapterNum)
+      .filter(ch => !excludedSet.has(ch.id));
+    const visibleCharMap = new Map(visibleChars.map(c => [c.id, c]));
 
     let presentCompanionLabels = [];
     if (stat?.角色状态 && typeof stat.角色状态 === 'object') {
       presentCompanionLabels = Object.entries(stat.角色状态)
-        .filter(([, r]) => r && r.当前在场)
+        .filter(([roleId, r]) => r && r.当前在场 && !excludedSet.has(roleId))
         .map(([roleId, r]) => formatLockedRoleLabel(roleId, r, isFreeMode, false, chapterNum))
         .filter(Boolean);
     } else {
-      const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId, chapterNum);
       presentCompanionLabels = visibleChars
         .filter(ch => Boolean(d.companions[ch.id]?.present))
         .map(ch => resolveOpeningCharPresentation(ch, isFreeMode, chapterNum).openingName)
@@ -2118,7 +2479,23 @@
 
     const abilities = normalizeCustomAbilities(d.customAbilities, false).filter(a => a.name);
     const items = normalizeCustomItems(d.customItems, false).filter(i => i.name);
-    const relations = normalizeCustomRelations(d.customRelations, false).filter(r => r.target);
+    const relations = normalizeCustomRelations(d.customRelations, false)
+      .filter(rel => {
+        if (rel.mode === 'character' && rel.charId) {
+          if (excludedSet.has(rel.charId) || rel.charId === playedCharId) return false;
+          const ch = visibleCharMap.get(rel.charId);
+          return Boolean(ch);
+        }
+        return Boolean(rel.target);
+      })
+      .map(rel => {
+        if (rel.mode === 'character' && rel.charId) {
+          const ch = visibleCharMap.get(rel.charId);
+          const pres = ch ? resolveOpeningCharPresentation(ch, isFreeMode, chapterNum) : null;
+          return { target: pres?.openingName || rel.target || rel.charId, desc: rel.desc };
+        }
+        return { target: rel.target, desc: rel.desc };
+      });
     const customScenario = safeText(d.customOpeningScenario).trim();
 
     const lines = [];
@@ -2135,6 +2512,7 @@
     if (Number.isFinite(Number(age)) && Number(age) > 0) {
       identityBits.push(`年龄：${Math.trunc(Number(age))} 岁`);
     }
+    if (identityOrigin) identityBits.push(`来历：${identityOrigin}`);
     if (raceOrigin) identityBits.push(`出身：${raceOrigin}`);
     if (faction) identityBits.push(`阵营：${faction}`);
     lines.push(`- 主角身份：${identityBits.join('，')}。`);
@@ -2152,15 +2530,47 @@
       lines.push(`- 当前目标：${goal}。`);
     }
 
-    if (protagMode === '扮演原著主角') {
-      lines.push(`- 主角定位：由我直接扮演${playedProtag?.defaultName || playerName}本人展开故事。`);
-    } else if (protagMode === '存在且不顶替') {
-      lines.push(`- 主角定位：以独立身份并行介入当前世界线，与原作主角各自行动并自然交汇。`);
-    } else if (protagMode === '不存在') {
-      const bearer = safeText(stat?.世界线?.关键事件承担者 || d.keyEventBearer || '其他原作角色').trim();
-      lines.push(`- 主角定位：原著主角不在本世界线登场，关键节点由${bearer}承担。`);
-    } else {
-      lines.push(`- 主角定位：以原创角色承接当前章节的核心剧情位。`);
+    const currency = getWorldCurrency(world);
+    const resolvedMoney = stat?.持有?.金钱 !== undefined
+      ? clampInt(stat.持有.金钱, 0, 999999999, resolveWorldDefaultMoney(world))
+      : clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
+    const defaultMoney = resolveWorldDefaultMoney(world);
+    if (resolvedMoney !== defaultMoney) {
+      lines.push(`- 初始资金：${resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${resolvedMoney} ${currency.primaryName}`}。`);
+    }
+
+    // Two-step protagonist positioning & per-protagonist dispositions
+    const canonForDisp = getCanonProtagonistsForDisposition(world);
+    const dispNotes = [];
+    if (isCanonPlay) {
+      dispNotes.push(`由我直接扮演${playedProtag?.defaultName || playerName}本人展开故事`);
+    }
+    canonForDisp.forEach(p => {
+      const cid = p.charId || p.id;
+      if (isCanonPlay && cid === playedCharId) return;
+      const disp = d.protagonistDispositions?.[cid] || 'replace';
+      const label = p.defaultName || p.name;
+      if (disp === 'exclude') {
+        dispNotes.push(`${label}在本存档世界线中自始不存在`);
+      } else if (disp === 'keep') {
+        dispNotes.push(`${label}照常存在并独立行动，与我自然交汇`);
+      } else {
+        dispNotes.push(`${label}照常存在，但核心主角戏份由我承接`);
+      }
+    });
+    if (dispNotes.length) {
+      lines.push(`- 主角定位：${dispNotes.join('；')}。`);
+    }
+
+    if (excludedSet.size > 0) {
+      const excludedNames = [...excludedSet].map(cid => {
+        const ch = getAllCharacters().find(c => c.id === cid);
+        return ch ? resolveOpeningCharPresentation(ch, isFreeMode, chapterNum).openingName : cid;
+      });
+      const styleNote = transitionStyle === '自由蝴蝶效应'
+        ? '不强行补位，由世界既有势力与我的行动自然推演蝴蝶效应'
+        : '其原有核心剧情位由我或未剔除的其余角色自然承接，保证主线推进顺畅';
+      lines.push(`- 世界线剔除与交接：${excludedNames.join('、')}在本存档中不存在、不登场、不提及（${transitionStyle}：${styleNote}）。`);
     }
 
     lines.push(
@@ -2461,23 +2871,33 @@
     };
   }
 
-  function buildInitialCurrencies(world, existingCurrencies) {
+  function buildInitialCurrencies(world, existingCurrencies, draftCurrencies = null) {
     const currency = getWorldCurrency(world);
     const out = {};
-    if (existingCurrencies && typeof existingCurrencies === 'object' && !Array.isArray(existingCurrencies)) {
-      Object.entries(existingCurrencies).forEach(([key, val]) => {
-        const k = safeText(key).trim();
-        if (!k) return;
-        out[k] = clampInt(val, 0, 999999999, 0);
-      });
-    }
+    const draftMap = (draftCurrencies && typeof draftCurrencies === 'object' && !Array.isArray(draftCurrencies))
+      ? draftCurrencies
+      : {};
+    const existMap = (existingCurrencies && typeof existingCurrencies === 'object' && !Array.isArray(existingCurrencies))
+      ? existingCurrencies
+      : {};
+    // Only write active world's specialCurrencies + cross_beacon (prevents cross-world currency bleed!).
     currency.specialCurrencies.forEach(item => {
-      if (out[item.id] === undefined) {
-        out[item.id] = item.defaultAmount;
+      if (draftMap[item.id] !== undefined) {
+        out[item.id] = clampInt(draftMap[item.id], 0, 999999999, item.defaultAmount);
+      } else if (existMap[item.id] !== undefined) {
+        out[item.id] = clampInt(existMap[item.id], 0, 999999999, item.defaultAmount);
+      } else {
+        out[item.id] = clampInt(item.defaultAmount, 0, 999999999, 0);
       }
     });
     if (out.cross_beacon === undefined) {
-      out.cross_beacon = 10;
+      if (draftMap.cross_beacon !== undefined) {
+        out.cross_beacon = clampInt(draftMap.cross_beacon, 0, 999999999, 10);
+      } else if (existMap.cross_beacon !== undefined) {
+        out.cross_beacon = clampInt(existMap.cross_beacon, 0, 999999999, 10);
+      } else {
+        out.cross_beacon = 10;
+      }
     }
     return out;
   }
@@ -2542,9 +2962,11 @@
   }
 
   function resolveStarterGearForDraft(world, d, playedProtagonist, existingEquip, existingBag) {
+    const includeDefault = d?.includeStarterGear !== false;
     const protags = getWorldProtagonists(world);
     const customPreset = protags.find(p => p.isCustom) || null;
-    const activePreset = (d.protagonistMode === '扮演原著主角' && playedProtagonist)
+    const isCanonPlay = normalizeIdentityMode(d?.identityMode, d?.protagonistMode) === 'canon';
+    const activePreset = (isCanonPlay && playedProtagonist)
       ? playedProtagonist
       : customPreset;
 
@@ -2584,10 +3006,12 @@
       ? activePreset.starterBag
       : fallbackGearByWorld.bag;
 
-    const seededEquip = normalizeStarterItemsRecord(rawEquip, '装备', true, '开局随身');
-    const seededBag = normalizeStarterItemsRecord(rawBag, '道具', false, '开局随身');
+    const seededEquip = includeDefault ? normalizeStarterItemsRecord(rawEquip, '装备', true, '开局随身') : {};
+    const seededBag = includeDefault ? normalizeStarterItemsRecord(rawBag, '道具', false, '开局随身') : {};
 
     return {
+      previewEquipNames: Object.values(normalizeStarterItemsRecord(rawEquip, '装备', true, '开局随身')).map(x => x.显示名),
+      previewBagNames: Object.values(normalizeStarterItemsRecord(rawBag, '道具', false, '开局随身')).map(x => x.显示名),
       装备: {
         ...seededEquip,
         ...(existingEquip && typeof existingEquip === 'object' && !Array.isArray(existingEquip) ? cloneJson(existingEquip) : {}),
@@ -2614,25 +3038,34 @@
     const resolvedLocationId = customLocation
       ? `${world.id}:custom`
       : (chapter.defaultLocation.id || world.defaultLocation?.id || `${world.id}:chapter-${chapter.num}`);
+    const resolvedTime = safeText(d.startTime).trim() || safeText(chapter.defaultTime || world.defaultTime || '0001-01-01 08:00');
+    const resolvedIdentityOrigin = safeText(d.identityOrigin).trim() || (isFreeMode ? '跨界旅人' : '原作世界本地人');
 
-    const playedProtagonist = d.protagonistMode === '扮演原著主角'
+    const isCanonPlay = normalizeIdentityMode(d.identityMode, d.protagonistMode) === 'canon';
+    const legacyProtagMode = deriveLegacyProtagonistMode(d, world);
+    const playedProtagonist = isCanonPlay
       ? getWorldProtagonists(world).find(p => p.id === d.playedProtagonistId) || null
       : null;
-    const excludedCharId = playedProtagonist && !playedProtagonist.isCustom
+    const playedCharId = playedProtagonist && !playedProtagonist.isCustom
       ? (playedProtagonist.charId || playedProtagonist.id)
       : '';
     const twinPartnerId = playedProtagonist?.exclusiveTwinId || '';
     const twinAutoPair = Boolean(twinPartnerId && shouldAutoPairTwin(world, chapter.num, isFreeMode));
 
-    const visibleChars = getCharactersForView(world.id, isFreeMode, excludedCharId, chapter.num);
+    const excludedSet = getExcludedCharIdSet(d, world);
+    const excludedIdList = [...excludedSet];
+    const transitionStyle = normalizeTransitionStyle(d.worldlineTransitionStyle);
+
+    const visibleChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
+    const visibleCharMap = new Map(visibleChars.map(c => [c.id, c]));
     const nextRoles = {
       ...(existingStat?.角色状态 && typeof existingStat.角色状态 === 'object' ? cloneJson(existingStat.角色状态) : {}),
     };
     delete nextRoles.__player__;
-    if (excludedCharId) delete nextRoles[excludedCharId];
-    // AI-05: Never keep chapter-dead prologue characters alive in initial 角色状态.
+    if (playedCharId) delete nextRoles[playedCharId];
+    // AI-05 & Stage 2.8: Never keep chapter-dead or worldline-excluded characters in 角色状态.
     getAllCharacters().forEach(ch => {
-      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) {
+      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode) || excludedSet.has(ch.id)) {
         delete nextRoles[ch.id];
       }
     });
@@ -2641,8 +3074,28 @@
     const guestConfig = {};
     const scatteredSpots = {};
     const presentNames = [];
+    const wbOverrides = { ...(existingStat?.控制?.世界书条目覆盖 || {}) };
 
     visibleChars.forEach(ch => {
+      const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+      const unlockedForms = getUnlockedFormsForChapter(ch, chapter.num, isFreeMode);
+
+      if (excludedSet.has(ch.id)) {
+        guestConfig[ch.id] = {
+          worldId: ch.worldId,
+          displayName: ch.name,
+          openingName: pres.openingName,
+          present: false,
+          excluded: true,
+          form: unlockedForms[0] || resolveCanonicalFormName(ch, ch.defaultForm),
+          affection: ch.initialAffection,
+          trust: ch.initialTrust,
+        };
+        wbOverrides[ch.id] = 'off';
+        delete nextRoles[ch.id];
+        return;
+      }
+
       const resolvedDefPres = resolveDefaultPresenceForChapter(ch, chapter.num, isFreeMode);
       const sel = d.companions[ch.id] || {
         present: (twinPartnerId && ch.id === twinPartnerId) ? twinAutoPair : Boolean(resolvedDefPres),
@@ -2650,22 +3103,30 @@
         affection: ch.initialAffection,
         trust: ch.initialTrust,
       };
-      const unlockedForms = getUnlockedFormsForChapter(ch, chapter.num, isFreeMode);
       const rawCanonicalForm = resolveCanonicalFormName(ch, sel.form);
       const canonicalForm = unlockedForms.length && !unlockedForms.includes(rawCanonicalForm)
         ? unlockedForms[0]
         : rawCanonicalForm;
+      const clampedAff = clampInt(sel.affection, -100, 100, ch.initialAffection);
+      const clampedTrust = clampInt(sel.trust, 0, 100, ch.initialTrust);
       guestConfig[ch.id] = {
         worldId: ch.worldId,
+        displayName: ch.name,
+        openingName: pres.openingName,
         present: Boolean(sel.present),
+        excluded: false,
         form: canonicalForm,
-        affection: clampInt(sel.affection, -100, 100, ch.initialAffection),
-        trust: clampInt(sel.trust, 0, 100, ch.initialTrust),
+        affection: clampedAff,
+        trust: clampedTrust,
       };
+      const defaultFormCanon = resolveCanonicalFormName(ch, ch.defaultForm);
+      const hasCustomStats = clampedAff !== ch.initialAffection
+        || clampedTrust !== ch.initialTrust
+        || (canonicalForm && defaultFormCanon && canonicalForm !== defaultFormCanon);
+
       if (sel.present) {
-        const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
         presentNames.push(pres.openingName);
-        const roleEntry = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, present: true }, {
+        const roleEntry = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, affection: clampedAff, trust: clampedTrust, present: true }, {
           worldId: world.id,
           chapterNum: chapter.num,
           isFreeMode,
@@ -2680,9 +3141,37 @@
           });
         }
         nextRoles[ch.id] = roleEntry;
-      } else if (isFreeMode) {
-        const homeWorld = getWorldById(ch.worldId);
-        scatteredSpots[ch.id] = homeWorld?.defaultLocation?.name || `${homeWorld?.name || ch.worldId}-未知区域`;
+      } else {
+        if (hasCustomStats) {
+          // WYSIWYG Pillar B: persist user-customized affection/trust/form on non-present roles as folded non-present entry.
+          nextRoles[ch.id] = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, affection: clampedAff, trust: clampedTrust, present: false }, {
+            worldId: world.id,
+            chapterNum: chapter.num,
+            isFreeMode,
+            locationName: '',
+            specialDesireProtection,
+          });
+        }
+        if (isFreeMode) {
+          const homeWorld = getWorldById(ch.worldId);
+          scatteredSpots[ch.id] = homeWorld?.defaultLocation?.name || `${homeWorld?.name || ch.worldId}-未知区域`;
+        }
+      }
+    });
+
+    // Ensure excluded characters outside visibleChars (e.g. from another world or dead check) also get wbOverrides='off' & guestConfig metadata.
+    excludedIdList.forEach(cid => {
+      wbOverrides[cid] = 'off';
+      if (!guestConfig[cid]) {
+        const ch = getAllCharacters().find(c => c.id === cid);
+        const pres = ch ? resolveOpeningCharPresentation(ch, isFreeMode, chapter.num) : null;
+        guestConfig[cid] = {
+          worldId: ch?.worldId || world.id,
+          displayName: ch?.name || cid,
+          openingName: pres?.openingName || ch?.name || cid,
+          present: false,
+          excluded: true,
+        };
       }
     });
 
@@ -2692,9 +3181,30 @@
       const selfLabel = playedProtagonist.defaultName || playedProtagonist.name;
       const twinLabel = twinDef?.name || twinPartnerId;
       const twinIsPresentNow = Boolean(nextRoles[twinPartnerId]?.当前在场);
-      worldlineChanges['双子主角选择'] = twinIsPresentNow
-        ? `以${selfLabel}身份启程，${twinLabel}作为搭档同行`
-        : `以${selfLabel}身份启程，${twinLabel}目前处于失联状态`;
+      const twinExcluded = excludedSet.has(twinPartnerId);
+      worldlineChanges['双子主角选择'] = twinExcluded
+        ? `以${selfLabel}身份启程，${twinLabel}已从本存档世界线剔除`
+        : (twinIsPresentNow
+          ? `以${selfLabel}身份启程，${twinLabel}作为搭档同行`
+          : `以${selfLabel}身份启程，${twinLabel}目前处于失联状态`);
+    }
+
+    const canonForDisp = getCanonProtagonistsForDisposition(world);
+    if (!isCanonPlay && canonForDisp.length > 0) {
+      const dispSummaryParts = canonForDisp.map(p => {
+        const cid = p.charId || p.id;
+        const disp = d.protagonistDispositions?.[cid] || 'replace';
+        const label = p.defaultName || p.name;
+        if (disp === 'exclude') return `${label}（彻底剔除）`;
+        if (disp === 'keep') return `${label}（照常存在）`;
+        return `${label}（照常存在、玩家顶替戏份）`;
+      });
+      worldlineChanges['原著主角去留'] = dispSummaryParts.join('；');
+    }
+    if (excludedIdList.length > 0) {
+      const excludedNames = excludedIdList.map(cid => guestConfig[cid]?.openingName || guestConfig[cid]?.displayName || cid);
+      worldlineChanges['剔除角色'] = `${excludedNames.join('、')}（本存档不存在，不登场、不提及）`;
+      worldlineChanges['世界线衔接方式'] = transitionStyle;
     }
 
     const resolvedGoal = safeText(d.goal).trim()
@@ -2749,18 +3259,51 @@
       };
     });
 
-    // Stage 2.7: Write custom initial relations into 身份.已知信息 (D-02 string-coerced).
+    // Stage 2.7 + 2.8 Pillar C: Write valid custom initial relations into 身份.已知信息 (hard-filtering excluded/unavailable chars!).
     const mergedPlayerKnownInfo = { ...(existingStat?.身份?.已知信息 || {}) };
     normalizeCustomRelations(d.customRelations, false).forEach(rel => {
-      if (!rel.target) return;
-      mergedPlayerKnownInfo[`初始关系·${rel.target}`] = rel.desc || '开局既有人际渊源';
+      let targetLabel = rel.target;
+      let targetCharId = '';
+      if (rel.mode === 'character' && rel.charId) {
+        if (excludedSet.has(rel.charId) || rel.charId === playedCharId) return;
+        const ch = visibleCharMap.get(rel.charId);
+        if (!ch) return;
+        targetCharId = ch.id;
+        targetLabel = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num).openingName;
+      }
+      if (!targetLabel) return;
+      const descText = rel.desc || '开局既有人际渊源';
+      mergedPlayerKnownInfo[`初始关系·${targetLabel}`] = descText;
+      if (targetCharId) {
+        if (!nextRoles[targetCharId]) {
+          const ch = visibleCharMap.get(targetCharId);
+          if (ch) {
+            const sel = d.companions[targetCharId] || {
+              present: false,
+              form: resolveCanonicalFormName(ch, ch.defaultForm),
+              affection: ch.initialAffection,
+              trust: ch.initialTrust,
+            };
+            nextRoles[targetCharId] = buildCompanionStatEntry(ch, { ...sel, present: false }, {
+              locationName: resolvedLocationName,
+              worldId: world.id,
+              isFreeMode,
+              chapterNum: chapter.num,
+              specialDesireProtection,
+            });
+          }
+        }
+        if (nextRoles[targetCharId]) {
+          nextRoles[targetCharId].已知信息 = stringifyStringRecord({
+            ...(nextRoles[targetCharId].已知信息 || {}),
+            与玩家初始关系: descText,
+          });
+        }
+      }
     });
 
-    // D-09: Money defaults cleanly to 1500 (KS_REGISTRY.meta.defaultMoney).
-    const existingMoney = existingStat?.持有?.金钱;
-    const resolvedMoney = (typeof existingMoney === 'number' && Number.isFinite(existingMoney) && existingMoney > 0)
-      ? Math.round(existingMoney)
-      : meta.defaultMoney;
+    // Stage 2.8 Pillar A: WYSIWYG initialMoney (0..999999999, explicitly allows 0!).
+    const resolvedMoney = clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
 
     // D-10: Free mode preserves '性爱场景' if already active; on fresh opening uses '自由模式' or '主线'.
     const existingWorldMode = safeText(existingStat?.世界?.模式).trim();
@@ -2787,7 +3330,7 @@
         性格: d.personality,
         种族或出身: d.raceOrigin,
         语言口音与称呼偏好: safeText(d.speechStyle || existingStat?.身份?.语言口音与称呼偏好).trim(),
-        身份来历: isFreeMode ? '跨界旅人' : '原作世界本地人',
+        身份来历: resolvedIdentityOrigin,
         阵营: safeText(d.faction || existingStat?.身份?.阵营).trim(),
         生死状态: '存活',
         所在地点: resolvedLocationName,
@@ -2813,7 +3356,7 @@
           id: resolvedLocationId,
           显示名: resolvedLocationName,
         },
-        时间点: safeText(chapter.defaultTime || world.defaultTime || '0001-01-01 08:00'),
+        时间点: resolvedTime,
         模式: resolvedWorldMode,
       },
       剧情状态: {
@@ -2833,7 +3376,7 @@
       角色状态: nextRoles,
       持有: {
         金钱: resolvedMoney,
-        多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种),
+        多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种, d.initialCurrencies),
         资产: { ...(existingStat?.持有?.资产 || {}) },
         装备: starterGear.装备,
         背包: mergedBag,
@@ -2847,12 +3390,14 @@
         当前限制: { ...(existingStat?.能力?.当前限制 || {}) },
       },
       世界线: {
-        原著主角处理模式: d.protagonistMode,
-        是否是原著主角: d.protagonistMode === '扮演原著主角',
-        扮演原著主角ID: d.protagonistMode === '扮演原著主角' ? excludedCharId : '',
-        关键事件承担者: d.protagonistMode === '不存在'
+        原著主角处理模式: legacyProtagMode,
+        是否是原著主角: isCanonPlay,
+        扮演原著主角ID: isCanonPlay ? playedCharId : '',
+        关键事件承担者: legacyProtagMode === '不存在'
           ? (d.keyEventBearer || '其他原作角色')
-          : (d.protagonistMode === '存在且不顶替' ? '原著主角与玩家共同推进' : '玩家'),
+          : (legacyProtagMode === '存在且不顶替' ? '原著主角与玩家共同推进' : '玩家'),
+        排除角色ID列表: excludedIdList,
+        排除后主线交接策略: transitionStyle,
         已发生世界线变化: worldlineChanges,
       },
       控制: {
@@ -2861,7 +3406,7 @@
         散落地点: isFreeMode ? scatteredSpots : {},
         自由探索模式: false,
         后日谈模式: false,
-        世界书条目覆盖: { ...(existingStat?.控制?.世界书条目覆盖 || {}) },
+        世界书条目覆盖: wbOverrides,
         手动固定详细角色: { ...(existingStat?.控制?.手动固定详细角色 || {}) },
         跨作品启用: crossWorldEnabled,
         特殊角色情欲保护: specialDesireProtection,
@@ -2966,20 +3511,26 @@
 
   function dispatchStateUpdatedEvent(detail) {
     if (!HOST || typeof HOST.dispatchEvent !== 'function') return;
-    try {
-      const CustomEvt = HOST.CustomEvent || globalThis.CustomEvent;
-      if (typeof CustomEvt === 'function') {
-        HOST.dispatchEvent(new CustomEvt('ks:state-updated', { detail }));
-        return;
+    const emit = eventName => {
+      try {
+        const CustomEvt = HOST.CustomEvent || globalThis.CustomEvent;
+        if (typeof CustomEvt === 'function') {
+          HOST.dispatchEvent(new CustomEvt(eventName, { detail }));
+          return;
+        }
+        const BaseEvt = HOST.Event || globalThis.Event;
+        if (typeof BaseEvt === 'function') {
+          const evt = new BaseEvt(eventName);
+          evt.detail = detail;
+          HOST.dispatchEvent(evt);
+        }
+      } catch {
+        // Headless hosts without full EventTarget support safely ignore dispatch errors.
       }
-      const BaseEvt = HOST.Event || globalThis.Event;
-      if (typeof BaseEvt === 'function') {
-        const evt = new BaseEvt('ks:state-updated');
-        evt.detail = detail;
-        HOST.dispatchEvent(evt);
-      }
-    } catch {
-      // Headless hosts without full EventTarget support safely ignore dispatch errors.
+    };
+    emit('ks:state-updated');
+    if (detail?.locked === true) {
+      emit('ks:opening-locked');
     }
   }
 
@@ -3028,6 +3579,7 @@
             liveToast.classList.remove('is-visible');
           }
         }
+        setStatusMessage('', false);
       }, durationMs);
     }
   }
@@ -3376,8 +3928,11 @@
         worldId: nextStatData.世界.作品ID,
         playMode: nextStatData.控制.自由模式 ? 'free' : 'mainline',
         chapterNum: nextStatData.世界.章节号,
+        identityMode: draft.identityMode,
         protagonistMode: nextStatData.世界线.原著主角处理模式,
         playedProtagonistId: nextStatData.世界线.扮演原著主角ID,
+        excludedCharIds: cloneJson(nextStatData.世界线.排除角色ID列表 || []),
+        worldlineTransitionStyle: nextStatData.世界线.排除后主线交接策略 || '平滑交棒',
         crossWorldEnabled: nextStatData.控制.跨作品启用 !== false,
         specialDesireProtection: nextStatData.控制.特殊角色情欲保护,
         autoSendOpening: draft.autoSendOpening !== false,
@@ -3551,7 +4106,9 @@
   function setStatusMessage(message, isError = false) {
     const box = byId(activeRoot, 'ks-opening-status');
     if (!box) return;
-    box.textContent = safeText(message);
+    const text = safeText(message).trim();
+    box.textContent = text;
+    box.hidden = !text;
     if (box.classList && typeof box.classList.toggle === 'function') {
       box.classList.toggle('is-error', Boolean(isError));
     }
@@ -3561,7 +4118,7 @@
     const btn = byId(activeRoot, 'ks-opening-lock');
     if (!btn) return;
     btn.disabled = Boolean(busy);
-    btn.textContent = busy ? '正在锁定并写入状态…' : '锁定开局并启程';
+    btn.textContent = busy ? '正在锁定并启程…' : '锁定开局并启程';
   }
 
   // ---------------------------------------------------------------------------
@@ -3570,6 +4127,18 @@
   const OPENING_CSS = `
 #ks-opening-mount { display: block; width: 100%; max-width: 100%; }
 #ks-opening-root, #ks-opening-root * { box-sizing: border-box; }
+#ks-opening-root [hidden] { display: none !important; }
+#ks-opening-root .ks-opening-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 #ks-opening-root {
   --ks-theme: #38bdf8;
   --ks-accent: #f59e0b;
@@ -3583,11 +4152,11 @@
   --ks-success: #34d399;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   color: var(--ks-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   margin: 6px 0;
 }
 #ks-opening-root .ks-opening-shell {
@@ -3597,53 +4166,98 @@
   border: 1px solid var(--ks-border);
   background: linear-gradient(155deg, #0b1120 0%, #10192d 55%, #0f172a 100%);
   box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
-  overflow: hidden;
+  overflow: clip;
 }
 #ks-opening-root .ks-opening-header {
   position: relative;
-  padding: 20px 22px 18px;
+  padding: 15px 18px 13px;
+  border-radius: 15px 15px 0 0;
   border-bottom: 1px solid var(--ks-border);
   background:
-    radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--ks-theme) 22%, transparent), transparent 48%),
-    radial-gradient(circle at 10% 90%, color-mix(in srgb, var(--ks-accent) 16%, transparent), transparent 44%),
-    rgba(15, 23, 42, 0.72);
+    radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--ks-theme) 20%, transparent), transparent 48%),
+    radial-gradient(circle at 10% 90%, color-mix(in srgb, var(--ks-accent) 14%, transparent), transparent 44%),
+    rgba(15, 23, 42, 0.74);
 }
-#ks-opening-root .ks-opening-eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ks-theme);
-  font-weight: 700;
-  margin-bottom: 4px;
+#ks-opening-root .ks-opening-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+#ks-opening-root .ks-opening-title-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
 #ks-opening-root .ks-opening-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   color: #f8fafc;
   overflow-wrap: anywhere;
 }
-#ks-opening-root .ks-opening-subtitle {
-  margin: 6px 0 14px;
+#ks-opening-root .ks-opening-ver-tag {
+  font-size: 11px;
+  font-weight: 600;
   color: var(--ks-muted);
-  font-size: 13px;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-dep-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+#ks-opening-root .ks-opening-dep-pill.is-warn {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
 }
 #ks-opening-root .ks-opening-ribbon {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
 }
 #ks-opening-root .ks-opening-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--ks-border);
   background: rgba(15, 23, 42, 0.78);
+  color: var(--ks-text);
   font-size: 12px;
+  font-family: inherit;
   max-width: 100%;
   min-width: 0;
+}
+#ks-opening-root .ks-opening-chip.is-interactive {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+#ks-opening-root .ks-opening-chip.is-interactive:hover,
+#ks-opening-root .ks-opening-chip.is-interactive:focus-visible {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.9));
+  outline: none;
+}
+#ks-opening-root .ks-opening-chip.is-money-chip {
+  border-color: color-mix(in srgb, var(--ks-accent) 42%, var(--ks-border));
 }
 #ks-opening-root .ks-opening-chip-label {
   color: var(--ks-muted);
@@ -3654,12 +4268,18 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .ks-opening-chip-cue {
+  color: var(--ks-accent);
+  font-size: 11px;
+  margin-left: 1px;
+  flex-shrink: 0;
+}
 #ks-opening-root .ks-opening-notice {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 16px;
   background: rgba(245, 158, 11, 0.12);
   border-bottom: 1px solid rgba(245, 158, 11, 0.34);
   color: #fde68a;
@@ -3681,24 +4301,30 @@
   cursor: pointer;
 }
 #ks-opening-root .ks-opening-body {
-  padding: 18px 20px;
+  padding: 14px 18px 18px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 #ks-opening-root .ks-opening-section {
-  background: rgba(17, 24, 39, 0.78);
+  background: rgba(17, 24, 39, 0.72);
   border: 1px solid var(--ks-border);
   border-radius: 12px;
-  padding: 16px;
+  padding: 14px 16px;
   min-width: 0;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+#ks-opening-root .ks-opening-section.is-flash,
+#ks-opening-root .ks-opening-money-block.is-flash {
+  border-color: var(--ks-theme);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ks-theme) 55%, transparent);
 }
 #ks-opening-root .ks-opening-sec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 11px;
   flex-wrap: wrap;
 }
 #ks-opening-root .ks-opening-sec-title {
@@ -3706,7 +4332,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #f8fafc;
 }
@@ -3715,17 +4341,57 @@
   align-items: center;
   justify-content: center;
   min-width: 24px;
-  height: 22px;
-  padding: 0 7px;
+  height: 21px;
+  padding: 0 6px;
   border-radius: 6px;
   font-size: 11px;
   font-weight: 700;
-  color: #0b1120;
-  background: var(--ks-theme);
+  color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ks-theme) 40%, transparent);
 }
 #ks-opening-root .ks-opening-sec-hint {
   color: var(--ks-muted);
   font-size: 12px;
+}
+#ks-opening-root .ks-opening-tip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  background: rgba(30, 41, 59, 0.72);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+#ks-opening-root .ks-opening-tip-btn:hover,
+#ks-opening-root .ks-opening-tip-btn.is-open {
+  border-color: var(--ks-theme);
+  color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.9));
+}
+#ks-opening-root .ks-opening-tip-callout {
+  margin: 0 0 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border-left: 3px solid var(--ks-theme);
+  background: rgba(15, 23, 42, 0.88);
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 #ks-opening-root .ks-opening-world-grid {
   display: grid;
@@ -3745,13 +4411,13 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 #ks-opening-root .ks-opening-world-visual {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 160px;
+  max-height: 152px;
   overflow: hidden;
   background: linear-gradient(135deg, rgba(148, 163, 184, 0.2), rgba(15, 23, 42, 0.94));
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
@@ -3764,22 +4430,70 @@
   object-position: center 25%;
 }
 #ks-opening-root .ks-opening-world-body {
-  padding: 13px 14px 14px;
+  padding: 11px 13px 12px;
   display: flex;
   flex-direction: column;
+  gap: 5px;
   min-width: 0;
+}
+#ks-opening-root .ks-opening-world-card:hover {
+  border-color: var(--ks-theme);
+}
+#ks-opening-root .ks-opening-world-card.is-selected {
+  border-color: var(--ks-theme);
+  box-shadow: 0 0 0 1px var(--ks-theme), 0 8px 20px rgba(2, 6, 23, 0.35);
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.14), rgba(23, 32, 51, 0.92));
+}
+#ks-opening-root .ks-opening-world-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-world-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-world-selected-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ks-theme);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ks-theme) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ks-theme) 40%, transparent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-world-tag {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#ks-opening-root .ks-opening-world-meta-line {
+  font-size: 11.5px;
+  color: var(--ks-muted);
+  overflow-wrap: anywhere;
 }
 #ks-opening-root .ks-opening-preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 #ks-opening-root .ks-opening-preset-card {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--ks-border);
   background: rgba(23, 32, 51, 0.72);
@@ -3807,53 +4521,6 @@
   color: var(--ks-muted);
   overflow-wrap: anywhere;
 }
-#ks-opening-root .ks-opening-world-card:hover {
-  border-color: var(--ks-theme);
-}
-#ks-opening-root .ks-opening-world-card.is-selected {
-  border-color: var(--ks-theme);
-  box-shadow: 0 0 0 1px var(--ks-theme), 0 8px 20px rgba(2, 6, 23, 0.35);
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.14), rgba(23, 32, 51, 0.92));
-}
-#ks-opening-root .ks-opening-world-top {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-#ks-opening-root .ks-opening-world-name {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #f8fafc;
-  overflow-wrap: anywhere;
-}
-#ks-opening-root .ks-opening-world-ver {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  line-height: 1.2;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-  color: var(--ks-muted);
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#ks-opening-root .ks-opening-world-tag {
-  font-size: 12.5px;
-  color: var(--ks-muted);
-  margin: 0 0 10px;
-  overflow-wrap: anywhere;
-}
-#ks-opening-root .ks-opening-world-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 #ks-opening-root .ks-opening-pill {
   display: inline-flex;
   align-items: center;
@@ -3866,19 +4533,20 @@
 }
 #ks-opening-root .ks-opening-mode-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 9px;
+  margin-bottom: 11px;
 }
 #ks-opening-root .ks-opening-mode-btn {
   text-align: left;
-  padding: 12px 14px;
+  padding: 10px 13px;
   border-radius: 10px;
   border: 1px solid var(--ks-border);
   background: rgba(23, 32, 51, 0.72);
   color: var(--ks-text);
   cursor: pointer;
   min-width: 0;
+  font-family: inherit;
 }
 #ks-opening-root .ks-opening-mode-btn.is-active {
   border-color: var(--ks-theme);
@@ -3886,71 +4554,252 @@
 }
 #ks-opening-root .ks-opening-mode-btn strong {
   display: block;
-  font-size: 14px;
-  margin-bottom: 3px;
+  font-size: 13.5px;
+  margin-bottom: 2px;
 }
 #ks-opening-root .ks-opening-mode-btn small {
   display: block;
   color: var(--ks-muted);
+  font-size: 11.5px;
+}
+#ks-opening-root .ks-opening-quote {
+  margin-top: 10px;
+  padding: 7px 11px;
+  border-left: 2px solid color-mix(in srgb, var(--ks-theme) 68%, transparent);
+  background: rgba(15, 23, 42, 0.45);
+  border-radius: 0 7px 7px 0;
+  color: #cbd5e1;
   font-size: 12px;
+  line-height: 1.5;
 }
-#ks-opening-root .ks-opening-protag-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
-}
-#ks-opening-root .ks-opening-protag-btn {
-  text-align: left;
-  padding: 10px 12px;
+#ks-opening-root .ks-opening-money-block {
+  margin-top: 12px;
+  padding: 11px 12px;
   border-radius: 10px;
-  border: 1px solid var(--ks-border);
-  background: rgba(23, 32, 51, 0.72);
-  color: var(--ks-text);
-  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+#ks-opening-root .ks-opening-money-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-money-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-money-input {
+  width: 116px;
+  text-align: right;
+}
+#ks-opening-root .ks-opening-money-unit {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-quick-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-curr-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-curr-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.68);
+}
+#ks-opening-root .ks-opening-curr-label {
+  font-size: 12px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-curr-input {
+  width: 78px;
+  padding: 5px 7px;
+  text-align: right;
+}
+#ks-opening-root .ks-opening-persona-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ks-theme) 28%, rgba(148, 163, 184, 0.2));
+  background: rgba(15, 23, 42, 0.62);
+  margin-bottom: 10px;
+}
+#ks-opening-root .ks-opening-persona-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-persona-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-step-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-disp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-disp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.56);
+}
+#ks-opening-root .ks-opening-disp-char {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   min-width: 0;
 }
-#ks-opening-root .ks-opening-protag-btn.is-active {
-  border-color: var(--ks-accent);
-  background: rgba(245, 158, 11, 0.14);
+#ks-opening-root .ks-opening-seg-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
-#ks-opening-root .ks-opening-protag-btn strong {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 2px;
+#ks-opening-root .ks-opening-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(23, 32, 51, 0.78);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
-#ks-opening-root .ks-opening-protag-btn small {
-  display: block;
-  font-size: 11.5px;
-  color: var(--ks-muted);
+#ks-opening-root .ks-opening-seg-btn.is-active {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 18%, rgba(15, 23, 42, 0.92));
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-seg-btn.is-active.is-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(185, 28, 28, 0.24);
+  color: #fecaca;
+}
+#ks-opening-root .ks-opening-handover-box {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: rgba(245, 158, 11, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#ks-opening-root .ks-opening-handover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-npc-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ks-opening-root .ks-opening-npc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(23, 32, 51, 0.72);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+#ks-opening-root .ks-opening-npc-chip.is-excluded {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(185, 28, 28, 0.2);
+  color: #fca5a5;
+  text-decoration: line-through;
 }
 #ks-opening-root .ks-opening-note {
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(15, 23, 42, 0.62);
   border: 1px solid rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
-  font-size: 12.5px;
-  margin-bottom: 12px;
+  font-size: 12px;
 }
 #ks-opening-root .ks-opening-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
 }
 #ks-opening-root .ks-opening-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 #ks-opening-root .ks-opening-field.is-wide {
   grid-column: 1 / -1;
 }
 #ks-opening-root .ks-opening-label {
-  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
   color: #cbd5e1;
+}
+#ks-opening-root .ks-opening-field-warn {
+  font-size: 11.5px;
+  color: #fcd34d;
+  line-height: 1.4;
 }
 #ks-opening-root .ks-opening-input,
 #ks-opening-root .ks-opening-select,
@@ -3962,13 +4811,27 @@
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(15, 23, 42, 0.92);
   color: #f8fafc;
-  padding: 8px 10px;
-  font-size: 13.5px;
+  padding: 7px 10px;
+  font-size: 13px;
   font-family: inherit;
+}
+#ks-opening-root .ks-opening-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #94a3b8 50%),
+    linear-gradient(135deg, #94a3b8 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
 }
 #ks-opening-root .ks-opening-textarea {
   resize: vertical;
-  min-height: 64px;
+  min-height: 60px;
 }
 #ks-opening-root .ks-opening-input:focus,
 #ks-opening-root .ks-opening-select:focus,
@@ -3982,44 +4845,153 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+#ks-opening-root .ks-opening-input-narrow {
+  width: 72px;
+  text-align: center;
+}
+#ks-opening-root .ks-opening-accordion {
+  margin-top: 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.42);
+  overflow: hidden;
+}
+#ks-opening-root .ks-opening-acc-trigger {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+#ks-opening-root .ks-opening-acc-trigger:hover {
+  background: rgba(30, 41, 59, 0.42);
+}
+#ks-opening-root .ks-opening-acc-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-acc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-acc-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ks-muted);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+}
+#ks-opening-root .ks-opening-acc-chevron {
+  font-size: 11px;
+  color: var(--ks-muted);
+  transition: transform 0.16s ease;
+}
+#ks-opening-root .ks-opening-accordion.is-open .ks-opening-acc-chevron {
+  transform: rotate(180deg);
+}
+#ks-opening-root .ks-opening-acc-body {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#ks-opening-root .ks-opening-starter-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#ks-opening-root .ks-opening-starter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#ks-opening-root .ks-opening-comp-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#ks-opening-root .ks-opening-comp-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-comp-search {
+  flex: 1 1 190px;
+  min-width: 140px;
+}
 #ks-opening-root .ks-opening-comp-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 10px;
 }
 #ks-opening-root .ks-opening-comp-card {
   border-radius: 11px;
   border: 1px solid var(--ks-border);
   background: rgba(23, 32, 51, 0.72);
-  padding: 12px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 #ks-opening-root .ks-opening-comp-card.is-present {
   border-color: var(--ks-theme);
-  background: rgba(56, 189, 248, 0.1);
+  background: rgba(56, 189, 248, 0.09);
+}
+#ks-opening-root .ks-opening-comp-card.is-excluded {
+  opacity: 0.58;
+  border-style: dashed;
+  border-color: rgba(248, 113, 113, 0.42);
+  background: rgba(15, 23, 42, 0.55);
 }
 #ks-opening-root .ks-opening-comp-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 #ks-opening-root .ks-opening-avatar {
   position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
   overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 16px;
+  font-size: 15px;
   color: #ffffff;
   flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-avatar.is-sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
 }
 #ks-opening-root .ks-opening-avatar-monogram {
   position: relative;
@@ -4044,7 +5016,7 @@
 #ks-opening-root .ks-opening-badge-twin {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -4055,12 +5027,22 @@
 #ks-opening-root .ks-opening-badge-preview {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
   color: #fde68a;
   background: rgba(245, 158, 11, 0.18);
   border: 1px solid rgba(245, 158, 11, 0.4);
+}
+#ks-opening-root .ks-opening-badge-excluded {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #fecaca;
+  background: rgba(185, 28, 28, 0.24);
+  border: 1px solid rgba(248, 113, 113, 0.45);
 }
 #ks-opening-root .ks-opening-comp-info {
   flex: 1;
@@ -4068,65 +5050,191 @@
 }
 #ks-opening-root .ks-opening-comp-name {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13.5px;
   color: #f8fafc;
+  overflow-wrap: anywhere;
 }
 #ks-opening-root .ks-opening-comp-sub {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ks-muted);
   overflow-wrap: anywhere;
 }
+#ks-opening-root .ks-opening-comp-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-comp-pill-toggle.is-checked {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 20%, rgba(15, 23, 42, 0.9));
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-comp-pill-toggle input {
+  margin: 0;
+  accent-color: var(--ks-theme);
+}
+#ks-opening-root .ks-opening-comp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
 #ks-opening-root .ks-opening-comp-summary {
-  font-size: 12.5px;
+  font-size: 12px;
   color: #cbd5e1;
   margin: 0;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-#ks-opening-root .ks-opening-comp-controls {
+#ks-opening-root .ks-opening-comp-stats {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+#ks-opening-root .ks-opening-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.65);
+}
+#ks-opening-root .ks-opening-stepper-lbl {
+  font-size: 11.5px;
+  color: var(--ks-muted);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-stepper-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.88);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+#ks-opening-root .ks-opening-num-input {
+  width: 52px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 12px;
+  font-family: inherit;
+  text-align: center;
+}
+#ks-opening-root .ks-opening-stage-tag {
+  font-size: 11px;
+  color: var(--ks-theme);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-comp-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-comp-expand-btn {
+  margin-top: 10px;
+  width: 100%;
+  padding: 8px 14px;
+  white-space: normal;
+  line-height: 1.35;
+  text-align: center;
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.36);
+  background: rgba(15, 23, 42, 0.45);
+  color: #cbd5e1;
 }
 #ks-opening-root .ks-opening-toggle-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
   color: #f8fafc;
-  min-height: 32px;
+  min-height: 28px;
 }
-#ks-opening-root .ks-opening-switch-box {
+#ks-opening-root .ks-opening-rule-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--ks-border);
-  background: rgba(15, 23, 42, 0.65);
 }
-#ks-opening-root .ks-opening-switch-desc {
-  font-size: 12px;
-  color: var(--ks-muted);
-  margin: 0;
-}
-#ks-opening-root .ks-opening-footer {
-  padding: 14px 20px;
-  border-top: 1px solid var(--ks-border);
-  background: rgba(15, 23, 42, 0.88);
+#ks-opening-root .ks-opening-rule-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+#ks-opening-root .ks-opening-rule-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+#ks-opening-root .ks-opening-rule-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .ks-opening-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  padding: 10px 18px;
+  border-radius: 0 0 15px 15px;
+  border-top: 1px solid rgba(148, 163, 184, 0.32);
+  background: #0b1120 !important;
+  background-color: #0b1120 !important;
+  opacity: 1 !important;
+  isolation: isolate;
+  box-shadow: 0 -10px 26px rgba(2, 6, 23, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#ks-opening-root .ks-opening-footer .ks-opening-btn {
+  background: #1e293b;
+}
+#ks-opening-root .ks-opening-footer .ks-opening-btn-ghost {
+  background: #141e33;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+#ks-opening-root .ks-opening-footer .ks-opening-btn-primary {
+  border-color: var(--ks-theme);
+  background: linear-gradient(135deg, var(--ks-theme), #0284c7);
+  color: #082f49;
+}
 #ks-opening-root .ks-opening-status {
-  flex: 1;
-  min-width: 180px;
-  font-size: 12.5px;
-  color: var(--ks-muted);
+  font-size: 12px;
+  color: #93c5fd;
   overflow-wrap: anywhere;
 }
 #ks-opening-root .ks-opening-status.is-error {
@@ -4136,21 +5244,22 @@
 #ks-opening-root .ks-opening-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 #ks-opening-root .ks-opening-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
-  padding: 8px 16px;
+  min-height: 36px;
+  padding: 7px 14px;
   border-radius: 9px;
   border: 1px solid var(--ks-border);
   background: rgba(30, 41, 59, 0.9);
   color: #f8fafc;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
+  font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -4159,6 +5268,16 @@
   background: linear-gradient(135deg, var(--ks-theme), #0284c7);
   color: #082f49;
 }
+#ks-opening-root .ks-opening-btn-ghost {
+  border-color: rgba(148, 163, 184, 0.22);
+  background: transparent;
+  color: #cbd5e1;
+}
+#ks-opening-root .ks-opening-btn-danger-ghost {
+  border-color: rgba(248, 113, 113, 0.34);
+  background: rgba(185, 28, 28, 0.12);
+  color: #fca5a5;
+}
 #ks-opening-root .ks-opening-btn-danger,
 #ks-opening-modal-overlay .ks-opening-btn-danger {
   border-color: rgba(248, 113, 113, 0.55);
@@ -4166,13 +5285,19 @@
   color: #fef2f2;
 }
 #ks-opening-root .ks-opening-btn-sm {
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: 30px;
+  padding: 4px 10px;
   font-size: 12px;
   border-radius: 7px;
 }
+#ks-opening-root .ks-opening-btn-xs {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
 #ks-opening-root .ks-opening-btn:disabled {
-  opacity: 0.52;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 #ks-opening-root .ks-opening-dep-bar {
@@ -4184,8 +5309,8 @@
   gap: 8px;
 }
 #ks-opening-root .ks-opening-dep-bar.is-ok {
-  background: rgba(16, 185, 129, 0.1);
-  border-bottom-color: rgba(52, 211, 153, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+  border-bottom-color: rgba(52, 211, 153, 0.26);
 }
 #ks-opening-root .ks-opening-dep-bar.is-warn {
   background: rgba(245, 158, 11, 0.12);
@@ -4210,19 +5335,9 @@
 }
 #ks-opening-root .ks-opening-dep-bar.is-ok .ks-opening-dep-summary { color: #6ee7b7; }
 #ks-opening-root .ks-opening-dep-bar.is-warn .ks-opening-dep-summary { color: #fde68a; }
-#ks-opening-root .ks-opening-dep-toggle {
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  background: rgba(15, 23, 42, 0.65);
-  color: #cbd5e1;
-  border-radius: 7px;
-  padding: 3px 10px;
-  font-size: 11.5px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
 #ks-opening-root .ks-opening-dep-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 8px;
 }
 #ks-opening-root .ks-opening-dep-item {
@@ -4255,7 +5370,7 @@
 }
 #ks-opening-root .ks-opening-toast {
   margin: 10px 16px 0;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-radius: 9px;
   border: 1px solid rgba(56, 189, 248, 0.42);
   background: rgba(14, 116, 144, 0.22);
@@ -4270,33 +5385,36 @@
   color: #fecaca;
 }
 #ks-opening-root .ks-opening-preset-bar {
-  background: rgba(17, 24, 39, 0.84);
+  background: rgba(17, 24, 39, 0.78);
   border: 1px solid var(--ks-border);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 11px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+#ks-opening-root .ks-opening-preset-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-preset-drawer {
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
 }
 #ks-opening-root .ks-opening-preset-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
   min-width: 0;
 }
 #ks-opening-root .ks-opening-preset-select {
-  flex: 1 1 200px;
+  flex: 1 1 190px;
   min-width: 0;
-}
-#ks-opening-root .ks-opening-custom-block {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.22);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 #ks-opening-root .ks-opening-custom-head {
   display: flex;
@@ -4313,16 +5431,38 @@
 #ks-opening-root .ks-opening-custom-row {
   display: grid;
   grid-template-columns: minmax(110px, 1fr) minmax(150px, 2fr) auto;
-  gap: 8px;
+  gap: 7px;
   align-items: center;
   min-width: 0;
 }
 #ks-opening-root .ks-opening-custom-row.is-item-row {
-  grid-template-columns: minmax(100px, 1.1fr) 74px minmax(130px, 1.8fr) auto;
+  grid-template-columns: minmax(100px, 1.1fr) 72px minmax(130px, 1.8fr) auto;
+}
+#ks-opening-root .ks-opening-rel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.56);
+}
+#ks-opening-root .ks-opening-rel-row {
+  display: grid;
+  grid-template-columns: minmax(195px, 1.3fr) minmax(150px, 1.7fr) auto;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-rel-target-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
 }
 #ks-opening-root .ks-opening-preview-panel {
   border-top: 1px solid var(--ks-border);
-  background: rgba(11, 17, 32, 0.92);
+  background: #0b1120;
   padding: 12px 18px;
   display: flex;
   flex-direction: column;
@@ -4359,13 +5499,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 #ks-opening-root .ks-opening-autosend-label {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 12.5px;
   font-weight: 600;
   color: #e2e8f0;
@@ -4461,13 +5607,13 @@
   color: #082f49;
 }
 #ks-opening-root.is-locked .ks-opening-locked-card {
-  padding: 16px 18px;
+  padding: 15px 17px;
   border-radius: 14px;
   border: 1px solid rgba(52, 211, 153, 0.38);
   background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.95));
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 #ks-opening-root.is-locked .ks-opening-locked-head {
   display: flex;
@@ -4489,7 +5635,7 @@
 }
 #ks-opening-root.is-locked .ks-opening-locked-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
   gap: 8px;
 }
 #ks-opening-root.is-locked .ks-opening-locked-item {
@@ -4511,10 +5657,63 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
-  #ks-opening-root .ks-opening-header { padding: 14px; }
-  #ks-opening-root .ks-opening-body { padding: 12px; gap: 12px; }
-  #ks-opening-root .ks-opening-section { padding: 12px; }
-  #ks-opening-root .ks-opening-preset-bar { padding: 10px 12px; }
+  #ks-opening-root .ks-opening-shell { border-radius: 10px; }
+  #ks-opening-root .ks-opening-header { padding: 10px 12px 9px; border-radius: 9px 9px 0 0; }
+  #ks-opening-root .ks-opening-header-top {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+  #ks-opening-root .ks-opening-title { font-size: 16px; white-space: nowrap; }
+  #ks-opening-root .ks-opening-dep-pill { min-height: 24px; padding: 1px 8px; font-size: 11px; }
+  #ks-opening-root .ks-opening-ribbon { gap: 5px; }
+  #ks-opening-root .ks-opening-chip {
+    padding: 3px 8px;
+    font-size: 11.5px;
+    max-width: 100%;
+  }
+  #ks-opening-root .ks-opening-chip-val {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #ks-opening-root .ks-opening-body { padding: 0; gap: 0; }
+  #ks-opening-root .ks-opening-preset-bar {
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 8px 12px;
+    background: rgba(15, 23, 42, 0.58);
+  }
+  #ks-opening-root .ks-opening-section {
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    background: transparent;
+    padding: 12px 12px;
+  }
+  #ks-opening-root .ks-opening-world-visual { max-height: 120px; }
+  #ks-opening-root .ks-opening-preset-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+  }
+  #ks-opening-root .ks-opening-preset-top .ks-opening-preset-select {
+    order: -1;
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 6px 28px 6px 9px;
+    font-size: 12.5px;
+  }
+  #ks-opening-root .ks-opening-preset-top .ks-opening-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
   #ks-opening-root .ks-opening-preset-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4522,8 +5721,7 @@
     align-items: stretch;
   }
   #ks-opening-root .ks-opening-preset-select,
-  #ks-opening-root #ks-preset-apply-last,
-  #ks-opening-root #ks-preset-import {
+  #ks-opening-root #ks-preset-delete {
     grid-column: 1 / -1;
     width: 100%;
   }
@@ -4534,13 +5732,94 @@
     white-space: nowrap;
   }
   #ks-opening-root .ks-opening-custom-row,
-  #ks-opening-root .ks-opening-custom-row.is-item-row {
+  #ks-opening-root .ks-opening-custom-row.is-item-row,
+  #ks-opening-root .ks-opening-rel-row {
     grid-template-columns: 1fr;
   }
   #ks-opening-root .ks-opening-preview-panel { padding: 10px 12px; }
-  #ks-opening-root .ks-opening-footer { padding: 12px; flex-direction: column; align-items: stretch; }
+  #ks-opening-root .ks-opening-footer {
+    padding: 8px 12px;
+    border-radius: 0 0 9px 9px;
+  }
+  #ks-opening-root .ks-opening-footer-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+  }
+  #ks-opening-root .ks-opening-footer .ks-opening-actions {
+    display: contents;
+  }
+  #ks-opening-root .ks-opening-footer-left {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+  #ks-opening-root .ks-opening-autosend-label {
+    font-size: 12px;
+    gap: 5px;
+    white-space: nowrap;
+  }
   #ks-opening-root .ks-opening-actions { width: 100%; }
-  #ks-opening-root .ks-opening-btn { flex: 1 1 auto; min-height: 40px; white-space: nowrap; }
+  #ks-opening-root .ks-opening-btn { flex: 1 1 auto; min-height: 38px; white-space: nowrap; }
+  #ks-opening-root .ks-opening-btn.ks-opening-btn-xs {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 28px;
+    padding: 3px 9px;
+  }
+  #ks-opening-root #ks-opening-reset,
+  #ks-opening-root #ks-opening-preview-toggle {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  #ks-opening-root #ks-opening-lock {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 38px;
+  }
+  #ks-opening-root #ks-comp-expand-all {
+    white-space: normal;
+    line-height: 1.35;
+    padding: 8px 14px;
+  }
+}
+@media (max-width: 400px) {
+  #ks-opening-root .ks-opening-header-top { gap: 6px; }
+  #ks-opening-root .ks-opening-title-group { min-width: 0; overflow: hidden; }
+  #ks-opening-root .ks-opening-ver-tag { display: none; }
+  #ks-opening-root .ks-opening-title { font-size: 14.5px; white-space: nowrap; }
+  #ks-opening-root .ks-opening-dep-pill {
+    padding: 1px 7px;
+    font-size: 10.5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  #ks-opening-root .ks-opening-footer-main { gap: 4px; }
+  #ks-opening-root .ks-opening-footer-left { gap: 3px; }
+  #ks-opening-root .ks-opening-autosend-label {
+    font-size: 11px;
+    gap: 3px;
+    min-width: 0;
+  }
+  #ks-opening-root .ks-opening-footer .ks-opening-tip-btn {
+    width: 16px;
+    height: 16px;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+  #ks-opening-root .ks-opening-footer .ks-opening-btn,
+  #ks-opening-root #ks-opening-reset,
+  #ks-opening-root #ks-opening-preview-toggle {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  #ks-opening-root #ks-opening-lock {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
 }
 `;
 
@@ -4622,9 +5901,18 @@
     });
   }
 
-  function makeField(labelText, control, wide = false) {
-    const wrap = el('label', `ks-opening-field${wide ? ' is-wide' : ''}`);
-    wrap.appendChild(el('span', 'ks-opening-label', labelText));
+  function makeField(labelText, control, wide = false, tipNode = null) {
+    const wrap = el(tipNode ? 'div' : 'label', `ks-opening-field${wide ? ' is-wide' : ''}`);
+    const lbl = el(tipNode ? 'div' : 'span', 'ks-opening-label');
+    if (tipNode && control?.id) {
+      const lblTag = el('label', '', labelText);
+      lblTag.setAttribute('for', control.id);
+      lbl.appendChild(lblTag);
+      lbl.appendChild(tipNode);
+    } else {
+      lbl.textContent = labelText;
+    }
+    wrap.appendChild(lbl);
     wrap.appendChild(control);
     return wrap;
   }
@@ -4649,18 +5937,231 @@
     return area;
   }
 
-  function makeSection(badgeText, titleText, hintText = '') {
+  function closeAllTooltips(rootNode = activeRoot) {
+    activeTipId = '';
+    if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+    rootNode.querySelectorAll('[data-ks-tip-callout]').forEach(box => {
+      box.hidden = true;
+    });
+    rootNode.querySelectorAll('[data-ks-tip-trigger]').forEach(btn => {
+      btn.setAttribute('aria-expanded', 'false');
+      if (btn.classList) btn.classList.remove('is-open');
+    });
+  }
+
+  function makeTooltipPair(tipId, tipText, rootRefGetter) {
+    const callout = el('div', 'ks-opening-tip-callout', tipText);
+    callout.setAttribute('data-ks-tip-callout', tipId);
+    callout.setAttribute('role', 'note');
+    callout.hidden = activeTipId !== tipId;
+
+    const btn = el('button', `ks-opening-tip-btn${activeTipId === tipId ? ' is-open' : ''}`, '?');
+    btn.type = 'button';
+    btn.setAttribute('data-ks-tip-trigger', tipId);
+    btn.setAttribute('aria-label', '展开说明');
+    btn.setAttribute('aria-expanded', activeTipId === tipId ? 'true' : 'false');
+    onUi(btn, 'click', ev => {
+      ev?.preventDefault?.();
+      ev?.stopPropagation?.();
+      const willOpen = activeTipId !== tipId;
+      closeAllTooltips(rootRefGetter?.() || activeRoot);
+      if (willOpen) {
+        activeTipId = tipId;
+        callout.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+        if (btn.classList) btn.classList.add('is-open');
+      }
+    });
+    return { btn, callout };
+  }
+
+  function makeSection(badgeText, titleText, hintText = '', id = '', tipCfg = null) {
     const sec = el('section', 'ks-opening-section');
+    if (id) sec.id = id;
     const head = el('div', 'ks-opening-sec-head');
     const title = el('h3', 'ks-opening-sec-title');
     title.appendChild(el('span', 'ks-opening-sec-badge', badgeText));
     title.appendChild(el('span', '', titleText));
+    let tipPair = null;
+    if (tipCfg && tipCfg.id && tipCfg.text) {
+      tipPair = makeTooltipPair(tipCfg.id, tipCfg.text, tipCfg.getRoot);
+      title.appendChild(tipPair.btn);
+    }
     head.appendChild(title);
     if (hintText) {
       head.appendChild(el('span', 'ks-opening-sec-hint', hintText));
     }
     sec.appendChild(head);
+    if (tipPair) sec.appendChild(tipPair.callout);
     return sec;
+  }
+
+  function makeAccordion(key, titleText, badgeText, bodyBuilder, options = {}) {
+    const isOpen = openAccordions.has(key);
+    const wrap = el('div', `ks-opening-accordion${isOpen ? ' is-open' : ''}`);
+    wrap.setAttribute('data-ks-accordion', key);
+    if (options.id) wrap.id = options.id;
+
+    const trigger = el('button', 'ks-opening-acc-trigger');
+    trigger.type = 'button';
+    trigger.setAttribute('data-ks-accordion-trigger', key);
+    trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+
+    const left = el('span', 'ks-opening-acc-left');
+    left.appendChild(el('span', '', titleText));
+    const right = el('span', 'ks-opening-acc-right');
+    const badgeEl = el('span', 'ks-opening-acc-badge', badgeText || '');
+    badgeEl.hidden = !badgeText;
+    const chevron = el('span', 'ks-opening-acc-chevron', '▾');
+    appendAll(right, [badgeEl, chevron]);
+    appendAll(trigger, [left, right]);
+
+    const bodyEl = el('div', 'ks-opening-acc-body');
+    bodyEl.setAttribute('data-ks-accordion-body', key);
+    bodyEl.hidden = !isOpen;
+
+    const setOpen = next => {
+      const openFlag = Boolean(next);
+      if (openFlag) openAccordions.add(key);
+      else openAccordions.delete(key);
+      bodyEl.hidden = !openFlag;
+      trigger.setAttribute('aria-expanded', openFlag ? 'true' : 'false');
+      if (wrap.classList) wrap.classList.toggle('is-open', openFlag);
+    };
+
+    const setBadge = text => {
+      const clean = safeText(text).trim();
+      badgeEl.textContent = clean;
+      badgeEl.hidden = !clean;
+    };
+
+    onUi(trigger, 'click', () => setOpen(!openAccordions.has(key)));
+
+    wrap.appendChild(trigger);
+    wrap.appendChild(bodyEl);
+    if (typeof bodyBuilder === 'function') {
+      bodyBuilder(bodyEl, { setBadge, setOpen });
+    }
+    return { wrap, trigger, badgeEl, bodyEl, setOpen, setBadge };
+  }
+
+  function bindNumericDraftInput(inputEl, opts = {}, binder = onUi) {
+    const min = Number.isFinite(opts.min) ? opts.min : 0;
+    const max = Number.isFinite(opts.max) ? opts.max : 999999999;
+    const fallback = Number.isFinite(opts.fallback) ? opts.fallback : min;
+    binder(inputEl, 'input', () => {
+      const raw = safeText(inputEl.value).trim();
+      if (raw === '' || (min < 0 && raw === '-')) return;
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed)) return;
+      const clamped = Math.max(min, Math.min(max, Math.trunc(parsed)));
+      opts.onValid?.(clamped);
+    });
+    const commit = () => {
+      const val = clampInt(inputEl.value, min, max, fallback);
+      inputEl.value = String(val);
+      opts.onValid?.(val);
+      opts.onCommit?.(val);
+    };
+    binder(inputEl, 'blur', commit);
+    binder(inputEl, 'change', commit);
+    return inputEl;
+  }
+
+  function scrollAndFlashSection(targetId, accordionKey = '', focusId = '') {
+    if (!activeRoot) return;
+    if (accordionKey) {
+      openAccordions.add(accordionKey);
+      const acc = activeRoot.querySelector?.(`[data-ks-accordion="${accordionKey}"]`);
+      if (acc) {
+        if (acc.classList) acc.classList.add('is-open');
+        const tr = acc.querySelector?.(`[data-ks-accordion-trigger="${accordionKey}"]`);
+        const bd = acc.querySelector?.(`[data-ks-accordion-body="${accordionKey}"]`);
+        if (tr) tr.setAttribute('aria-expanded', 'true');
+        if (bd) bd.hidden = false;
+      }
+    }
+    const target = byId(activeRoot, targetId);
+    if (target) {
+      try {
+        target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      } catch {}
+      if (target.classList) {
+        target.classList.add('is-flash');
+        scheduleTimer(() => {
+          try {
+            target.classList?.remove('is-flash');
+          } catch {}
+        }, 1100);
+      }
+    }
+    if (focusId) {
+      const ctrl = byId(activeRoot, focusId);
+      if (ctrl && typeof ctrl.focus === 'function') {
+        try {
+          ctrl.focus();
+          if (typeof ctrl.select === 'function') ctrl.select();
+        } catch {}
+      }
+    }
+  }
+
+  function summarizeIdentityChip(world, playedProtag) {
+    if (draft.identityMode === 'canon' && playedProtag) {
+      return `扮演 · ${playedProtag.defaultName || playedProtag.name}`;
+    }
+    const canonList = getCanonProtagonistsForDisposition(world);
+    let excludedN = 0;
+    let replacedN = 0;
+    canonList.forEach(p => {
+      const cid = p.charId || p.id;
+      const disp = draft.protagonistDispositions?.[cid] || 'replace';
+      if (disp === 'exclude') excludedN += 1;
+      else if (disp === 'replace') replacedN += 1;
+    });
+    if (excludedN > 0) return `自建 · 剔除 ${excludedN} 主角`;
+    if (replacedN > 0) return '自建 · 顶替主角';
+    return '自建 · 独立身份';
+  }
+
+  function formatHumanLockedIdentity(stat) {
+    const name = safeText(stat?.身份?.姓名 || '旅人');
+    const mode = safeText(stat?.世界线?.原著主角处理模式 || '');
+    const excludedCount = Array.isArray(stat?.世界线?.排除角色ID列表) ? stat.世界线.排除角色ID列表.length : 0;
+    if (mode === '扮演原著主角') return `${name} · 扮演原著主角`;
+    if (excludedCount > 0) return `${name} · 自建角色（剔除 ${excludedCount} 位）`;
+    if (mode === '存在且顶替') return `${name} · 自建角色（顶替主角戏份）`;
+    if (mode === '存在且不顶替') return `${name} · 自建角色（独立身份）`;
+    if (mode === '不存在') return `${name} · 自建角色（主角缺席）`;
+    return `${name} · 自建角色`;
+  }
+
+  function updateTopSummaryChips() {
+    if (!activeRoot) return;
+    const world = getWorldById(draft.worldId);
+    const chapters = getWorldChapters(world);
+    const chapter = chapters.find(c => c.num === draft.chapterNum) || chapters[0];
+    const currency = getWorldCurrency(world);
+    const isFreeMode = draft.playMode === 'free';
+    const protags = getWorldProtagonists(world);
+    const playedProtag = draft.identityMode === 'canon'
+      ? (protags.find(p => p.id === draft.playedProtagonistId && p.isCanon) || protags.find(p => p.isCanon) || null)
+      : null;
+    const playedCharId = playedProtag ? (playedProtag.charId || playedProtag.id) : '';
+    const excludedSet = getExcludedCharIdSet(draft, world);
+    const companions = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
+    const selectedCompCount = companions.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
+
+    const setChip = (id, value) => {
+      const node = byId(activeRoot, id);
+      const valEl = node?.querySelector?.('.ks-opening-chip-val');
+      if (valEl) valEl.textContent = value;
+    };
+    setChip('ks-chip-world', world.name || world.id);
+    setChip('ks-chip-mode', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`);
+    setChip('ks-chip-identity', summarizeIdentityChip(world, playedProtag));
+    setChip('ks-chip-money', `${clampInt(draft.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world))} ${currency.primaryName}`);
+    setChip('ks-chip-companions', `${selectedCompCount} 位`);
   }
 
   function isPlaceholderDraftValue(key, value) {
@@ -4699,8 +6200,8 @@
     fill('summary', preset.summary);
   }
 
-  function buildAvatarNode(monogram, bgColor, portraitUrl, altText, avatarCrop = 'headshot') {
-    const box = el('div', 'ks-opening-avatar');
+  function buildAvatarNode(monogram, bgColor, portraitUrl, altText, avatarCrop = 'headshot', small = false) {
+    const box = el('div', `ks-opening-avatar${small ? ' is-sm' : ''}`);
     if (box.style) box.style.background = safeCssColor(bgColor, '#475569');
     box.appendChild(el('span', 'ks-opening-avatar-monogram', monogram || '?'));
     const cleanUrl = safeText(portraitUrl).trim();
@@ -4783,7 +6284,7 @@
     const card = el('div', 'ks-opening-locked-card');
     const head = el('div', 'ks-opening-locked-head');
     head.appendChild(el('strong', '', `${world?.name || stat?.世界?.大版本 || '当前世界'} · 开局已锁定`));
-    head.appendChild(el('span', 'ks-opening-locked-badge', '0 楼状态已初始化'));
+    head.appendChild(el('span', 'ks-opening-locked-badge', '开局已就绪'));
     card.appendChild(head);
 
     const grid = el('div', 'ks-opening-locked-grid');
@@ -4793,12 +6294,39 @@
       item.appendChild(el('strong', '', value));
       grid.appendChild(item);
     };
+    const primaryMoneyVal = clampInt(stat?.持有?.金钱, 0, 999999999, resolveWorldDefaultMoney(world));
+    const moneyParts = [`${primaryMoneyVal} ${currency.primaryName}`];
+    const multiCurr = (stat?.持有?.多币种 && typeof stat.持有.多币种 === 'object') ? stat.持有.多币种 : {};
+    const currNameMap = { cross_beacon: meta.defaultGachaTokenName || '跨界信标' };
+    (currency.specialCurrencies || []).forEach(sc => {
+      if (sc?.id) currNameMap[sc.id] = sc.name || sc.id;
+    });
+    Object.entries(multiCurr).forEach(([cid, amt]) => {
+      const n = clampInt(amt, 0, 999999999, 0);
+      if (cid === 'cross_beacon' || n > 0) {
+        moneyParts.push(`${currNameMap[cid] || cid} ${n}`);
+      }
+    });
+
     addCell('游玩模式', stat?.控制?.自由模式 ? '自由模式（跨界沙盒）' : `主线 · ${safeText(stat?.世界?.章节名 || '第 1 章')}`);
-    addCell('主角身份', `${safeText(stat?.身份?.姓名 || '旅人')} · ${safeText(stat?.世界线?.原著主角处理模式 || '存在且顶替')}`);
+    addCell('主角身份', formatHumanLockedIdentity(stat));
     addCell('起始地点', safeText(stat?.世界?.地点?.显示名 || stat?.身份?.所在地点 || '初始地点'));
     addCell('起始时间', safeText(stat?.世界?.时间点 || '0001-01-01 08:00'));
     addCell('初始同行者', presentRoles.length ? presentRoles.join('、') : '独自启程');
-    addCell('初始资金', `${clampInt(stat?.持有?.金钱, 0, 999999999, meta.defaultMoney)} ${currency.primaryName}`);
+    addCell('初始资金', moneyParts.join(' · '));
+    const excludedIds = Array.isArray(stat?.世界线?.排除角色ID列表) ? stat.世界线.排除角色ID列表 : [];
+    if (excludedIds.length > 0) {
+      const guestMeta = stat?.元数据?.跨界嘉宾配置 || {};
+      const exclNames = excludedIds.map(id => {
+        const metaItem = guestMeta[id];
+        if (metaItem?.openingName || metaItem?.displayName) return safeText(metaItem.openingName || metaItem.displayName);
+        const ch = getAllCharacters().find(c => c.id === id);
+        if (ch) return resolveOpeningCharPresentation(ch, isFreeLocked, lockedChapterNum).openingName;
+        return id;
+      });
+      const styleLabel = normalizeTransitionStyle(stat?.世界线?.排除后主线交接策略);
+      addCell('世界线剔除', `${exclNames.join('、')}（${styleLabel}）`);
+    }
     addCell('跨界结缘池', stat?.控制?.跨作品启用 !== false ? '已启用' : '休眠中（纯原著）');
     addCell('特殊角色情欲保护', stat?.控制?.特殊角色情欲保护 !== false ? '已开启' : '已关闭');
     card.appendChild(grid);
@@ -4860,15 +6388,16 @@
         const ok = await copyTextToClipboard(text);
         showOpeningToast(ok ? '已复制开场引导词到剪贴板。' : '当前浏览器限制自动复制，请在下方文本框手动全选复制。', !ok);
       });
-      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '收起');
+      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm ks-opening-btn-ghost', '×');
       closeBtn.type = 'button';
       closeBtn.id = 'ks-opening-close-preview';
+      closeBtn.setAttribute('aria-label', '关闭开场引导词预览');
       onUi(closeBtn, 'click', () => {
         lockedPreviewExpanded = false;
         renderLockedView(stat);
       });
       appendAll(pBtns, [copyBtn, closeBtn]);
-      appendAll(pHead, [pBtns]);
+      pHead.appendChild(pBtns);
       const pArea = el('textarea', 'ks-opening-preview-area');
       pArea.id = 'ks-opening-preview-text';
       pArea.readOnly = true;
@@ -4896,6 +6425,30 @@
     clearNode(mountNode);
     hideFallbackNotice();
 
+    // Scoped disposer factory for partial re-render sections (prevents listener leaks!)
+    const makeScopedRegistry = () => {
+      const list = [];
+      const clear = () => {
+        while (list.length > 0) {
+          const fn = list.pop();
+          try {
+            fn();
+          } catch {}
+        }
+      };
+      const on = (target, event, handler, options) => {
+        if (!target || typeof target.addEventListener !== 'function') return;
+        target.addEventListener(event, handler, options);
+        list.push(() => {
+          try {
+            target.removeEventListener?.(event, handler, options);
+          } catch {}
+        });
+      };
+      uiDisposers.push(clear);
+      return { on, clear };
+    };
+
     const meta = getRegistryMeta();
     const worlds = getWorldList();
     const world = getWorldById(draft.worldId);
@@ -4904,16 +6457,19 @@
     const currency = getWorldCurrency(world);
     const isFreeMode = draft.playMode === 'free';
     const protags = getWorldProtagonists(world);
-    const playedProtag = draft.protagonistMode === '扮演原著主角'
-      ? (protags.find(p => p.id === draft.playedProtagonistId) || protags[0] || null)
+    const canonProtags = protags.filter(p => p.isCanon);
+    const customOcTemplate = protags.find(p => p.isCustom) || null;
+    const isCanonPlay = draft.identityMode === 'canon';
+    const playedProtag = isCanonPlay
+      ? (canonProtags.find(p => p.id === draft.playedProtagonistId) || canonProtags[0] || null)
       : null;
-    const excludedCharId = playedProtag && !playedProtag.isCustom
-      ? (playedProtag.charId || playedProtag.id)
-      : '';
+    const playedCharId = playedProtag ? (playedProtag.charId || playedProtag.id) : '';
     const twinPartnerId = playedProtag?.exclusiveTwinId || '';
-    const companions = getCharactersForView(world.id, isFreeMode, excludedCharId, chapter.num);
-    const selectedCompCount = companions.filter(ch => draft.companions[ch.id]?.present).length;
+    const excludedSet = getExcludedCharIdSet(draft, world);
+    const allViewChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
+    const selectedCompCount = allViewChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
+    const defaultWorldMoney = resolveWorldDefaultMoney(world);
 
     const root = el('div', 'ks-opening-root');
     root.id = ROOT_ID;
@@ -4925,79 +6481,102 @@
       root.style.setProperty('--ks-accent', safeCssColor(world?.accentColor, '#f59e0b'));
     }
 
+    onUi(DOC, 'keydown', ev => {
+      if (ev?.key === 'Escape' && activeTipId) {
+        closeAllTooltips(root);
+      }
+    });
+
+    const getRootRef = () => root;
     const shell = el('div', 'ks-opening-shell');
 
-    // --- Header ---
+    // --- Compact 2-Row Header + Header-Right Env Pill + 5 Interactive Summary Chips ---
+    const depReport = checkHostDependencies();
+    const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
+
     const header = el('header', 'ks-opening-header');
-    header.appendChild(el('div', 'ks-opening-eyebrow', `MULTI-WORLD ROLECARD · v${meta.version}`));
-    header.appendChild(el('h2', 'ks-opening-title', '多世界开局大厅'));
-    header.appendChild(el('p', 'ks-opening-subtitle', '选择世界卡带、游玩模式、主角定位与初始同行者。锁定后将自动写入 0 楼 MVU 状态并同步对应世界书。'));
+    const headerTop = el('div', 'ks-opening-header-top');
+    const titleGroup = el('div', 'ks-opening-title-group');
+    titleGroup.appendChild(el('h2', 'ks-opening-title', '多世界开局大厅'));
+    titleGroup.appendChild(el('span', 'ks-opening-ver-tag', `v${meta.version}`));
+
+    const depPill = el(
+      'button',
+      `ks-opening-dep-pill${depReport.allOk ? '' : ' is-warn'}`,
+      depReport.allOk
+        ? `✓ 环境就绪 ${depReport.passedCount}/${depReport.totalCount}`
+        : `⚠ 环境自检 ${depReport.passedCount}/${depReport.totalCount}`,
+    );
+    depPill.type = 'button';
+    depPill.id = 'ks-opening-dep-toggle';
+    depPill.setAttribute('aria-expanded', isDepsOpen ? 'true' : 'false');
+    appendAll(headerTop, [titleGroup, depPill]);
+    header.appendChild(headerTop);
 
     const ribbon = el('div', 'ks-opening-ribbon');
-    const makeChip = (label, value) => {
-      const chip = el('div', 'ks-opening-chip');
+    const makeInteractiveChip = (id, label, value, onJump, options = {}) => {
+      const chip = el('button', `ks-opening-chip is-interactive${options.money ? ' is-money-chip' : ''}`);
+      chip.type = 'button';
+      chip.id = id;
+      chip.setAttribute('data-ks-summary-chip', options.key || id);
       chip.appendChild(el('span', 'ks-opening-chip-label', label));
       chip.appendChild(el('span', 'ks-opening-chip-val', value));
+      if (options.cue) chip.appendChild(el('span', 'ks-opening-chip-cue', options.cue));
+      onUi(chip, 'click', onJump);
       return chip;
     };
     appendAll(ribbon, [
-      makeChip('当前世界', world.name || world.id),
-      makeChip('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`),
-      makeChip('主角定位', draft.protagonistMode),
-      makeChip('初始同行', `${selectedCompCount} 位`),
-      makeChip('跨界结缘', crossWorldEffective ? '已启用' : '休眠（纯原著）'),
-      makeChip('初始资金', `${meta.defaultMoney} ${currency.primaryName}`),
+      makeInteractiveChip('ks-chip-world', '世界', world.name || world.id, () => scrollAndFlashSection('ks-sec-world'), { key: 'world' }),
+      makeInteractiveChip('ks-chip-mode', '模式', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`, () => scrollAndFlashSection('ks-sec-mode'), { key: 'mode' }),
+      makeInteractiveChip('ks-chip-identity', '身份', summarizeIdentityChip(world, playedProtag), () => scrollAndFlashSection('ks-sec-protag'), { key: 'identity' }),
+      makeInteractiveChip(
+        'ks-chip-money',
+        '资金',
+        `${clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney)} ${currency.primaryName}`,
+        () => scrollAndFlashSection('ks-opening-money-block', '', 'ks-money-primary'),
+        { key: 'money', money: true, cue: '✎' },
+      ),
+      makeInteractiveChip('ks-chip-companions', '同行', `${selectedCompCount} 位`, () => scrollAndFlashSection('ks-sec-companions'), { key: 'companions' }),
     ]);
     header.appendChild(ribbon);
     shell.appendChild(header);
 
-    // --- Top Read-Only Host Dependency Self-Check Bar (ZERO host mutation!) ---
-    const depReport = checkHostDependencies();
-    const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
+    // --- Expandable Read-Only Host Dependency Details (collapsed by default when 4/4 healthy!) ---
     const depBar = el('div', `ks-opening-dep-bar ${depReport.allOk ? 'is-ok' : 'is-warn'}`);
     depBar.id = 'ks-opening-dep-bar';
     depBar.setAttribute('data-ks-deps-ok', depReport.allOk ? '1' : '0');
+    depBar.hidden = !isDepsOpen;
     const depHead = el('div', 'ks-opening-dep-head');
-    const depSummaryText = depReport.allOk
-      ? `✓ 酒馆插件依赖自检通过（${depReport.passedCount}/${depReport.totalCount}）· 酒馆助手 / MVU / 世界书与模板 / 局部正则`
-      : `⚠ 酒馆插件依赖自检：${depReport.passedCount}/${depReport.totalCount} 项就绪，请检查下方提示`;
-    depHead.appendChild(el('span', 'ks-opening-dep-summary', depSummaryText));
-    const depToggleBtn = el('button', 'ks-opening-dep-toggle', isDepsOpen ? '收起自检' : '展开详情');
-    depToggleBtn.type = 'button';
-    depToggleBtn.id = 'ks-opening-dep-toggle';
-    onUi(depToggleBtn, 'click', () => {
-      depsPanelExpanded = !isDepsOpen;
-      renderLobby();
-    });
-    depHead.appendChild(depToggleBtn);
+    depHead.appendChild(el(
+      'span',
+      'ks-opening-dep-summary',
+      depReport.allOk
+        ? `✓ 环境依赖自检通过（${depReport.passedCount}/${depReport.totalCount}）· 酒馆助手 / 变量引擎 / 世界书与模板 / 局部正则`
+        : `⚠ 环境依赖自检：${depReport.passedCount}/${depReport.totalCount} 项就绪，请检查下方提示`,
+    ));
     depBar.appendChild(depHead);
-
-    if (isDepsOpen) {
-      const depList = el('div', 'ks-opening-dep-list');
-      depReport.checks.forEach(item => {
-        const cardItem = el('div', `ks-opening-dep-item ${item.ok ? 'is-ok' : 'is-warn'}`);
-        cardItem.setAttribute('data-ks-dep-id', item.id);
-        cardItem.appendChild(el(
-          'div',
-          'ks-opening-dep-item-title',
-          `${item.ok ? '✓' : '⚠'} ${item.index}. ${item.label}`,
-        ));
-        cardItem.appendChild(el('div', 'ks-opening-dep-item-detail', item.detail));
-        if (!item.ok && item.hint) {
-          cardItem.appendChild(el('div', 'ks-opening-dep-item-hint', item.hint));
-        }
-        depList.appendChild(cardItem);
-      });
-      depBar.appendChild(depList);
-    }
+    const depList = el('div', 'ks-opening-dep-list');
+    depReport.checks.forEach(item => {
+      const cardItem = el('div', `ks-opening-dep-item ${item.ok ? 'is-ok' : 'is-warn'}`);
+      cardItem.setAttribute('data-ks-dep-id', item.id);
+      cardItem.appendChild(el('div', 'ks-opening-dep-item-title', `${item.ok ? '✓' : '⚠'} ${item.index}. ${item.label}`));
+      cardItem.appendChild(el('div', 'ks-opening-dep-item-detail', item.detail));
+      if (!item.ok && item.hint) {
+        cardItem.appendChild(el('div', 'ks-opening-dep-item-hint', item.hint));
+      }
+      depList.appendChild(cardItem);
+    });
+    depBar.appendChild(depList);
+    onUi(depPill, 'click', () => {
+      const nextOpen = depBar.hidden;
+      depsPanelExpanded = nextOpen;
+      depBar.hidden = !nextOpen;
+      depPill.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
     shell.appendChild(depBar);
 
     // --- In-Panel Toast Banner ---
-    const lobbyToast = el(
-      'div',
-      `ks-opening-toast${activeToastError ? ' is-error' : ''}`,
-      activeToastMessage,
-    );
+    const lobbyToast = el('div', `ks-opening-toast${activeToastError ? ' is-error' : ''}`, activeToastMessage);
     lobbyToast.id = 'ks-opening-toast';
     lobbyToast.setAttribute('role', 'status');
     lobbyToast.hidden = !activeToastMessage;
@@ -5011,7 +6590,7 @@
       notice.appendChild(el(
         'div',
         'ks-opening-notice-text',
-        '提示：检测到本角色卡局部正则可能尚未开启（例如状态栏占位符未渲染）。请在 SillyTavern 的「正则（Regex）」扩展中手动允许本角色局部正则后刷新页面。本卡不会自动改动你的扩展配置。',
+        '提示：检测到本角色卡局部正则可能尚未开启。请在 SillyTavern 的「正则（Regex）」扩展中手动允许本角色局部正则后刷新页面。本卡不会自动改动你的扩展配置。',
       ));
       const dismissBtn = el('button', 'ks-opening-notice-close', '知道了');
       dismissBtn.type = 'button';
@@ -5025,53 +6604,35 @@
 
     const body = el('div', 'ks-opening-body');
 
-    // --- Multi-Slot Cross-Chat Opening Preset Bar ---
+    // --- Compact Single-Row Preset Utility Strip + Collapsible Management Drawer ---
     const presetStore = readPresetStore();
     const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
     const hasLastOpening = hasLastConfigSnapshot();
+
     const presetBar = el('section', 'ks-opening-preset-bar');
     presetBar.id = 'ks-opening-preset-bar';
-    const presetHead = el('div', 'ks-opening-sec-head');
-    presetHead.style.marginBottom = '0';
-    const presetTitle = el('h3', 'ks-opening-sec-title');
-    presetTitle.appendChild(el('span', 'ks-opening-sec-badge', '预设'));
-    presetTitle.appendChild(el('span', '', '跨聊天开局预设库'));
-    presetHead.appendChild(presetTitle);
-    presetHead.appendChild(el(
-      'span',
-      'ks-opening-sec-hint',
-      `已保存 ${presetStore.presets.length} 套预设 · 仅保存开局配置，不影响剧情进度`,
-    ));
-    presetBar.appendChild(presetHead);
+    const presetTop = el('div', 'ks-opening-preset-top');
 
-    const presetRow1 = el('div', 'ks-opening-preset-row');
-    const applyLastBtn = el(
-      'button',
-      `ks-opening-btn ks-opening-btn-sm${hasLastOpening ? ' ks-opening-btn-primary' : ''}`,
-      '一键套用上次开局',
-    );
+    const applyLastBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '套用上次');
     applyLastBtn.type = 'button';
     applyLastBtn.id = 'ks-preset-apply-last';
     applyLastBtn.setAttribute('data-ks-preset-action', 'apply-last');
     applyLastBtn.disabled = !hasLastOpening;
     onUi(applyLastBtn, 'click', () => {
       const res = applyLastConfig();
-      if (res.ok) {
-        showOpeningToast('已一键套用上次开局配置。', false);
-      } else {
-        showOpeningToast(res.reason || '暂无上次开局记录。', true);
-      }
+      if (res.ok) showOpeningToast('已一键套用上次开局配置。', false);
+      else showOpeningToast(res.reason || '暂无上次开局记录。', true);
     });
 
     const presetSelect = el('select', 'ks-opening-select ks-opening-preset-select');
     presetSelect.id = 'ks-preset-select';
     presetSelect.setAttribute('aria-label', '选择开局预设');
     if (!presetStore.presets.length) {
-      const emptyOpt = el('option', '', '暂无已保存预设（点击下方保存为新预设）');
+      const emptyOpt = el('option', '', '开局预设库（暂无已保存预设）');
       emptyOpt.value = '';
       presetSelect.appendChild(emptyOpt);
     } else {
-      const placeholderOpt = el('option', '', '选择已保存开局预设…');
+      const placeholderOpt = el('option', '', `选择已保存预设（${presetStore.presets.length} 套）…`);
       placeholderOpt.value = '';
       presetSelect.appendChild(placeholderOpt);
       presetStore.presets.forEach(p => {
@@ -5085,17 +6646,11 @@
       const chosenId = safeText(presetSelect.value).trim();
       if (!chosenId) return;
       const res = applyPreset(chosenId);
-      if (res.ok) {
-        showOpeningToast(`已载入开局预设「${res.preset.name}」。`, false);
-      }
+      if (res.ok) showOpeningToast(`已载入开局预设「${res.preset.name}」。`, false);
     });
 
-    appendAll(presetRow1, [applyLastBtn, presetSelect]);
-    presetBar.appendChild(presetRow1);
-
-    const presetRow2 = el('div', 'ks-opening-preset-row');
-    const makePresetBtn = (id, action, label, disabled, handler) => {
-      const btn = el('button', 'ks-opening-btn ks-opening-btn-sm', label);
+    const makePresetBtn = (id, action, label, disabled, handler, extraCls = '') => {
+      const btn = el('button', `ks-opening-btn ks-opening-btn-sm${extraCls ? ` ${extraCls}` : ''}`, label);
       btn.type = 'button';
       btn.id = id;
       btn.setAttribute('data-ks-preset-action', action);
@@ -5104,11 +6659,11 @@
       return btn;
     };
 
-    const saveNewBtn = makePresetBtn('ks-preset-save-new', 'save-new', '保存为新预设', false, async () => {
+    const saveNewBtn = makePresetBtn('ks-preset-save-new', 'save-new', '保存', false, async () => {
       const defaultName = `${safeText(draft.playerName).trim() || '新开局'} · ${safeText(world.name || world.id)}`;
       const name = await openTextInputModal({
         title: '保存为新开局预设',
-        message: '将当前世界、主角捏人、同行者与自定义项保存到浏览器跨聊天预设库。',
+        message: '将当前世界、主角档案、初始资金与同行者保存到跨聊天预设库。',
         initialValue: defaultName.slice(0, 48),
         placeholder: '输入预设名称',
         confirmLabel: '保存预设',
@@ -5123,7 +6678,38 @@
       }
     });
 
-    const overwriteBtn = makePresetBtn('ks-preset-overwrite', 'overwrite', '覆盖当前预设', !selectedPreset, async () => {
+    const presetDrawer = el('div', 'ks-opening-preset-drawer');
+    presetDrawer.id = 'ks-preset-manage-drawer';
+    presetDrawer.hidden = !presetDrawerOpen;
+
+    const manageBtn = el('button', 'ks-opening-btn ks-opening-btn-sm ks-opening-btn-ghost', presetDrawerOpen ? '管理 ▴' : '管理 ▾');
+    manageBtn.type = 'button';
+    manageBtn.id = 'ks-preset-manage-toggle';
+    manageBtn.setAttribute('aria-expanded', presetDrawerOpen ? 'true' : 'false');
+    onUi(manageBtn, 'click', () => {
+      presetDrawerOpen = !presetDrawerOpen;
+      presetDrawer.hidden = !presetDrawerOpen;
+      manageBtn.textContent = presetDrawerOpen ? '管理 ▴' : '管理 ▾';
+      manageBtn.setAttribute('aria-expanded', presetDrawerOpen ? 'true' : 'false');
+    });
+
+    const presetTip = makeTooltipPair(
+      'preset-help',
+      `已保存 ${presetStore.presets.length} 套跨聊天预设。预设仅记录开局配置（世界、章节、资金、捏人与同行者），不会影响已有聊天进度。`,
+      getRootRef,
+    );
+
+    appendAll(presetTop, [applyLastBtn, presetSelect, saveNewBtn, manageBtn, presetTip.btn]);
+    presetBar.appendChild(presetTop);
+    presetBar.appendChild(presetTip.callout);
+
+    const presetRow = el('div', 'ks-opening-preset-row');
+    const reloadBtn = makePresetBtn('ks-preset-reload', 'reload', '重新载入', !selectedPreset, () => {
+      if (!selectedPreset) return;
+      const res = applyPreset(selectedPreset.id);
+      if (res.ok) showOpeningToast(`已重新载入预设「${res.preset.name}」。`, false);
+    });
+    const overwriteBtn = makePresetBtn('ks-preset-overwrite', 'overwrite', '覆盖当前', !selectedPreset, async () => {
       if (!selectedPreset) return;
       const ok = await openConfirmModal({
         title: '覆盖当前预设',
@@ -5137,7 +6723,6 @@
         showOpeningToast(`已更新预设「${res.preset.name}」。`, false);
       }
     });
-
     const renameBtn = makePresetBtn('ks-preset-rename', 'rename', '重命名', !selectedPreset, async () => {
       if (!selectedPreset) return;
       const nextName = await openTextInputModal({
@@ -5154,23 +6739,6 @@
         showOpeningToast(`预设已重命名为「${res.preset.name}」。`, false);
       }
     });
-
-    const deleteBtn = makePresetBtn('ks-preset-delete', 'delete', '删除', !selectedPreset, async () => {
-      if (!selectedPreset) return;
-      const ok = await openConfirmModal({
-        title: '删除预设',
-        message: `确定永久删除开局预设「${selectedPreset.name}」吗？此操作不影响已有聊天存档。`,
-        confirmLabel: '确认删除',
-        danger: true,
-      });
-      if (!ok) return;
-      const res = deletePreset(selectedPreset.id);
-      if (res.ok) {
-        renderLobby();
-        showOpeningToast(`已删除预设「${selectedPreset.name}」。`, false);
-      }
-    });
-
     const exportOneBtn = makePresetBtn('ks-preset-export-one', 'export-current', '导出当前', false, () => {
       const exp = exportPresets('current', selectedPreset?.id || '');
       const downloaded = triggerJsonDownload(exp.filename, exp.json);
@@ -5179,7 +6747,6 @@
         false,
       );
     });
-
     const exportAllBtn = makePresetBtn('ks-preset-export-all', 'export-all', '全部备份', false, () => {
       const exp = exportPresets('all');
       const downloaded = triggerJsonDownload(exp.filename, exp.json);
@@ -5188,7 +6755,6 @@
         false,
       );
     });
-
     const importFileInput = el('input');
     importFileInput.type = 'file';
     importFileInput.accept = '.json';
@@ -5215,7 +6781,12 @@
           });
         const res = importPresets(text);
         if (res.ok) {
-          showOpeningToast(`已导入 ${res.importedCount} 套预设：仅导入开局预设，不影响剧情进度`, false);
+          showOpeningToast(
+            res.importedCount === 1
+              ? `已导入并套用预设「${res.presets[0].name}」（不影响已有剧情进度）。`
+              : `已导入 ${res.importedCount} 套预设（不影响已有剧情进度）。`,
+            false,
+          );
         } else {
           showOpeningToast(`导入失败：${res.reason || '格式无效'}`, true);
         }
@@ -5223,56 +6794,57 @@
         showOpeningToast(`导入失败：${safeText(err?.message || err)}`, true);
       }
     });
-
     const importBtn = makePresetBtn('ks-preset-import', 'import', '导入预设', false, () => {
       importFileInput.click?.();
     });
+    const deleteBtn = makePresetBtn('ks-preset-delete', 'delete', '删除', !selectedPreset, async () => {
+      if (!selectedPreset) return;
+      const ok = await openConfirmModal({
+        title: '删除预设',
+        message: `确定永久删除开局预设「${selectedPreset.name}」吗？此操作不影响已有聊天存档。`,
+        confirmLabel: '确认删除',
+        danger: true,
+      });
+      if (!ok) return;
+      const res = deletePreset(selectedPreset.id);
+      if (res.ok) {
+        renderLobby();
+        showOpeningToast(`已删除预设「${selectedPreset.name}」。`, false);
+      }
+    }, 'ks-opening-btn-danger-ghost');
 
-    appendAll(presetRow2, [
-      saveNewBtn,
-      overwriteBtn,
-      renameBtn,
-      deleteBtn,
-      exportOneBtn,
-      exportAllBtn,
-      importBtn,
-    ]);
-    presetBar.appendChild(presetRow2);
+    appendAll(presetRow, [reloadBtn, overwriteBtn, renameBtn, exportOneBtn, exportAllBtn, importBtn, deleteBtn]);
+    presetDrawer.appendChild(presetRow);
+    presetBar.appendChild(presetDrawer);
     presetBar.appendChild(importFileInput);
     body.appendChild(presetBar);
 
-    // --- Section 01: Dynamic World Cartridge Selector ---
-    const worldSec = makeSection('01', '世界卡带选择', `已载入 ${worlds.length} 个世界`);
+    // --- Section 01: World Cartridge Selector ---
+    const worldSec = makeSection('01', '选择世界', `${worlds.length} 个世界可用`, 'ks-sec-world');
     const worldGrid = el('div', 'ks-opening-world-grid');
     worlds.forEach(w => {
       const wChapters = getWorldChapters(w);
       const wCurrency = getWorldCurrency(w);
       const wChars = getAllCharacters().filter(c => c.worldId === w.id);
-      const cardBtn = el('button', `ks-opening-world-card${w.id === world.id ? ' is-selected' : ''}`);
+      const isSelected = w.id === world.id;
+      const cardBtn = el('button', `ks-opening-world-card${isSelected ? ' is-selected' : ''}`);
       cardBtn.type = 'button';
       cardBtn.setAttribute('data-ks-world-card', w.id);
-      cardBtn.setAttribute('aria-pressed', w.id === world.id ? 'true' : 'false');
+      cardBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
       cardBtn.appendChild(buildWorldSceneBanner(w));
 
       const cardBody = el('div', 'ks-opening-world-body');
       const top = el('div', 'ks-opening-world-top');
       top.appendChild(el('span', 'ks-opening-world-name', w.name || w.id));
-      top.appendChild(el('span', 'ks-opening-world-ver', w.version || w.id));
+      if (isSelected) top.appendChild(el('span', 'ks-opening-world-selected-tag', '当前选择'));
       cardBody.appendChild(top);
-      cardBody.appendChild(el('p', 'ks-opening-world-tag', w.tagline || '多世界可插拔卡带'));
-
-      const metaRow = el('div', 'ks-opening-world-meta');
-      const currencyNames = [
-        `${wCurrency.primaryName}(${wCurrency.primarySymbol})`,
-        ...wCurrency.specialCurrencies.map(sc => sc.name || sc.id),
-      ];
-      appendAll(metaRow, [
-        el('span', 'ks-opening-pill', `${wChapters.length} 章节`),
-        el('span', 'ks-opening-pill', `${wChars.length} 角色`),
-        el('span', 'ks-opening-pill', `货币：${currencyNames.slice(0, 3).join(' / ')}`),
-      ]);
-      cardBody.appendChild(metaRow);
+      cardBody.appendChild(el('p', 'ks-opening-world-tag', w.tagline || '可插拔多世界故事舞台'));
+      cardBody.appendChild(el(
+        'div',
+        'ks-opening-world-meta-line',
+        `${wChapters.length} 章节 · ${wChars.length} 角色 · 货币 ${wCurrency.primaryName}(${wCurrency.primarySymbol})`,
+      ));
       cardBtn.appendChild(cardBody);
 
       onUi(cardBtn, 'click', () => {
@@ -5285,10 +6857,10 @@
     });
     worldSec.appendChild(worldGrid);
 
-    // Synced accessible world select (helpful for keyboard users & test selectors)
     const worldSelect = el('select', 'ks-opening-select');
     worldSelect.id = 'ks-world-select';
     worldSelect.setAttribute('data-ks-field', 'worldId');
+    worldSelect.setAttribute('aria-label', '选择世界卡带');
     worlds.forEach(w => {
       const opt = el('option', '', w.name || w.id);
       opt.value = w.id;
@@ -5301,14 +6873,24 @@
       persistDraft();
       renderLobby();
     });
-    const worldSelectWrap = el('div', 'ks-opening-form-grid');
-    worldSelectWrap.style.marginTop = '10px';
-    worldSelectWrap.appendChild(makeField('快速切换世界卡带', worldSelect));
+    const worldSelectWrap = el('div', worlds.length <= 4 ? 'ks-opening-sr-only' : 'ks-opening-form-grid');
+    if (worlds.length > 4) worldSelectWrap.style.marginTop = '10px';
+    worldSelectWrap.appendChild(makeField('快速切换世界', worldSelect));
     worldSec.appendChild(worldSelectWrap);
     body.appendChild(worldSec);
 
-    // --- Section 02: Dual Mode & Chapter Selector ---
-    const modeSec = makeSection('02', '游玩模式与起点章节', isFreeMode ? '跨界沙盒已解锁' : '主线章节推进');
+    // --- Section 02: Play Mode, Starting Point & Initial Money / Multi-Currencies ---
+    const modeSec = makeSection(
+      '02',
+      '游玩模式与开局起点',
+      isFreeMode ? '跨界沙盒' : '主线推进',
+      'ks-sec-mode',
+      {
+        id: 'mode-help',
+        text: '主线模式按章节推进剧情并防剧透解锁形态；自由模式解除章节限制，可随时跨世界漫游并挑选全部世界伙伴。',
+        getRoot: getRootRef,
+      },
+    );
     const modeRow = el('div', 'ks-opening-mode-row');
     const makeModeBtn = (modeVal, title, desc) => {
       const active = draft.playMode === modeVal;
@@ -5324,17 +6906,18 @@
         if (modeVal === 'mainline') {
           syncCompanionsForChapter(world.id, draft.chapterNum, false);
         }
-        if (draft.protagonistMode === '扮演原著主角' && playedProtag) {
+        if (draft.identityMode === 'canon' && playedProtag) {
           applyTwinSelectionRules(world, playedProtag);
         }
+        syncDraftWithExclusions(draft, world);
         persistDraft();
         renderLobby();
       });
       return btn;
     };
     appendAll(modeRow, [
-      makeModeBtn('mainline', '主线模式', '按当前世界的章节卡片推进主线与阶段事件，支持推进与撤销。'),
-      makeModeBtn('free', '自由模式', '解除章节锁，解锁跨世界漫游并可自由挑选全部世界的同行伙伴。'),
+      makeModeBtn('mainline', '主线模式', '按章节推进剧情，支持推进与撤销'),
+      makeModeBtn('free', '自由模式', '无章节锁，可跨界漫游并任选全世界伙伴'),
     ]);
     modeSec.appendChild(modeRow);
 
@@ -5359,79 +6942,357 @@
     onUi(chapterSelect, 'change', () => {
       draft.chapterNum = clampInt(chapterSelect.value, 1, 999, chapters[0].num);
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
-      if (draft.protagonistMode === '扮演原著主角' && playedProtag) {
+      if (draft.identityMode === 'canon' && playedProtag) {
         applyTwinSelectionRules(world, playedProtag);
       }
+      syncDraftWithExclusions(draft, world);
       persistDraft();
       renderLobby();
     });
-    chapterGrid.appendChild(makeField(isFreeMode ? '起始章节（自由模式不锁定章节）' : '起始章节', chapterSelect));
+    chapterGrid.appendChild(makeField(isFreeMode ? '起始章节（自由模式不锁章）' : '起始章节', chapterSelect));
 
+    const mapLocations = getWorldMapLocations(world, chapter);
+    const locDatalist = el('datalist');
+    locDatalist.id = 'ks-location-datalist';
+    mapLocations.forEach(loc => {
+      const opt = el('option');
+      opt.value = loc.name;
+      locDatalist.appendChild(opt);
+    });
     const locationInput = makeInput(
       'ks-location-input',
       'location',
       draft.location,
-      `留空使用默认：${chapter.defaultLocation.name}`,
+      `留空默认：${chapter.defaultLocation.name}`,
     );
+    locationInput.setAttribute('list', 'ks-location-datalist');
     onUi(locationInput, 'input', () => {
       draft.location = locationInput.value;
       persistDraft();
+      updateLivePreviewPanel();
     });
-    chapterGrid.appendChild(makeField('初始地点（可选覆盖）', locationInput));
+    const locField = makeField('初始地点（可选）', locationInput);
+    locField.appendChild(locDatalist);
+    chapterGrid.appendChild(locField);
+
+    // H-01: Editable Starting Time with gentle HH:mm hint
+    const timeInput = makeInput(
+      'ks-time-input',
+      'startTime',
+      draft.startTime,
+      `留空默认：${chapter.defaultTime || '0001-01-01 08:00'}`,
+    );
+    const timeWarn = el('div', 'ks-opening-field-warn', '提示：建议以 HH:mm 结尾（如 09:30），方便后续时间推进识别。');
+    timeWarn.id = 'ks-time-warn';
+    timeWarn.hidden = isValidOpeningTimeSuffix(draft.startTime);
+    onUi(timeInput, 'input', () => {
+      draft.startTime = timeInput.value;
+      timeWarn.hidden = isValidOpeningTimeSuffix(draft.startTime);
+      persistDraft();
+      updateLivePreviewPanel();
+    });
+    const timeField = makeField('起始时间（可选）', timeInput);
+    timeField.appendChild(timeWarn);
+    chapterGrid.appendChild(timeField);
+
     modeSec.appendChild(chapterGrid);
 
-    if (chapter.summary) {
-      const chNote = el('div', 'ks-opening-note', `当前章节简介：${chapter.summary}`);
-      chNote.style.marginTop = '10px';
-      chNote.style.marginBottom = '0';
-      modeSec.appendChild(chNote);
+    if (chapter.summary && !isFreeMode) {
+      modeSec.appendChild(el('div', 'ks-opening-quote', chapter.summary));
     }
+
+    // Pillar A: Inline Initial Money & Dynamic Active-World Special Currencies
+    const moneyBlock = el('div', 'ks-opening-money-block');
+    moneyBlock.id = 'ks-opening-money-block';
+    const moneyHead = el('div', 'ks-opening-money-head');
+    const moneyTitle = el('span', 'ks-opening-label');
+    moneyTitle.appendChild(el('span', '', '初始资金与随身币种'));
+    const moneyTip = makeTooltipPair(
+      'money-help',
+      '可自由调整开局持有金额，设为 0 可体验身无分文开局；切换世界会自动切至该世界专属货币，跨界信标用于终端跨界结缘。',
+      getRootRef,
+    );
+    moneyTitle.appendChild(moneyTip.btn);
+
+    const moneyResetBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复默认');
+    moneyResetBtn.type = 'button';
+    moneyResetBtn.id = 'ks-money-reset';
+    appendAll(moneyHead, [moneyTitle, moneyResetBtn]);
+    moneyBlock.appendChild(moneyHead);
+    moneyBlock.appendChild(moneyTip.callout);
+
+    const moneyRow = el('div', 'ks-opening-money-row');
+    const moneyInput = el('input', 'ks-opening-input ks-opening-money-input');
+    moneyInput.id = 'ks-money-primary';
+    moneyInput.type = 'number';
+    moneyInput.min = '0';
+    moneyInput.max = '999999999';
+    moneyInput.value = String(clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney));
+    moneyInput.setAttribute('data-ks-field', 'initialMoney');
+    moneyInput.setAttribute('aria-label', `初始${currency.primaryName}`);
+    bindNumericDraftInput(moneyInput, {
+      min: 0,
+      max: 999999999,
+      fallback: defaultWorldMoney,
+      onValid: val => {
+        draft.initialMoney = val;
+        persistDraft();
+        updateTopSummaryChips();
+        updateLivePreviewPanel();
+      },
+    });
+    moneyRow.appendChild(moneyInput);
+    moneyRow.appendChild(el('span', 'ks-opening-money-unit', `${currency.primaryName}（${currency.primarySymbol}）`));
+
+    const quickPills = el('div', 'ks-opening-quick-pills');
+    [
+      { val: 0, label: '0（赤贫）' },
+      { val: 1500, label: '1500' },
+      { val: 5000, label: '5000' },
+      { val: 20000, label: '20000' },
+    ].forEach(preset => {
+      const pBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', preset.label);
+      pBtn.type = 'button';
+      pBtn.setAttribute('data-ks-money-preset', String(preset.val));
+      onUi(pBtn, 'click', () => {
+        draft.initialMoney = preset.val;
+        moneyInput.value = String(preset.val);
+        persistDraft();
+        updateTopSummaryChips();
+        updateLivePreviewPanel();
+      });
+      quickPills.appendChild(pBtn);
+    });
+    moneyRow.appendChild(quickPills);
+    moneyBlock.appendChild(moneyRow);
+
+    // Dynamic special currencies (active world only + cross_beacon)
+    const currDefs = [];
+    const seenCurrIds = new Set();
+    (currency.specialCurrencies || []).forEach(sc => {
+      const cid = safeText(sc?.id).trim();
+      if (!cid || seenCurrIds.has(cid)) return;
+      seenCurrIds.add(cid);
+      currDefs.push({
+        id: cid,
+        name: safeText(sc.name || cid),
+        defaultAmount: clampInt(sc.defaultAmount ?? sc.initialAmount ?? sc.default, 0, 999999999, 0),
+      });
+    });
+    if (!seenCurrIds.has('cross_beacon')) {
+      currDefs.unshift({
+        id: 'cross_beacon',
+        name: meta.defaultGachaTokenName || '跨界信标',
+        defaultAmount: 10,
+      });
+    }
+    const currInputs = [];
+    if (currDefs.length > 0) {
+      const currGrid = el('div', 'ks-opening-curr-grid');
+      currDefs.forEach(sc => {
+        const item = el('label', 'ks-opening-curr-item');
+        item.appendChild(el('span', 'ks-opening-curr-label', sc.name));
+        const curVal = clampInt(
+          draft.initialCurrencies?.[sc.id] !== undefined ? draft.initialCurrencies[sc.id] : sc.defaultAmount,
+          0,
+          999999999,
+          sc.defaultAmount,
+        );
+        const cIn = el('input', 'ks-opening-input ks-opening-curr-input');
+        cIn.type = 'number';
+        cIn.min = '0';
+        cIn.max = '999999999';
+        cIn.value = String(curVal);
+        cIn.setAttribute('data-ks-currency-id', sc.id);
+        cIn.setAttribute('aria-label', `初始${sc.name}`);
+        bindNumericDraftInput(cIn, {
+          min: 0,
+          max: 999999999,
+          fallback: sc.defaultAmount,
+          onValid: val => {
+            if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
+              draft.initialCurrencies = {};
+            }
+            draft.initialCurrencies[sc.id] = val;
+            persistDraft();
+            updateLivePreviewPanel();
+          },
+        });
+        currInputs.push({ input: cIn, def: sc });
+        item.appendChild(cIn);
+        currGrid.appendChild(item);
+      });
+      moneyBlock.appendChild(currGrid);
+    }
+
+    onUi(moneyResetBtn, 'click', () => {
+      draft.initialMoney = defaultWorldMoney;
+      moneyInput.value = String(defaultWorldMoney);
+      draft.initialCurrencies = seedInitialCurrenciesForWorld(world, null);
+      currInputs.forEach(({ input, def }) => {
+        const v = draft.initialCurrencies[def.id] ?? def.defaultAmount;
+        input.value = String(v);
+      });
+      persistDraft();
+      updateTopSummaryChips();
+      updateLivePreviewPanel();
+      showOpeningToast('已恢复当前世界的默认初始资金与币种。', false);
+    });
+
+    modeSec.appendChild(moneyBlock);
     body.appendChild(modeSec);
 
-    // --- Section 03: 4 Protagonist Positioning Modes ---
-    const protagSec = makeSection('03', '原著主角处理模式', '决定你与原作主角的关系定位');
-    const protagGrid = el('div', 'ks-opening-protag-grid');
-    PROTAGONIST_MODES.forEach(pm => {
-      const active = draft.protagonistMode === pm.value;
-      const btn = el('button', `ks-opening-protag-btn${active ? ' is-active' : ''}`);
-      btn.type = 'button';
-      btn.setAttribute('data-ks-protagonist-mode', pm.value);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      btn.appendChild(el('strong', '', pm.label));
-      btn.appendChild(el('small', '', pm.shortLabel));
-      onUi(btn, 'click', () => {
-        if (draft.protagonistMode === pm.value) return;
-        draft.protagonistMode = pm.value;
-        if (pm.value === '扮演原著主角') {
-          const chosen = protags.find(p => p.id === draft.playedProtagonistId) || protags.find(p => !p.isCustom) || protags[0];
-          if (chosen) {
-            draft.playedProtagonistId = chosen.id;
-            applyProtagonistPreset(chosen, false);
-            applyTwinSelectionRules(world, chosen);
-          }
-        }
-        persistDraft();
-        renderLobby();
+    // --- Section 03: Two-Step Identity Mode ("扮演我自己" vs "扮演原著主角") & Worldline Exclusion ---
+    const protagSec = makeSection(
+      '03',
+      '扮演身份与原著主角去留',
+      isCanonPlay ? '代入原著主角' : '自建角色',
+      'ks-sec-protag',
+    );
+
+    const identityRow = el('div', 'ks-opening-mode-row');
+    const switchToSelf = () => {
+      if (draft.identityMode === 'self') return;
+      const prevPlayed = playedProtag;
+      draft.identityMode = 'self';
+      if (customIdentityStash) {
+        Object.entries(customIdentityStash).forEach(([k, v]) => {
+          draft[k] = v;
+        });
+      } else if (prevPlayed && draft.playerName === (prevPlayed.defaultName || prevPlayed.name)) {
+        draft.playerName = getHostUserName();
+      }
+      syncDraftWithExclusions(draft, world);
+      draft.protagonistMode = deriveLegacyProtagonistMode(draft, world);
+      persistDraft();
+      renderLobby();
+    };
+    const switchToCanon = () => {
+      if (draft.identityMode === 'canon') return;
+      customIdentityStash = {
+        ...extractPersonalPersonaFields(draft),
+        faction: safeText(draft.faction),
+        identityOrigin: safeText(draft.identityOrigin),
+        goal: safeText(draft.goal),
+        summary: safeText(draft.summary),
+      };
+      draft.identityMode = 'canon';
+      const chosen = canonProtags.find(p => p.id === draft.playedProtagonistId) || canonProtags[0] || null;
+      if (chosen) {
+        draft.playedProtagonistId = chosen.id;
+        applyProtagonistPreset(chosen, true);
+        applyTwinSelectionRules(world, chosen);
+      }
+      syncDraftWithExclusions(draft, world);
+      draft.protagonistMode = '扮演原著主角';
+      persistDraft();
+      renderLobby();
+    };
+
+    const selfBtn = el('button', `ks-opening-mode-btn${!isCanonPlay ? ' is-active' : ''}`);
+    selfBtn.type = 'button';
+    selfBtn.setAttribute('data-ks-identity-mode', 'self');
+    selfBtn.setAttribute('aria-pressed', !isCanonPlay ? 'true' : 'false');
+    selfBtn.appendChild(el('strong', '', '扮演我自己的角色'));
+    selfBtn.appendChild(el('small', '', '用自建角色或跨世界常驻人设开局，可逐个决定原著主角去留'));
+    onUi(selfBtn, 'click', switchToSelf);
+
+    const canonBtn = el('button', `ks-opening-mode-btn${isCanonPlay ? ' is-active' : ''}`);
+    canonBtn.type = 'button';
+    canonBtn.setAttribute('data-ks-identity-mode', 'canon');
+    canonBtn.setAttribute('aria-pressed', isCanonPlay ? 'true' : 'false');
+    canonBtn.appendChild(el('strong', '', '扮演原著主角'));
+    canonBtn.appendChild(el('small', '', '代入本作主角或视角人物，自动载入原著初始档案与装备'));
+    onUi(canonBtn, 'click', switchToCanon);
+
+    appendAll(identityRow, [selfBtn, canonBtn]);
+    protagSec.appendChild(identityRow);
+
+    if (!isCanonPlay) {
+      // Permanent Cross-World Persona Bar
+      const savedPersona = loadMyPersona();
+      const personaBar = el('div', 'ks-opening-persona-bar');
+      personaBar.id = 'ks-persona-bar';
+      const personaInfo = el('div', 'ks-opening-persona-info');
+      personaInfo.appendChild(el(
+        'span',
+        '',
+        savedPersona
+          ? `常驻人设：${savedPersona.persona?.playerName || '已保存'}`
+          : '常驻人设：未保存',
+      ));
+      const personaTip = makeTooltipPair(
+        'persona-help',
+        '仅保存姓名、性别、年龄、种族出身、性格、外貌衣着、说话习惯与口音等个人特征；切换世界也可一键复用，不会覆盖世界、章节、资金或同行者配置。',
+        getRootRef,
+      );
+      personaInfo.appendChild(personaTip.btn);
+
+      const personaActions = el('div', 'ks-opening-persona-actions');
+      const applyPersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '一键填入我的人设');
+      applyPersonaBtn.type = 'button';
+      applyPersonaBtn.id = 'ks-persona-apply';
+      applyPersonaBtn.disabled = !savedPersona;
+      onUi(applyPersonaBtn, 'click', () => {
+        const res = applyMyPersona();
+        if (res.ok) showOpeningToast(`已填入你的常驻人设「${res.persona.playerName || '旅人'}」。`, false);
+        else showOpeningToast(res.reason || '尚未保存常驻人设。', true);
       });
-      protagGrid.appendChild(btn);
-    });
-    protagSec.appendChild(protagGrid);
 
-    const activePmMeta = PROTAGONIST_MODES.find(m => m.value === draft.protagonistMode) || PROTAGONIST_MODES[0];
-    let protagNoteText = activePmMeta.desc;
-    if (draft.protagonistMode === '扮演原著主角' && playedProtag?.exclusiveTwinId) {
-      const twinChar = getAllCharacters().find(c => c.id === playedProtag.exclusiveTwinId);
-      const twinName = twinChar?.name || playedProtag.exclusiveTwinId;
-      const selfDisplay = playedProtag.defaultName || playedProtag.name;
-      protagNoteText += shouldAutoPairTwin(world, chapter.num, isFreeMode)
-        ? ` 当前已选扮演「${selfDisplay}」，双子搭档「${twinName}」将作为初始伙伴同行。`
-        : ` 当前已选扮演「${selfDisplay}」，本章节中「${twinName}」默认暂未同行。`;
-    }
-    protagSec.appendChild(el('div', 'ks-opening-note', protagNoteText));
+      const savePersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '存为我的常驻人设');
+      savePersonaBtn.type = 'button';
+      savePersonaBtn.id = 'ks-persona-save';
+      onUi(savePersonaBtn, 'click', () => {
+        const res = saveMyPersona(draft);
+        if (res.ok) {
+          renderLobby();
+          showOpeningToast(`已保存常驻人设「${res.persona?.playerName || '旅人'}」，切换世界也可一键复用。`, false);
+        } else {
+          showOpeningToast(res.reason || '保存常驻人设失败。', true);
+        }
+      });
 
-    if (draft.protagonistMode === '扮演原著主角' && protags.length > 0) {
+      appendAll(personaActions, [applyPersonaBtn, savePersonaBtn]);
+
+      if (savedPersona) {
+        const clearPersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-danger-ghost', '清除');
+        clearPersonaBtn.type = 'button';
+        clearPersonaBtn.id = 'ks-persona-clear';
+        onUi(clearPersonaBtn, 'click', async () => {
+          const ok = await openConfirmModal({
+            title: '清除常驻人设',
+            message: '确定清除已保存的跨世界常驻人设吗？不会影响当前正在编辑的表单。',
+            confirmLabel: '确认清除',
+            danger: true,
+          });
+          if (!ok) return;
+          clearMyPersona();
+          renderLobby();
+          showOpeningToast('已清除常驻人设。', false);
+        });
+        personaActions.appendChild(clearPersonaBtn);
+      }
+
+      if (customOcTemplate) {
+        const ocTplBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '填入本世界职业模板');
+        ocTplBtn.type = 'button';
+        ocTplBtn.id = 'ks-apply-world-oc-template';
+        onUi(ocTplBtn, 'click', () => {
+          applyProtagonistPreset(customOcTemplate, true);
+          persistDraft();
+          renderLobby();
+          showOpeningToast(`已填入「${world.name || world.id}」默认职业模板。`, false);
+        });
+        personaActions.appendChild(ocTplBtn);
+      }
+
+      appendAll(personaBar, [personaInfo, personaActions]);
+      protagSec.appendChild(personaBar);
+      protagSec.appendChild(personaTip.callout);
+    } else if (canonProtags.length > 0) {
+      // Canon Protagonist Avatar Cards ONLY (NO redundant visible dropdown, NO custom OC card mixed in!)
       const presetGrid = el('div', 'ks-opening-preset-grid');
-      protags.forEach(p => {
+      canonProtags.forEach(p => {
         const isSel = playedProtag && p.id === playedProtag.id;
         const pBtn = el('button', `ks-opening-preset-card${isSel ? ' is-selected' : ''}`);
         pBtn.type = 'button';
@@ -5456,482 +7317,1268 @@
           draft.playedProtagonistId = p.id;
           applyProtagonistPreset(p, true);
           applyTwinSelectionRules(world, p);
+          syncDraftWithExclusions(draft, world);
           persistDraft();
           renderLobby();
         });
         presetGrid.appendChild(pBtn);
       });
       protagSec.appendChild(presetGrid);
+
+      if (playedProtag?.exclusiveTwinId) {
+        const twinChar = getAllCharacters().find(c => c.id === playedProtag.exclusiveTwinId);
+        const twinName = twinChar?.name || playedProtag.exclusiveTwinId;
+        const selfDisplay = playedProtag.defaultName || playedProtag.name;
+        const pairedNow = shouldAutoPairTwin(world, chapter.num, isFreeMode);
+        protagSec.appendChild(el(
+          'div',
+          'ks-opening-note',
+          pairedNow
+            ? `当前扮演「${selfDisplay}」，搭档「${twinName}」将在本章默认同行。`
+            : `当前扮演「${selfDisplay}」，「${twinName}」在本章默认暂未同行。`,
+        ));
+      }
     }
 
-    const protagExtraGrid = el('div', 'ks-opening-form-grid');
-    const protagModeSelect = el('select', 'ks-opening-select');
-    protagModeSelect.id = 'ks-protagonist-mode';
-    protagModeSelect.setAttribute('data-ks-field', 'protagonistMode');
-    PROTAGONIST_MODES.forEach(pm => {
-      const opt = el('option', '', pm.label);
-      opt.value = pm.value;
-      protagModeSelect.appendChild(opt);
-    });
-    protagModeSelect.value = draft.protagonistMode;
-    onUi(protagModeSelect, 'change', () => {
-      draft.protagonistMode = protagModeSelect.value;
-      if (draft.protagonistMode === '扮演原著主角') {
-        const chosen = protags.find(p => p.id === draft.playedProtagonistId) || protags.find(p => !p.isCustom) || protags[0];
-        if (chosen) {
-          draft.playedProtagonistId = chosen.id;
-          applyProtagonistPreset(chosen, false);
-          applyTwinSelectionRules(world, chosen);
-        }
-      }
-      persistDraft();
-      renderLobby();
-    });
-    protagExtraGrid.appendChild(makeField('处理模式下拉同步', protagModeSelect));
+    // Step 2: Per-Protagonist Disposition (雾宁 / 海基 independently in SP; 希德 in EIS)
+    const dispositionTargets = getCanonProtagonistsForDisposition(world).filter(
+      p => !(isCanonPlay && playedCharId && (p.charId || p.id) === playedCharId),
+    );
+    if (dispositionTargets.length > 0) {
+      const stepSub = el('div', 'ks-opening-step-subhead');
+      const stepLbl = el('span', 'ks-opening-label');
+      stepLbl.appendChild(el('span', '', '本作原著主角去留'));
+      const dispTip = makeTooltipPair(
+        'disp-help',
+        '可对每位原著主角单独选择：照常存在、由你顶替其主线戏份，或彻底剔除出本存档世界线（剔除后其世界书、通讯录、主动来信与出场均自动静默）。',
+        getRootRef,
+      );
+      stepLbl.appendChild(dispTip.btn);
+      stepSub.appendChild(stepLbl);
+      protagSec.appendChild(stepSub);
+      protagSec.appendChild(dispTip.callout);
 
-    if (draft.protagonistMode === '扮演原著主角') {
-      const playedSelect = el('select', 'ks-opening-select');
-      playedSelect.id = 'ks-played-protagonist';
-      playedSelect.setAttribute('data-ks-field', 'playedProtagonistId');
-      protags.forEach(p => {
-        const opt = el('option', '', `${p.name}（${p.roleLabel}）`);
-        opt.value = p.id;
-        playedSelect.appendChild(opt);
-      });
-      if (playedProtag) playedSelect.value = playedProtag.id;
-      onUi(playedSelect, 'change', () => {
-        draft.playedProtagonistId = playedSelect.value;
-        const chosen = protags.find(p => p.id === playedSelect.value);
-        if (chosen) {
-          applyProtagonistPreset(chosen, false);
-          applyTwinSelectionRules(world, chosen);
-        }
-        persistDraft();
-        renderLobby();
-      });
-      protagExtraGrid.appendChild(makeField('选择扮演的原著主角 / 视角预设', playedSelect));
+      const dispList = el('div', 'ks-opening-disp-list');
+      dispositionTargets.forEach(p => {
+        const cid = p.charId || p.id;
+        const currentDisp = draft.protagonistDispositions?.[cid] || 'replace';
+        const row = el('div', 'ks-opening-disp-row');
+        row.setAttribute('data-ks-protag-row', cid);
 
-      const applyBtn = el('button', 'ks-opening-btn', '一键填入该主角预设');
-      applyBtn.type = 'button';
-      applyBtn.id = 'ks-apply-protag-preset';
-      onUi(applyBtn, 'click', () => {
-        const chosen = protags.find(p => p.id === draft.playedProtagonistId);
-        if (chosen) {
-          applyProtagonistPreset(chosen, true);
-          applyTwinSelectionRules(world, chosen);
+        const charBox = el('div', 'ks-opening-disp-char');
+        const pChar = getAllCharacters().find(c => c.id === cid);
+        const pPortrait = resolvePortraitUrlSafe(cid, pChar?.defaultForm || '', p.portraitUrl);
+        const pCrop = resolveAvatarCropSafe(cid, p.avatarCrop || pChar?.avatarCrop);
+        charBox.appendChild(buildAvatarNode(
+          pChar?.monogram || (p.defaultName || p.name).slice(0, 1),
+          pChar?.avatarBg || world?.themeColor || '#475569',
+          pPortrait,
+          p.defaultName || p.name,
+          pCrop,
+          true,
+        ));
+        const cText = el('div', 'ks-opening-preset-meta');
+        cText.appendChild(el('div', 'ks-opening-preset-name', p.defaultName || p.name));
+        cText.appendChild(el('div', 'ks-opening-preset-role', p.roleLabel));
+        charBox.appendChild(cText);
+
+        const segGroup = el('div', 'ks-opening-seg-group');
+        [
+          { val: 'keep', label: '照常存在', danger: false },
+          { val: 'replace', label: '我顶替其戏份', danger: false },
+          { val: 'exclude', label: '彻底剔除', danger: true },
+        ].forEach(opt => {
+          const active = currentDisp === opt.val;
+          const sBtn = el(
+            'button',
+            `ks-opening-seg-btn${active ? ' is-active' : ''}${opt.danger ? ' is-danger' : ''}`,
+            opt.label,
+          );
+          sBtn.type = 'button';
+          sBtn.setAttribute('data-ks-protag-char', cid);
+          sBtn.setAttribute('data-ks-protag-disposition', opt.val);
+          sBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          onUi(sBtn, 'click', () => {
+            if (!draft.protagonistDispositions || typeof draft.protagonistDispositions !== 'object') {
+              draft.protagonistDispositions = {};
+            }
+            draft.protagonistDispositions[cid] = opt.val;
+            syncDraftWithExclusions(draft, world);
+            draft.protagonistMode = deriveLegacyProtagonistMode(draft, world);
+            persistDraft();
+            renderLobby();
+          });
+          segGroup.appendChild(sBtn);
+        });
+
+        appendAll(row, [charBox, segGroup]);
+        dispList.appendChild(row);
+      });
+      protagSec.appendChild(dispList);
+    }
+
+    // Conditional Handover Strategy Box when any character is excluded
+    const allCanonExcluded = dispositionTargets.length > 0 && dispositionTargets.every(
+      p => (draft.protagonistDispositions?.[p.charId || p.id] || 'replace') === 'exclude',
+    );
+    if (excludedSet.size > 0) {
+      const handoverBox = el('div', 'ks-opening-handover-box');
+      handoverBox.id = 'ks-worldline-handover-box';
+      const hRow = el('div', 'ks-opening-handover-row');
+      const hLbl = el('span', 'ks-opening-label');
+      hLbl.appendChild(el('span', '', `剔除后主线交接（已剔除 ${excludedSet.size} 位）`));
+      const hTip = makeTooltipPair(
+        'handover-help',
+        '平滑交棒：被剔除角色的必备主线职责由你或合理在场角色自然接管，确保不卡关；自由蝴蝶效应：彻底放开，因角色缺席引发的剧情空白与连锁变数全由世界自由演化。',
+        getRootRef,
+      );
+      hLbl.appendChild(hTip.btn);
+
+      const hSeg = el('div', 'ks-opening-seg-group');
+      [
+        { val: '平滑交棒', label: '平滑交棒（推荐）' },
+        { val: '自由蝴蝶效应', label: '自由蝴蝶效应' },
+      ].forEach(st => {
+        const active = normalizeTransitionStyle(draft.worldlineTransitionStyle) === st.val;
+        const b = el('button', `ks-opening-seg-btn${active ? ' is-active' : ''}`, st.label);
+        b.type = 'button';
+        b.setAttribute('data-ks-worldline-style', st.val);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        onUi(b, 'click', () => {
+          draft.worldlineTransitionStyle = st.val;
           persistDraft();
           renderLobby();
-        }
+        });
+        hSeg.appendChild(b);
       });
-      const btnWrap = el('div', 'ks-opening-field');
-      btnWrap.appendChild(el('span', 'ks-opening-label', '快捷套用'));
-      btnWrap.appendChild(applyBtn);
-      protagExtraGrid.appendChild(btnWrap);
+      appendAll(hRow, [hLbl, hSeg]);
+      handoverBox.appendChild(hRow);
+      handoverBox.appendChild(hTip.callout);
+
+      if (allCanonExcluded) {
+        const bearerInput = makeInput('ks-key-bearer', 'keyEventBearer', draft.keyEventBearer, '例如：其他原作角色 / 玩家');
+        onUi(bearerInput, 'input', () => {
+          draft.keyEventBearer = bearerInput.value;
+          persistDraft();
+          updateLivePreviewPanel();
+        });
+        handoverBox.appendChild(makeField('关键事件承担者', bearerInput));
+      }
+      protagSec.appendChild(handoverBox);
     }
 
-    if (draft.protagonistMode === '不存在') {
-      const bearerInput = makeInput('ks-key-bearer', 'keyEventBearer', draft.keyEventBearer, '例如：其他原作角色 / 玩家');
-      onUi(bearerInput, 'input', () => {
-        draft.keyEventBearer = bearerInput.value;
-        persistDraft();
-      });
-      protagExtraGrid.appendChild(makeField('关键事件承担者', bearerInput));
-    }
+    // Collapsed Accordion: 进阶：剔除指定配角
+    const canonProtagIds = new Set(getCanonProtagonistsForDisposition(world).map(p => p.charId || p.id));
+    const excludableNpcs = allViewChars.filter(ch => !canonProtagIds.has(ch.id));
+    const activeExcludedNpcCount = excludableNpcs.filter(ch => (draft.excludedNpcIds || []).includes(ch.id)).length;
+    const npcExclScope = makeScopedRegistry();
+    const npcExclAcc = makeAccordion(
+      'exclude-npcs',
+      '进阶：剔除指定配角',
+      activeExcludedNpcCount > 0 ? `已剔除 ${activeExcludedNpcCount} 位` : '可选',
+      bodyEl => {
+        const npcSearch = el('input', 'ks-opening-input');
+        npcSearch.type = 'search';
+        npcSearch.id = 'ks-exclude-npc-search';
+        npcSearch.placeholder = '按名字筛选配角…';
+        npcSearch.value = excludeNpcSearch;
+        const chipGrid = el('div', 'ks-opening-npc-chip-grid');
 
-    protagSec.appendChild(protagExtraGrid);
+        const renderNpcChips = () => {
+          npcExclScope.clear();
+          clearNode(chipGrid);
+          const q = excludeNpcSearch.trim().toLowerCase();
+          const filtered = excludableNpcs.filter(ch => {
+            if (!q) return true;
+            const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+            const hay = `${pres.openingName} ${pres.subLabel}`.toLowerCase();
+            return hay.includes(q);
+          });
+          if (!filtered.length) {
+            chipGrid.appendChild(el('span', 'ks-opening-sec-hint', '没有匹配的配角。'));
+            return;
+          }
+          filtered.forEach(ch => {
+            const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+            const isExcl = (draft.excludedNpcIds || []).includes(ch.id);
+            const chip = el('button', `ks-opening-npc-chip${isExcl ? ' is-excluded' : ''}`, isExcl ? `✕ ${pres.openingName}` : pres.openingName);
+            chip.type = 'button';
+            chip.setAttribute('data-ks-exclude-npc', ch.id);
+            chip.setAttribute('aria-pressed', isExcl ? 'true' : 'false');
+            npcExclScope.on(chip, 'click', () => {
+              const cur = Array.isArray(draft.excludedNpcIds) ? [...draft.excludedNpcIds] : [];
+              const idx = cur.indexOf(ch.id);
+              if (idx >= 0) cur.splice(idx, 1);
+              else cur.push(ch.id);
+              draft.excludedNpcIds = cur;
+              syncDraftWithExclusions(draft, world);
+              persistDraft();
+              renderLobby();
+            });
+            chipGrid.appendChild(chip);
+          });
+        };
+
+        onUi(npcSearch, 'input', () => {
+          excludeNpcSearch = npcSearch.value;
+          renderNpcChips();
+        });
+        appendAll(bodyEl, [npcSearch, chipGrid]);
+        renderNpcChips();
+      },
+      { id: 'ks-exclude-npc-accordion' },
+    );
+    protagSec.appendChild(npcExclAcc.wrap);
     body.appendChild(protagSec);
 
-    // --- Section 04: Character Creator (捏人) ---
-    const charSec = makeSection('04', '主角捏人与初始设定', '塑造你的初始角色档案与随身行囊');
+    // --- Section 04: Character Creator (Compact Core Grid + 5 Default-Closed Accordions) ---
+    const charSec = makeSection('04', '主角档案与初始设定', '可留空自动补全', 'ks-sec-char');
     const charGrid = el('div', 'ks-opening-form-grid');
 
-    const bindFieldInput = (node, key, isNumber = false) => {
+    const bindFieldInput = (node, key, onExtra = null) => {
       onUi(node, 'input', () => {
-        draft[key] = isNumber ? clampInt(node.value, 0, 9999, 18) : node.value;
+        draft[key] = node.value;
         persistDraft();
+        onExtra?.();
         updateLivePreviewPanel();
       });
       return node;
     };
 
-    const nameInput = bindFieldInput(makeInput('ks-char-name', 'playerName', draft.playerName, '输入你的角色姓名'), 'playerName');
-    const genderInput = bindFieldInput(makeInput('ks-char-gender', 'gender', draft.gender, '例如：男 / 女 / 自定义代词'), 'gender');
-    const ageInput = bindFieldInput(makeInput('ks-char-age', 'age', String(draft.age), '18', 'number'), 'age', true);
-    const raceInput = bindFieldInput(makeInput('ks-char-race', 'raceOrigin', draft.raceOrigin, '例如：人类 / 跨界旅人 / 学院研究员'), 'raceOrigin');
-    const speechInput = bindFieldInput(makeInput('ks-char-speech', 'speechStyle', draft.speechStyle, '例如：礼貌冷静、惯用敬语，希望伙伴直呼名字'), 'speechStyle');
-    const personalityInput = bindFieldInput(makeInput('ks-char-personality', 'personality', draft.personality, '例如：冷静务实、好奇心强、重诺守信'), 'personality');
-    const goalInput = bindFieldInput(makeInput('ks-char-goal', 'goal', draft.goal, '例如：查明开局事件线索并结识可信伙伴'), 'goal');
-    const appearanceArea = bindFieldInput(makeTextarea('ks-char-appearance', 'appearance', draft.appearance, '发色、瞳色、体型、气质特征等', 2), 'appearance');
-    const topInput = bindFieldInput(makeInput('ks-char-top', 'outfitTop', draft.outfitTop, '上装描述（可选）'), 'outfitTop');
-    const bottomInput = bindFieldInput(makeInput('ks-char-bottom', 'outfitBottom', draft.outfitBottom, '下装与鞋履（可选）'), 'outfitBottom');
-    const accessoryInput = bindFieldInput(makeInput('ks-char-accessory', 'outfitAccessory', draft.outfitAccessory, '饰品或徽章（可选）'), 'outfitAccessory');
-    const otherInput = bindFieldInput(makeInput('ks-char-other', 'outfitOther', draft.outfitOther, '随身特征或细节（可选）'), 'outfitOther');
-    const summaryArea = bindFieldInput(makeTextarea('ks-char-summary', 'summary', draft.summary, '留空将根据所选世界、模式与同行者自动生成自然简介', 2), 'summary');
-    const customScenarioArea = bindFieldInput(
-      makeTextarea('ks-char-custom-scenario', 'customOpeningScenario', draft.customOpeningScenario, '可选：描述你希望第一幕切入的氛围、意外插曲或开场行动', 2),
-      'customOpeningScenario',
-    );
+    const nameInput = bindFieldInput(makeInput('ks-char-name', 'playerName', draft.playerName, '输入角色姓名'), 'playerName');
+    const genderInput = bindFieldInput(makeInput('ks-char-gender', 'gender', draft.gender, '男 / 女 / 自定义代词'), 'gender');
+    const ageInput = makeInput('ks-char-age', 'age', String(draft.age), '18', 'number');
+    ageInput.min = '0';
+    ageInput.max = '9999';
+    ageInput.style.maxWidth = '110px';
+    bindNumericDraftInput(ageInput, {
+      min: 0,
+      max: 9999,
+      fallback: 18,
+      onValid: val => {
+        draft.age = val;
+        persistDraft();
+        updateLivePreviewPanel();
+      },
+    });
+    const raceInput = bindFieldInput(makeInput('ks-char-race', 'raceOrigin', draft.raceOrigin, '例如：人类 / 跨界旅人 / 见习骑士'), 'raceOrigin');
+    const factionInput = bindFieldInput(makeInput('ks-char-faction', 'faction', draft.faction, '例如：数探事务所 / 自由身'), 'faction');
+    const originDatalist = el('datalist');
+    originDatalist.id = 'ks-origin-datalist';
+    ['本地居民', '异界穿越者', '转生者', '跨界旅人'].forEach(label => {
+      const opt = el('option');
+      opt.value = label;
+      originDatalist.appendChild(opt);
+    });
+    const originInput = bindFieldInput(makeInput('ks-char-origin-type', 'identityOrigin', draft.identityOrigin, '本地居民 / 异界穿越者 / 转生者'), 'identityOrigin');
+    originInput.setAttribute('list', 'ks-origin-datalist');
+    const originField = makeField('身份来历', originInput);
+    originField.appendChild(originDatalist);
+    const personalityInput = bindFieldInput(makeInput('ks-char-personality', 'personality', draft.personality, '例如：冷静务实、好奇心强'), 'personality');
+    const goalInput = bindFieldInput(makeInput('ks-char-goal', 'goal', draft.goal, '例如：查明开局事件线索'), 'goal');
 
     appendAll(charGrid, [
       makeField('姓名 *', nameInput),
       makeField('性别与代词', genderInput),
-      makeField('年龄或外观年龄', ageInput),
+      makeField('年龄', ageInput),
       makeField('种族或出身', raceInput),
-      makeField('语言口音与称呼偏好', speechInput),
+      makeField('阵营', factionInput),
+      originField,
       makeField('性格', personalityInput),
       makeField('当前目标', goalInput),
-      makeField('外貌特征', appearanceArea, true),
-      makeField('上装', topInput),
-      makeField('下装', bottomInput),
-      makeField('饰品', accessoryInput),
-      makeField('其他外观细节', otherInput),
-      makeField('开局设定摘要', summaryArea, true),
-      makeField('自定义开场情景（可选）', customScenarioArea, true),
     ]);
     charSec.appendChild(charGrid);
 
-    // Custom Block A: 自定义初始能力 -> /能力/能力条目
+    // Accordion 4.1: 外观与衣着 + 说话习惯 + 摘要
+    const countFilledAppearance = () => [
+      draft.appearance,
+      draft.outfitTop,
+      draft.outfitBottom,
+      draft.outfitAccessory,
+      draft.outfitOther,
+      draft.speechStyle,
+      draft.summary,
+    ].filter(v => safeText(v).trim()).length;
+
+    const appAcc = makeAccordion(
+      'appearance',
+      '外观、衣着与说话习惯',
+      countFilledAppearance() > 0 ? `已填 ${countFilledAppearance()} 项` : '可选',
+      (bodyEl, ctrl) => {
+        const refreshAppBadge = () => {
+          const n = countFilledAppearance();
+          ctrl.setBadge(n > 0 ? `已填 ${n} 项` : '可选');
+        };
+        const g = el('div', 'ks-opening-form-grid');
+        const appearanceArea = bindFieldInput(makeTextarea('ks-char-appearance', 'appearance', draft.appearance, '发色、瞳色、体型、气质特征等', 2), 'appearance', refreshAppBadge);
+        const topInput = bindFieldInput(makeInput('ks-char-top', 'outfitTop', draft.outfitTop, '上装描述（可选）'), 'outfitTop', refreshAppBadge);
+        const bottomInput = bindFieldInput(makeInput('ks-char-bottom', 'outfitBottom', draft.outfitBottom, '下装与鞋履（可选）'), 'outfitBottom', refreshAppBadge);
+        const accessoryInput = bindFieldInput(makeInput('ks-char-accessory', 'outfitAccessory', draft.outfitAccessory, '饰品或徽章（可选）'), 'outfitAccessory', refreshAppBadge);
+        const otherInput = bindFieldInput(makeInput('ks-char-other', 'outfitOther', draft.outfitOther, '随身特征或细节（可选）'), 'outfitOther', refreshAppBadge);
+        const speechInput = bindFieldInput(makeInput('ks-char-speech', 'speechStyle', draft.speechStyle, '例如：礼貌冷静、希望伙伴直呼名字'), 'speechStyle', refreshAppBadge);
+        const summaryArea = bindFieldInput(makeTextarea('ks-char-summary', 'summary', draft.summary, '留空将根据当前配置自动生成自然简介', 2), 'summary', refreshAppBadge);
+        appendAll(g, [
+          makeField('外貌特征', appearanceArea, true),
+          makeField('上装', topInput),
+          makeField('下装', bottomInput),
+          makeField('饰品', accessoryInput),
+          makeField('其他外观细节', otherInput),
+          makeField('语言口音与称呼偏好', speechInput, true),
+          makeField('开局设定摘要', summaryArea, true),
+        ]);
+        bodyEl.appendChild(g);
+      },
+    );
+    charSec.appendChild(appAcc.wrap);
+
+    // Accordion 4.2: 自定义开场情景
+    const scenAcc = makeAccordion(
+      'scenario',
+      '自定义开场情景',
+      safeText(draft.customOpeningScenario).trim() ? '已填' : '可选',
+      (bodyEl, ctrl) => {
+        const customScenarioArea = bindFieldInput(
+          makeTextarea('ks-char-custom-scenario', 'customOpeningScenario', draft.customOpeningScenario, '可选：描述第一幕想切入的氛围、意外插曲或开场行动', 2),
+          'customOpeningScenario',
+          () => ctrl.setBadge(safeText(draft.customOpeningScenario).trim() ? '已填' : '可选'),
+        );
+        bodyEl.appendChild(makeField('第一幕切入情景', customScenarioArea, true));
+      },
+    );
+    charSec.appendChild(scenAcc.wrap);
+
+    // Accordion 4.3: 自定义初始能力 (H-08 partial re-render + auto-focus)
     if (!Array.isArray(draft.customAbilities)) draft.customAbilities = [];
-    const abBlock = el('div', 'ks-opening-custom-block');
-    abBlock.setAttribute('data-ks-custom-block', 'abilities');
-    const abHead = el('div', 'ks-opening-custom-head');
-    abHead.appendChild(el('span', 'ks-opening-label', `自定义初始能力（${draft.customAbilities.length} 项 · 将加入你的角色能力栏）`));
-    const addAbBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加能力');
-    addAbBtn.type = 'button';
-    addAbBtn.id = 'ks-add-ability';
-    addAbBtn.setAttribute('data-ks-add-custom', 'ability');
-    onUi(addAbBtn, 'click', () => {
-      draft.customAbilities.push({ name: '', desc: '' });
-      persistDraft();
-      renderLobby();
-    });
-    abHead.appendChild(addAbBtn);
-    abBlock.appendChild(abHead);
-    const abList = el('div', 'ks-opening-custom-list');
-    draft.customAbilities.forEach((ab, idx) => {
-      const row = el('div', 'ks-opening-custom-row');
-      row.setAttribute('data-ks-ability-row', String(idx));
-      const nIn = el('input', 'ks-opening-input');
-      nIn.type = 'text';
-      nIn.placeholder = '能力名称';
-      nIn.value = safeText(ab.name);
-      nIn.setAttribute('data-ks-ability-name', String(idx));
-      onUi(nIn, 'input', () => {
-        draft.customAbilities[idx] = { ...draft.customAbilities[idx], name: nIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const dIn = el('input', 'ks-opening-input');
-      dIn.type = 'text';
-      dIn.placeholder = '能力效果与说明';
-      dIn.value = safeText(ab.desc);
-      dIn.setAttribute('data-ks-ability-desc', String(idx));
-      onUi(dIn, 'input', () => {
-        draft.customAbilities[idx] = { ...draft.customAbilities[idx], desc: dIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
-      delBtn.type = 'button';
-      delBtn.setAttribute('data-ks-remove-ability', String(idx));
-      onUi(delBtn, 'click', () => {
-        draft.customAbilities.splice(idx, 1);
-        persistDraft();
-        renderLobby();
-      });
-      appendAll(row, [nIn, dIn, delBtn]);
-      abList.appendChild(row);
-    });
-    abBlock.appendChild(abList);
-    charSec.appendChild(abBlock);
+    const abScope = makeScopedRegistry();
+    const abAcc = makeAccordion(
+      'abilities',
+      '自定义初始能力',
+      `${draft.customAbilities.length} 项`,
+      (bodyEl, ctrl) => {
+        const abHead = el('div', 'ks-opening-custom-head');
+        abHead.appendChild(el('span', 'ks-opening-sec-hint', '将自动加入你的角色能力栏'));
+        const addAbBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '+ 添加能力');
+        addAbBtn.type = 'button';
+        addAbBtn.id = 'ks-add-ability';
+        addAbBtn.setAttribute('data-ks-add-custom', 'ability');
+        abHead.appendChild(addAbBtn);
+        const abList = el('div', 'ks-opening-custom-list');
 
-    // Custom Block B: 自定义初始随身物品 -> /持有/背包 (coexists with canon starterBag!)
+        const renderAbilitiesList = (focusIdx = -1) => {
+          abScope.clear();
+          clearNode(abList);
+          ctrl.setBadge(`${draft.customAbilities.length} 项`);
+          draft.customAbilities.forEach((ab, idx) => {
+            const row = el('div', 'ks-opening-custom-row');
+            row.setAttribute('data-ks-ability-row', String(idx));
+            const nIn = el('input', 'ks-opening-input');
+            nIn.type = 'text';
+            nIn.placeholder = '能力名称';
+            nIn.value = safeText(ab.name);
+            nIn.setAttribute('data-ks-ability-name', String(idx));
+            abScope.on(nIn, 'input', () => {
+              draft.customAbilities[idx] = { ...draft.customAbilities[idx], name: nIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            const dIn = el('input', 'ks-opening-input');
+            dIn.type = 'text';
+            dIn.placeholder = '能力效果与说明';
+            dIn.value = safeText(ab.desc);
+            dIn.setAttribute('data-ks-ability-desc', String(idx));
+            abScope.on(dIn, 'input', () => {
+              draft.customAbilities[idx] = { ...draft.customAbilities[idx], desc: dIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            const delBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '移除');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-ks-remove-ability', String(idx));
+            abScope.on(delBtn, 'click', () => {
+              draft.customAbilities.splice(idx, 1);
+              persistDraft();
+              renderAbilitiesList();
+              updateLivePreviewPanel();
+            });
+            appendAll(row, [nIn, dIn, delBtn]);
+            abList.appendChild(row);
+            if (idx === focusIdx) {
+              try {
+                nIn.focus?.();
+              } catch {}
+            }
+          });
+        };
+
+        onUi(addAbBtn, 'click', () => {
+          draft.customAbilities.push({ name: '', desc: '' });
+          persistDraft();
+          renderAbilitiesList(draft.customAbilities.length - 1);
+        });
+        appendAll(bodyEl, [abHead, abList]);
+        renderAbilitiesList();
+      },
+    );
+    abAcc.wrap.setAttribute('data-ks-custom-block', 'abilities');
+    charSec.appendChild(abAcc.wrap);
+
+    // Accordion 4.4: 自定义随身物品 + Starter Gear Preview & Toggle (H-04 + H-08)
     if (!Array.isArray(draft.customItems)) draft.customItems = [];
-    const itemBlock = el('div', 'ks-opening-custom-block');
-    itemBlock.setAttribute('data-ks-custom-block', 'items');
-    const itemHead = el('div', 'ks-opening-custom-head');
-    itemHead.appendChild(el('span', 'ks-opening-label', `自定义初始随身物品（${draft.customItems.length} 项 · 与默认初始背包共存）`));
-    const addItemBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加物品');
-    addItemBtn.type = 'button';
-    addItemBtn.id = 'ks-add-item';
-    addItemBtn.setAttribute('data-ks-add-custom', 'item');
-    onUi(addItemBtn, 'click', () => {
-      draft.customItems.push({ name: '', qty: 1, desc: '' });
-      persistDraft();
-      renderLobby();
-    });
-    itemHead.appendChild(addItemBtn);
-    itemBlock.appendChild(itemHead);
-    const itemList = el('div', 'ks-opening-custom-list');
-    draft.customItems.forEach((it, idx) => {
-      const row = el('div', 'ks-opening-custom-row is-item-row');
-      row.setAttribute('data-ks-item-row', String(idx));
-      const nIn = el('input', 'ks-opening-input');
-      nIn.type = 'text';
-      nIn.placeholder = '物品名称';
-      nIn.value = safeText(it.name);
-      nIn.setAttribute('data-ks-item-name', String(idx));
-      onUi(nIn, 'input', () => {
-        draft.customItems[idx] = { ...draft.customItems[idx], name: nIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const qIn = el('input', 'ks-opening-input');
-      qIn.type = 'number';
-      qIn.min = '1';
-      qIn.placeholder = '数量';
-      qIn.value = String(clampInt(it.qty, 1, 999999, 1));
-      qIn.setAttribute('data-ks-item-qty', String(idx));
-      onUi(qIn, 'input', () => {
-        draft.customItems[idx] = { ...draft.customItems[idx], qty: clampInt(qIn.value, 1, 999999, 1) };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const dIn = el('input', 'ks-opening-input');
-      dIn.type = 'text';
-      dIn.placeholder = '物品说明（可选）';
-      dIn.value = safeText(it.desc);
-      dIn.setAttribute('data-ks-item-desc', String(idx));
-      onUi(dIn, 'input', () => {
-        draft.customItems[idx] = { ...draft.customItems[idx], desc: dIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
-      delBtn.type = 'button';
-      delBtn.setAttribute('data-ks-remove-item', String(idx));
-      onUi(delBtn, 'click', () => {
-        draft.customItems.splice(idx, 1);
-        persistDraft();
-        renderLobby();
-      });
-      appendAll(row, [nIn, qIn, dIn, delBtn]);
-      itemList.appendChild(row);
-    });
-    itemBlock.appendChild(itemList);
-    charSec.appendChild(itemBlock);
+    const itemScope = makeScopedRegistry();
+    const itemAcc = makeAccordion(
+      'items',
+      '自定义随身物品',
+      `${draft.customItems.length} 项`,
+      (bodyEl, ctrl) => {
+        const previewGear = resolveStarterGearForDraft(world, { ...draft, includeStarterGear: true }, playedProtag);
+        const starterNames = [...previewGear.previewEquipNames, ...previewGear.previewBagNames];
+        const starterBox = el('div', 'ks-opening-starter-box');
+        const starterLabel = el('label', 'ks-opening-toggle-label');
+        const starterCheck = el('input');
+        starterCheck.type = 'checkbox';
+        starterCheck.id = 'ks-include-starter-gear';
+        starterCheck.setAttribute('data-ks-field', 'includeStarterGear');
+        starterCheck.checked = draft.includeStarterGear !== false;
+        onUi(starterCheck, 'change', () => {
+          draft.includeStarterGear = Boolean(starterCheck.checked);
+          persistDraft();
+          updateLivePreviewPanel();
+        });
+        starterLabel.appendChild(starterCheck);
+        starterLabel.appendChild(el('span', '', '携带本世界默认初始装备与随身包'));
+        starterBox.appendChild(starterLabel);
+        if (starterNames.length > 0) {
+          const chips = el('div', 'ks-opening-starter-chips');
+          starterNames.forEach(n => chips.appendChild(el('span', 'ks-opening-pill', n)));
+          starterBox.appendChild(chips);
+        }
+        bodyEl.appendChild(starterBox);
 
-    // Custom Block C: 自定义初始人际关系 -> /身份/已知信息 + 开场引导词
+        const itemHead = el('div', 'ks-opening-custom-head');
+        itemHead.appendChild(el('span', 'ks-opening-sec-hint', '额外随身物品会与默认背包共存'));
+        const addItemBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '+ 添加物品');
+        addItemBtn.type = 'button';
+        addItemBtn.id = 'ks-add-item';
+        addItemBtn.setAttribute('data-ks-add-custom', 'item');
+        itemHead.appendChild(addItemBtn);
+        const itemList = el('div', 'ks-opening-custom-list');
+
+        const renderItemsList = (focusIdx = -1) => {
+          itemScope.clear();
+          clearNode(itemList);
+          ctrl.setBadge(`${draft.customItems.length} 项`);
+          draft.customItems.forEach((it, idx) => {
+            const row = el('div', 'ks-opening-custom-row is-item-row');
+            row.setAttribute('data-ks-item-row', String(idx));
+            const nIn = el('input', 'ks-opening-input');
+            nIn.type = 'text';
+            nIn.placeholder = '物品名称';
+            nIn.value = safeText(it.name);
+            nIn.setAttribute('data-ks-item-name', String(idx));
+            itemScope.on(nIn, 'input', () => {
+              draft.customItems[idx] = { ...draft.customItems[idx], name: nIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            const qIn = el('input', 'ks-opening-input');
+            qIn.type = 'number';
+            qIn.min = '1';
+            qIn.placeholder = '数量';
+            qIn.value = String(clampInt(it.qty, 1, 999999, 1));
+            qIn.setAttribute('data-ks-item-qty', String(idx));
+            bindNumericDraftInput(qIn, {
+              min: 1,
+              max: 999999,
+              fallback: 1,
+              onValid: val => {
+                draft.customItems[idx] = { ...draft.customItems[idx], qty: val };
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, itemScope.on);
+            const dIn = el('input', 'ks-opening-input');
+            dIn.type = 'text';
+            dIn.placeholder = '物品说明（可选）';
+            dIn.value = safeText(it.desc);
+            dIn.setAttribute('data-ks-item-desc', String(idx));
+            itemScope.on(dIn, 'input', () => {
+              draft.customItems[idx] = { ...draft.customItems[idx], desc: dIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            const delBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '移除');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-ks-remove-item', String(idx));
+            itemScope.on(delBtn, 'click', () => {
+              draft.customItems.splice(idx, 1);
+              persistDraft();
+              renderItemsList();
+              updateLivePreviewPanel();
+            });
+            appendAll(row, [nIn, qIn, dIn, delBtn]);
+            itemList.appendChild(row);
+            if (idx === focusIdx) {
+              try {
+                nIn.focus?.();
+              } catch {}
+            }
+          });
+        };
+
+        onUi(addItemBtn, 'click', () => {
+          draft.customItems.push({ name: '', qty: 1, desc: '' });
+          persistDraft();
+          renderItemsList(draft.customItems.length - 1);
+        });
+        appendAll(bodyEl, [itemHead, itemList]);
+        renderItemsList();
+      },
+    );
+    itemAcc.wrap.setAttribute('data-ks-custom-block', 'items');
+    charSec.appendChild(itemAcc.wrap);
+
+    // Accordion 4.5: 自定义人际关系 (Pillar C: Dropdown Char Selector + Custom Fallback + Exclusion Warning)
     if (!Array.isArray(draft.customRelations)) draft.customRelations = [];
-    const relBlock = el('div', 'ks-opening-custom-block');
-    relBlock.setAttribute('data-ks-custom-block', 'relations');
-    const relHead = el('div', 'ks-opening-custom-head');
-    relHead.appendChild(el('span', 'ks-opening-label', `自定义初始人际关系（${draft.customRelations.length} 项 · 将记录为开局初始羁绊）`));
-    const addRelBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '+ 添加关系');
-    addRelBtn.type = 'button';
-    addRelBtn.id = 'ks-add-relation';
-    addRelBtn.setAttribute('data-ks-add-custom', 'relation');
-    onUi(addRelBtn, 'click', () => {
-      draft.customRelations.push({ target: '', desc: '' });
-      persistDraft();
-      renderLobby();
-    });
-    relHead.appendChild(addRelBtn);
-    relBlock.appendChild(relHead);
-    const relList = el('div', 'ks-opening-custom-list');
-    draft.customRelations.forEach((rel, idx) => {
-      const row = el('div', 'ks-opening-custom-row');
-      row.setAttribute('data-ks-relation-row', String(idx));
-      const tIn = el('input', 'ks-opening-input');
-      tIn.type = 'text';
-      tIn.placeholder = '对象姓名或称呼';
-      tIn.value = safeText(rel.target);
-      tIn.setAttribute('data-ks-relation-target', String(idx));
-      onUi(tIn, 'input', () => {
-        draft.customRelations[idx] = { ...draft.customRelations[idx], target: tIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const dIn = el('input', 'ks-opening-input');
-      dIn.type = 'text';
-      dIn.placeholder = '彼此渊源或关系说明';
-      dIn.value = safeText(rel.desc);
-      dIn.setAttribute('data-ks-relation-desc', String(idx));
-      onUi(dIn, 'input', () => {
-        draft.customRelations[idx] = { ...draft.customRelations[idx], desc: dIn.value };
-        persistDraft();
-        updateLivePreviewPanel();
-      });
-      const delBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '移除');
-      delBtn.type = 'button';
-      delBtn.setAttribute('data-ks-remove-relation', String(idx));
-      onUi(delBtn, 'click', () => {
-        draft.customRelations.splice(idx, 1);
-        persistDraft();
-        renderLobby();
-      });
-      appendAll(row, [tIn, dIn, delBtn]);
-      relList.appendChild(row);
-    });
-    relBlock.appendChild(relList);
-    charSec.appendChild(relBlock);
+    const relScope = makeScopedRegistry();
+    const availRelChars = allViewChars.filter(ch => !excludedSet.has(ch.id));
+    const availRelCharMap = new Map(availRelChars.map(c => [c.id, c]));
+    const relAcc = makeAccordion(
+      'relations',
+      '自定义初始人际关系',
+      `${draft.customRelations.length} 项`,
+      (bodyEl, ctrl) => {
+        const relHead = el('div', 'ks-opening-custom-head');
+        relHead.appendChild(el('span', 'ks-opening-sec-hint', '可直接选择已有角色，或选自定义手动输入人物'));
+        const addRelBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '+ 添加关系');
+        addRelBtn.type = 'button';
+        addRelBtn.id = 'ks-add-relation';
+        addRelBtn.setAttribute('data-ks-add-custom', 'relation');
+        relHead.appendChild(addRelBtn);
+        const relList = el('div', 'ks-opening-custom-list');
 
+        const renderRelationsList = (focusIdx = -1) => {
+          relScope.clear();
+          clearNode(relList);
+          ctrl.setBadge(`${draft.customRelations.length} 项`);
+          draft.customRelations.forEach((rel, idx) => {
+            const card = el('div', 'ks-opening-rel-card');
+            card.setAttribute('data-ks-relation-row', String(idx));
+            const row = el('div', 'ks-opening-rel-row');
+            const targetCol = el('div', 'ks-opening-rel-target-col');
+
+            const isCharMode = rel.mode === 'character' && Boolean(rel.charId);
+            const isUnavailable = isCharMode && !availRelCharMap.has(rel.charId);
+
+            const selEl = el('select', 'ks-opening-select');
+            selEl.setAttribute('data-ks-relation-select', String(idx));
+            selEl.setAttribute('aria-label', '选择关系对象');
+            const blankOpt = el('option', '', '选择已有角色…');
+            blankOpt.value = '';
+            selEl.appendChild(blankOpt);
+
+            if (isUnavailable) {
+              const staleOpt = el('option', '', `${safeText(rel.target || rel.charId)}（当前不可用）`);
+              staleOpt.value = rel.charId;
+              selEl.appendChild(staleOpt);
+            }
+
+            if (isFreeMode) {
+              const byWorld = new Map();
+              availRelChars.forEach(ch => {
+                const wid = ch.worldId || world.id;
+                if (!byWorld.has(wid)) byWorld.set(wid, []);
+                byWorld.get(wid).push(ch);
+              });
+              byWorld.forEach((list, wid) => {
+                const wObj = getWorldById(wid);
+                const group = el('optgroup');
+                group.label = safeText(wObj?.name || wid);
+                list.forEach(ch => {
+                  const pres = resolveOpeningCharPresentation(ch, true, chapter.num);
+                  const opt = el('option', '', `${pres.openingName} · ${pres.subLabel}`);
+                  opt.value = ch.id;
+                  group.appendChild(opt);
+                });
+                selEl.appendChild(group);
+              });
+            } else {
+              availRelChars.forEach(ch => {
+                const pres = resolveOpeningCharPresentation(ch, false, chapter.num);
+                const opt = el('option', '', `${pres.openingName} · ${pres.subLabel}`);
+                opt.value = ch.id;
+                selEl.appendChild(opt);
+              });
+            }
+
+            const customOpt = el('option', '', '＋ 自定义角色（手动输入）');
+            customOpt.value = '__custom__';
+            selEl.appendChild(customOpt);
+
+            if (isCharMode) {
+              selEl.value = rel.charId;
+            } else if (rel.mode === 'custom' && (rel.target || rel._explicitCustom)) {
+              selEl.value = '__custom__';
+            } else {
+              selEl.value = '';
+            }
+
+            const customIn = el('input', 'ks-opening-input');
+            customIn.type = 'text';
+            customIn.placeholder = '输入自定义对象姓名或称呼';
+            customIn.value = safeText(rel.mode === 'custom' ? rel.target : '');
+            customIn.setAttribute('data-ks-relation-custom-target', String(idx));
+            customIn.setAttribute('data-ks-relation-target', String(idx));
+            customIn.hidden = selEl.value !== '__custom__';
+
+            relScope.on(selEl, 'change', () => {
+              const chosen = safeText(selEl.value).trim();
+              if (chosen === '__custom__') {
+                draft.customRelations[idx] = {
+                  mode: 'custom',
+                  charId: '',
+                  target: rel.mode === 'custom' ? safeText(rel.target) : '',
+                  desc: safeText(rel.desc),
+                  _explicitCustom: true,
+                };
+                customIn.hidden = false;
+                persistDraft();
+                updateLivePreviewPanel();
+                try {
+                  customIn.focus?.();
+                } catch {}
+                return;
+              }
+              if (!chosen) {
+                draft.customRelations[idx] = { mode: 'custom', charId: '', target: '', desc: safeText(rel.desc) };
+                customIn.hidden = true;
+                persistDraft();
+                updateLivePreviewPanel();
+                return;
+              }
+              const ch = availRelCharMap.get(chosen);
+              const pres = ch ? resolveOpeningCharPresentation(ch, isFreeMode, chapter.num) : null;
+              draft.customRelations[idx] = {
+                mode: 'character',
+                charId: chosen,
+                target: pres?.openingName || chosen,
+                desc: safeText(rel.desc),
+              };
+              customIn.hidden = true;
+              persistDraft();
+              renderRelationsList();
+              updateLivePreviewPanel();
+            });
+
+            relScope.on(customIn, 'input', () => {
+              draft.customRelations[idx] = {
+                mode: 'custom',
+                charId: '',
+                target: customIn.value,
+                desc: safeText(draft.customRelations[idx]?.desc),
+                _explicitCustom: true,
+              };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+
+            appendAll(targetCol, [selEl, customIn]);
+
+            const dIn = el('input', 'ks-opening-input');
+            dIn.type = 'text';
+            dIn.placeholder = '彼此渊源或关系说明';
+            dIn.value = safeText(rel.desc);
+            dIn.setAttribute('data-ks-relation-desc', String(idx));
+            relScope.on(dIn, 'input', () => {
+              draft.customRelations[idx] = { ...draft.customRelations[idx], desc: dIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+
+            const delBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '移除');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-ks-remove-relation', String(idx));
+            relScope.on(delBtn, 'click', () => {
+              draft.customRelations.splice(idx, 1);
+              persistDraft();
+              renderRelationsList();
+              updateLivePreviewPanel();
+            });
+
+            appendAll(row, [targetCol, dIn, delBtn]);
+            card.appendChild(row);
+            if (isUnavailable) {
+              card.appendChild(el('div', 'ks-opening-field-warn', '该角色在当前世界/章节不可用或已被剔除，锁定开局时将自动跳过此关系。'));
+            }
+            relList.appendChild(card);
+
+            if (idx === focusIdx) {
+              try {
+                selEl.focus?.();
+              } catch {}
+            }
+          });
+        };
+
+        onUi(addRelBtn, 'click', () => {
+          draft.customRelations.push({ mode: 'custom', charId: '', target: '', desc: '' });
+          persistDraft();
+          renderRelationsList(draft.customRelations.length - 1);
+        });
+        appendAll(bodyEl, [relHead, relList]);
+        renderRelationsList();
+      },
+    );
+    relAcc.wrap.setAttribute('data-ks-custom-block', 'relations');
+    charSec.appendChild(relAcc.wrap);
     body.appendChild(charSec);
 
-    // --- Section 05: Starting Companions Selector (同行者) ---
+    // --- Section 05: Starting Companions (Pillar B: Search, Compact Filter & Inline Affinity/Trust/Form) ---
     const compSec = makeSection(
       '05',
-      '初始同行者选择',
-      isFreeMode ? `自由模式展示全部 ${companions.length} 位可选伙伴` : `当前世界可选 ${companions.length} 位伙伴`,
+      '初始同行者',
+      isFreeMode ? `跨世界可选 ${allViewChars.length} 位` : `已选 ${selectedCompCount} / ${allViewChars.length} 位`,
+      'ks-sec-companions',
     );
+    const compSecHint = compSec.querySelector?.('.ks-opening-sec-hint');
+
+    const compToolbar = el('div', 'ks-opening-comp-toolbar');
+    compToolbar.id = 'ks-comp-toolbar';
+    const tbRow1 = el('div', 'ks-opening-comp-toolbar-row');
+
+    const compSearch = el('input', 'ks-opening-input ks-opening-comp-search');
+    compSearch.type = 'search';
+    compSearch.id = 'ks-comp-search';
+    compSearch.placeholder = '搜索伙伴名字或身份…';
+    compSearch.value = compSearchQuery;
+
+    const filterGroup = el('div', 'ks-opening-seg-group');
+    const filterSelBtn = el('button', 'ks-opening-seg-btn', `仅看已选 (${selectedCompCount})`);
+    filterSelBtn.type = 'button';
+    filterSelBtn.setAttribute('data-ks-comp-filter', 'selected');
+    const filterAllBtn = el('button', 'ks-opening-seg-btn', `展开全部 (${allViewChars.length})`);
+    filterAllBtn.type = 'button';
+    filterAllBtn.setAttribute('data-ks-comp-filter', 'all');
+    appendAll(filterGroup, [filterSelBtn, filterAllBtn]);
+    appendAll(tbRow1, [compSearch, filterGroup]);
+    compToolbar.appendChild(tbRow1);
+
+    const tbRow2 = el('div', 'ks-opening-comp-toolbar-row');
+    const worldFilterGroup = el('div', 'ks-opening-seg-group');
+    const worldFilterBtns = [];
+    if (isFreeMode) {
+      const mkWfBtn = (wid, label) => {
+        const b = el('button', `ks-opening-seg-btn${compWorldFilter === wid ? ' is-active' : ''}`, label);
+        b.type = 'button';
+        b.setAttribute('data-ks-comp-world-filter', wid);
+        worldFilterBtns.push({ btn: b, wid });
+        worldFilterGroup.appendChild(b);
+      };
+      mkWfBtn('all', '全部世界');
+      worlds.forEach(w => mkWfBtn(w.id, w.shortName || w.name || w.id));
+    }
+    const compBulkGroup = el('div', 'ks-opening-actions');
+    const restoreDefaultBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复本章默认');
+    restoreDefaultBtn.type = 'button';
+    restoreDefaultBtn.id = 'ks-comp-restore-default';
+    const clearAllCompBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '清空已选');
+    clearAllCompBtn.type = 'button';
+    clearAllCompBtn.id = 'ks-comp-clear-all';
+    appendAll(compBulkGroup, [restoreDefaultBtn, clearAllCompBtn]);
+    appendAll(tbRow2, [worldFilterGroup, compBulkGroup]);
+    compToolbar.appendChild(tbRow2);
+    compSec.appendChild(compToolbar);
+
     const compGrid = el('div', 'ks-opening-comp-grid');
+    compGrid.id = 'ks-comp-grid';
+    const compExpandSlot = el('div');
+    compExpandSlot.id = 'ks-comp-expand-slot';
+    appendAll(compSec, [compGrid, compExpandSlot]);
 
-    if (!companions.length) {
-      compGrid.appendChild(el('div', 'ks-opening-note', '当前筛选条件下暂无可选同行者，你将独自启程。'));
-    } else {
-      companions.forEach(ch => {
-        const sel = draft.companions[ch.id] || {
-          present: false,
-          form: resolveCanonicalFormName(ch, ch.defaultForm),
-          affection: ch.initialAffection,
-          trust: ch.initialTrust,
-        };
-        const card = el('div', `ks-opening-comp-card${sel.present ? ' is-present' : ''}`);
-        card.setAttribute('data-ks-companion-card', ch.id);
+    const compScope = makeScopedRegistry();
 
-        const head = el('div', 'ks-opening-comp-head');
-        const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
-        const rawForm = resolveCanonicalFormName(ch, sel.form);
-        const currentForm = pres.unlockedForms.length && !pres.unlockedForms.includes(rawForm)
-          ? pres.unlockedForms[0]
-          : rawForm;
-        const portraitUrl = resolvePortraitUrlSafe(ch.id, currentForm, ch.portraitUrl);
-        const avatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop);
-        const avatar = buildAvatarNode(pres.monogram, ch.avatarBg, portraitUrl, pres.openingName, avatarCrop);
-        const info = el('div', 'ks-opening-comp-info');
-        info.appendChild(el('div', 'ks-opening-comp-name', pres.titleText));
-        info.appendChild(el('div', 'ks-opening-comp-sub', `${pres.subLabel} · ${ch.tier}`));
-        appendAll(head, [avatar, info]);
-        card.appendChild(head);
+    const syncCompanionFilterUi = () => {
+      const selCountNow = allViewChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
+      const effectiveMode = (compFilterMode === 'selected' && selCountNow > 0) ? 'selected' : 'all';
+      filterSelBtn.textContent = `仅看已选 (${selCountNow})`;
+      filterAllBtn.textContent = `展开全部 (${allViewChars.length})`;
+      if (filterSelBtn.classList) filterSelBtn.classList.toggle('is-active', effectiveMode === 'selected');
+      if (filterAllBtn.classList) filterAllBtn.classList.toggle('is-active', effectiveMode === 'all');
+      filterSelBtn.setAttribute('aria-pressed', effectiveMode === 'selected' ? 'true' : 'false');
+      filterAllBtn.setAttribute('aria-pressed', effectiveMode === 'all' ? 'true' : 'false');
+      if (compSecHint) {
+        compSecHint.textContent = isFreeMode
+          ? `已选 ${selCountNow} / 跨世界 ${allViewChars.length} 位`
+          : `已选 ${selCountNow} / ${allViewChars.length} 位`;
+      }
+      worldFilterBtns.forEach(({ btn, wid }) => {
+        if (btn.classList) btn.classList.toggle('is-active', compWorldFilter === wid);
+      });
+      return { selCountNow, effectiveMode };
+    };
 
-        if (pres.summaryText) {
-          card.appendChild(el('p', 'ks-opening-comp-summary', pres.summaryText));
-        }
+    const renderCompanionGrid = () => {
+      compScope.clear();
+      clearNode(compGrid);
+      clearNode(compExpandSlot);
 
-        const ctrlRow = el('div', 'ks-opening-comp-controls');
-        if (twinPartnerId && ch.id === twinPartnerId) {
-          ctrlRow.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
-        }
-        if (ch.defaultDisabled) {
-          ctrlRow.appendChild(el('span', 'ks-opening-badge-preview', '前瞻角色（默认关闭）'));
-        }
-        const toggleLabel = el('label', 'ks-opening-toggle-label');
-        const checkbox = el('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = Boolean(sel.present);
-        checkbox.setAttribute('data-ks-companion-toggle', ch.id);
-        onUi(checkbox, 'change', () => {
-          draft.companions[ch.id] = {
-            ...sel,
-            present: Boolean(checkbox.checked),
-          };
-          persistDraft();
-          renderLobby();
+      const { selCountNow, effectiveMode } = syncCompanionFilterUi();
+      const q = compSearchQuery.trim().toLowerCase();
+
+      const worldScoped = isFreeMode && compWorldFilter !== 'all'
+        ? allViewChars.filter(ch => ch.worldId === compWorldFilter)
+        : allViewChars;
+
+      let displayChars = worldScoped;
+      if (q) {
+        // STRICT spoiler-safe search: NEVER match hidden real name/codename/aliases/faction when masked!
+        displayChars = worldScoped.filter(ch => {
+          const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+          const safeHay = [
+            pres.openingName,
+            pres.titleText,
+            pres.subLabel,
+            pres.identityTag,
+            pres.hasSpoilerMask ? '' : ch.faction,
+          ].filter(Boolean).join(' ').toLowerCase();
+          return safeHay.includes(q);
         });
-        toggleLabel.appendChild(checkbox);
-        toggleLabel.appendChild(el('span', '', sel.present ? '开局在场同行' : '开局暂不同行'));
-        ctrlRow.appendChild(toggleLabel);
+      } else if (effectiveMode === 'selected') {
+        displayChars = worldScoped.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present);
+      }
 
-        if (pres.showFormSelector) {
-          const formSelect = el('select', 'ks-opening-select');
-          formSelect.setAttribute('data-ks-companion-form', ch.id);
-          formSelect.style.width = 'auto';
-          formSelect.style.minWidth = '120px';
-          pres.unlockedForms.forEach(formName => {
-            const opt = el('option', '', formName);
-            opt.value = formName;
-            formSelect.appendChild(opt);
-          });
-          formSelect.value = currentForm;
-          onUi(formSelect, 'change', () => {
+      if (!displayChars.length) {
+        compGrid.appendChild(el(
+          'div',
+          'ks-opening-note',
+          q ? `未找到与「${compSearchQuery.trim()}」匹配的伙伴。` : '当前筛选条件下暂无可选同行者，你将独自启程。',
+        ));
+      } else {
+        displayChars.forEach(ch => {
+          const isExcluded = excludedSet.has(ch.id);
+          const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+          const defaultUnlockedForm = pres.unlockedForms.length && !pres.unlockedForms.includes(resolveCanonicalFormName(ch, ch.defaultForm))
+            ? pres.unlockedForms[0]
+            : resolveCanonicalFormName(ch, ch.defaultForm);
+          const sel = draft.companions[ch.id] || {
+            present: false,
+            form: defaultUnlockedForm,
+            affection: ch.initialAffection,
+            trust: ch.initialTrust,
+          };
+          const rawForm = resolveCanonicalFormName(ch, sel.form);
+          const currentForm = pres.unlockedForms.length && !pres.unlockedForms.includes(rawForm)
+            ? pres.unlockedForms[0]
+            : rawForm;
+
+          const card = el(
+            'div',
+            `ks-opening-comp-card${isExcluded ? ' is-excluded' : (sel.present ? ' is-present' : '')}`,
+          );
+          card.setAttribute('data-ks-companion-card', ch.id);
+
+          const head = el('div', 'ks-opening-comp-head');
+          const portraitUrl = resolvePortraitUrlSafe(ch.id, currentForm, ch.portraitUrl);
+          const avatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop);
+          const avatarWrap = el('div');
+          avatarWrap.appendChild(buildAvatarNode(pres.monogram, ch.avatarBg, portraitUrl, pres.openingName, avatarCrop));
+
+          const info = el('div', 'ks-opening-comp-info');
+          info.appendChild(el('div', 'ks-opening-comp-name', pres.titleText));
+          info.appendChild(el('div', 'ks-opening-comp-sub', `${pres.subLabel} · ${ch.tier}`));
+          appendAll(head, [avatarWrap, info]);
+
+          if (isExcluded) {
+            const restoreBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复角色');
+            restoreBtn.type = 'button';
+            restoreBtn.setAttribute('data-ks-restore-excluded', ch.id);
+            compScope.on(restoreBtn, 'click', () => {
+              if (draft.protagonistDispositions?.[ch.id] === 'exclude') {
+                draft.protagonistDispositions[ch.id] = 'keep';
+              }
+              if (Array.isArray(draft.excludedNpcIds)) {
+                draft.excludedNpcIds = draft.excludedNpcIds.filter(id => id !== ch.id);
+              }
+              syncDraftWithExclusions(draft, world);
+              draft.protagonistMode = deriveLegacyProtagonistMode(draft, world);
+              persistDraft();
+              renderLobby();
+            });
+            head.appendChild(restoreBtn);
+            card.appendChild(head);
+            const exTags = el('div', 'ks-opening-comp-tags');
+            exTags.appendChild(el('span', 'ks-opening-badge-excluded', '已剔除出世界线'));
+            card.appendChild(exTags);
+            compGrid.appendChild(card);
+            return;
+          }
+
+          const pillToggle = el('label', `ks-opening-comp-pill-toggle${sel.present ? ' is-checked' : ''}`);
+          const checkbox = el('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = Boolean(sel.present);
+          checkbox.setAttribute('data-ks-companion-toggle', ch.id);
+          const pillText = el('span', '', sel.present ? '同行 ✓' : '+ 同行');
+          appendAll(pillToggle, [checkbox, pillText]);
+          compScope.on(checkbox, 'change', () => {
+            const checked = Boolean(checkbox.checked);
             draft.companions[ch.id] = {
-              ...sel,
-              form: resolveCanonicalFormName(ch, formSelect.value),
+              ...(draft.companions[ch.id] || sel),
+              present: checked,
             };
             persistDraft();
-            renderLobby();
+            if (card.classList) card.classList.toggle('is-present', checked);
+            if (pillToggle.classList) pillToggle.classList.toggle('is-checked', checked);
+            pillText.textContent = checked ? '同行 ✓' : '+ 同行';
+            updateTopSummaryChips();
+            updateLivePreviewPanel();
+            syncCompanionFilterUi();
           });
-          ctrlRow.appendChild(formSelect);
-        }
+          head.appendChild(pillToggle);
+          card.appendChild(head);
 
-        ctrlRow.appendChild(el('span', 'ks-opening-pill', `好感 ${sel.affection} · 信任 ${sel.trust}`));
-        card.appendChild(ctrlRow);
-        compGrid.appendChild(card);
+          if ((twinPartnerId && ch.id === twinPartnerId) || ch.defaultDisabled) {
+            const tags = el('div', 'ks-opening-comp-tags');
+            if (twinPartnerId && ch.id === twinPartnerId) tags.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
+            if (ch.defaultDisabled) tags.appendChild(el('span', 'ks-opening-badge-preview', '前瞻角色'));
+            card.appendChild(tags);
+          }
+
+          if (pres.summaryText) {
+            card.appendChild(el('p', 'ks-opening-comp-summary', pres.summaryText));
+          }
+
+          // Inline Editable Affinity & Trust Steppers (Pillar B)
+          const statsRow = el('div', 'ks-opening-comp-stats');
+          const resetCardBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '↺ 恢复默认');
+          resetCardBtn.type = 'button';
+          resetCardBtn.title = '恢复角色默认好感、信任与形态';
+          resetCardBtn.setAttribute('aria-label', `恢复${pres.openingName}默认设置`);
+          resetCardBtn.setAttribute('data-ks-companion-reset', ch.id);
+
+          const syncCardResetState = () => {
+            const cur = draft.companions[ch.id] || sel;
+            const changed = cur.affection !== ch.initialAffection
+              || cur.trust !== ch.initialTrust
+              || (pres.showFormSelector && resolveCanonicalFormName(ch, cur.form) !== defaultUnlockedForm);
+            resetCardBtn.hidden = !changed;
+          };
+
+          const makeStatStepper = (label, attrName, min, max, fallbackVal, initialVal, stageResolver, onChangeVal) => {
+            const wrap = el('div', 'ks-opening-stepper');
+            wrap.appendChild(el('span', 'ks-opening-stepper-lbl', label));
+            const minusBtn = el('button', 'ks-opening-stepper-btn', '−');
+            minusBtn.type = 'button';
+            minusBtn.setAttribute('aria-label', `${label}减少 5`);
+            const numIn = el('input', 'ks-opening-num-input');
+            numIn.type = 'number';
+            numIn.min = String(min);
+            numIn.max = String(max);
+            numIn.value = String(initialVal);
+            numIn.setAttribute(attrName, ch.id);
+            numIn.setAttribute('aria-label', `${pres.openingName}初始${label}`);
+            const plusBtn = el('button', 'ks-opening-stepper-btn', '+');
+            plusBtn.type = 'button';
+            plusBtn.setAttribute('aria-label', `${label}增加 5`);
+            const stageTag = el('span', 'ks-opening-stage-tag', stageResolver(initialVal)?.name || '');
+
+            const applyNum = nextVal => {
+              const clamped = clampInt(nextVal, min, max, fallbackVal);
+              numIn.value = String(clamped);
+              stageTag.textContent = stageResolver(clamped)?.name || '';
+              onChangeVal(clamped);
+              syncCardResetState();
+              persistDraft();
+              updateLivePreviewPanel();
+            };
+
+            compScope.on(minusBtn, 'click', () => applyNum(clampInt(numIn.value, min, max, fallbackVal) - 5));
+            compScope.on(plusBtn, 'click', () => applyNum(clampInt(numIn.value, min, max, fallbackVal) + 5));
+            bindNumericDraftInput(numIn, {
+              min,
+              max,
+              fallback: fallbackVal,
+              onValid: val => {
+                stageTag.textContent = stageResolver(val)?.name || '';
+                onChangeVal(val);
+                syncCardResetState();
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, compScope.on);
+
+            appendAll(wrap, [minusBtn, numIn, plusBtn, stageTag]);
+            return { wrap, numIn, stageTag };
+          };
+
+          const affCtrl = makeStatStepper(
+            '好感',
+            'data-ks-companion-affection',
+            -100,
+            100,
+            ch.initialAffection,
+            clampInt(sel.affection, -100, 100, ch.initialAffection),
+            affectionStageFor,
+            val => {
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), affection: val };
+            },
+          );
+          const trustCtrl = makeStatStepper(
+            '信任',
+            'data-ks-companion-trust',
+            0,
+            100,
+            ch.initialTrust,
+            clampInt(sel.trust, 0, 100, ch.initialTrust),
+            trustStageFor,
+            val => {
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), trust: val };
+            },
+          );
+          appendAll(statsRow, [affCtrl.wrap, trustCtrl.wrap]);
+          card.appendChild(statsRow);
+
+          let formSelectRef = null;
+          if (pres.showFormSelector) {
+            const formRow = el('div', 'ks-opening-comp-form-row');
+            const formSelect = el('select', 'ks-opening-select');
+            formSelect.setAttribute('data-ks-companion-form', ch.id);
+            formSelect.setAttribute('aria-label', `${pres.openingName}初始形态`);
+            formSelect.style.width = 'auto';
+            formSelect.style.flex = '1 1 130px';
+            pres.unlockedForms.forEach(formName => {
+              const opt = el('option', '', formName);
+              opt.value = formName;
+              formSelect.appendChild(opt);
+            });
+            formSelect.value = currentForm;
+            compScope.on(formSelect, 'change', () => {
+              const nextForm = resolveCanonicalFormName(ch, formSelect.value);
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), form: nextForm };
+              persistDraft();
+              clearNode(avatarWrap);
+              avatarWrap.appendChild(buildAvatarNode(
+                pres.monogram,
+                ch.avatarBg,
+                resolvePortraitUrlSafe(ch.id, nextForm, ch.portraitUrl),
+                pres.openingName,
+                avatarCrop,
+              ));
+              syncCardResetState();
+              updateLivePreviewPanel();
+            });
+            formSelectRef = formSelect;
+            appendAll(formRow, [formSelect, resetCardBtn]);
+            card.appendChild(formRow);
+          } else {
+            statsRow.appendChild(resetCardBtn);
+          }
+
+          compScope.on(resetCardBtn, 'click', () => {
+            draft.companions[ch.id] = {
+              ...(draft.companions[ch.id] || sel),
+              affection: ch.initialAffection,
+              trust: ch.initialTrust,
+              form: defaultUnlockedForm,
+            };
+            affCtrl.numIn.value = String(ch.initialAffection);
+            affCtrl.stageTag.textContent = affectionStageFor(ch.initialAffection)?.name || '';
+            trustCtrl.numIn.value = String(ch.initialTrust);
+            trustCtrl.stageTag.textContent = trustStageFor(ch.initialTrust)?.name || '';
+            if (formSelectRef) {
+              formSelectRef.value = defaultUnlockedForm;
+              clearNode(avatarWrap);
+              avatarWrap.appendChild(buildAvatarNode(
+                pres.monogram,
+                ch.avatarBg,
+                resolvePortraitUrlSafe(ch.id, defaultUnlockedForm, ch.portraitUrl),
+                pres.openingName,
+                avatarCrop,
+              ));
+            }
+            syncCardResetState();
+            persistDraft();
+            updateLivePreviewPanel();
+          });
+
+          syncCardResetState();
+          compGrid.appendChild(card);
+        });
+      }
+
+      if (!q && effectiveMode === 'selected' && worldScoped.length > displayChars.length) {
+        const hiddenCount = worldScoped.length - displayChars.length;
+        if (hiddenCount > 0) {
+          const expandBtn = el(
+            'button',
+            'ks-opening-btn ks-opening-comp-expand-btn',
+            `+ 展开全部 ${worldScoped.length} 位伙伴（另有 ${hiddenCount} 位未选）`,
+          );
+          expandBtn.type = 'button';
+          expandBtn.id = 'ks-comp-expand-all';
+          compScope.on(expandBtn, 'click', () => {
+            compFilterMode = 'all';
+            renderCompanionGrid();
+          });
+          compExpandSlot.appendChild(expandBtn);
+        }
+      }
+    };
+
+    onUi(compSearch, 'input', () => {
+      compSearchQuery = compSearch.value;
+      renderCompanionGrid();
+    });
+    onUi(filterSelBtn, 'click', () => {
+      compFilterMode = 'selected';
+      renderCompanionGrid();
+    });
+    onUi(filterAllBtn, 'click', () => {
+      compFilterMode = 'all';
+      renderCompanionGrid();
+    });
+    worldFilterBtns.forEach(({ btn, wid }) => {
+      onUi(btn, 'click', () => {
+        compWorldFilter = wid;
+        renderCompanionGrid();
       });
-    }
-    compSec.appendChild(compGrid);
+    });
+    onUi(restoreDefaultBtn, 'click', () => {
+      syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
+      if (isCanonPlay && playedProtag) {
+        applyTwinSelectionRules(world, playedProtag);
+      }
+      syncDraftWithExclusions(draft, world);
+      persistDraft();
+      updateTopSummaryChips();
+      updateLivePreviewPanel();
+      renderCompanionGrid();
+      showOpeningToast('已恢复本章默认同行者配置。', false);
+    });
+    onUi(clearAllCompBtn, 'click', () => {
+      allViewChars.forEach(ch => {
+        if (draft.companions[ch.id]) {
+          draft.companions[ch.id] = { ...draft.companions[ch.id], present: false };
+        }
+      });
+      persistDraft();
+      updateTopSummaryChips();
+      updateLivePreviewPanel();
+      renderCompanionGrid();
+      showOpeningToast('已清空所有初始同行者，你将独自启程。', false);
+    });
+
+    renderCompanionGrid();
     body.appendChild(compSec);
 
-    // --- Section 06: Cross-World Pool, Protection & Worldbook Controls ---
-    const ctrlSec = makeSection('06', '跨界结缘、保护与世界书偏好', '开局后仍可在控制台随时调整');
-    const ctrlGrid = el('div', 'ks-opening-form-grid');
+    // --- Section 06: Advanced Rule Preferences (Collapsed Accordion, Flat Hairline Rows) ---
+    const ctrlSec = el('section', 'ks-opening-section');
+    ctrlSec.id = 'ks-sec-rules';
+    const summarizeRulesBadge = () => {
+      const cwEff = isFreeMode ? true : (draft.crossWorldEnabled !== false);
+      const prot = draft.specialDesireProtection !== false;
+      return `跨界${cwEff ? '开' : '关'} · 保护${prot ? '开' : '关'} · 上限 ${draft.detailLimit}`;
+    };
+    const rulesAcc = makeAccordion(
+      'rules',
+      '06 进阶规则偏好',
+      summarizeRulesBadge(),
+      (bodyEl, ctrl) => {
+        const list = el('div', 'ks-opening-rule-list');
 
-    const crossBox = el('div', 'ks-opening-switch-box');
-    const crossLabel = el('label', 'ks-opening-toggle-label');
-    const crossCheckbox = el('input');
-    crossCheckbox.type = 'checkbox';
-    crossCheckbox.id = 'ks-crossworld-switch';
-    crossCheckbox.setAttribute('data-ks-field', 'crossWorldEnabled');
-    crossCheckbox.checked = crossWorldEffective;
-    crossCheckbox.disabled = isFreeMode;
-    onUi(crossCheckbox, 'change', () => {
-      draft.crossWorldEnabled = Boolean(crossCheckbox.checked);
-      persistDraft();
-      renderLobby();
-    });
-    crossLabel.appendChild(crossCheckbox);
-    crossLabel.appendChild(el(
-      'span',
-      '',
-      `跨界结缘池（${crossWorldEffective ? '启用' : '休眠'}）`,
-    ));
-    crossBox.appendChild(crossLabel);
-    crossBox.appendChild(el(
-      'p',
-      'ks-opening-switch-desc',
-      isFreeMode
-        ? '自由模式下跨界池始终保持启用。切换回主线模式后可随时休眠。'
-        : '开启时可在通讯终端「跨界结缘」抽取其他世界角色与奇物；关闭后跨界池休眠，保持 100% 纯原著单世界体验。',
-    ));
-    ctrlGrid.appendChild(crossBox);
+        // Row 1: Cross-World Pool
+        const row1 = el('div', 'ks-opening-rule-row');
+        const r1Left = el('div', 'ks-opening-rule-left');
+        const crossLabel = el('label', 'ks-opening-toggle-label');
+        const crossCheckbox = el('input');
+        crossCheckbox.type = 'checkbox';
+        crossCheckbox.id = 'ks-crossworld-switch';
+        crossCheckbox.setAttribute('data-ks-field', 'crossWorldEnabled');
+        crossCheckbox.checked = crossWorldEffective;
+        crossCheckbox.disabled = isFreeMode;
+        const crossText = el('span', '', isFreeMode ? '跨界结缘池（自由模式常开）' : `跨界结缘池（${crossWorldEffective ? '启用' : '休眠'}）`);
+        appendAll(crossLabel, [crossCheckbox, crossText]);
+        const cwTip = makeTooltipPair(
+          'rule-crossworld',
+          '开启时可在通讯终端抽取其他世界角色与奇物；关闭后保持纯原著单世界体验。自由模式下始终保持启用。',
+          getRootRef,
+        );
+        appendAll(r1Left, [crossLabel, cwTip.btn]);
+        row1.appendChild(r1Left);
+        onUi(crossCheckbox, 'change', () => {
+          draft.crossWorldEnabled = Boolean(crossCheckbox.checked);
+          crossText.textContent = `跨界结缘池（${draft.crossWorldEnabled ? '启用' : '休眠'}）`;
+          ctrl.setBadge(summarizeRulesBadge());
+          persistDraft();
+          updateLivePreviewPanel();
+        });
+        list.appendChild(row1);
+        list.appendChild(cwTip.callout);
 
-    const switchBox = el('div', 'ks-opening-switch-box');
-    const protectLabel = el('label', 'ks-opening-toggle-label');
-    const protectCheckbox = el('input');
-    protectCheckbox.type = 'checkbox';
-    protectCheckbox.id = 'ks-protection-switch';
-    protectCheckbox.setAttribute('data-ks-field', 'specialDesireProtection');
-    protectCheckbox.checked = draft.specialDesireProtection !== false;
-    onUi(protectCheckbox, 'change', () => {
-      draft.specialDesireProtection = Boolean(protectCheckbox.checked);
-      persistDraft();
-    });
-    protectLabel.appendChild(protectCheckbox);
-    protectLabel.appendChild(el('span', '', '开启特殊角色情欲保护'));
-    switchBox.appendChild(protectLabel);
-    switchBox.appendChild(el(
-      'p',
-      'ks-opening-switch-desc',
-      '默认开启。开启时，标记了保护锁的角色将保持情欲锁定为 0；关闭后解除该通用保护锁。',
-    ));
-    ctrlGrid.appendChild(switchBox);
+        // Row 2: Special Role Protection
+        const row2 = el('div', 'ks-opening-rule-row');
+        const r2Left = el('div', 'ks-opening-rule-left');
+        const protectLabel = el('label', 'ks-opening-toggle-label');
+        const protectCheckbox = el('input');
+        protectCheckbox.type = 'checkbox';
+        protectCheckbox.id = 'ks-protection-switch';
+        protectCheckbox.setAttribute('data-ks-field', 'specialDesireProtection');
+        protectCheckbox.checked = draft.specialDesireProtection !== false;
+        appendAll(protectLabel, [protectCheckbox, el('span', '', '特殊角色情欲保护')]);
+        const protTip = makeTooltipPair(
+          'rule-protection',
+          '默认开启。开启时，标记保护锁的角色保持情欲锁定为 0；关闭后解除该通用保护锁。',
+          getRootRef,
+        );
+        appendAll(r2Left, [protectLabel, protTip.btn]);
+        row2.appendChild(r2Left);
+        onUi(protectCheckbox, 'change', () => {
+          draft.specialDesireProtection = Boolean(protectCheckbox.checked);
+          ctrl.setBadge(summarizeRulesBadge());
+          persistDraft();
+        });
+        list.appendChild(row2);
+        list.appendChild(protTip.callout);
 
-    const limitInput = makeInput('ks-detail-limit', 'detailLimit', String(draft.detailLimit), '3', 'number');
-    limitInput.min = '1';
-    limitInput.max = '8';
-    onUi(limitInput, 'change', () => {
-      draft.detailLimit = clampInt(limitInput.value, 1, 8, 3);
-      limitInput.value = String(draft.detailLimit);
-      persistDraft();
-    });
-    ctrlGrid.appendChild(makeField('世界书详细角色上限（1~8）', limitInput));
+        // Row 3: Detail Limit (narrow 72px input)
+        const row3 = el('div', 'ks-opening-rule-row');
+        const r3Left = el('div', 'ks-opening-rule-left');
+        const limitLabel = el('label', 'ks-opening-label', '详设角色上限（1~8）');
+        limitLabel.setAttribute('for', 'ks-detail-limit');
+        const limitTip = makeTooltipPair(
+          'rule-detail-limit',
+          '控制同时启用完整角色详细档案的数量上限，默认 3 人兼顾描写深度与上下文节省。开局后也可在控制台随时调整。',
+          getRootRef,
+        );
+        appendAll(r3Left, [limitLabel, limitTip.btn]);
+        const limitInput = makeInput('ks-detail-limit', 'detailLimit', String(draft.detailLimit), '3', 'number');
+        limitInput.className = 'ks-opening-input ks-opening-input-narrow';
+        limitInput.min = '1';
+        limitInput.max = '8';
+        bindNumericDraftInput(limitInput, {
+          min: 1,
+          max: 8,
+          fallback: 3,
+          onValid: val => {
+            draft.detailLimit = val;
+            ctrl.setBadge(summarizeRulesBadge());
+            persistDraft();
+          },
+        });
+        appendAll(row3, [r3Left, limitInput]);
+        list.appendChild(row3);
+        list.appendChild(limitTip.callout);
 
-    ctrlSec.appendChild(ctrlGrid);
+        bodyEl.appendChild(list);
+      },
+      { id: 'ks-rules-accordion' },
+    );
+    rulesAcc.wrap.style.marginTop = '0';
+    ctrlSec.appendChild(rulesAcc.wrap);
     body.appendChild(ctrlSec);
 
     shell.appendChild(body);
 
-    // --- Collapsible Opening Prompt Preview Panel ---
+    // --- Collapsible Opening Prompt Preview Panel (above sticky footer) ---
     if (previewExpanded) {
       const previewPanel = el('div', 'ks-opening-preview-panel');
       previewPanel.id = 'ks-opening-preview-panel';
@@ -5946,9 +8593,10 @@
         const ok = await copyTextToClipboard(text);
         showOpeningToast(ok ? '已复制开场引导词到剪贴板。' : '当前浏览器限制自动复制，请在下方文本框手动复制。', !ok);
       });
-      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '收起');
+      const closeBtn = el('button', 'ks-opening-btn ks-opening-btn-sm ks-opening-btn-ghost', '×');
       closeBtn.type = 'button';
       closeBtn.id = 'ks-opening-close-preview';
+      closeBtn.setAttribute('aria-label', '关闭开场引导词预览');
       onUi(closeBtn, 'click', () => {
         previewExpanded = false;
         renderLobby();
@@ -5963,13 +8611,25 @@
       shell.appendChild(previewPanel);
     }
 
-    // --- Footer ---
+    // --- Sticky Bottom Action Bar (Single Primary CTA, Zero Static Lecture!) ---
     const footer = el('footer', 'ks-opening-footer');
-    const footerMain = el('div', 'ks-opening-footer-main');
-    const status = el('div', 'ks-opening-status', '草稿自动保存于当前浏览器，确认无误后点击右侧按钮锁定 0 楼开局。');
+    footer.id = 'ks-opening-footer';
+
+    const status = el('div', 'ks-opening-status', '');
     status.id = 'ks-opening-status';
     status.setAttribute('aria-live', 'polite');
+    status.hidden = true;
+    footer.appendChild(status);
 
+    const autoSendTip = makeTooltipPair(
+      'autosend-help',
+      '勾选后，锁定开局会自动将开场引导词填入聊天下方输入栏并立即发送；若输入栏已有你写好的草稿，会先弹窗询问是否替换。',
+      getRootRef,
+    );
+    footer.appendChild(autoSendTip.callout);
+
+    const footerMain = el('div', 'ks-opening-footer-main');
+    const footerLeft = el('div', 'ks-opening-footer-left');
     const autoSendLabel = el('label', 'ks-opening-autosend-label');
     const autoSendCheck = el('input');
     autoSendCheck.type = 'checkbox';
@@ -5981,24 +8641,34 @@
       persistDraft();
     });
     autoSendLabel.appendChild(autoSendCheck);
-    autoSendLabel.appendChild(el('span', '', '锁定后立即发送开场并生成正文'));
+    autoSendLabel.appendChild(el('span', '', '自动发送'));
+    appendAll(footerLeft, [autoSendLabel, autoSendTip.btn]);
 
     const actions = el('div', 'ks-opening-actions');
-    const resetBtn = el('button', 'ks-opening-btn', '重置草稿');
+    const resetBtn = el('button', 'ks-opening-btn ks-opening-btn-ghost', '重置');
     resetBtn.type = 'button';
     resetBtn.id = 'ks-opening-reset';
     resetBtn.setAttribute('data-ks-action', 'reset');
-    onUi(resetBtn, 'click', () => {
+    onUi(resetBtn, 'click', async () => {
+      const ok = await openConfirmModal({
+        title: '重置开局配置',
+        message: '确定将本聊天的开局配置恢复为默认状态吗？已保存的预设库和常驻人设不会受影响。',
+        confirmLabel: '确认重置',
+        danger: true,
+      });
+      if (!ok) return;
+      customIdentityStash = null;
       draft = createDefaultDraft();
       removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
       renderLobby();
-      setStatusMessage('已重置为默认开局配置。', false);
+      showOpeningToast('已重置为默认开局配置。', false);
     });
 
-    const previewBtn = el('button', 'ks-opening-btn', previewExpanded ? '收起开场预览' : '预览开场设定');
+    const previewBtn = el('button', 'ks-opening-btn', '预览开场');
     previewBtn.type = 'button';
     previewBtn.id = 'ks-opening-preview-toggle';
     previewBtn.setAttribute('data-ks-action', 'toggle-preview');
+    previewBtn.setAttribute('aria-expanded', previewExpanded ? 'true' : 'false');
     onUi(previewBtn, 'click', () => {
       previewExpanded = !previewExpanded;
       renderLobby();
@@ -6013,7 +8683,7 @@
     });
 
     appendAll(actions, [resetBtn, previewBtn, lockBtn]);
-    appendAll(footerMain, [status, autoSendLabel, actions]);
+    appendAll(footerMain, [footerLeft, actions]);
     footer.appendChild(footerMain);
     shell.appendChild(footer);
 
@@ -6048,7 +8718,26 @@
 
   function setDraft(patch) {
     if (!patch || typeof patch !== 'object') return cloneJson(draft);
-    draft = normalizeDraft({ ...draft, ...patch });
+    const merged = { ...draft, ...patch };
+    // Backward-compatible shim when caller supplies legacy protagonistMode without Stage 2.8 identityMode/dispositions
+    if ('protagonistMode' in patch && !('identityMode' in patch) && !('protagonistDispositions' in patch)) {
+      const targetWorld = getWorldById(merged.worldId);
+      if (patch.protagonistMode === '扮演原著主角') {
+        merged.identityMode = 'canon';
+      } else {
+        merged.identityMode = 'self';
+        const mapped = patch.protagonistMode === '不存在'
+          ? 'exclude'
+          : (patch.protagonistMode === '存在且不顶替' ? 'keep' : 'replace');
+        const nextDisps = { ...(merged.protagonistDispositions || {}) };
+        getCanonProtagonistsForDisposition(targetWorld).forEach(p => {
+          const cid = p.charId || p.id;
+          if (cid) nextDisps[cid] = mapped;
+        });
+        merged.protagonistDispositions = nextDisps;
+      }
+    }
+    draft = normalizeDraft(merged);
     persistDraft();
     if (!destroyed && activeMount) renderLobby();
     return cloneJson(draft);
@@ -6113,6 +8802,10 @@
     exportPresets,
     importPresets,
     checkHostDependencies,
+    saveMyPersona,
+    applyMyPersona,
+    loadMyPersona,
+    getExcludedCharIds,
   };
 
   // ---------------------------------------------------------------------------

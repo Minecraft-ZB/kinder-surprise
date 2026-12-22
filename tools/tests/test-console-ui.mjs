@@ -102,7 +102,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.3',
+      卡版本: '0.2.4',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -303,7 +303,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.2.3');
+    assert.equal(api.version, '0.2.4');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -692,7 +692,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.3');
+    assert.equal(api.version, '0.2.4');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -922,7 +922,7 @@ test('02_ks_console.js (Stage 1.5 Deliverable 7): 全屏缩放灯箱、物品检
   }
 });
 
-test('02_ks_console.js (Stage 2.7 QA P0/P1 回归 v0.2.3): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
+test('02_ks_console.js (Stage 2.8 QA P0/P1 回归 v0.2.4): 异步延迟 Mvu 高潮结算(AI-02)、防剧透/反术语、努力不误触(AI-01)、主角书禁启(AI-05)、私语ID替换(AI-07)与 UI-01/06/09', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
@@ -1973,6 +1973,207 @@ test('02_ks_console.js (Stage 2.7 Round 2 Shift-Left 回归): V023-UI-02/03/04/0
     const wb346After = (await envRose.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 346);
     assert.equal(wb346After.content, verbatim0346, 'V023-UI-05/V023-AI-01: 纯展示层处理严禁篡改世界书 0346 原文');
     assert.equal(envRose.document._innerHtmlWriteCount, 0);
+  } finally {
+    envRose.HOST.__KS_CONSOLE__?.destroy?.();
+    envRose.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Stage 2.8 (v0.2.4) Console Exclusion Cascade, Pre-Lock Hide & V023R2-UI-01
+// ============================================================================
+test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强关+批量跳过复活+状态栏/立绘过滤+WB标记）、0楼锁定前隐藏状态栏与 V023R2-UI-01 断句连词守卫', async () => {
+  // 1. Worldline exclusion cascade across syncWorldbook, batchSetWorldbookMode, Status Bar, Visuals Console & Worldbook Console
+  const wbEntries = buildStage2WorldbookEntries();
+  // Start with Munin (220/221) and Cinderella (224/225) explicitly ENABLED to prove syncWorldbook forcibly turns them OFF!
+  for (const e of wbEntries) {
+    if ([220, 221, 224, 225, 250].includes(e.id)) e.enabled = true;
+  }
+  const exStat = buildInitialStatData();
+  exStat.世界线.排除角色ID列表 = ['SP-CHAR-MUNIN-001'];
+  exStat.世界线.排除后主线交接策略 = '平滑交棒';
+  exStat.元数据.跨界嘉宾配置 = {
+    'SP-CHAR-CINDERELLA-001': { excluded: true, openingName: '厄什栗', displayName: '灰姑娘' },
+  };
+  exStat.角色状态['SP-CHAR-MUNIN-001'] = makeRoleStub({
+    显示名: '雾宁',
+    代号: '乌鸦的利爪',
+    当前在场: true,
+    已知信息: { wbProId: '220', wbLiteId: '221' },
+  });
+
+  const envEx = createMockHost({
+    worldbookEntries: wbEntries,
+    initialMvuData: { stat_data: exStat },
+  });
+  try {
+    mountHtml(envEx.document.body, STATUS_SHELL_HTML);
+    envEx.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
+    await flushMicrotasks(10);
+    const api = envEx.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.2.4');
+    assert.equal(typeof api.getExcludedCharacterIds, 'function');
+
+    const excluded = [...api.getExcludedCharacterIds()];
+    assert.ok(excluded.includes('SP-CHAR-MUNIN-001'), 'getExcludedCharacterIds 应包含 世界线.排除角色ID列表 中的雾宁');
+    assert.ok(excluded.includes('SP-CHAR-CINDERELLA-001'), 'getExcludedCharacterIds 应包含 跨界嘉宾配置[*].excluded 中的灰姑娘');
+
+    // (a) syncWorldbook() forcibly disables BOTH wbProId & wbLiteId for every excluded ID!
+    await api.syncWorldbook({ force: true });
+    const wbAfterSync = Object.fromEntries((await envEx.HOST.getWorldbook('KinderSurprise')).map(e => [e.id, e]));
+    assert.equal(wbAfterSync[220].enabled, false, 'syncWorldbook 必须强关已剔除角色雾宁详版(220)');
+    assert.equal(wbAfterSync[221].enabled, false, 'syncWorldbook 必须强关已剔除角色雾宁略版(221)');
+    assert.equal(wbAfterSync[224].enabled, false, 'syncWorldbook 必须强关已剔除角色灰姑娘详版(224)');
+    assert.equal(wbAfterSync[225].enabled, false, 'syncWorldbook 必须强关已剔除角色灰姑娘略版(225)');
+    assert.equal(wbAfterSync[250].enabled, true, '未剔除角色咯噔队长(250)应正常保持启用');
+
+    // (b) batchSetWorldbookMode('detail' / 'brief' / 'auto') MUST SKIP excluded IDs and NEVER resurrect them!
+    for (const mode of ['detail', 'brief', 'auto']) {
+      const bRes = await api.batchSetWorldbookMode(mode);
+      assert.equal(bRes.ok, true);
+      assert.equal(bRes.affectedCharIds.includes('SP-CHAR-MUNIN-001'), false, `batchSetWorldbookMode(${mode}) 严禁纳入已剔除角色雾宁`);
+      assert.equal(bRes.affectedCharIds.includes('SP-CHAR-CINDERELLA-001'), false, `batchSetWorldbookMode(${mode}) 严禁纳入已剔除角色灰姑娘`);
+      const wbNow = Object.fromEntries((await envEx.HOST.getWorldbook('KinderSurprise')).map(e => [e.id, e]));
+      assert.equal(wbNow[220].enabled, false, `batchSetWorldbookMode(${mode}) 严禁复活雾宁(220)`);
+      assert.equal(wbNow[221].enabled, false, `batchSetWorldbookMode(${mode}) 严禁复活雾宁(221)`);
+      assert.equal(wbNow[224].enabled, false, `batchSetWorldbookMode(${mode}) 严禁复活灰姑娘(224)`);
+      assert.equal(wbNow[225].enabled, false, `batchSetWorldbookMode(${mode}) 严禁复活灰姑娘(225)`);
+    }
+
+    // (c) Status Bar role rail omits excluded IDs
+    const statusRoot = envEx.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    assert.equal(statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-MUNIN-001"]'), null, '状态栏角色导览栏严禁渲染已剔除角色雾宁');
+    assert.equal(statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]'), null, '状态栏角色导览栏严禁渲染已剔除角色灰姑娘');
+    assert.ok(statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-KABOOM-001"]'), '状态栏应正常保留未剔除角色咯噔队长');
+
+    // (d) openVisualsConsole() omits excluded IDs
+    api.openVisualsConsole();
+    await flushMicrotasks(6);
+    assert.equal(envEx.document.querySelector('[data-ks-visual-char="SP-CHAR-MUNIN-001"]'), null, '立绘管理弹窗必须过滤已剔除角色雾宁');
+    assert.equal(envEx.document.querySelector('[data-ks-visual-char="SP-CHAR-CINDERELLA-001"]'), null, '立绘管理弹窗必须过滤已剔除角色灰姑娘');
+    assert.ok(envEx.document.querySelector('[data-ks-visual-char="SP-CHAR-KABOOM-001"]'), '立绘管理弹窗应保留未剔除角色咯噔队长');
+    api.closeOverlay();
+
+    // (e) openWorldbookConsole() marks excluded characters with 「已剔除出世界线」 badge
+    api.openWorldbookConsole();
+    await flushMicrotasks(8);
+    const muninWbRow = envEx.document.querySelector('.ks-wb-row[data-ks-wb-char="SP-CHAR-MUNIN-001"]');
+    assert.ok(muninWbRow, '世界书控制台应展示已剔除角色行以便手动审阅');
+    assert.ok(
+      muninWbRow.querySelector('.ks-tag-excluded, [data-ks-wb-excluded-badge="1"]')
+        && muninWbRow.textContent.includes('已剔除出世界线'),
+      '世界书控制台必须给已剔除角色打上「已剔除出世界线」徽标',
+    );
+    api.closeOverlay();
+    assert.equal(envEx.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEx.HOST.__KS_CONSOLE__?.destroy?.();
+    envEx.cleanupAllTimers();
+  }
+
+  // 2. Pre-lock Floor-0 Placeholder Status Bar hidden while unlocked #ks-opening-root is mounted, revealed on ks:opening-locked!
+  const preLockStat = buildInitialStatData();
+  preLockStat.元数据.身份锁定 = false;
+  const envPre = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: preLockStat },
+  });
+  try {
+    const floor0Mes = envPre.document.createElement('div');
+    floor0Mes.className = 'mes';
+    floor0Mes.setAttribute('mesid', '0');
+    const openingRoot = envPre.document.createElement('div');
+    openingRoot.id = 'ks-opening-root';
+    floor0Mes.appendChild(openingRoot);
+    mountHtml(floor0Mes, STATUS_SHELL_HTML);
+    envPre.document.body.appendChild(floor0Mes);
+    envPre.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envPre);
+    await flushMicrotasks(8);
+
+    const floor0Status = floor0Mes.querySelector('.ks-status-root[data-ks-status="1"]');
+    assert.ok(floor0Status);
+    assert.equal(floor0Status.hidden, true, '开局锁定前 0 楼占位状态栏必须 hidden === true');
+    assert.equal(floor0Status.style.display, 'none', '开局锁定前 0 楼占位状态栏必须 display: none');
+    assert.equal(floor0Status.getAttribute('data-ks-prelock-hidden'), '1', '应打上 data-ks-prelock-hidden="1" 标记');
+
+    // Lock opening & dispatch ks:opening-locked -> status bar immediately reveals & hydrates!
+    const lockedStat = envPre.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    lockedStat.元数据.身份锁定 = true;
+    await envPre.HOST.Mvu.replaceMvuData({ stat_data: lockedStat }, { type: 'message', message_id: 0 });
+    openingRoot.classList.add('is-locked');
+    envPre.HOST.dispatchEvent(new envPre.HOST.CustomEvent('ks:opening-locked', { detail: { locked: true } }));
+    await flushMicrotasks(8);
+
+    assert.equal(floor0Status.hidden, false, 'ks:opening-locked 后 0 楼状态栏必须自动恢复可见');
+    assert.notEqual(floor0Status.style.display, 'none');
+    assert.equal(floor0Status.getAttribute('data-ks-prelock-hidden'), null, '恢复可见后应移除 data-ks-prelock-hidden 属性');
+    assert.equal(floor0Status.querySelector('[data-field="playerName"]').textContent, '艾琳', '恢复后应立即水合真实主角姓名');
+    assert.equal(envPre.document._innerHtmlWriteCount, 0);
+  } finally {
+    envPre.HOST.__KS_CONSOLE__?.destroy?.();
+    envPre.cleanupAllTimers();
+  }
+
+  // 3. V023R2-UI-01: Rose Ch2 relationship masking has ZERO dangling leading conjunctions (e.g. 「却绝不知道…」) while 0346 stays verbatim!
+  const verbatim0346 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'eminence-in-shadow', 'characters', '0346_id346_EIS-CHAR-ROSE-001_萝丝·奥里亚纳_详.md'),
+    'utf8',
+  );
+  const roseStat = buildInitialStatData();
+  roseStat.世界 = {
+    作品ID: 'eminence-in-shadow',
+    大版本: '想要成为影之实力者！',
+    小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+    章节号: 2,
+    章节名: '第1卷 · 米德加尔魔剑士学园篇',
+    地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都-魔剑士学园-正门广场' },
+    时间点: '入学第1年-春季 08:30',
+    模式: '主线',
+  };
+  roseStat.角色状态 = {
+    'EIS-CHAR-ROSE-001': makeRoleStub({
+      显示名: '萝丝·奥里亚纳',
+      代号: '学园学生会长',
+      当前形态: '萝丝·奥里亚纳',
+      可用形态: ['萝丝·奥里亚纳'],
+      多形态支持: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '346', wbLiteId: '347' },
+    }),
+  };
+  const envRose = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: roseStat },
+  });
+  try {
+    mountHtml(envRose.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envRose);
+    await flushMicrotasks(10);
+    const api = envRose.HOST.__KS_CONSOLE__;
+    const statusRoot = envRose.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EIS-CHAR-ROSE-001"]').click();
+
+    const relBox = statusRoot.querySelector('[data-field="roleRelationships"]');
+    const relDescs = relBox.querySelectorAll('.ks-list-row-desc').map(n => n.textContent.trim());
+    assert.equal(relBox.textContent.includes('却绝不知道'), false, 'V023R2-UI-01: 影实 Ch2 萝丝关系遮罩严禁残留断句残片「却绝不知道」');
+    for (const desc of relDescs) {
+      assert.equal(
+        /^[，,、；;：:\s]*(?:却|但|但是|然而|不过|并且|而且|且)[，,、\s]*/.test(desc),
+        false,
+        `V023R2-UI-01: 关系线索展示句不得以悬空连词开头：「${desc}」`,
+      );
+    }
+    assert.ok(relBox.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]').length >= 1, '被遮罩的后期关系应显示「随剧情推进解锁」');
+    const wb346After = (await envRose.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 346);
+    assert.equal(wb346After.content, verbatim0346, 'V023R2-UI-01: 世界书 0346 原文必须 100% 未被修改');
   } finally {
     envRose.HOST.__KS_CONSOLE__?.destroy?.();
     envRose.cleanupAllTimers();

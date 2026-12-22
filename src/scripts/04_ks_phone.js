@@ -6,7 +6,7 @@
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.2.3';
+  const VERSION = '0.2.4';
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
   const LLM_TIMEOUT_MS = 35000;
@@ -149,7 +149,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.2.3',
+      version: '0.2.4',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -983,7 +983,7 @@
       角色状态: {},
       持有: { 金钱: defMoney, 多币种: specialMap, 资产: {}, 装备: {}, 背包: {}, 素材: {}, _收支账本: [] },
       能力: { 能力条目: {}, 当前限制: {} },
-      世界线: { 原著主角处理模式: '存在且顶替', 是否是原著主角: false, 扮演原著主角ID: '', 关键事件承担者: '玩家', 已发生世界线变化: {} },
+      世界线: { 原著主角处理模式: '存在且顶替', 是否是原著主角: false, 扮演原著主角ID: '', 关键事件承担者: '玩家', 已发生世界线变化: {}, 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
       控制: { 详细角色上限: 3, 自由模式: false, 散落地点: {}, 自由探索模式: false, 后日谈模式: false, 世界书条目覆盖: {}, 手动固定详细角色: {}, 跨作品启用: true, 特殊角色情欲保护: true },
     };
   }
@@ -1735,10 +1735,105 @@
     if (typeof window !== 'undefined' && window !== HOST) emitOn(window);
   }
 
+  function getExcludedCharacterIds(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const ids = new Set();
+    const wlList = stat?.世界线?.排除角色ID列表;
+    if (Array.isArray(wlList)) {
+      wlList.forEach(raw => {
+        const id = safeText(raw).trim();
+        if (id) ids.add(id);
+      });
+    }
+    const guestCfg = stat?.元数据?.跨界嘉宾配置;
+    if (guestCfg && typeof guestCfg === 'object') {
+      Object.entries(guestCfg).forEach(([cid, entry]) => {
+        const id = safeText(cid).trim();
+        if (id && entry && typeof entry === 'object' && entry.excluded === true) {
+          ids.add(id);
+        }
+      });
+    }
+    return [...ids];
+  }
+
+  function getExcludedIdSet(statOverride = null) {
+    return new Set(getExcludedCharacterIds(statOverride));
+  }
+
+  function isCharacterExcluded(charId, statOverride = null) {
+    const id = safeText(charId).trim();
+    if (!id) return false;
+    return getExcludedIdSet(statOverride).has(id);
+  }
+
+  function getExcludedCharacterNames(excludedSet, stat = null) {
+    const names = new Set();
+    if (!excludedSet || !excludedSet.size) return names;
+    const regChars = getRegCharactersMap();
+    const guestCfg = stat?.元数据?.跨界嘉宾配置 && typeof stat.元数据.跨界嘉宾配置 === 'object'
+      ? stat.元数据.跨界嘉宾配置
+      : {};
+    excludedSet.forEach(cid => {
+      const info = regChars[cid];
+      if (info && typeof info === 'object') {
+        [info.displayName, info.name, info.显示名].forEach(n => {
+          const clean = safeText(n).trim();
+          if (clean) names.add(clean);
+        });
+      }
+      const g = guestCfg[cid];
+      if (g && typeof g === 'object') {
+        [g.openingName, g.displayName, g.name].forEach(n => {
+          const clean = safeText(n).trim();
+          if (clean) names.add(clean);
+        });
+      }
+    });
+    return names;
+  }
+
+  function isBountyExcluded(bounty, excludedSet, excludedNames) {
+    if (!bounty || typeof bounty !== 'object' || !excludedSet || !excludedSet.size) return false;
+    const directIds = [bounty.issuerId, bounty.charId, bounty.contactId]
+      .map(v => safeText(v).trim())
+      .filter(Boolean);
+    if (directIds.some(id => excludedSet.has(id))) return true;
+    const issuerRaw = safeText(bounty.issuer || '').trim();
+    if (issuerRaw && excludedNames && excludedNames.size) {
+      const issuerBase = issuerRaw.split(/[（(]/)[0].trim();
+      if (issuerBase && excludedNames.has(issuerBase)) return true;
+      if (excludedNames.has(issuerRaw)) return true;
+    }
+    return false;
+  }
+
+  function filterRecommendedCharList(list, excludedSet, excludedNames) {
+    if (!Array.isArray(list)) return [];
+    if (!excludedSet || !excludedSet.size) return [...list];
+    return list.filter(item => {
+      if (typeof item === 'string') {
+        const s = item.trim();
+        return Boolean(s) && !excludedSet.has(s) && !(excludedNames && excludedNames.has(s));
+      }
+      if (item && typeof item === 'object') {
+        const id = safeText(item.id || item.charId || '').trim();
+        const name = safeText(item.name || item.displayName || '').trim();
+        if (id && excludedSet.has(id)) return false;
+        if (name && excludedNames && excludedNames.has(name)) return false;
+      }
+      return true;
+    });
+  }
+
   function getUnreadCount() {
     if (!phoneState) loadPhoneState();
+    const excludedSet = getExcludedIdSet();
     let total = 0;
-    Object.values(phoneState.chats || {}).forEach(c => { total += Math.max(0, Math.trunc(Number(c?.unread) || 0)); });
+    Object.values(phoneState.chats || {}).forEach(c => {
+      if (c && excludedSet.has(safeText(c.id).trim())) return;
+      total += Math.max(0, Math.trunc(Number(c?.unread) || 0));
+    });
     Object.values(phoneState.groups || {}).forEach(g => { total += Math.max(0, Math.trunc(Number(g?.unread) || 0)); });
     return total;
   }
@@ -1759,11 +1854,12 @@
   function getMergedContacts(statOverride = null) {
     if (!phoneState) loadPhoneState();
     const stat = statOverride || getLiveStatData();
+    const excludedSet = getExcludedIdSet(stat);
     const map = new Map();
 
     const ensureEntry = id => {
       const key = safeText(id).trim();
-      if (!key || key === TX_PLAYER || key.startsWith('$')) return null;
+      if (!key || key === TX_PLAYER || key.startsWith('$') || excludedSet.has(key)) return null;
       if (!map.has(key)) {
         map.set(key, {
           id: key,
@@ -2298,7 +2394,7 @@
   function ensureDmThread(roleId, stat = null) {
     if (!phoneState) loadPhoneState();
     const id = safeText(roleId).trim();
-    if (!id) return null;
+    if (!id || isCharacterExcluded(id, stat)) return null;
     if (!phoneState.chats[id]) {
       const contact = findContact(id, stat);
       const msgs = [];
@@ -2329,14 +2425,15 @@
 
   function createGroupChat(name, memberIds = []) {
     if (!phoneState) loadPhoneState();
+    const stat = getLiveStatData();
+    const excludedSet = getExcludedIdSet(stat);
     const cleanName = safeText(name).trim() || '通讯小队群聊';
-    const uniqMembers = [...new Set((Array.isArray(memberIds) ? memberIds : []).map(x => safeText(x).trim()).filter(x => x && x !== TX_PLAYER))];
+    const uniqMembers = [...new Set((Array.isArray(memberIds) ? memberIds : []).map(x => safeText(x).trim()).filter(x => x && x !== TX_PLAYER && !excludedSet.has(x)))];
     if (uniqMembers.length < 1) {
       return { ok: false, error: '请至少选择 1 位联系人加入群聊。' };
     }
     const groupId = uid('grp');
     const chatKey = `group:${groupId}`;
-    const stat = getLiveStatData();
     phoneState.groups[groupId] = {
       id: groupId,
       chatKey,
@@ -2807,12 +2904,25 @@
       return { eligible: false, reason: 'interval_not_reached', hour, turn, triggerProbability: cfg.triggerProbability, candidates: [] };
     }
 
+    const excludedSet = getExcludedIdSet(stat);
+    if (targetRoleId && excludedSet.has(targetRoleId)) {
+      return {
+        eligible: false,
+        reason: 'excluded_from_worldline',
+        hour,
+        turn,
+        triggerProbability: cfg.triggerProbability,
+        candidates: [],
+      };
+    }
+
     const filterSet = new Set(cfg.contactFilterIds || []);
     const contacts = getMergedContacts(stat);
     const reasonsById = {};
     const candidates = [];
 
     contacts.forEach(c => {
+      if (excludedSet.has(c.id)) { reasonsById[c.id] = 'excluded_from_worldline'; return; }
       if (c.unavailable) { reasonsById[c.id] = 'unavailable'; return; }
       if (cfg.contactFilterMode === 'exclude' && filterSet.has(c.id)) { reasonsById[c.id] = 'filtered_out'; return; }
       if (cfg.contactFilterMode === 'allow' && !filterSet.has(c.id)) { reasonsById[c.id] = 'filtered_out'; return; }
@@ -2911,7 +3021,11 @@
       roleId = safeText(roleIdOrOpts || '').trim();
     }
     const stat = getLiveStatData();
-    const contacts = getMergedContacts(stat).filter(c => !c.unavailable);
+    const excludedSet = getExcludedIdSet(stat);
+    if (roleId && excludedSet.has(roleId)) {
+      return { ok: false, blocked: true, reason: 'excluded_from_worldline', error: '该角色已从当前世界线剔除，无法发来消息' };
+    }
+    const contacts = getMergedContacts(stat).filter(c => !c.unavailable && !excludedSet.has(c.id));
     if (opts.respectRules) {
       const elig = evaluateProactiveEligibility({ roleId, stat, ignoreInterval: Boolean(opts.ignoreInterval) });
       if (!elig.eligible) return { ok: false, blocked: true, reason: elig.reason };
@@ -3315,6 +3429,7 @@
                 ? p.comments.map(c => ({
                   id: safeText(c.id || uid('cmt')),
                   author: safeText(c.authorName || c.author || '旅人'),
+                  authorId: safeText(c.authorId || '').trim(),
                   text: safeText(c.content || c.text || ''),
                   time: safeText(c.createdAt || c.time || '0001-01-01 08:00'),
                 }))
@@ -3325,7 +3440,8 @@
                 boardId: safeText(p.boardId || bid),
                 boardName: safeText(p.boardName || b.name || b.title || bid),
                 author: safeText(p.authorName || p.author || '匿名称呼'),
-                authorId: safeText(p.authorId || ''),
+                authorId: safeText(p.authorId || '').trim(),
+                recommendedCharIds: Array.isArray(p.recommendedCharIds) ? [...p.recommendedCharIds] : (Array.isArray(p.recommendedCharacters) ? [...p.recommendedCharacters] : []),
                 title: safeText(p.title || '无标题动态'),
                 body: safeText(p.content || p.body || ''),
                 likes: Math.max(0, Math.trunc(Number(p.likes) || 0)),
@@ -3387,7 +3503,8 @@
 
   function seedWorldForumData(workId = null) {
     if (!phoneState) return;
-    const wId = workId || getActiveWorkId();
+    const stat = getLiveStatData();
+    const wId = workId || getActiveWorkId(stat);
     if (phoneState.forum.seededWorldIds.includes(wId)) return;
     const { starterPosts } = getRegistryForumData(wId, false);
     const existingIds = new Set(phoneState.forum.posts.map(p => p.id));
@@ -3395,9 +3512,9 @@
       if (!existingIds.has(p.id)) phoneState.forum.posts.push(p);
     });
     if (!phoneState.forum.moments.length) {
-      const contacts = getMergedContacts();
+      const contacts = getMergedContacts(stat);
       const first = contacts[0];
-      const activeLoc = safeText(getLiveStatData()?.世界?.地点?.显示名 || getActiveWorld()?.defaultLocation?.name || '当前据点');
+      const activeLoc = safeText(stat?.世界?.地点?.显示名 || getActiveWorld(stat)?.defaultLocation?.name || '当前据点');
       phoneState.forum.moments.push({
         id: `mom_init_${wId}`,
         workId: wId,
@@ -3408,10 +3525,73 @@
         likes: 5,
         liked: false,
         comments: [],
-        createdAt: getGameTimeLabel(),
+        createdAt: getGameTimeLabel(stat),
       });
     }
     phoneState.forum.seededWorldIds.push(wId);
+  }
+
+  function getForumPosts(workId = null, crossWorld = false, statOverride = null) {
+    if (!phoneState) loadPhoneState();
+    const stat = statOverride || getLiveStatData();
+    const wId = workId || getActiveWorkId(stat);
+    seedWorldForumData(wId);
+    const excludedSet = getExcludedIdSet(stat);
+    const excludedNames = getExcludedCharacterNames(excludedSet, stat);
+    const isExcludedAuthor = (aidRaw, authorRaw) => {
+      if (!excludedSet.size) return false;
+      const aid = safeText(aidRaw || '').trim();
+      if (aid === TX_PLAYER) return false;
+      if (aid && excludedSet.has(aid)) return true;
+      const aName = safeText(authorRaw || '').trim();
+      if (aName && excludedNames.has(aName)) return true;
+      return false;
+    };
+    return (phoneState.forum.posts || [])
+      .filter(p => {
+        if (!p || typeof p !== 'object') return false;
+        if (!crossWorld && p.workId && p.workId !== wId) return false;
+        if (isExcludedAuthor(p.authorId, p.author)) return false;
+        return true;
+      })
+      .map(p => ({
+        ...p,
+        recommendedCharIds: filterRecommendedCharList(p.recommendedCharIds, excludedSet, excludedNames),
+        comments: Array.isArray(p.comments)
+          ? p.comments.filter(c => !isExcludedAuthor(c?.authorId, c?.author))
+          : [],
+      }));
+  }
+
+  function getMoments(workId = null, crossWorld = false, statOverride = null) {
+    if (!phoneState) loadPhoneState();
+    const stat = statOverride || getLiveStatData();
+    const wId = workId || getActiveWorkId(stat);
+    seedWorldForumData(wId);
+    const excludedSet = getExcludedIdSet(stat);
+    const excludedNames = getExcludedCharacterNames(excludedSet, stat);
+    const isExcludedAuthor = (aidRaw, authorRaw) => {
+      if (!excludedSet.size) return false;
+      const aid = safeText(aidRaw || '').trim();
+      if (aid === TX_PLAYER) return false;
+      if (aid && excludedSet.has(aid)) return true;
+      const aName = safeText(authorRaw || '').trim();
+      if (aName && excludedNames.has(aName)) return true;
+      return false;
+    };
+    return (phoneState.forum.moments || [])
+      .filter(m => {
+        if (!m || typeof m !== 'object') return false;
+        if (!crossWorld && m.workId && m.workId !== wId) return false;
+        if (isExcludedAuthor(m.authorId, m.author)) return false;
+        return true;
+      })
+      .map(m => ({
+        ...m,
+        comments: Array.isArray(m.comments)
+          ? m.comments.filter(c => !isExcludedAuthor(c?.authorId, c?.author))
+          : [],
+      }));
   }
 
   function createForumPost({ boardId = '', title = '', body = '', author = '' } = {}) {
@@ -3565,12 +3745,22 @@
     const list = getRegistryBounties(wId);
     list.forEach((raw, idx) => {
       const id = safeText(raw.id || `${wId.toUpperCase()}-BNT-${String(idx + 1).padStart(3, '0')}`).trim();
+      const issuer = safeText(raw.issuer || '');
+      const issuerId = safeText(raw.issuerId || raw.charId || raw.contactId || '').trim();
+      const location = safeText(raw.location || '');
+      const recommendedCharIds = Array.isArray(raw.recommendedCharIds)
+        ? [...raw.recommendedCharIds]
+        : (Array.isArray(raw.recommendedCharacters) ? [...raw.recommendedCharacters] : []);
       if (!phoneState.bounties.items[id]) {
         phoneState.bounties.items[id] = {
           id,
           workId: safeText(raw.worldId || raw.workId || wId),
           title: safeText(raw.title || id),
           difficulty: safeText(raw.difficulty || '普通'),
+          issuer,
+          issuerId,
+          location,
+          recommendedCharIds,
           description: safeText(raw.description || raw.desc || ''),
           reward: normalizeBountyReward(raw.reward, stat, raw),
           status: 'available', // 'available' | 'active' | 'completed' | 'claimed'
@@ -3578,6 +3768,14 @@
           completedAt: '',
           claimedAt: '',
         };
+      } else {
+        const cur = phoneState.bounties.items[id];
+        if (!cur.issuer && issuer) cur.issuer = issuer;
+        if (!cur.issuerId && issuerId) cur.issuerId = issuerId;
+        if (!cur.location && location) cur.location = location;
+        if (!Array.isArray(cur.recommendedCharIds) && recommendedCharIds.length) {
+          cur.recommendedCharIds = recommendedCharIds;
+        }
       }
     });
     if (!phoneState.bounties.seededWorldIds.includes(wId)) {
@@ -3585,11 +3783,24 @@
     }
   }
 
-  function getBounties(workId = null) {
+  function getBounties(workId = null, statOverride = null) {
     if (!phoneState) loadPhoneState();
-    const wId = workId || getActiveWorkId();
+    const stat = statOverride || getLiveStatData();
+    const wId = workId || getActiveWorkId(stat);
     seedWorldBounties(wId);
-    return Object.values(phoneState.bounties.items).filter(b => b && (!workId || b.workId === wId));
+    const excludedSet = getExcludedIdSet(stat);
+    const excludedNames = getExcludedCharacterNames(excludedSet, stat);
+    return Object.values(phoneState.bounties.items)
+      .filter(b => {
+        if (!b || (workId && b.workId !== wId)) return false;
+        if (excludedSet.size && isBountyExcluded(b, excludedSet, excludedNames)) return false;
+        return true;
+      })
+      .map(b => (
+        Array.isArray(b.recommendedCharIds) && b.recommendedCharIds.length && excludedSet.size
+          ? { ...b, recommendedCharIds: filterRecommendedCharList(b.recommendedCharIds, excludedSet, excludedNames) }
+          : b
+      ));
   }
 
   function acceptBounty(bountyId) {
@@ -3673,6 +3884,7 @@
     const reg = getRegistry();
     const worldsMap = getRegWorldsMap();
     const allCharsMap = getRegCharactersMap();
+    const excludedSet = getExcludedIdSet();
     const chars = [];
     const curios = [];
     const seenCharKeys = new Set();
@@ -3683,7 +3895,7 @@
       const originId = safeText(raw.originWorldId || raw.worldId || raw.workId || fallbackOriginId).trim();
       if (!originId || originId === activeWorldId) return;
       const cid = safeText(raw.charId || raw.targetId || raw.id).trim();
-      if (!cid || seenCharKeys.has(cid)) return;
+      if (!cid || seenCharKeys.has(cid) || excludedSet.has(cid)) return;
       seenCharKeys.add(cid);
       const regChar = allCharsMap[cid] || null;
       const originWorld = worldsMap[originId] || FALLBACK_REGISTRY.worlds[originId] || null;
@@ -4716,10 +4928,16 @@
       }
 
       // 2. <ks_forum_seed board="..." author="..." title="...">...</ks_forum_seed>
+      const excludedSet = getExcludedIdSet();
+      const excludedNames = getExcludedCharacterNames(excludedSet);
       const fRe = /<ks_forum_seed\b([^>]*)(?:\/>|>([\s\S]*?)<\/ks_forum_seed>)/gi;
       let fm;
       while ((fm = fRe.exec(raw)) !== null) {
         const attrs = parseAttrs(fm[1]);
+        const seedAuthorId = safeText(attrs.author_id || '').trim();
+        const seedAuthorName = safeText(attrs.author || '').trim();
+        if (seedAuthorId && excludedSet.has(seedAuthorId)) continue;
+        if (seedAuthorName && excludedNames.has(seedAuthorName)) continue;
         const title = attrs.title || '广场新动态';
         const body = safeText(fm[2] || attrs.body || attrs.content || title).trim();
         const seedId = attrs.id || `${attrs.board || 'plaza'}:${title}:${body.slice(0, 20)}`;
@@ -4734,7 +4952,7 @@
           boardId: board?.id || 'general',
           boardName: board?.name || attrs.board || '广场闲聊',
           author: attrs.author || '旅人匿名',
-          authorId: attrs.author_id || '',
+          authorId: seedAuthorId,
           title,
           body,
           likes: Math.max(0, Math.trunc(Number(attrs.likes) || 1)),
@@ -4752,12 +4970,17 @@
         const attrs = parseAttrs(mm[1]);
         const body = safeText(mm[2]).trim();
         if (!body) continue;
+        const attrId = safeText(attrs.id || '').trim();
+        const attrFrom = safeText(attrs.from || '').trim();
+        if (attrId && excludedSet.has(attrId)) continue;
+        if (attrFrom && (excludedSet.has(attrFrom) || excludedNames.has(attrFrom))) continue;
         const hash = `${attrs.from || ''}:${body.slice(0, 40)}`;
         if (seenMsgs.has(hash)) continue;
         seenMsgs.add(hash);
         const contacts = getMergedContacts();
         const found = contacts.find(c => c.id === attrs.id || c.name === attrs.from || c.id === attrs.from);
         const roleId = found?.id || attrs.id || attrs.from || 'story_contact';
+        if (excludedSet.has(safeText(roleId).trim())) continue;
         const dm = ensureDmThread(roleId);
         if (dm) {
           dm.messages.push({
@@ -4866,6 +5089,7 @@
   box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 #${FAB_ID}:hover { border-color: #38bdf8; transform: translateY(-1px); }
+#${FAB_ID}.is-opening-hidden { display: none !important; }
 #${FAB_ID} .ks-p-fab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
   background: #ef4444; color: #fff; font-size: 11px; display: inline-flex;
@@ -5710,12 +5934,18 @@
 
   // --- App 1: Messages UI ---
   function renderMessagesApp(stat) {
+    const excludedSet = getExcludedIdSet(stat);
+    if (uiState.openChatKey && uiState.openChatKey.startsWith('dm:') && excludedSet.has(uiState.openChatKey.slice(3))) {
+      uiState.openChatKey = '';
+    }
     if (uiState.openChatKey) return renderMessageThread(stat);
 
     const contacts = getMergedContacts(stat);
     // Ensure starter contacts appear in chat list if already messaged, plus quick start
     const threads = [
-      ...Object.values(phoneState.chats || {}).map(c => ({ ...c, isGroup: false })),
+      ...Object.values(phoneState.chats || {})
+        .filter(c => c && !excludedSet.has(safeText(c.id).trim()))
+        .map(c => ({ ...c, isGroup: false })),
       ...Object.values(phoneState.groups || {}).map(g => ({ ...g, isGroup: true })),
     ].filter(t => {
       if (uiState.msgFilter === 'dm') return !t.isGroup;
@@ -6467,8 +6697,7 @@
         })),
       ]));
 
-      const posts = (phoneState.forum.posts || []).filter(p => {
-        if (!uiState.forumCrossWorld && p.workId && p.workId !== wId) return false;
+      const posts = getForumPosts(wId, uiState.forumCrossWorld, stat).filter(p => {
         if (uiState.forumBoardFilter !== 'all' && p.boardId !== uiState.forumBoardFilter) return false;
         return true;
       });
@@ -6507,7 +6736,7 @@
         ]));
       });
     } else {
-      const moments = (phoneState.forum.moments || []).filter(m => uiState.forumCrossWorld || !m.workId || m.workId === wId);
+      const moments = getMoments(wId, uiState.forumCrossWorld, stat);
       moments.forEach(m => {
         let cmtVal = '';
         scroll.appendChild(h('div', { className: 'ks-p-card' }, [
@@ -7271,6 +7500,56 @@
     }
   }
 
+  let openingLockedByEvent = false;
+
+  function isOpeningPreLockActive(statOverride = null) {
+    if (!DOC) return false;
+    const stat = statOverride || getLiveStatData();
+    if (stat?.元数据?.身份锁定 === true) return false;
+    if (openingLockedByEvent) return false;
+    const openingEl = DOC.getElementById?.('ks-opening-root');
+    if (!openingEl) return false;
+    if (openingEl.isConnected === false) return false;
+    if (openingEl.hidden === true) return false;
+    if (openingEl.classList?.contains?.('is-locked')) return false;
+    if (openingEl.dataset?.ksLocked === 'true' || openingEl.getAttribute?.('data-ks-locked') === 'true') return false;
+    if (openingEl.querySelector?.('.ks-opening-locked')) return false;
+    if (openingEl.style?.display === 'none' || openingEl.style?.visibility === 'hidden') return false;
+    try {
+      if (typeof HOST.getComputedStyle === 'function') {
+        const cs = HOST.getComputedStyle(openingEl);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+      }
+    } catch {}
+    return true;
+  }
+
+  function syncFabOpeningVisibility(statOverride = null) {
+    if (!DOC) return false;
+    const fab = DOC.getElementById?.(FAB_ID);
+    if (!fab) return false;
+    const hidden = isOpeningPreLockActive(statOverride);
+    const alreadyHidden = Boolean(
+      fab.classList?.contains?.('is-opening-hidden')
+      && fab.style?.display === 'none'
+      && (fab.dataset?.ksOpeningHidden === '1' || fab.getAttribute?.('data-ks-opening-hidden') === '1'),
+    );
+    const alreadyShown = Boolean(
+      !fab.classList?.contains?.('is-opening-hidden')
+      && fab.style?.display !== 'none'
+      && (fab.dataset?.ksOpeningHidden === '0' || fab.getAttribute?.('data-ks-opening-hidden') === '0'),
+    );
+    if ((hidden && alreadyHidden) || (!hidden && alreadyShown)) return hidden;
+    try { fab.classList?.toggle?.('is-opening-hidden', hidden); } catch {}
+    try { fab.style.display = hidden ? 'none' : ''; } catch {}
+    try {
+      if (fab.dataset) fab.dataset.ksOpeningHidden = hidden ? '1' : '0';
+      fab.setAttribute?.('data-ks-opening-hidden', hidden ? '1' : '0');
+      fab.setAttribute?.('aria-hidden', hidden ? 'true' : 'false');
+    } catch {}
+    return hidden;
+  }
+
   function updateFabBadge() {
     if (!DOC) return;
     const fab = DOC.getElementById?.(FAB_ID);
@@ -7288,6 +7567,7 @@
     ensureStyleInjected();
     if (DOC.getElementById?.(FAB_ID)) {
       updateFabBadge();
+      syncFabOpeningVisibility();
       return;
     }
     const fab = h('button', {
@@ -7301,6 +7581,7 @@
     ]);
     DOC.body.appendChild(fab);
     updateFabBadge();
+    syncFabOpeningVisibility();
   }
 
   function openPhone(appId = '') {
@@ -7484,6 +7765,7 @@
 
   function bindRuntimeEvents() {
     const ctxEvents = liveContext()?.event_types || null;
+    const mvuEvents = (HOST.Mvu || globalThis.Mvu)?.events || null;
     const events = (typeof tavern_events !== 'undefined' ? tavern_events : null)
       || HOST.tavern_events
       || globalThis.tavern_events
@@ -7495,11 +7777,31 @@
         MESSAGE_SWIPED: 'message_swiped',
         MESSAGE_DELETED: 'message_deleted',
         MESSAGE_EDITED: 'message_edited',
+        MESSAGE_UPDATED: 'message_updated',
       };
     const onEvt = typeof eventOn === 'function' ? eventOn : (HOST.eventOn || globalThis.eventOn);
+    const onOpeningLocked = () => {
+      openingLockedByEvent = true;
+      syncFabOpeningVisibility();
+      emitUnreadIfChanged(true);
+      if (uiState.open) renderPhone();
+    };
+    const onOpeningMounted = () => {
+      if (getLiveStatData()?.元数据?.身份锁定 !== true) {
+        openingLockedByEvent = false;
+      }
+      syncFabOpeningVisibility();
+    };
+    const onStateUpdated = () => {
+      syncFabOpeningVisibility();
+      emitUnreadIfChanged();
+      if (uiState.open) renderPhone();
+    };
     if (typeof onEvt === 'function' && events) {
+      const boundNames = new Set();
       const bind = (evt, fn) => {
-        if (!evt) return;
+        if (!evt || boundNames.has(evt)) return;
+        boundNames.add(evt);
         try {
           const d = onEvt(evt, fn);
           if (d && typeof d.stop === 'function') disposers.push(() => d.stop());
@@ -7508,6 +7810,7 @@
       bind(events.CHAT_CHANGED, () => {
         clearTransferHoldTimers();
         clearLongPressTimer();
+        openingLockedByEvent = false;
         phoneState = null;
         uiState.openChatKey = '';
         uiState.inspectContactId = '';
@@ -7517,31 +7820,57 @@
         pruneStaleProactiveMessages();
         reconcileStoryTags();
         emitUnreadIfChanged(true);
+        syncFabOpeningVisibility();
+        bootTimers.push(hostSetTimeout(() => { if (!isDestroyed) syncFabOpeningVisibility(); }, 120));
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_RECEIVED, () => {
         reconcileStoryTags();
+        syncFabOpeningVisibility();
         if (uiState.open) renderPhone();
       });
       bind(events.GENERATION_ENDED, () => {
         reconcileStoryTags();
+        syncFabOpeningVisibility();
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_SWIPED, () => {
         pruneStaleProactiveMessages();
         reconcileStoryTags();
+        syncFabOpeningVisibility();
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_DELETED || 'message_deleted', () => {
         pruneStaleProactiveMessages();
         reconcileStoryTags();
+        syncFabOpeningVisibility();
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_EDITED || 'message_edited', () => {
         pruneStaleProactiveMessages();
         reconcileStoryTags();
+        syncFabOpeningVisibility();
         if (uiState.open) renderPhone();
       });
+      bind(events.MESSAGE_UPDATED || ctxEvents?.MESSAGE_UPDATED || 'message_updated', () => {
+        reconcileStoryTags();
+        syncFabOpeningVisibility();
+        if (uiState.open) renderPhone();
+      });
+      const onMvuVars = () => {
+        syncFabOpeningVisibility();
+        emitUnreadIfChanged();
+        if (uiState.open) renderPhone();
+      };
+      [
+        mvuEvents?.VARIABLE_INITIALIZED,
+        mvuEvents?.VARIABLE_UPDATE_ENDED,
+        events.VARIABLE_INITIALIZED,
+        'VARIABLE_INITIALIZED',
+        'mvu_variable_initialized',
+      ].forEach(ev => bind(ev, onMvuVars));
+      bind('ks:opening-locked', onOpeningLocked);
+      bind('ks:opening-mounted', onOpeningMounted);
     }
 
     const onKeyDown = e => {
@@ -7559,22 +7888,50 @@
     };
     if (DOC && typeof DOC.addEventListener === 'function') {
       DOC.addEventListener('keydown', onKeyDown);
-      disposers.push(() => { try { DOC.removeEventListener('keydown', onKeyDown); } catch {} });
+      DOC.addEventListener('ks:opening-locked', onOpeningLocked);
+      DOC.addEventListener('ks:opening-mounted', onOpeningMounted);
+      disposers.push(() => {
+        try {
+          DOC.removeEventListener('keydown', onKeyDown);
+          DOC.removeEventListener('ks:opening-locked', onOpeningLocked);
+          DOC.removeEventListener('ks:opening-mounted', onOpeningMounted);
+        } catch {}
+      });
     }
 
-    const onStateUpdated = () => {
-      if (uiState.open) renderPhone();
-    };
     if (HOST && typeof HOST.addEventListener === 'function') {
       HOST.addEventListener('ks:state-updated', onStateUpdated);
       HOST.addEventListener('ks:form-changed', onStateUpdated);
+      HOST.addEventListener('ks:opening-locked', onOpeningLocked);
+      HOST.addEventListener('ks:opening-mounted', onOpeningMounted);
       disposers.push(() => {
         try {
           HOST.removeEventListener('ks:state-updated', onStateUpdated);
           HOST.removeEventListener('ks:form-changed', onStateUpdated);
+          HOST.removeEventListener('ks:opening-locked', onOpeningLocked);
+          HOST.removeEventListener('ks:opening-mounted', onOpeningMounted);
         } catch {}
       });
     }
+
+    try {
+      const MO = HOST.MutationObserver || globalThis.MutationObserver;
+      const obsTarget = DOC?.getElementById?.('chat') || DOC?.body;
+      if (typeof MO === 'function' && obsTarget) {
+        const observer = new MO(mutations => {
+          if (isDestroyed) return;
+          if (Array.isArray(mutations) && mutations.every(m => m?.target?.id === FAB_ID)) return;
+          syncFabOpeningVisibility();
+        });
+        observer.observe(obsTarget, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'style', 'hidden', 'data-ks-locked'],
+        });
+        disposers.push(() => { try { observer.disconnect(); } catch {} });
+      }
+    } catch {}
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', destroy);
@@ -7593,6 +7950,7 @@
   function destroy() {
     if (isDestroyed) return;
     isDestroyed = true;
+    openingLockedByEvent = false;
     uiState.open = false;
     uiState.transferReview = null;
     uiState.msgContextMenu = null;
@@ -7632,6 +7990,8 @@
   bindRuntimeEvents();
   mountFab();
   emitUnreadIfChanged(true);
+  bootTimers.push(hostSetTimeout(() => { if (!isDestroyed) syncFabOpeningVisibility(); }, 180));
+  bootTimers.push(hostSetTimeout(() => { if (!isDestroyed) syncFabOpeningVisibility(); }, 700));
 
   // Hydrate custom IDB wallpaper asynchronously if configured
   if (wallpaperPrefs.mode === 'custom') {
@@ -7712,9 +8072,12 @@
     pushPhoneSyncToStory,
     getUnreadCount,
     getStickers: () => BUILTIN_STICKERS,
-    // App 2: Contacts
+    // App 2: Contacts & Worldline Exclusion
     getContacts: () => getMergedContacts(),
+    getExcludedCharacterIds,
     // App 3: Forum & Moments
+    getForumPosts,
+    getMoments,
     createForumPost,
     createMoment,
     likeForumItem,
@@ -7756,6 +8119,8 @@
     resetPhoneState,
     reconcileStoryTags,
     // Sanitizers, Media & Lifecycle
+    isOpeningPreLockActive,
+    syncFabOpeningVisibility,
     sanitizeImageUrl,
     sanitizePortraitUrl,
     resolveDualDomainPortraitUrl,

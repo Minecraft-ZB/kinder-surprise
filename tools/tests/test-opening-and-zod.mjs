@@ -55,8 +55,10 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.deepEqual(state.持有.多币种, { cross_beacon: 10 }, 'Stage 2 默认多币种应包含 10 枚跨界信标 cross_beacon');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.2.3');
+  assert.equal(state.元数据.卡版本, '0.2.4');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
+  assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
+  assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
   assert.equal(state.控制.特殊角色情欲保护, true, '特殊角色情欲保护默认开启');
   assert.equal(state.控制.跨作品启用, true);
   assert.equal(state.世界.作品ID, 'silver-palace');
@@ -450,29 +452,31 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     env.document.querySelector('[data-ks-play-mode="mainline"]').click();
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.playMode, 'mainline');
 
-    // 3. Silver Palace Twin Mutual Exclusion under 扮演原著主角
-    env.document.querySelector('[data-ks-protagonist-mode="扮演原著主角"]').click();
+    // 3. Silver Palace Twin Mutual Exclusion under 扮演原著主角 (Stage 2.8 Two-Step UI)
+    env.document.querySelector('[data-ks-identity-mode="canon"]').click();
     const muninPresetBtn = env.document.querySelector('[data-ks-protag-preset="SP-CHAR-MUNIN-001"]');
     const huginPresetBtn = env.document.querySelector('[data-ks-protag-preset="SP-CHAR-HUGIN-001"]');
     assert.ok(muninPresetBtn && huginPresetBtn, '白银之城扮演原著主角模式必须提供雾宁与海基双子预设');
 
     muninPresetBtn.click();
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.playedProtagonistId, 'SP-CHAR-MUNIN-001');
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.equal(env.document.querySelector('[data-ks-companion-card="SP-CHAR-MUNIN-001"]'), null, '扮演雾宁时绝不能在同行伙伴中重复渲染雾宁 NPC');
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.companions['SP-CHAR-HUGIN-001']?.present, true, '扮演雾宁时海基应自动作为双子搭档同行');
 
     // Re-query after re-render
     env.document.querySelector('[data-ks-protag-preset="SP-CHAR-HUGIN-001"]').click();
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.playedProtagonistId, 'SP-CHAR-HUGIN-001');
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.equal(env.document.querySelector('[data-ks-companion-card="SP-CHAR-HUGIN-001"]'), null, '扮演海基时绝不能在同行伙伴中重复渲染海基 NPC');
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.companions['SP-CHAR-MUNIN-001']?.present, true, '扮演海基时雾宁应自动作为双子搭档同行');
 
-    // 4. Switch to Eminence in Shadow & verify all 4 canon/POV presets + all 4 protagonist modes
+    // 4. Switch to Eminence in Shadow & verify all 4 canon/POV presets + Two-Step dispositions
     env.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
     assert.equal(env.document.getElementById('ks-opening-root').getAttribute('data-ks-world'), 'eminence-in-shadow');
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.chapterNum, 2, '影之实力者默认入口章节应为第 2 章（第1卷学园篇）');
 
-    env.document.querySelector('[data-ks-protagonist-mode="扮演原著主角"]').click();
+    env.document.querySelector('[data-ks-identity-mode="canon"]').click();
     for (const povId of ['EIS-CHAR-CID-001', 'EIS-CHAR-ALPHA-001', 'EIS-CHAR-CLAIRE-001', 'EIS-CHAR-ALEXIA-001']) {
       assert.ok(
         env.document.querySelector(`[data-ks-protag-preset="${povId}"]`),
@@ -480,15 +484,18 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
       );
     }
 
-    for (const mode of ['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']) {
-      const pmBtn = env.document.querySelector(`[data-ks-protagonist-mode="${mode}"]`);
-      assert.ok(pmBtn, `应渲染主角处理模式按钮：${mode}`);
-      pmBtn.click();
-      assert.equal(env.HOST.__KS_OPENING__.getState().draft.protagonistMode, mode);
+    // Switch to Self mode & verify per-protagonist disposition pills (keep / replace / exclude)
+    env.document.querySelector('[data-ks-identity-mode="self"]').click();
+    for (const [disp, expectedLegacy] of [['replace', '存在且顶替'], ['keep', '存在且不顶替'], ['exclude', '不存在']]) {
+      const dispBtn = env.document.querySelector(`[data-ks-protag-char="EIS-CHAR-CID-001"][data-ks-protag-disposition="${disp}"]`);
+      assert.ok(dispBtn, `应渲染希德去留按钮：${disp}`);
+      dispBtn.click();
+      assert.equal(env.HOST.__KS_OPENING__.getState().draft.protagonistMode, expectedLegacy);
     }
 
     // Verify non-masked multi-form character (Cid) DOES expose form selector in Eminence Mainline
-    env.document.querySelector('[data-ks-protagonist-mode="存在且不顶替"]').click();
+    env.document.querySelector('[data-ks-protag-char="EIS-CHAR-CID-001"][data-ks-protag-disposition="keep"]').click();
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cidToggle = env.document.querySelector('[data-ks-companion-toggle="EIS-CHAR-CID-001"]');
     if (cidToggle && !cidToggle.checked) cidToggle.click();
     const cidFormSelect = env.document.querySelector('[data-ks-companion-form="EIS-CHAR-CID-001"]');
@@ -497,10 +504,11 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     cidFormSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.companions['EIS-CHAR-CID-001'].form, '暗影');
 
-    // 5. Switch back to Silver Palace (存在且顶替), verify Cinderella is spoiler-masked in Mainline (selector hidden)
+    // 5. Switch back to Silver Palace (Self mode), verify Cinderella is spoiler-masked in Mainline (selector hidden)
     //    and form selector IS exposed in Free Mode, then test Cross-World Pool sleep switch!
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
-    env.document.querySelector('[data-ks-protagonist-mode="存在且顶替"]').click();
+    env.document.querySelector('[data-ks-identity-mode="self"]').click();
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
 
     const cindToggle = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
     assert.ok(cindToggle, '应渲染厄什栗同行者勾选框');
@@ -514,6 +522,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
 
     // Free Mode exposes full form selector; switch back to Mainline afterwards
     env.document.querySelector('[data-ks-play-mode="free"]').click();
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const freeCindForm = env.document.querySelector('[data-ks-companion-form="SP-CHAR-CINDERELLA-001"]');
     assert.ok(freeCindForm, '自由模式下应开放双形态角色完整形态选择器');
     freeCindForm.value = '厄什栗';
@@ -544,7 +553,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.2.3');
+    assert.equal(validated.元数据.卡版本, '0.2.4');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -607,6 +616,7 @@ test('01_ks_opening.js (Shift-Left 回归 #170 P0 #1 + P1 #3): lockOpening 保�
     await flushMicrotasks(6);
 
     // 1. Verify Silver Palace Mainline Opening Lobby masks SP-CHAR-CINDERELLA-001 (厄什栗 / 莫格街数探事务所助手, ZERO 灰姑娘/蝼蚁的复仇!)
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cindCard = env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]');
     assert.ok(cindCard, '白银之城开局同伴列表应包含 SP-CHAR-CINDERELLA-001 卡片');
     const cindCardText = cindCard.textContent;
@@ -618,6 +628,7 @@ test('01_ks_opening.js (Shift-Left 回归 #170 P0 #1 + P1 #3): lockOpening 保�
 
     // 2. Also verify Eminence in Shadow Ch4 defaultTime & anti-spoiler on Rose (no 编号666 leak)
     env.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const roseCard = env.document.querySelector('[data-ks-companion-card="EIS-CHAR-ROSE-001"]');
     assert.ok(roseCard, '影之实力者开局同伴列表应包含萝丝卡片');
     assert.equal(roseCard.textContent.includes('编号666'), false, 'P1 #3: 影实主线开局萝丝卡片严禁泄露「编号666」');
@@ -629,7 +640,7 @@ test('01_ks_opening.js (Shift-Left 回归 #170 P0 #1 + P1 #3): lockOpening 保�
 
     // 3. Switch back to Silver Palace, select Ch2 (第一章 焚尽灰姑娘), enable 厄什栗 & Lock Floor 0
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
-    env.document.querySelector('[data-ks-protagonist-mode="存在且顶替"]').click();
+    env.document.querySelector('[data-ks-identity-mode="self"]').click();
 
     const spChSelect = env.document.querySelector('select[data-ks-field="chapterNum"]');
     assert.ok(spChSelect, '应渲染章节下拉框');
@@ -637,6 +648,7 @@ test('01_ks_opening.js (Shift-Left 回归 #170 P0 #1 + P1 #3): lockOpening 保�
     spChSelect.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.chapterNum, 2);
 
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cindToggle = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
     assert.ok(cindToggle);
     if (!cindToggle.checked) cindToggle.click();
@@ -742,6 +754,7 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
     );
 
     // Enable BOTH Cinderella (Track 1 YAML, 金钱=420) & Captain Kaboom (Track 2 natural) and click Lock
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     for (const cid of ['SP-CHAR-CINDERELLA-001', 'SP-CHAR-KABOOM-001']) {
       const tgl = env.document.querySelector(`[data-ks-companion-toggle="${cid}"]`);
       assert.ok(tgl, `应渲染同行者勾选框：${cid}`);
@@ -778,7 +791,7 @@ test('01_ks_opening.js (Shift-Left 回归 #43): ST custom- 类前缀隐藏 .cust
   }
 });
 
-test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
+test('01_ks_opening.js (Stage 2.8 QA 回归 v0.2.4): 未指定性别填充、死去女王禁现、Ch2 双子失联、Turn-1 初始装备、按章解锁形态与零作者术语', async () => {
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
   const { Schema } = await loadZodSchemaInMock();
   const JARGON_RE = /详略配对|单详条目|Route\s*A|双子严格互斥|前四幕严禁|后期登基|多马甲|凶手/;
@@ -789,7 +802,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
     },
   });
   try {
@@ -804,6 +817,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     assert.equal(/\(silver-palace\)|\(eminence-in-shadow\)/.test(worldSelectText), false, 'UI-12: 世界下拉框不得暴露内部 slug');
 
     // Ch1: SP-CHAR-AUGURIA-001 (奥古莉亚三世, deadFromChapter: 2) IS present in Ch1
+    envSp.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.ok(
       envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
       'AI-05: 白银之城序章（Ch1）中奥古莉亚三世尚在世，应可出现在同伴区',
@@ -813,6 +827,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     const spChSel = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
     spChSel.value = '2';
     spChSel.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
+    envSp.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.equal(
       envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
       null,
@@ -825,7 +840,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
       genderInput.value = '未指定';
       genderInput.dispatchEvent(new envSp.HOST.Event('input', { bubbles: true }));
     }
-    envSp.document.querySelector('[data-ks-protagonist-mode="扮演原著主角"]').click();
+    envSp.document.querySelector('[data-ks-identity-mode="canon"]').click();
     envSp.document.querySelector('[data-ks-protag-preset="SP-CHAR-MUNIN-001"]').click();
     const afterMuninDraft = envSp.HOST.__KS_OPENING__.getState().draft;
     assert.equal(afterMuninDraft.gender, '女', 'UI-08: 当原性别为「未指定」时选择扮演雾宁必须立即覆盖填充为「女」');
@@ -864,6 +879,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     );
 
     // Enable 厄什栗 (Cinderella) in Ch2 Mainline & Lock
+    envSp.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cindTgl = envSp.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
     assert.ok(cindTgl);
     if (!cindTgl.checked) cindTgl.click();
@@ -872,7 +888,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.2.3');
+    assert.equal(spValidated.元数据.卡版本, '0.2.4');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -901,7 +917,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
     },
   });
   try {
@@ -912,7 +928,9 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
     await flushMicrotasks(6);
 
     envEis.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
-    envEis.document.querySelector('[data-ks-protagonist-mode="存在且不顶替"]').click();
+    envEis.document.querySelector('[data-ks-identity-mode="self"]').click();
+    envEis.document.querySelector('[data-ks-protag-char="EIS-CHAR-CID-001"][data-ks-protag-disposition="keep"]')?.click();
+    envEis.document.querySelector('[data-ks-comp-filter="all"]')?.click();
 
     // UI-06: Eminence companion portraits carry data-ks-crop="fullbody"
     const cidImg = envEis.document.querySelector('[data-ks-companion-card="EIS-CHAR-CID-001"] img');
@@ -953,7 +971,7 @@ test('01_ks_opening.js (Stage 2.7 QA 回归 v0.2.3): 未指定性别填充、死
   }
 });
 
-test('Stage 2.7 (v0.2.3): 4 源版本一致 + 0004 冻结基线校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
+test('Stage 2.8 (v0.2.4): 4 源版本一致 + 0004 冻结基线校验、双世界 maps[] 槽位注册（SP-MAP-001 / EIS-MAP-001）与 validateWorldMaps 异常拦截', async () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8'));
   const cardJson = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'card.json'), 'utf8'));
   const initVarMd = fs.readFileSync(
@@ -964,11 +982,11 @@ test('Stage 2.7 (v0.2.3): 4 源版本一致 + 0004 冻结基线校验、双世�
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.2.3): 4 non-worldbook sources must match 0.2.3 exactly; frozen 0004 stays at valid semver baseline <= 0.2.3
-  assert.equal(pkg.version, '0.2.3', 'package.json 版本必须为 0.2.3');
-  assert.equal(cardJson.data.character_version, '0.2.3', 'card.json 版本必须为 0.2.3');
-  assert.equal(KS_REGISTRY.meta.version, '0.2.3', 'KS_REGISTRY.meta.version 必须为 0.2.3');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.2.3', 'Zod 元数据.卡版本 prefault 必须为 0.2.3');
+  // Gate A (v0.2.4): 4 non-worldbook sources must match 0.2.4 exactly; frozen 0004 stays at valid semver baseline <= 0.2.4
+  assert.equal(pkg.version, '0.2.4', 'package.json 版本必须为 0.2.4');
+  assert.equal(cardJson.data.character_version, '0.2.4', 'card.json 版本必须为 0.2.4');
+  assert.equal(KS_REGISTRY.meta.version, '0.2.4', 'KS_REGISTRY.meta.version 必须为 0.2.4');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.2.4', 'Zod 元数据.卡版本 prefault 必须为 0.2.4');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
   const compareSemver = (a, b) => {
     const pa = a.split('.').map(Number);
@@ -978,8 +996,8 @@ test('Stage 2.7 (v0.2.3): 4 源版本一致 + 0004 冻结基线校验、双世�
     }
     return 0;
   };
-  assert.ok(compareSemver(initVerMatch[1], '0.2.3') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.2.3`);
-  assert.equal(initVerMatch[1], '0.2.2', 'Stage 2.7 冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
+  assert.ok(compareSemver(initVerMatch[1], '0.2.4') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.2.4`);
+  assert.equal(initVerMatch[1], '0.2.2', '冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
 
   // Dual-world maps[] slot & KS_MAPS
   const spMaps = KS_REGISTRY.worlds['silver-palace']?.maps;
@@ -1040,7 +1058,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.2.3', 'HOST.__KS_OPENING__.version 必须为 0.2.3');
+    assert.equal(api.version, '0.2.4', 'HOST.__KS_OPENING__.version 必须为 0.2.4');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1113,7 +1131,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.2.3');
+    assert.equal(expOne.payload.appVersion, '0.2.4');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1233,7 +1251,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.3', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.2.4', 身份锁定: false } },
     },
   });
   try {
@@ -1250,6 +1268,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     spChSel.value = '2';
     spChSel.dispatchEvent(new envA.HOST.Event('change', { bubbles: true }));
 
+    envA.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cindTgl = envA.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
     if (cindTgl && !cindTgl.checked) cindTgl.click();
 
@@ -1316,7 +1335,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.2.3');
+    assert.equal(validated.元数据.卡版本, '0.2.4');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1456,6 +1475,449 @@ test('01_ks_opening.js (Stage 2.7 Round 2 Shift-Left 回归): V023-UI-01 移动�
       'V023-AI-02: 已有结尾标点时应原样保留',
     );
     assert.equal(promptWithPunct.includes('！。'), false, 'V023-AI-02: 已有结尾标点时严禁重复拼接句号');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Part 6: Stage 2.8 (v0.2.4) Full WYSIWYG, Play-Myself (my-persona:v1),
+//         Multi-Protagonist/NPC Exclusion Cascade & H-01..H-07 Fixes
+// ============================================================================
+test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定义资金、本世界多币种、同伴防剧透搜索与行内好感信任、下拉+自定义关系、H-01..H-07）', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const { Schema } = await loadZodSchemaInMock();
+
+  // Sub-case A: Penniless 0-money start + active-world special currencies + #ks-money-reset + spoiler-safe search + inline affinity/trust + dropdown/custom relations + H-01..H-07
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '测试旅人',
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+    const api = env.HOST.__KS_OPENING__;
+
+    // 1. Pillar A: Initial Money (0 penniless & 3000 custom & #ks-money-reset) + active-world-only special currencies!
+    const spCurrencyInputs = env.document.querySelectorAll('[data-ks-currency-id]');
+    const spCurrencyIds = spCurrencyInputs.map(el => el.getAttribute('data-ks-currency-id'));
+    assert.ok(spCurrencyIds.includes('cross_beacon'), '白银之城应展示跨界信标币种');
+    assert.equal(spCurrencyIds.includes('mitsugoshi_note'), false, '白银之城严禁混入影之实力者专属币种 mitsugoshi_note');
+
+    const moneyIn = env.document.getElementById('ks-money-primary');
+    assert.ok(moneyIn, '必须渲染初始资金输入框 #ks-money-primary');
+    // H-05 clampInt: empty string '' must fall back safely (never become 0 unintentionally unless explicitly '0')
+    moneyIn.value = '';
+    moneyIn.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    assert.equal(api.getState().draft.initialMoney, 1500, 'H-05: 空字符串输入经 clampInt 必须安全回退为默认 1500');
+
+    moneyIn.value = '3000';
+    moneyIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.equal(api.getState().draft.initialMoney, 3000, '自定义初始资金 3000 应实时写入草稿');
+
+    env.document.getElementById('ks-money-reset').click();
+    assert.equal(api.getState().draft.initialMoney, 1500, '#ks-money-reset 必须恢复默认初始资金 1500');
+
+    // Explicit 0 penniless start!
+    const moneyInAfterReset = env.document.getElementById('ks-money-primary');
+    moneyInAfterReset.value = '0';
+    moneyInAfterReset.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.equal(api.getState().draft.initialMoney, 0, '显式输入 0 元身无分文开局必须精确保留为 0');
+
+    const beaconIn = env.document.querySelector('[data-ks-currency-id="cross_beacon"]');
+    beaconIn.value = '25';
+    beaconIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.equal(api.getState().draft.initialCurrencies.cross_beacon, 25);
+
+    // 2. Pillar B: Companion spoiler-safe search + selected/all filter + inline affection/trust!
+    const spChSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSel.value = '2';
+    spChSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+
+    // Search for hidden spoiler name 「灰姑娘」 MUST return 0 matches for SP-CHAR-CINDERELLA-001!
+    const compSearch = env.document.getElementById('ks-comp-search');
+    assert.ok(compSearch, '必须渲染同伴搜索框 #ks-comp-search');
+    compSearch.value = '灰姑娘';
+    compSearch.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.equal(
+      env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]'),
+      null,
+      'Pillar B 防剧透搜索：在白银 Ch2 主线搜索隐藏名「灰姑娘」严禁匹配出厄什栗卡片！',
+    );
+
+    // Search for public name 「厄什栗」 DOES match!
+    compSearch.value = '厄什栗';
+    compSearch.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.ok(
+      env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]'),
+      'Pillar B 防剧透搜索：搜索公开名「厄什栗」应精准命中卡片',
+    );
+    compSearch.value = '';
+    compSearch.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+
+    // Switch to 'all', select 厄什栗, edit inline affection=45 & trust=60
+    env.document.querySelector('[data-ks-comp-filter="all"]').click();
+    const cindTgl = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
+    if (!cindTgl.checked) cindTgl.click();
+
+    // Switch back to 'selected' filter -> only selected companions shown!
+    env.document.querySelector('[data-ks-comp-filter="selected"]').click();
+    assert.ok(env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]'));
+
+    const affInput = env.document.querySelector('[data-ks-companion-affection="SP-CHAR-CINDERELLA-001"]');
+    const trustInput = env.document.querySelector('[data-ks-companion-trust="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(affInput && trustInput, '同行者卡片必须渲染行内好感度与信任度控件');
+    affInput.value = '45';
+    affInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    trustInput.value = '60';
+    trustInput.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    assert.equal(api.getState().draft.companions['SP-CHAR-CINDERELLA-001'].affection, 45);
+    assert.equal(api.getState().draft.companions['SP-CHAR-CINDERELLA-001'].trust, 60);
+
+    // 3. Pillar C: Relations dropdown (existing char) + __custom__ manual target!
+    const addRelBtn = env.document.getElementById('ks-add-relation');
+    assert.ok(addRelBtn);
+    addRelBtn.click();
+    const relSel0 = env.document.querySelector('[data-ks-relation-select="0"]');
+    assert.ok(relSel0, '关系行 0 必须渲染角色下拉框 [data-ks-relation-select="0"]');
+    assert.equal(relSel0.textContent.includes('灰姑娘'), false, 'Pillar C 关系下拉框在白银 Ch2 主线严禁泄露「灰姑娘」');
+    assert.ok(relSel0.textContent.includes('厄什栗'), 'Pillar C 关系下拉框应显示防剧透名「厄什栗」');
+    relSel0.value = 'SP-CHAR-CINDERELLA-001';
+    relSel0.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    const relDesc0 = env.document.querySelector('[data-ks-relation-desc="0"]');
+    if (relDesc0) {
+      relDesc0.value = '一同整理过旧档案室的默契搭档';
+      relDesc0.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    }
+
+    addRelBtn.click();
+    const relSel1 = env.document.querySelector('[data-ks-relation-select="1"]');
+    relSel1.value = '__custom__';
+    relSel1.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    const customTarget1 = env.document.querySelector('[data-ks-relation-custom-target="1"]');
+    assert.ok(customTarget1 && customTarget1.hidden === false, '选择 __custom__ 后必须显示自定义对象输入框');
+    customTarget1.value = '老钟表匠格雷';
+    customTarget1.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    const relDesc1 = env.document.querySelector('[data-ks-relation-desc="1"]');
+    if (relDesc1) {
+      relDesc1.value = '曾借给我一把旧怀表钥匙的邻街老人';
+      relDesc1.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    }
+
+    // 4. H-01..H-07: #ks-time-input, #ks-char-faction, #ks-char-origin-type, #ks-include-starter-gear=false, #ks-opening-reset confirm modal
+    const timeIn = env.document.getElementById('ks-time-input');
+    const factionIn = env.document.getElementById('ks-char-faction');
+    const originIn = env.document.getElementById('ks-char-origin-type');
+    const starterGearChk = env.document.getElementById('ks-include-starter-gear');
+    assert.ok(timeIn && factionIn && originIn && starterGearChk, 'H-01..H-04 控件必须全部渲染');
+
+    timeIn.value = '菲莉亚娜3年 · 深秋 21:45';
+    timeIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    factionIn.value = '独立调查人';
+    factionIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    originIn.value = '异界穿越者';
+    originIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    starterGearChk.checked = false;
+    starterGearChk.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+
+    // Test #ks-opening-reset confirm modal (Cancel preserves all edits!)
+    env.document.getElementById('ks-opening-reset').click();
+    await flushMicrotasks(2);
+    const resetModal = env.document.getElementById('ks-opening-modal-overlay');
+    assert.ok(resetModal, 'H-07: 点击重置必须弹出自定义确认弹窗 #ks-opening-modal-overlay');
+    resetModal.querySelector('[data-ks-modal-action="cancel"]').click();
+    await flushMicrotasks(2);
+    assert.equal(api.getState().draft.initialMoney, 0, '取消重置后当前草稿配置必须完整保留');
+
+    // Lock Floor 0 & validate Zod v0.2.4 output!
+    const lockRes = await api.lockOpening(null, { autoSend: false });
+    assert.equal(lockRes.ok, true);
+    const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+
+    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
+    assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
+    assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
+    assert.equal(validated.身份.阵营, '独立调查人', 'H-02: 自定义阵营必须写入 身份.阵营');
+    assert.equal(validated.身份.身份来历, '异界穿越者', 'H-02: 自定义身份来历必须写入 身份.身份来历');
+    assert.equal(Object.keys(validated.持有.装备).length, 0, 'H-03: 取消勾选默认初始装备后 持有.装备 必须为空');
+    assert.equal(Object.keys(validated.持有.背包).length, 0, 'H-03: 取消勾选默认初始装备且无自定义物品时 持有.背包 必须为空');
+    assert.equal(validated.角色状态['SP-CHAR-CINDERELLA-001']?.好感度, 45, 'Pillar B: 同伴行内好感度 45 必须写入 MVU');
+    assert.equal(validated.角色状态['SP-CHAR-CINDERELLA-001']?.信任度, 60, 'Pillar B: 同伴行内信任度 60 必须写入 MVU');
+    assert.ok(
+      validated.角色状态['SP-CHAR-CINDERELLA-001']?.已知信息?.['与玩家初始关系']?.includes('旧档案室'),
+      'Pillar C: 选择已有角色的初始关系必须双向镜像写入 角色状态[charId].已知信息["与玩家初始关系"]',
+    );
+    assert.ok(
+      validated.身份.已知信息['初始关系·老钟表匠格雷']?.includes('怀表钥匙'),
+      'Pillar C: __custom__ 手动关系必须写入 身份.已知信息',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-persona:v1)与多主角/配角逐个世界线剔除全链路（含 Zod/预设/上次开局与 ks:opening-locked）', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const { Schema } = await loadZodSchemaInMock();
+
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '旅人初号',
+  });
+  const sharedLocalStorage = env.HOST.localStorage;
+  let openingLockedEvents = 0;
+  env.HOST.addEventListener('ks:opening-locked', () => { openingLockedEvents++; });
+
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+    const api = env.HOST.__KS_OPENING__;
+    for (const fn of ['saveMyPersona', 'applyMyPersona', 'loadMyPersona', 'getExcludedCharIds']) {
+      assert.equal(typeof api[fn], 'function', `HOST.__KS_OPENING__ 必须暴露 ${fn}()`);
+    }
+
+    // 1. Cross-world my-persona:v1: saves ONLY personal identity fields & preserves target world/chapter/money/companions!
+    api.setDraft({
+      worldId: 'silver-palace',
+      chapterNum: 1,
+      playerName: '沈澄',
+      gender: '男',
+      age: 23,
+      personality: '冷静少言、观察细致',
+      speechStyle: '语句利落，习惯直呼同伴名字',
+      customAbilities: [{ name: '银纹鉴识', desc: '辨认金属与魔力残留痕迹' }],
+      customItems: [{ name: '乌木钢笔', qty: 1, desc: '常驻随身物件' }],
+    });
+    const saveP = api.saveMyPersona();
+    assert.equal(saveP.ok, true, 'saveMyPersona() 必须成功保存到 localStorage');
+    assert.equal(api.loadMyPersona()?.persona?.playerName, '沈澄');
+
+    // Switch world to Eminence in Shadow Ch3, customize money & companions, then applyMyPersona()
+    env.document.querySelector('[data-ks-world-card="eminence-in-shadow"]').click();
+    const eisChSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    eisChSel.value = '3';
+    eisChSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    api.setDraft({ playerName: '临时改名', initialMoney: 4200 });
+
+    const applyP = api.applyMyPersona();
+    assert.equal(applyP.ok, true, '跨世界调用 applyMyPersona() 必须成功');
+    const afterApplyDraft = api.getState().draft;
+    assert.equal(afterApplyDraft.playerName, '沈澄', '常驻人设应还原个人姓名');
+    assert.equal(afterApplyDraft.speechStyle, '语句利落，习惯直呼同伴名字', '常驻人设应还原说话习惯');
+    assert.equal(afterApplyDraft.customAbilities[0]?.name, '银纹鉴识', '常驻人设应还原个人能力');
+    assert.equal(afterApplyDraft.worldId, 'eminence-in-shadow', '常驻人设绝不能覆盖目标世界');
+    assert.equal(afterApplyDraft.chapterNum, 3, '常驻人设绝不能覆盖目标章节');
+    assert.equal(afterApplyDraft.initialMoney, 4200, '常驻人设绝不能覆盖目标世界资金配置');
+
+    // 2. Multi-Protagonist Exclusion in Silver Palace Ch2 (Self mode):
+    //    Case 2a: Exclude Hugin, keep Munin + 平滑交棒
+    env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
+    env.document.querySelector('[data-ks-identity-mode="self"]').click();
+    const spChSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSel.value = '2';
+    spChSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+
+    env.document.querySelector('[data-ks-protag-char="SP-CHAR-MUNIN-001"][data-ks-protag-disposition="keep"]').click();
+    env.document.querySelector('[data-ks-protag-char="SP-CHAR-HUGIN-001"][data-ks-protag-disposition="exclude"]').click();
+    assert.deepEqual([...api.getExcludedCharIds()], ['SP-CHAR-HUGIN-001'], '仅剔除海基时排除列表应精确为 [SP-CHAR-HUGIN-001]');
+    assert.equal(api.getState().draft.worldlineTransitionStyle, '平滑交棒');
+
+    // Verify Hugin is dimmed (.is-excluded) in Sec 05 & hidden from Sec 04 Relations dropdown!
+    env.document.querySelector('[data-ks-comp-filter="all"]').click();
+    const huginCompCard = env.document.querySelector('[data-ks-companion-card="SP-CHAR-HUGIN-001"]');
+    assert.ok(huginCompCard && huginCompCard.classList.contains('is-excluded'), '被剔除主角海基在同伴区必须以 .is-excluded 灰显');
+
+    env.document.getElementById('ks-add-relation').click();
+    const relSel = env.document.querySelector('[data-ks-relation-select="0"]');
+    assert.equal(relSel.textContent.includes('海基'), false, '被剔除角色海基必须从初始人际关系下拉框中彻底隐藏');
+
+    //    Case 2b: Exclude BOTH Munin & Hugin + exclude NPC Captain Kaboom + switch handover -> 自由蝴蝶效应!
+    env.document.querySelector('[data-ks-protag-char="SP-CHAR-MUNIN-001"][data-ks-protag-disposition="exclude"]').click();
+    const kaboomChip = env.document.querySelector('[data-ks-exclude-npc="SP-CHAR-KABOOM-001"]');
+    assert.ok(kaboomChip, '进阶折叠区必须渲染配角剔除按钮 [data-ks-exclude-npc="SP-CHAR-KABOOM-001"]');
+    kaboomChip.click();
+    env.document.querySelector('[data-ks-worldline-style="自由蝴蝶效应"]').click();
+
+    const excludedNow = [...api.getExcludedCharIds()];
+    for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
+      assert.ok(excludedNow.includes(id), `排除列表应包含 ${id}`);
+    }
+
+    // Save preset & verify exclusions persist in preset
+    const savedExPreset = api.savePreset('白银全剔除蝴蝶局');
+    assert.equal(savedExPreset.ok, true);
+    assert.equal(savedExPreset.preset.draft.worldlineTransitionStyle, '自由蝴蝶效应');
+    assert.ok(savedExPreset.preset.draft.excludedNpcIds.includes('SP-CHAR-KABOOM-001'));
+
+    // Lock Floor 0 & validate full Zod v0.2.4 exclusion contract!
+    const lockRes = await api.lockOpening(null, { autoSend: false });
+    assert.equal(lockRes.ok, true);
+    assert.ok(openingLockedEvents >= 1, '锁定后必须派发 ks:opening-locked 事件供 Console/Phone 协同响应');
+
+    const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    const validated = Schema.parse(rawStat);
+    assert.equal(validated.元数据.卡版本, '0.2.4');
+    assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
+    for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
+      assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
+      assert.equal(validated.控制.世界书条目覆盖[id], 'off', `控制.世界书条目覆盖[${id}] 必须写入 "off"`);
+      assert.equal(validated.元数据.跨界嘉宾配置[id]?.excluded, true, `元数据.跨界嘉宾配置[${id}].excluded 必须为 true`);
+      assert.equal(validated.角色状态[id], undefined, `已剔除角色 ${id} 严禁写入 角色状态`);
+    }
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+    api.destroy();
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // 3. Fresh chat restores excluded IDs & handover strategy via applyLastConfig()!
+  const envFresh = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '新对话旅人',
+    localStorage: sharedLocalStorage,
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'excl-restore-chat-02' },
+  });
+  try {
+    mountHtml(envFresh.document.body, firstMesHtml);
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', envFresh);
+    await flushMicrotasks(6);
+    const api2 = envFresh.HOST.__KS_OPENING__;
+    const lastRes = api2.applyLastConfig();
+    assert.equal(lastRes.ok, true);
+    assert.equal(lastRes.draft.worldlineTransitionStyle, '自由蝴蝶效应');
+    const restoredExcluded = [...api2.getExcludedCharIds()];
+    for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
+      assert.ok(restoredExcluded.includes(id), `新对话 applyLastConfig() 必须完整恢复剔除角色 ${id}`);
+    }
+    assert.equal(envFresh.document._innerHtmlWriteCount, 0);
+  } finally {
+    envFresh.HOST.__KS_OPENING__?.destroy?.();
+    envFresh.cleanupAllTimers();
+  }
+});
+
+test('01_ks_opening.js (Stage 2.8 Round 2 Shift-Left 回归): V024-UI-01/02 移动端双行预设/吸底栏与实心不透明防透字 + V024-AI-01 锁定前后开场引导词逐字节一致', async () => {
+  const openingSource = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '01_ks_opening.js'), 'utf8');
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+
+  const mobileMediaMatch = openingSource.match(/@media\s*\(max-width\s*:\s*640px\)\s*\{([\s\S]*?)\n\}/i);
+  assert.ok(mobileMediaMatch, '应存在 @media (max-width: 640px) 移动端样式块');
+  const mobileCss = mobileMediaMatch[1];
+
+  // 1. V024-UI-01 / P1-UX-02: Compact 2-row mobile preset-top, #ks-preset-delete full-span (NOT #ks-preset-import), 2-row compact sticky footer
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-preset-top\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)\s+auto/is.test(mobileCss),
+    'V024-UI-01: 移动端 .ks-opening-preset-top 必须采用 2 行网格（grid-template-columns: minmax(0, 1fr) ×3 auto）',
+  );
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-preset-top\s+\.ks-opening-preset-select\s*\{[^}]*order\s*:\s*-1[^}]*grid-column\s*:\s*1\s*\/\s*-1/is.test(mobileCss),
+    'V024-UI-01: 移动端预设下拉框必须置顶并占满首行（order: -1; grid-column: 1 / -1）',
+  );
+  assert.ok(
+    /#ks-preset-delete\s*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/is.test(mobileCss),
+    'V024-UI-01: 管理抽屉中 #ks-preset-delete 必须独占整行（grid-column: 1 / -1）以消除半行留白',
+  );
+  assert.equal(
+    /#ks-preset-import[^{]*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/is.test(mobileCss),
+    false,
+    'V024-UI-01: #ks-preset-import 不得设置 grid-column: 1 / -1（否则会造成对称错位留白）',
+  );
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-footer-main\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:\s*minmax\(0,\s*1fr\)\s+auto\s+auto/is.test(mobileCss)
+      && /#ks-opening-root\s+#ks-opening-lock\s*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/is.test(mobileCss),
+    'V024-UI-01: 移动端 .ks-opening-footer 必须采用紧凑 2 行网格（首行自动发送+重置+预览，次行主 CTA 占满）',
+  );
+
+  // 2. V024-UI-02 / P1-UX-01: 100% solid opaque #0b1120 footer (zero translucent bleed), compact .ks-opening-btn-xs, wrapped #ks-comp-expand-all
+  const footerBlockMatch = openingSource.match(/#ks-opening-root\s+\.ks-opening-footer\s*\{([^}]*)\}/i);
+  assert.ok(footerBlockMatch, '应存在 #ks-opening-root .ks-opening-footer 样式规则');
+  const footerCss = footerBlockMatch[1];
+  assert.ok(
+    /background\s*:\s*#0b1120\s*!important/i.test(footerCss) && /opacity\s*:\s*1\s*!important/i.test(footerCss),
+    'V024-UI-02: #ks-opening-root .ks-opening-footer 必须使用实心不透明背景 #0b1120 !important 与 opacity: 1 !important',
+  );
+  assert.equal(/backdrop-filter/i.test(footerCss), false, 'V024-UI-02: 底部吸底栏不得使用半透 backdrop-filter 导致透字');
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-footer\s+\.ks-opening-btn-ghost\s*\{[^}]*background\s*:\s*#141e33/is.test(openingSource),
+    'V024-UI-02: 底部栏次级按钮 .ks-opening-btn-ghost 必须使用实心背景 #141e33 防底字穿透',
+  );
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-btn\.ks-opening-btn-xs\s*\{[^}]*flex\s*:\s*0\s+0\s+auto[^}]*width\s*:\s*auto/is.test(mobileCss),
+    'V024-UI-02: 移动端 .ks-opening-btn.ks-opening-btn-xs 必须保持 flex: 0 0 auto; width: auto（严禁被拉成整行空条）',
+  );
+  assert.ok(
+    /#ks-opening-root\s+#ks-comp-expand-all\s*\{[^}]*white-space\s*:\s*normal/is.test(mobileCss),
+    'V024-UI-02: 移动端 #ks-comp-expand-all 必须允许 white-space: normal 自动折行',
+  );
+
+  // 2b. V024R2-UI-01: @media (max-width: 400px) narrow-360px overlap guard (header ver-tag hidden + compact footer tip-btn)
+  const narrowMediaMatch = openingSource.match(/@media\s*\(max-width\s*:\s*400px\)\s*\{([\s\S]*?)\n\}/i);
+  assert.ok(narrowMediaMatch, 'V024R2-UI-01: 应存在 @media (max-width: 400px) 超窄屏防重叠样式块');
+  const narrowCss = narrowMediaMatch[1];
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-ver-tag\s*\{[^}]*display\s*:\s*none/is.test(narrowCss),
+    'V024R2-UI-01: <=400px 超窄屏必须隐藏 .ks-opening-ver-tag，避免标题版本号与环境就绪徽章重叠',
+  );
+  assert.ok(
+    /#ks-opening-root\s+\.ks-opening-footer\s+\.ks-opening-tip-btn\s*\{[^}]*width\s*:\s*16px[^}]*height\s*:\s*16px/is.test(narrowCss),
+    'V024R2-UI-01: <=400px 超窄屏必须紧凑化 .ks-opening-footer .ks-opening-tip-btn（16×16px）避免与重置按钮碰撞',
+  );
+
+  // 3. Mounted DOM checks: companion card reset label === '↺ 恢复默认' + V024-AI-01 byte-for-byte pre-lock === post-lock prompt parity!
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '逐字节一致旅人',
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(6);
+    const api = env.HOST.__KS_OPENING__;
+
+    // Select a companion in Sec 05 & verify its compact reset button text is 「↺ 恢复默认」
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    const cindTgl = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
+    if (cindTgl && !cindTgl.checked) cindTgl.click();
+    const cindCard = env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindCard, '应渲染厄什栗同伴卡片');
+    const resetBtns = cindCard.querySelectorAll('button.ks-opening-btn-xs');
+    assert.ok(
+      resetBtns.some(b => b.textContent.trim() === '↺ 恢复默认'),
+      'V024-UI-02: 同伴卡片重置按钮文案必须为清晰紧凑的「↺ 恢复默认」',
+    );
+
+    // V024-AI-01: Empty draft.goal -> pre-lock buildOpeningPromptText(draft) === post-lock buildOpeningPromptText(draft, finalStatData) byte-for-byte!
+    api.setDraft({ goal: '' });
+    assert.equal(api.getState().draft.goal, '', '前置条件：draft.goal 必须为空');
+    const preLockPrompt = api.buildOpeningPromptText(api.getState().draft);
+    const lockRes = await api.lockOpening(null, { autoSend: false });
+    assert.equal(lockRes.ok, true);
+    const postLockPrompt = api.buildOpeningPromptText(api.getState().draft, lockRes.stat_data);
+
+    assert.equal(
+      preLockPrompt,
+      postLockPrompt,
+      'V024-AI-01: draft.goal 为空时，锁定前预览开场词与锁定后基于 finalStatData 生成的开场词必须逐字节完全一致',
+    );
+    assert.equal(
+      preLockPrompt,
+      lockRes.openingPrompt,
+      'V024-AI-01: 锁定前预览开场词必须与 lockOpening() 实际发送的 openingPrompt 逐字节完全一致',
+    );
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

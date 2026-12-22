@@ -458,7 +458,7 @@ const BaseSchema = z.object({
   元数据: z.object({
     schema版本: z.coerce.number().prefault(1),
     框架: z.string().prefault('kinder-surprise'),
-    卡版本: z.string().prefault('0.2.3'),
+    卡版本: z.string().prefault('0.2.4'),
     身份锁定: z.boolean().prefault(false),
     最后更新: z.string().prefault(''),
     跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -538,6 +538,8 @@ const BaseSchema = z.object({
     扮演原著主角ID: z.string().prefault(''),
     关键事件承担者: z.string().prefault('玩家'),
     已发生世界线变化: z.record(z.string(), z.string()).prefault({}),
+    排除角色ID列表: z.array(z.string()).prefault([]),
+    排除后主线交接策略: z.enum(['平滑交棒', '自由蝴蝶效应']).prefault('平滑交棒'),
   }).prefault({}),
   控制: z.object({
     详细角色上限: z.coerce.number().transform(value => clampNumber(Math.round(Number.isFinite(Number(value)) ? Number(value) : 3), 1, 8)).prefault(3),

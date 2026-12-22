@@ -117,7 +117,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.3 版本、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.4 版本、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -129,7 +129,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.3');
+  assert.equal(card?.data?.character_version, '0.2.4');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -476,6 +476,81 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
   drifted301.comment = '[eminence-in-shadow][章节]EIS-C02 第1卷 · 魔剑士学园、阿莱克西亚诱拐与学园恐袭';
   const driftedRes = validateChapterWorldbookComments(liveSnapshot, driftedEntries);
   assert.ok(driftedRes.errors.length >= 1, 'R2-AI-02: validateChapterWorldbookComments 必须拦截漂移回剧透标题的章节条目');
+});
+
+test('Stage 2.8 (v0.2.4) 0003 核心主持规则动态世界线剔除 EJS：空列表零开销（0 字符），非空严格 2 行声明（平滑交棒 / 自由蝴蝶效应）', () => {
+  const hostRuleRaw = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'core', 'plot', '0003_id3_核心主持规则.md'),
+    'utf8',
+  );
+  const macroExpanded = hostRuleRaw.replaceAll('{{user}}', '测试旅人');
+
+  const render0003 = statData => renderSimpleEjsTemplate(macroExpanded, {
+    ksReadStatData: () => statData,
+    ksMaxChapters: () => 5,
+    ksGetActivePendingKeys: () => [],
+  });
+
+  // 1. Empty [] / omitted legacy field / whitespace-only IDs -> 100% byte-identical, 0 extra chars!
+  const baseStat = {
+    身份: { 姓名: '艾琳' },
+    世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 2, 模式: '主线' },
+    世界线: { 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
+    元数据: { 跨界嘉宾配置: {} },
+  };
+  const legacyStat = {
+    身份: { 姓名: '艾琳' },
+    世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 2, 模式: '主线' },
+    世界线: {},
+    元数据: {},
+  };
+  const whitespaceStat = {
+    ...baseStat,
+    世界线: { 排除角色ID列表: ['', '   '], 排除后主线交接策略: '自由蝴蝶效应' },
+  };
+
+  const outEmpty = render0003(baseStat);
+  const outLegacy = render0003(legacyStat);
+  const outWs = render0003(whitespaceStat);
+
+  assert.equal(outEmpty, outLegacy, '空排除列表渲染结果必须与旧存档无字段时 100% 字节一致（0 额外字符）');
+  assert.equal(outEmpty, outWs, '纯空白排除 ID 列表必须与空列表 100% 字节一致');
+  assert.equal(outEmpty.includes('世界线剔除声明'), false, '空排除列表严禁输出剔除声明');
+  assert.equal(outEmpty.includes('世界线交接策略'), false, '空排除列表严禁输出交接策略');
+  assert.ok(outEmpty.trimEnd().endsWith('</Optional_Story_Tags>'), '0003 末尾应干净闭合于 </Optional_Story_Tags>');
+
+  const baseNonEmptyLines = outEmpty.split('\n').filter(l => l.trim().length > 0);
+
+  // 2. Single excluded protagonist + 平滑交棒 -> strictly +2 non-empty lines!
+  const outSmooth = render0003({
+    ...baseStat,
+    世界线: { 排除角色ID列表: ['SP-CHAR-HUGIN-001'], 排除后主线交接策略: '平滑交棒' },
+    元数据: { 跨界嘉宾配置: { 'SP-CHAR-HUGIN-001': { openingName: '海基', displayName: '海基', excluded: true } } },
+  });
+  const smoothNonEmptyLines = outSmooth.split('\n').filter(l => l.trim().length > 0);
+  assert.equal(smoothNonEmptyLines.length, baseNonEmptyLines.length + 2, '单角色剔除 + 平滑交棒必须严格增加 2 行非空声明');
+  assert.ok(outSmooth.includes('【世界线剔除声明】') && outSmooth.includes('海基'), '应输出含「海基」的世界线剔除声明');
+  assert.ok(outSmooth.includes('【世界线交接策略：平滑交棒】'), '应输出平滑交棒策略行');
+
+  // 3. Multi-ID with duplicates + 自由蝴蝶效应 -> deduplicated names & strictly +2 non-empty lines!
+  const outButterfly = render0003({
+    ...baseStat,
+    世界线: {
+      排除角色ID列表: ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-HUGIN-001'],
+      排除后主线交接策略: '自由蝴蝶效应',
+    },
+    元数据: {
+      跨界嘉宾配置: {
+        'SP-CHAR-MUNIN-001': { openingName: '雾宁', excluded: true },
+        'SP-CHAR-HUGIN-001': { displayName: '海基', excluded: true },
+      },
+    },
+  });
+  const butterflyNonEmptyLines = outButterfly.split('\n').filter(l => l.trim().length > 0);
+  assert.equal(butterflyNonEmptyLines.length, baseNonEmptyLines.length + 2, '多角色剔除 + 自由蝴蝶效应必须严格增加 2 行非空声明');
+  assert.ok(outButterfly.includes('雾宁、海基'), '多角色剔除应按序拼接去重后的中文名「雾宁、海基」');
+  assert.equal(outButterfly.includes('海基、海基'), false, '重复排除 ID 必须自动去重');
+  assert.ok(outButterfly.includes('【世界线交接策略：自由蝴蝶效应】'), '应输出自由蝴蝶效应策略行');
 });
 
 test('Stage 2.7 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {

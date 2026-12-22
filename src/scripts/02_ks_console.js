@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.2.3';
+  const KS_CONSOLE_VERSION = '0.2.4';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
   const VISUAL_CONFIG_KEY = `${STORAGE_PREFIX}visuals:v1`;
@@ -49,6 +49,7 @@
   const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异)/;
   const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷)/;
   const MASKED_UNLOCK_LABEL = '随剧情推进解锁';
+  const DANGLING_CONJUNCTION_RE = /^[，,、；;：:\s]*(?:却|但|但是|然而|不过|并且|而且|且)[，,、\s]*/;
   const DEFAULT_AFFECTION_STAGES = Object.freeze([
     { min: -100, max: -80, name: '死敌', attitude: '称呼：连名带姓冷斥；语气：冰冷决绝；行为：蓄意敌对与防备；边界：拒绝任何私下接触；变化原因：积怨已深' },
     { min: -79, max: -50, name: '敌视', attitude: '称呼：生硬冷漠称呼；语气：尖锐疏离；行为：刻意回避并警惕动向；边界：只保留必要交涉；变化原因：矛盾未解' },
@@ -116,7 +117,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.2.3',
+        version: '0.2.4',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -650,6 +651,8 @@
         扮演原著主角ID: '',
         关键事件承担者: '玩家',
         已发生世界线变化: {},
+        排除角色ID列表: [],
+        排除后主线交接策略: '平滑交棒',
       },
       控制: {
         详细角色上限: 3,
@@ -928,19 +931,83 @@
     if (!MASKED_SPOILER_TEXT_RE.test(strippedParens)) return strippedParens;
     const parts = strippedParens.split(/[；;\n]+/).map(s => s.trim()).filter(Boolean);
     const safeParts = [];
+    let droppedLeadingPart = false;
     parts.forEach(part => {
       if (!MASKED_SPOILER_TEXT_RE.test(part)) {
+        if (droppedLeadingPart && safeParts.length === 0 && DANGLING_CONJUNCTION_RE.test(part)) {
+          return;
+        }
         safeParts.push(part);
         return;
       }
       const clauses = part.split(/[，,]+/).map(c => c.trim()).filter(Boolean);
-      const safeClauses = clauses.filter(c => !MASKED_SPOILER_TEXT_RE.test(c));
+      const safeClauses = [];
+      let droppedLeadingClause = false;
+      clauses.forEach(c => {
+        if (MASKED_SPOILER_TEXT_RE.test(c)) {
+          if (safeClauses.length === 0) droppedLeadingClause = true;
+          return;
+        }
+        // V023R2-UI-01: Drop dangling conjunction fragments left after stripping a leading spoiler clause (e.g. "却绝不知道…")
+        if (droppedLeadingClause && safeClauses.length === 0 && DANGLING_CONJUNCTION_RE.test(c)) {
+          return;
+        }
+        safeClauses.push(c);
+      });
       if (safeClauses.length > 0 && safeClauses.length < clauses.length) {
-        safeParts.push(safeClauses.join('，'));
+        const joinedClause = safeClauses.join('，').trim();
+        if (joinedClause && !DANGLING_CONJUNCTION_RE.test(joinedClause)) {
+          safeParts.push(joinedClause);
+        } else {
+          droppedLeadingPart = true;
+        }
+      } else {
+        droppedLeadingPart = true;
       }
     });
     if (!safeParts.length) return fallbackLabel;
-    return safeParts.join('；');
+    const result = safeParts.join('；').trim();
+    if (!result || DANGLING_CONJUNCTION_RE.test(result)) return fallbackLabel;
+    return result;
+  }
+
+  function getExcludedCharacterIds(statData = null) {
+    const state = statData || currentState();
+    const out = [];
+    const seen = new Set();
+    const pushId = raw => {
+      const id = safeText(raw).trim();
+      if (id && isSafeKey(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    };
+    const list = state?.世界线?.排除角色ID列表;
+    if (Array.isArray(list)) {
+      list.forEach(pushId);
+    }
+    const guests = state?.元数据?.跨界嘉宾配置;
+    if (guests && typeof guests === 'object' && !Array.isArray(guests)) {
+      Object.entries(guests).forEach(([charId, cfg]) => {
+        if (cfg && typeof cfg === 'object' && cfg.excluded === true) {
+          pushId(charId);
+        }
+      });
+    }
+    return out;
+  }
+
+  function isOpeningPreLockActive(stateOverride = null) {
+    if (!DOC) return false;
+    const openingRoot = DOC.getElementById
+      ? DOC.getElementById('ks-opening-root')
+      : queryOne(DOC, '#ks-opening-root');
+    if (!openingRoot || openingRoot.hidden === true) return false;
+    if (openingRoot.classList?.contains?.('is-locked')) return false;
+    if (readDataAttr(openingRoot, 'data-ks-locked', 'ksLocked') === '1') return false;
+    const state = stateOverride || currentState();
+    if (state?.元数据?.身份锁定 === true) return false;
+    return true;
   }
 
   function stripDisplayMarkdown(raw) {
@@ -2107,6 +2174,7 @@
     const playedProtagId = state.世界线?.是否是原著主角 === true
       ? safeText(state.世界线?.扮演原著主角ID || '').trim()
       : '';
+    const excludedSet = new Set(getExcludedCharacterIds(state));
     const recentText = getRecentChatText();
 
     const desiredByUid = new Map();
@@ -2129,6 +2197,25 @@
       const sameWork = !charWorkId || charWorkId === activeWorkId;
       const isSummonedOrInState = Boolean(roleRec);
       const isDefaultDisabled = Boolean(profile?.defaultDisabled || regChar?.defaultDisabled);
+
+      // Stage 2.8: Worldline exclusion enforcement — forcibly disable BOTH detail & brief
+      // unless explicitly manually overridden to 'detail'/'on' or 'brief' (or manually pinned)
+      if (excludedSet.has(charId)) {
+        if (override === 'on' || isPinned) {
+          if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), true);
+          if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
+          return;
+        }
+        if (override === 'brief') {
+          if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
+          if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), true);
+          else if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), true);
+          return;
+        }
+        if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
+        if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
+        return;
+      }
 
       // AI-05: Suppress NPC worldbook entries for the canon protagonist currently played by {{user}}
       if (playedProtagId && charId === playedProtagId && override !== 'on' && !isPinned) {
@@ -2323,9 +2410,11 @@
     const playedProtagId = state.世界线?.是否是原著主角 === true
       ? safeText(state.世界线?.扮演原著主角ID || '').trim()
       : '';
+    const excludedSet = new Set(getExcludedCharacterIds(state));
     const affectedCharIds = [];
 
     lastPairingIndex.forEach((_pair, charId) => {
+      if (excludedSet.has(charId)) return;
       const profile = parsedCharactersById.get(charId);
       const regChar = REG.characters?.[charId];
       const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
@@ -3674,11 +3763,13 @@
 
   function collectMergedRoles(state) {
     const rolesState = state?.角色状态 && typeof state.角色状态 === 'object' ? state.角色状态 : {};
+    const excludedSet = new Set(getExcludedCharacterIds(state));
     const list = [];
     const seen = new Set();
 
     Object.entries(rolesState).forEach(([charId, rec]) => {
       if (!isSafeKey(charId) || !rec || typeof rec !== 'object') return;
+      if (excludedSet.has(charId)) return;
       seen.add(charId);
       const profile = getParsedCharacter(charId);
       const regChar = REG.characters?.[charId];
@@ -4717,7 +4808,7 @@
           }
           if (spoilerMasked && MASKED_SPOILER_TEXT_RE.test(detailText)) {
             const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '' });
-            if (!safeDetail) {
+            if (!safeDetail || DANGLING_CONJUNCTION_RE.test(safeDetail)) {
               maskedRels += 1;
               return;
             }
@@ -4994,6 +5085,20 @@
       || (Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null)
       || currentState();
 
+    // Stage 2.8: Keep pre-lock Floor-0 placeholder status bar hidden while Opening Lobby is unlocked
+    if (floorIdx <= 0 && isOpeningPreLockActive(state)) {
+      root.hidden = true;
+      if (root.style) root.style.display = 'none';
+      writeDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden', '1');
+      return false;
+    }
+    if (readDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden') === '1') {
+      root.hidden = false;
+      if (root.style && root.style.display === 'none') root.style.display = '';
+      try { root.removeAttribute?.('data-ks-prelock-hidden'); } catch {}
+      if (root.dataset) delete root.dataset.ksPrelockHidden;
+    }
+
     const world = state.世界 || {};
     const identity = state.身份 || {};
     const plot = state.剧情状态 || {};
@@ -5149,7 +5254,8 @@
     roots.forEach((root, idx) => {
       const isLatest = idx === latestIdx;
       const alreadyHydrated = readDataAttr(root, 'data-ks-hydrated', 'ksHydrated') === '1';
-      if (isLatest || alreadyHydrated || !statusLazyObserver) {
+      const wasPrelockHidden = readDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden') === '1';
+      if (isLatest || alreadyHydrated || wasPrelockHidden || !statusLazyObserver) {
         if (hydrateStatusBar(root, isLatest ? overrideState : null)) hydratedCount += 1;
       } else {
         try { statusLazyObserver.observe(root); } catch { hydrateStatusBar(root, null); }
@@ -5733,22 +5839,25 @@
         if (lastPairingIndex.size === 0) {
           charListBox.appendChild(el('div', { className: 'ks-empty', text: '未在世界书中检测到角色档案条目' }));
         } else {
-          // V023-UI-07: Sort active-world characters FIRST above inactive-world entries
+          // V023-UI-07 + Stage 2.8: Sort active-world non-excluded chars FIRST, badge excluded chars cleanly
           const activeWorkId = safeText(state.世界?.作品ID || activeWorldObj.id).trim();
+          const excludedSet = new Set(getExcludedCharacterIds(state));
           const sortedPairs = Array.from(lastPairingIndex.entries()).map(([charId, pair], orderIdx) => {
             const profile = parsedCharactersById.get(charId);
             const regChar = REG.characters?.[charId];
             const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
             const isSameWork = !charWorkId || charWorkId === activeWorkId;
             const isInState = Boolean(state.角色状态?.[charId]);
-            return { charId, pair, profile, isSameWork, isInState, orderIdx };
+            const isExcluded = excludedSet.has(charId);
+            return { charId, pair, profile, isSameWork, isInState, isExcluded, orderIdx };
           }).sort((a, b) => (
             Number(b.isSameWork) - Number(a.isSameWork)
+            || Number(a.isExcluded) - Number(b.isExcluded)
             || Number(b.isInState) - Number(a.isInState)
             || (a.orderIdx - b.orderIdx)
           ));
 
-          sortedPairs.forEach(({ charId, pair, profile }) => {
+          sortedPairs.forEach(({ charId, pair, profile, isExcluded }) => {
             const curMode = normalizeOverrideMode(overrides[charId]);
             const isPinned = Boolean(pinned[charId]);
             const spoilerMasked = isCharacterSpoilerMasked(charId, state);
@@ -5788,11 +5897,15 @@
               openWorldbookConsole();
             };
 
-            charListBox.appendChild(el('div', { className: 'ks-wb-row', dataset: { ksWbChar: charId } }, [
+            charListBox.appendChild(el('div', {
+              className: 'ks-wb-row',
+              dataset: isExcluded ? { ksWbChar: charId, ksWbExcluded: '1' } : { ksWbChar: charId },
+            }, [
               el('div', { className: 'ks-wb-row-info' }, [
                 el('strong', { text: displayName }),
                 el('span', { className: 'ks-tag', text: pairBadge }),
                 el('span', { className: 'ks-tag ks-tag-accent', text: activeBadge }),
+                isExcluded ? el('span', { className: 'ks-tag ks-tag-excluded', text: '已剔除出世界线', dataset: { ksWbExcludedBadge: '1' } }) : null,
                 el('span', { className: 'ks-muted', text: idSubtitle }),
               ]),
               el('div', { className: 'ks-btn-row' }, [
@@ -6122,10 +6235,12 @@
         bgFile,
       ]));
 
-      // Character portrait/avatar customization (V023-UI-02 masked display names + active-world-first sorting!)
+      // Character portrait/avatar customization (V023-UI-02 masked display names + active-world-first sorting + Stage 2.8 exclusion filter!)
       const visualsState = currentState();
       const visualsWorkId = safeText(visualsState.世界?.作品ID || getWorldEntry().id).trim();
+      const visualsExcludedSet = new Set(getExcludedCharacterIds(visualsState));
       const charList = Array.from(parsedCharactersById.values())
+        .filter(profile => !visualsExcludedSet.has(profile.id))
         .map((profile, orderIdx) => {
           const regChar = REG.characters?.[profile.id];
           const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
@@ -6223,6 +6338,7 @@
 .ks-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(148,163,184,.18);color:#cbd5e1}
 .ks-tag-accent{background:rgba(56,189,248,.22);color:#7dd3fc}
 .ks-tag-star{background:rgba(245,158,11,.24);color:#fde68a;font-weight:700}
+.ks-tag-excluded{background:rgba(239,68,68,.18);border:1px solid rgba(248,113,113,.42);color:#fca5a5}
 .ks-tag-locked{background:rgba(100,116,139,.22);border:1px dashed rgba(148,163,184,.42);color:#94a3b8;font-style:italic}
 .ks-spoiler-mask-row{background:rgba(15,23,42,.36);border:1px dashed rgba(148,163,184,.24);align-items:flex-start}
 .ks-confirm-box{background:rgba(30,41,59,.96);border:1px solid rgba(245,158,11,.55);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 28px rgba(0,0,0,.4)}
@@ -6686,6 +6802,15 @@
     onTarget(HOST, 'ks:phone-unread', onPhoneUnread);
     if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:phone-unread', onPhoneUnread);
 
+    // Opening Lobby locked -> immediately un-hide & hydrate Floor-0 status bar + sync worldbook
+    const onOpeningLocked = ev => {
+      const incomingStat = ev?.detail?.stat_data || null;
+      refreshStatusBars(incomingStat);
+      syncWorldbook(true).catch(() => {});
+    };
+    onTarget(HOST, 'ks:opening-locked', onOpeningLocked);
+    if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:opening-locked', onOpeningLocked);
+
     // State updated from Opening or Phone (auto-backfill unbackfilled Character Format v1 roles!)
     onTarget(HOST, 'ks:state-updated', ev => {
       const detail = ev?.detail || {};
@@ -6866,6 +6991,7 @@
     switchCharacterForm,
     isCharacterSpoilerMasked,
     resolveConsoleMaskedDisplayName,
+    getExcludedCharacterIds,
     // Event Reconciliation & D-11 Closure (Stage 1.5)
     reconcileLiveHostStatDataInPlace,
     // Transition Prompt (D-03 fixed)
