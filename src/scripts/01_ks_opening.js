@@ -9,8 +9,9 @@
   /* __KS_INJECT_REGISTRY__ */
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
+  /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.0';
+  const KS_OPENING_VERSION = '0.3.1';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -95,6 +96,14 @@
   const STORAGE_LAST_CONFIG_KEY = 'kinder-surprise:opening:last-config:v1';
   const STORAGE_PRESETS_KEY = 'kinder-surprise:opening:presets:v1';
   const STORAGE_MY_PERSONA_KEY = 'kinder-surprise:opening:my-persona:v1';
+  const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
+  const VISUAL_CONFIG_KEY = 'kinder-surprise:visuals:v1';
+  const VISUAL_LOCAL_INDEX_KEY = 'kinder-surprise:visuals-local:v1';
+  const VISUAL_IDB_NAME = 'ks_custom_visuals_db_v1';
+  const VISUAL_IDB_STORE = 'images';
+  const EQUIPMENT_SLOTS = Object.freeze(['主武器', '副武器', '身体', '头部', '饰品', '核心装置']);
+  const ITEM_QUALITIES = Object.freeze(['普通', '精良', '稀有', '史诗', '传说']);
+  const ASSET_STATUS_OPTIONS = Object.freeze(['正常营业', '自住', '停业修缮']);
 
   const PROTAGONIST_MODES = Object.freeze([
     Object.freeze({
@@ -497,20 +506,474 @@
     return safeText(explicitUrl).trim();
   }
 
+  function normalizeAvatarCropValue(rawCrop) {
+    const val = safeText(rawCrop).trim();
+    if (val === 'splash' || val === 'fullbody') return val;
+    return 'headshot';
+  }
+
   function resolveAvatarCropSafe(charId, explicitCrop = '') {
     const id = safeText(charId).trim();
     if (id && typeof getCharacterAvatarCrop === 'function') {
       try {
         const crop = safeText(getCharacterAvatarCrop(id, REGISTRY)).trim();
-        if (crop === 'fullbody' || crop === 'headshot') return crop;
+        if (crop === 'splash' || crop === 'fullbody' || crop === 'headshot') return crop;
       } catch {}
     }
     const direct = safeText(explicitCrop).trim();
-    if (direct === 'fullbody' || direct === 'headshot') return direct;
+    if (direct === 'splash' || direct === 'fullbody' || direct === 'headshot') return direct;
     const chars = REGISTRY.characters || REGISTRY.KS_CHARACTERS || {};
     const ch = id ? chars[id] : null;
-    if (ch && ch.avatarCrop === 'fullbody') return 'fullbody';
+    if (ch && (ch.avatarCrop === 'splash' || ch.avatarCrop === 'fullbody')) return ch.avatarCrop;
     return 'headshot';
+  }
+
+  // Economy helper wrappers (delegating to build-injected economy-helper.js with standalone fallback)
+  function ecoNormalizeCredit(value, maxDecimals = 4) {
+    if (typeof normalizeDecimalCredit === 'function') {
+      try {
+        return normalizeDecimalCredit(value, maxDecimals);
+      } catch {}
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    const clamped = Math.min(n, 999999999);
+    const factor = Math.pow(10, clampInt(maxDecimals, 0, 6, 4));
+    return Math.round((clamped + Number.EPSILON) * factor) / factor;
+  }
+
+  function ecoFormatCredit(value, maxDecimals = 4) {
+    if (typeof formatCreditDisplay === 'function') {
+      try {
+        return formatCreditDisplay(value, maxDecimals);
+      } catch {}
+    }
+    const dec = clampInt(maxDecimals, 0, 6, 4);
+    const norm = ecoNormalizeCredit(value, dec);
+    return norm.toFixed(dec).replace(/\.?0+$/, '') || '0';
+  }
+
+  function ecoGetCurrencyRate(currencyId, world) {
+    const cid = safeText(currencyId).trim();
+    if (!cid) return 0;
+    if (typeof getCurrencyRate === 'function') {
+      try {
+        const rate = Number(getCurrencyRate(cid, world, REGISTRY));
+        if (Number.isFinite(rate) && rate > 0) return rate;
+      } catch {}
+    }
+    if (cid === 'standard_credit') return 1;
+    const cur = getWorldCurrency(world);
+    if (cid === 'primary') return cur.primaryCreditRate;
+    const matched = cur.specialCurrencies.find(sc => sc.id === cid);
+    if (matched && matched.creditRate > 0) return matched.creditRate;
+    if (cid === 'cross_beacon') {
+      const bench = Number(REGISTRY?.economyBenchmark?.crossBeaconCredits);
+      return Number.isFinite(bench) && bench > 0 ? bench : 1000;
+    }
+    for (const w of getWorldList()) {
+      const sc = (w?.currency?.specialCurrencies || []).find(item => (item?.id || item?.key) === cid);
+      const r = Number(sc?.creditRate);
+      if (Number.isFinite(r) && r > 0) return r;
+    }
+    return 1;
+  }
+
+  function ecoConvertToCredits(amount, currencyId, world) {
+    const n = Number(amount);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    if (typeof convertToCredits === 'function') {
+      try {
+        return ecoNormalizeCredit(convertToCredits(n, currencyId, world, REGISTRY), 4);
+      } catch {}
+    }
+    return ecoNormalizeCredit(n * ecoGetCurrencyRate(currencyId, world), 4);
+  }
+
+  function normalizeCustomImageUrl(rawUrl) {
+    const trimmed = safeText(rawUrl).trim();
+    if (!trimmed) return { ok: true, url: '' };
+    if (/[\s"'<>`]/.test(trimmed)) {
+      return { ok: false, url: '', error: '链接包含非法字符，请输入干净的 https:// 图片直链' };
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, url: '', error: '仅支持 https:// 安全图片链接' };
+      }
+      return { ok: true, url: parsed.toString() };
+    } catch {
+      return { ok: false, url: '', error: '图片链接格式无效，需以 https:// 开头' };
+    }
+  }
+
+  function isSafeVisualKey(key) {
+    const k = safeText(key).trim();
+    return Boolean(k) && k.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(k);
+  }
+
+  function getPlayerVisualScopeKey(worldId, playerName) {
+    const wid = safeText(worldId).trim();
+    const pname = safeText(playerName).trim();
+    if (!wid && !pname) return '';
+    return `${wid}::${pname}`;
+  }
+
+  let openingVisualIdbPromise = null;
+  const openingBlobUrlMap = new Map();
+  const openingLocalFileMap = new Map();
+
+  function openOpeningVisualIdb() {
+    if (openingVisualIdbPromise) return openingVisualIdbPromise;
+    const idb = HOST?.indexedDB || globalThis.indexedDB;
+    if (!idb) return Promise.resolve(null);
+    openingVisualIdbPromise = new Promise(resolve => {
+      try {
+        const req = idb.open(VISUAL_IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(VISUAL_IDB_STORE)) {
+            db.createObjectStore(VISUAL_IDB_STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return openingVisualIdbPromise;
+  }
+
+  function revokeOpeningBlobUrls() {
+    const urlApi = HOST?.URL || (typeof URL !== 'undefined' ? URL : null);
+    if (urlApi && typeof urlApi.revokeObjectURL === 'function') {
+      openingBlobUrlMap.forEach(objUrl => {
+        try {
+          urlApi.revokeObjectURL(objUrl);
+        } catch {}
+      });
+    }
+    openingBlobUrlMap.clear();
+    openingLocalFileMap.clear();
+  }
+
+  async function readIdbVisualBlob(id) {
+    const cleanId = safeText(id).trim();
+    if (!cleanId) return null;
+    if (openingLocalFileMap.has(cleanId)) return openingLocalFileMap.get(cleanId) || null;
+    const db = await openOpeningVisualIdb();
+    if (!db) return null;
+    return new Promise(resolve => {
+      try {
+        const tx = db.transaction(VISUAL_IDB_STORE, 'readonly');
+        const req = tx.objectStore(VISUAL_IDB_STORE).get(cleanId);
+        req.onsuccess = () => resolve(req.result?.blob || null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function putIdbVisualBlob(id, blob) {
+    const cleanId = safeText(id).trim();
+    if (!cleanId || !blob) return false;
+    openingLocalFileMap.set(cleanId, blob);
+    const urlApi = HOST?.URL || (typeof URL !== 'undefined' ? URL : null);
+    if (urlApi && typeof urlApi.createObjectURL === 'function' && !openingBlobUrlMap.has(cleanId)) {
+      try {
+        openingBlobUrlMap.set(cleanId, urlApi.createObjectURL(blob));
+      } catch {}
+    }
+    const db = await openOpeningVisualIdb();
+    if (!db) return false;
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(VISUAL_IDB_STORE, 'readwrite');
+        tx.objectStore(VISUAL_IDB_STORE).put({ id: cleanId, blob, updatedAt: Date.now() });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('本地图片写入失败'));
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function deleteIdbVisualBlob(id) {
+    const cleanId = safeText(id).trim();
+    if (!cleanId) return false;
+    openingLocalFileMap.delete(cleanId);
+    const db = await openOpeningVisualIdb();
+    if (!db) return false;
+    try {
+      await new Promise(resolve => {
+        const tx = db.transaction(VISUAL_IDB_STORE, 'readwrite');
+        tx.objectStore(VISUAL_IDB_STORE).delete(cleanId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function hydrateLocalVisualBlobUrl(localId) {
+    const id = safeText(localId).trim();
+    if (!id) return '';
+    if (openingBlobUrlMap.has(id)) return openingBlobUrlMap.get(id) || '';
+    const db = await openOpeningVisualIdb();
+    if (!db) return '';
+    const urlApi = HOST?.URL || (typeof URL !== 'undefined' ? URL : null);
+    if (!urlApi || typeof urlApi.createObjectURL !== 'function') return '';
+    return new Promise(resolve => {
+      try {
+        const tx = db.transaction(VISUAL_IDB_STORE, 'readonly');
+        const req = tx.objectStore(VISUAL_IDB_STORE).get(id);
+        req.onsuccess = () => {
+          const row = req.result;
+          if (row && row.blob) {
+            try {
+              const objUrl = urlApi.createObjectURL(row.blob);
+              openingBlobUrlMap.set(id, objUrl);
+              resolve(objUrl);
+              return;
+            } catch {}
+          }
+          resolve('');
+        };
+        req.onerror = () => resolve('');
+      } catch {
+        resolve('');
+      }
+    });
+  }
+
+  function readConsoleVisualConfigRecord() {
+    const raw = readStorageJson(VISUAL_CONFIG_KEY, null);
+    const chars = (raw && typeof raw.characters === 'object' && raw.characters && !Array.isArray(raw.characters))
+      ? { ...raw.characters }
+      : {};
+    const playerByScope = (raw && typeof raw.playerByScope === 'object' && raw.playerByScope && !Array.isArray(raw.playerByScope))
+      ? { ...raw.playerByScope }
+      : {};
+    const playerLocalByScope = (raw && typeof raw.playerLocalByScope === 'object' && raw.playerLocalByScope && !Array.isArray(raw.playerLocalByScope))
+      ? { ...raw.playerLocalByScope }
+      : {};
+    return {
+      schemaVersion: 1,
+      backgroundUrl: normalizeCustomImageUrl(raw?.backgroundUrl).ok ? normalizeCustomImageUrl(raw?.backgroundUrl).url : '',
+      backgroundLocalId: safeText(raw?.backgroundLocalId).trim(),
+      scrim: clampInt(raw?.scrim, 0, 85, 42),
+      characters: chars,
+      playerScope: safeText(raw?.playerScope).trim(),
+      playerByScope,
+      playerLocalByScope,
+    };
+  }
+
+  function readConsoleVisualLocalIndex() {
+    const raw = readStorageJson(VISUAL_LOCAL_INDEX_KEY, null);
+    const items = (raw && typeof raw.items === 'object' && raw.items && !Array.isArray(raw.items))
+      ? { ...raw.items }
+      : {};
+    return {
+      schemaVersion: 1,
+      items,
+    };
+  }
+
+  async function uploadOpeningPlayerLocalBlob(file, sourceDraft = draft) {
+    if (!file) return { ok: false, error: '未选择图片文件' };
+    const d = sourceDraft || draft;
+    const scopeKey = getPlayerVisualScopeKey(d?.worldId, d?.playerName || getHostUserName());
+    const draftId = `local_${PLAYER_VISUAL_KEY}::draft_${Date.now()}`;
+
+    // Store in IDB under a draft-only ID first so pre-lock editing never leaks into other chats or canon protagonists.
+    const savedIdb = await putIdbVisualBlob(draftId, file);
+    if (savedIdb) {
+      const localIdx = readConsoleVisualLocalIndex();
+      localIdx.items[draftId] = { id: draftId, slotKey: `${PLAYER_VISUAL_KEY}::draft`, scopeKey, updatedAt: Date.now() };
+      writeStorageJson(VISUAL_LOCAL_INDEX_KEY, localIdx);
+      return { ok: true, id: draftId, objectUrl: openingBlobUrlMap.get(draftId) || '' };
+    }
+
+    // Fallback when IndexedDB is unavailable (e.g. headless mock host): delegate scoped upload to Console if mounted.
+    const consoleApi = HOST?.__KS_CONSOLE__;
+    if (consoleApi && typeof consoleApi.uploadCustomVisualBlob === 'function') {
+      try {
+        const res = await consoleApi.uploadCustomVisualBlob(`${PLAYER_VISUAL_KEY}::portrait`, file, scopeKey);
+        if (res && res.ok && res.id) {
+          openingLocalFileMap.set(res.id, file);
+          if (res.objectUrl) {
+            openingBlobUrlMap.set(res.id, res.objectUrl);
+          } else {
+            const urlApi = HOST?.URL || (typeof URL !== 'undefined' ? URL : null);
+            if (urlApi && typeof urlApi.createObjectURL === 'function') {
+              try {
+                openingBlobUrlMap.set(res.id, urlApi.createObjectURL(file));
+              } catch {}
+            }
+          }
+          return { ok: true, id: res.id, objectUrl: openingBlobUrlMap.get(res.id) || res.objectUrl || '' };
+        }
+      } catch {}
+    }
+
+    return { ok: false, error: '当前环境不支持 IndexedDB 本地图片存储，请改用 https:// 外链' };
+  }
+
+  async function syncPlayerVisualToConsoleStorage(sourceDraft, forceClear = false, statOverride = null) {
+    const d = sourceDraft || draft;
+    const isCanonPlay = normalizeIdentityMode(d?.identityMode, d?.protagonistMode) === 'canon';
+    const consoleApi = HOST?.__KS_CONSOLE__;
+    const resolvedWorldId = safeText(statOverride?.世界?.作品ID || d?.worldId).trim();
+    const resolvedPlayerName = safeText(statOverride?.身份?.姓名 || d?.playerName || getHostUserName()).trim();
+    const scopeKey = getPlayerVisualScopeKey(resolvedWorldId, resolvedPlayerName);
+    const scopedIdbKey = scopeKey ? `${PLAYER_VISUAL_KEY}::${scopeKey}` : '';
+
+    const clearCurrentScopeResidual = async (cfg) => {
+      let touched = false;
+      if (scopeKey && isSafeVisualKey(scopeKey)) {
+        if (Object.prototype.hasOwnProperty.call(cfg.playerByScope, scopeKey)) {
+          delete cfg.playerByScope[scopeKey];
+          touched = true;
+        }
+        if (Object.prototype.hasOwnProperty.call(cfg.playerLocalByScope, scopeKey)) {
+          const prevLocalId = safeText(cfg.playerLocalByScope[scopeKey]).trim();
+          delete cfg.playerLocalByScope[scopeKey];
+          if (prevLocalId) await deleteIdbVisualBlob(prevLocalId);
+          touched = true;
+        }
+        if (scopedIdbKey && cfg.characters[scopedIdbKey]) {
+          delete cfg.characters[scopedIdbKey];
+          touched = true;
+        }
+        if (scopedIdbKey) {
+          await deleteIdbVisualBlob(scopedIdbKey);
+        }
+        if (cfg.playerScope === scopeKey) {
+          if (cfg.characters[PLAYER_VISUAL_KEY]) {
+            delete cfg.characters[PLAYER_VISUAL_KEY].portraitUrl;
+            delete cfg.characters[PLAYER_VISUAL_KEY].portraitLocalId;
+            delete cfg.characters[PLAYER_VISUAL_KEY].avatarUrl;
+            delete cfg.characters[PLAYER_VISUAL_KEY].avatarLocalId;
+          }
+          cfg.playerScope = '';
+          touched = true;
+        }
+      }
+      if (touched) {
+        writeStorageJson(VISUAL_CONFIG_KEY, cfg);
+        try {
+          if (typeof consoleApi?.clearCustomVisual === 'function') {
+            consoleApi.clearCustomVisual(PLAYER_VISUAL_KEY, scopeKey);
+          } else if (typeof consoleApi?.setCustomVisualUrl === 'function') {
+            consoleApi.setCustomVisualUrl('portrait', '', PLAYER_VISUAL_KEY, scopeKey);
+            consoleApi.setCustomVisualUrl('avatar', '', PLAYER_VISUAL_KEY, scopeKey);
+          }
+        } catch {}
+      }
+      return touched;
+    };
+
+    const cfg = readConsoleVisualConfigRecord();
+    if (forceClear) {
+      await clearCurrentScopeResidual(cfg);
+      return { ok: true, cleared: true, scopeKey };
+    }
+
+    const localId = safeText(d?.playerVisualLocalId).trim();
+    const urlCheck = normalizeCustomImageUrl(d?.playerVisualUrl);
+    const cleanUrl = urlCheck.ok ? urlCheck.url : '';
+
+    // S31-P1-CUSTOM-PLAYER-VISUAL-LEAK: Canon protagonist or custom OC without custom visual must NEVER inherit another chat's visual.
+    if (isCanonPlay || (!localId && !cleanUrl)) {
+      const clearedResidual = await clearCurrentScopeResidual(cfg);
+      return { ok: true, skipped: true, scopeKey, clearedResidual };
+    }
+
+    if (!scopeKey || !isSafeVisualKey(scopeKey)) {
+      return { ok: true, skipped: true, scopeKey: '' };
+    }
+
+    if (localId) {
+      const blob = await readIdbVisualBlob(localId);
+      let boundLocalId = localId;
+      if (blob && scopedIdbKey) {
+        const storedScoped = await putIdbVisualBlob(scopedIdbKey, blob);
+        if (storedScoped) {
+          boundLocalId = scopedIdbKey;
+          const localIdx = readConsoleVisualLocalIndex();
+          localIdx.items[scopedIdbKey] = {
+            id: scopedIdbKey,
+            slotKey: `${PLAYER_VISUAL_KEY}::portrait`,
+            scopeKey,
+            updatedAt: Date.now(),
+          };
+          writeStorageJson(VISUAL_LOCAL_INDEX_KEY, localIdx);
+        }
+        if (typeof consoleApi?.uploadCustomVisualBlob === 'function') {
+          try {
+            const upRes = await consoleApi.uploadCustomVisualBlob(`${PLAYER_VISUAL_KEY}::portrait`, blob, scopeKey);
+            if (upRes?.ok && upRes.id) {
+              boundLocalId = upRes.id;
+              if (upRes.objectUrl) openingBlobUrlMap.set(upRes.id, upRes.objectUrl);
+            }
+          } catch {}
+        }
+      }
+      cfg.playerScope = scopeKey;
+      delete cfg.playerByScope[scopeKey];
+      cfg.playerLocalByScope[scopeKey] = boundLocalId;
+      cfg.characters[scopedIdbKey] = { portraitLocalId: boundLocalId };
+      cfg.characters[PLAYER_VISUAL_KEY] = {
+        ...(cfg.characters[PLAYER_VISUAL_KEY] || {}),
+        portraitLocalId: boundLocalId,
+      };
+      delete cfg.characters[PLAYER_VISUAL_KEY].portraitUrl;
+      delete cfg.characters[PLAYER_VISUAL_KEY].avatarUrl;
+      writeStorageJson(VISUAL_CONFIG_KEY, cfg);
+    } else if (cleanUrl) {
+      cfg.playerScope = scopeKey;
+      cfg.playerByScope[scopeKey] = cleanUrl;
+      delete cfg.playerLocalByScope[scopeKey];
+      cfg.characters[scopedIdbKey] = { portraitUrl: cleanUrl };
+      cfg.characters[PLAYER_VISUAL_KEY] = {
+        ...(cfg.characters[PLAYER_VISUAL_KEY] || {}),
+        portraitUrl: cleanUrl,
+      };
+      delete cfg.characters[PLAYER_VISUAL_KEY].portraitLocalId;
+      delete cfg.characters[PLAYER_VISUAL_KEY].avatarLocalId;
+      writeStorageJson(VISUAL_CONFIG_KEY, cfg);
+      try {
+        consoleApi?.setCustomVisualUrl?.('portrait', cleanUrl, PLAYER_VISUAL_KEY, scopeKey);
+      } catch {}
+    }
+
+    try {
+      if (HOST && typeof HOST.dispatchEvent === 'function' && typeof HOST.CustomEvent === 'function') {
+        HOST.dispatchEvent(new HOST.CustomEvent('ks:visuals-updated', { detail: { charId: PLAYER_VISUAL_KEY, scopeKey } }));
+      }
+    } catch {}
+    return { ok: true, scopeKey, localId, url: cleanUrl };
+  }
+
+  function resolvePlayerPreviewImageSrc(sourceDraft = draft) {
+    const localId = safeText(sourceDraft?.playerVisualLocalId).trim();
+    if (localId && openingBlobUrlMap.has(localId)) {
+      return { src: openingBlobUrlMap.get(localId) || '', mode: 'local' };
+    }
+    const check = normalizeCustomImageUrl(sourceDraft?.playerVisualUrl);
+    if (check.ok && check.url) {
+      return { src: check.url, mode: 'url' };
+    }
+    if (localId) {
+      return { src: '', mode: 'local-pending' };
+    }
+    return { src: '', mode: 'monogram' };
   }
 
   function attachSafeDualImage(imgEl, primaryUrl, options = {}) {
@@ -624,14 +1087,20 @@
       || (REGISTRY.currencies && REGISTRY.currencies[world?.id])
       || {};
     const specials = Array.isArray(raw.specialCurrencies) ? raw.specialCurrencies : [];
+    const primaryRateRaw = Number(raw.primaryCreditRate);
     return {
-      primaryName: safeText(raw.primaryName || meta.defaultCurrencyName || '货币'),
+      primaryName: safeText(raw.primaryName || raw.primary || meta.defaultCurrencyName || '货币'),
       primarySymbol: safeText(raw.primarySymbol || 'CR'),
-      specialCurrencies: specials.map(item => ({
-        id: safeText(item?.id || item?.key || '').trim(),
-        name: safeText(item?.name || item?.label || item?.id || '').trim(),
-        defaultAmount: clampInt(item?.defaultAmount, 0, 999999999, 0),
-      })).filter(item => item.id),
+      primaryCreditRate: Number.isFinite(primaryRateRaw) && primaryRateRaw > 0 ? primaryRateRaw : 1,
+      specialCurrencies: specials.map(item => {
+        const rateRaw = Number(item?.creditRate);
+        return {
+          id: safeText(item?.id || item?.key || '').trim(),
+          name: safeText(item?.name || item?.label || item?.id || '').trim(),
+          defaultAmount: clampInt(item?.defaultAmount ?? item?.defaultValue ?? item?.initialAmount ?? item?.default, 0, 999999999, 0),
+          creditRate: Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : 0,
+        };
+      }).filter(item => item.id),
     };
   }
 
@@ -763,7 +1232,7 @@
         : null,
       presenceByChapter: normalizePresenceByChapter(raw.presenceByChapter),
       deadFromChapter: Number.isFinite(deadNum) && deadNum >= 1 ? Math.trunc(deadNum) : null,
-      avatarCrop: safeText(raw.avatarCrop || 'headshot').trim() === 'fullbody' ? 'fullbody' : 'headshot',
+      avatarCrop: normalizeAvatarCropValue(raw.avatarCrop),
       initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
       initialTrust: clampInt(raw.initialTrust ?? raw.starterDefaults?.trust, 0, 100, 30),
       protectedDesire: Boolean(raw.protectedDesire),
@@ -1036,7 +1505,7 @@
       outfitOther: appObj.其他,
       goal: safeText(item.goal || '').trim(),
       summary: safeText(item.summary || item.originSummary || '').trim(),
-      avatarCrop: safeText(item.avatarCrop || 'headshot').trim() === 'fullbody' ? 'fullbody' : 'headshot',
+      avatarCrop: normalizeAvatarCropValue(item.avatarCrop),
       starterEquipment: item.starterEquipment || null,
       starterBag: item.starterBag || null,
     };
@@ -1385,6 +1854,7 @@
       角色状态: {},
       持有: {
         金钱: meta.defaultMoney,
+        标准信用点: 0,
         多币种: multiCurrencies,
         资产: {},
         装备: {},
@@ -1793,12 +2263,17 @@
     'outfitBottom',
     'outfitAccessory',
     'outfitOther',
+    'playerVisualUrl',
+    'playerVisualLocalId',
     'customAbilities',
     'customItems',
+    'customEquipment',
+    'customAssets',
   ]);
 
   function extractPersonalPersonaFields(sourceDraft) {
     const src = sourceDraft && typeof sourceDraft === 'object' ? sourceDraft : {};
+    const urlCheck = normalizeCustomImageUrl(src.playerVisualUrl);
     return {
       playerName: safeText(src.playerName).trim(),
       gender: safeText(src.gender || '未指定').trim(),
@@ -1812,8 +2287,12 @@
       outfitBottom: safeText(src.outfitBottom).trim(),
       outfitAccessory: safeText(src.outfitAccessory).trim(),
       outfitOther: safeText(src.outfitOther).trim(),
+      playerVisualUrl: urlCheck.ok ? urlCheck.url : '',
+      playerVisualLocalId: isSafeVisualKey(src.playerVisualLocalId) ? safeText(src.playerVisualLocalId).trim() : '',
       customAbilities: normalizeCustomAbilities(src.customAbilities, false),
       customItems: normalizeCustomItems(src.customItems, false),
+      customEquipment: normalizeCustomEquipment(src.customEquipment, false),
+      customAssets: normalizeCustomAssets(src.customAssets, false),
     };
   }
 
@@ -1856,6 +2335,10 @@
         draft.customAbilities = normalizeCustomAbilities(p.customAbilities, false);
       } else if (k === 'customItems') {
         draft.customItems = normalizeCustomItems(p.customItems, false);
+      } else if (k === 'customEquipment') {
+        draft.customEquipment = normalizeCustomEquipment(p.customEquipment, false);
+      } else if (k === 'customAssets') {
+        draft.customAssets = normalizeCustomAssets(p.customAssets, false);
       } else {
         draft[k] = p[k];
       }
@@ -1864,6 +2347,13 @@
     draft.protagonistMode = deriveLegacyProtagonistMode(draft);
     customIdentityStash = extractPersonalPersonaFields(draft);
     persistDraft();
+    if (draft.playerVisualLocalId) {
+      hydrateLocalVisualBlobUrl(draft.playerVisualLocalId).then(objUrl => {
+        if (objUrl && !destroyed && activeMount && !isOpeningLocked()) {
+          renderLobby();
+        }
+      });
+    }
     if (!destroyed && activeMount && !isOpeningLocked()) {
       renderLobby();
     }
@@ -1880,6 +2370,8 @@
 
   function switchDraftWorld(nextWorld) {
     if (!nextWorld) return;
+    const prevWorld = getWorldById(draft.worldId);
+    const prevDefaultMoney = resolveWorldDefaultMoney(prevWorld);
     const nextProtags = getWorldProtagonists(nextWorld);
     const nextCanon = nextProtags.find(p => p.isCanon) || nextProtags[0] || null;
     const nextChapterNum = resolveDefaultChapterNum(nextWorld);
@@ -1888,6 +2380,9 @@
     draft.location = '';
     draft.startTime = '';
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
+    if (draft.initialMoney === prevDefaultMoney) {
+      draft.initialMoney = resolveWorldDefaultMoney(nextWorld);
+    }
     draft.initialCurrencies = seedInitialCurrenciesForWorld(nextWorld, draft.initialCurrencies);
 
     // Ensure canon protagonists of the newly selected world have valid dispositions.
@@ -1969,6 +2464,64 @@
     return out;
   }
 
+  function normalizeCustomEquipment(raw, keepBlankRows = false) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.slice(0, 24).forEach(entry => {
+      if (!entry || typeof entry !== 'object') return;
+      const catalogId = safeText(entry.catalogId).trim();
+      const name = safeText(entry.name ?? entry.显示名 ?? entry.名称).trim();
+      const rawSlot = safeText(entry.slot ?? entry.位置).trim();
+      const slot = EQUIPMENT_SLOTS.includes(rawSlot) ? rawSlot : (rawSlot || '主武器');
+      const rawQuality = safeText(entry.quality ?? entry.品质).trim();
+      const quality = ITEM_QUALITIES.includes(rawQuality) ? rawQuality : '精良';
+      const value = clampInt(entry.value ?? entry.估值, 0, 999999999, 0);
+      const description = safeText(entry.description ?? entry.desc ?? entry.描述 ?? entry.说明).trim();
+      const equipped = entry.equipped !== undefined ? Boolean(entry.equipped) : (entry.已装备 !== false);
+      if (!keepBlankRows && !name && !description && !catalogId) return;
+      out.push({ catalogId, name, slot, quality, value, description, equipped });
+    });
+    return out;
+  }
+
+  function normalizeCustomAssets(raw, keepBlankRows = false) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.slice(0, 24).forEach(entry => {
+      if (!entry || typeof entry !== 'object') return;
+      const catalogId = safeText(entry.catalogId).trim();
+      const name = safeText(entry.name ?? entry.显示名 ?? entry.名称).trim();
+      const category = safeText(entry.category ?? entry.资产分类).trim();
+      const type = safeText(entry.type ?? entry.类型 ?? '房产').trim() || '房产';
+      const location = safeText(entry.location ?? entry.位置).trim();
+      const rawQuality = safeText(entry.quality ?? entry.品质).trim();
+      const quality = ITEM_QUALITIES.includes(rawQuality) ? rawQuality : '精良';
+      const value = clampInt(entry.value ?? entry.估值, 0, 999999999, 0);
+      const rawStatus = safeText(entry.status ?? entry.状态).trim();
+      const status = ASSET_STATUS_OPTIONS.includes(rawStatus) ? rawStatus : (rawStatus || '自住');
+      const incomeCurrency = safeText(entry.incomeCurrency ?? entry.收益币种 ?? 'primary').trim() || 'primary';
+      const periodicIncome = clampInt(entry.periodicIncome ?? entry.周期收益, 0, 999999999, 0);
+      const periodDays = clampInt(entry.periodDays ?? entry.收益周期天数, 1, 365, 7);
+      const description = safeText(entry.description ?? entry.desc ?? entry.描述 ?? entry.说明).trim();
+      if (!keepBlankRows && !name && !description && !catalogId) return;
+      out.push({
+        catalogId,
+        name,
+        category,
+        type,
+        location,
+        quality,
+        value,
+        status,
+        incomeCurrency,
+        periodicIncome,
+        periodDays,
+        description,
+      });
+    });
+    return out;
+  }
+
   function normalizeCustomRelations(raw, keepBlankRows = false) {
     if (!Array.isArray(raw)) return [];
     const out = [];
@@ -2023,14 +2576,19 @@
       outfitBottom: '',
       outfitAccessory: '',
       outfitOther: '',
+      playerVisualUrl: '',
+      playerVisualLocalId: '',
       goal: '',
       summary: '',
       customOpeningScenario: '',
       customAbilities: [],
       customItems: [],
+      customEquipment: [],
+      customAssets: [],
       customRelations: [],
       includeStarterGear: true,
       initialMoney: resolveWorldDefaultMoney(world),
+      initialCredits: 0,
       initialCurrencies: seedInitialCurrenciesForWorld(world, null),
       companions: buildDefaultCompanionsState(world.id, false, defaultChapterNum),
       crossWorldEnabled: true,
@@ -2128,7 +2686,11 @@
       999999999,
       resolveWorldDefaultMoney(world),
     );
+    const initialCredits = ecoNormalizeCredit(raw.initialCredits ?? 0, 4);
     const initialCurrencies = seedInitialCurrenciesForWorld(world, raw.initialCurrencies);
+    const rawVisualUrlCheck = normalizeCustomImageUrl(raw.playerVisualUrl);
+    const playerVisualUrl = rawVisualUrlCheck.ok ? rawVisualUrlCheck.url : '';
+    const playerVisualLocalId = isSafeVisualKey(raw.playerVisualLocalId) ? safeText(raw.playerVisualLocalId).trim() : '';
 
     const normalized = {
       worldId: world.id,
@@ -2156,14 +2718,19 @@
       outfitBottom: safeText(raw.outfitBottom).trim(),
       outfitAccessory: safeText(raw.outfitAccessory).trim(),
       outfitOther: safeText(raw.outfitOther).trim(),
+      playerVisualUrl,
+      playerVisualLocalId,
       goal: safeText(raw.goal).trim(),
       summary: safeText(raw.summary).trim(),
       customOpeningScenario: safeText(raw.customOpeningScenario).trim(),
       customAbilities: normalizeCustomAbilities(raw.customAbilities, false),
       customItems: normalizeCustomItems(raw.customItems, false),
+      customEquipment: normalizeCustomEquipment(raw.customEquipment, false),
+      customAssets: normalizeCustomAssets(raw.customAssets, false),
       customRelations: normalizeCustomRelations(raw.customRelations, false),
       includeStarterGear: raw.includeStarterGear !== false,
       initialMoney,
+      initialCredits,
       initialCurrencies,
       companions,
       crossWorldEnabled: raw.crossWorldEnabled !== false,
@@ -2319,6 +2886,11 @@
     writePresetStore(store);
     draft = normalizeDraft(found.draft);
     persistDraft();
+    if (draft.playerVisualLocalId) {
+      hydrateLocalVisualBlobUrl(draft.playerVisualLocalId).then(objUrl => {
+        if (objUrl && !destroyed && activeMount && !isOpeningLocked()) renderLobby();
+      });
+    }
     if (!destroyed && activeMount && !isOpeningLocked()) {
       renderLobby();
     }
@@ -2356,6 +2928,11 @@
       };
     draft = normalizeDraft(source);
     persistDraft();
+    if (draft.playerVisualLocalId) {
+      hydrateLocalVisualBlobUrl(draft.playerVisualLocalId).then(objUrl => {
+        if (objUrl && !destroyed && activeMount && !isOpeningLocked()) renderLobby();
+      });
+    }
     if (!destroyed && activeMount && !isOpeningLocked()) {
       renderLobby();
     }
@@ -2645,6 +3222,8 @@
 
     const abilities = normalizeCustomAbilities(d.customAbilities, false).filter(a => a.name);
     const items = normalizeCustomItems(d.customItems, false).filter(i => i.name);
+    const customEquip = normalizeCustomEquipment(d.customEquipment, false).filter(e => e.name);
+    const customAssets = normalizeCustomAssets(d.customAssets, false).filter(a => a.name);
     const relations = normalizeCustomRelations(d.customRelations, false)
       .filter(rel => {
         if (rel.mode === 'character' && rel.charId) {
@@ -2700,9 +3279,19 @@
     const resolvedMoney = stat?.持有?.金钱 !== undefined
       ? clampInt(stat.持有.金钱, 0, 999999999, resolveWorldDefaultMoney(world))
       : clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
+    const resolvedCredits = stat?.持有?.标准信用点 !== undefined
+      ? ecoNormalizeCredit(stat.持有.标准信用点, 4)
+      : ecoNormalizeCredit(d.initialCredits, 4);
     const defaultMoney = resolveWorldDefaultMoney(world);
-    if (resolvedMoney !== defaultMoney) {
-      lines.push(`- 初始资金：${resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${resolvedMoney} ${currency.primaryName}`}。`);
+    if (resolvedMoney !== defaultMoney || resolvedCredits > 0) {
+      const moneyBits = [];
+      if (resolvedMoney !== defaultMoney) {
+        moneyBits.push(resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${resolvedMoney} ${currency.primaryName}`);
+      }
+      if (resolvedCredits > 0) {
+        moneyBits.push(`标准信用点 ${ecoFormatCredit(resolvedCredits)} ◈`);
+      }
+      lines.push(`- 初始资金：${moneyBits.join('，')}。`);
     }
 
     // Two-step protagonist positioning & per-protagonist dispositions
@@ -2750,11 +3339,23 @@
       const abText = abilities.map(a => (a.desc ? `${a.name}（${a.desc}）` : a.name)).join('；');
       lines.push(`- 自定义初始能力：${abText}。`);
     }
+    if (customEquip.length) {
+      const eqText = customEquip
+        .map(eq => `${eq.name}（${eq.slot}·${eq.quality}${eq.equipped === false ? '·未装备' : ''}${eq.description ? `：${eq.description}` : ''}）`)
+        .join('；');
+      lines.push(`- 初始配置装备：${eqText}。`);
+    }
     if (items.length) {
       const itemText = items
         .map(it => `${it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}${it.desc ? `（${it.desc}）` : ''}`)
         .join('；');
       lines.push(`- 自定义随身物品：${itemText}。`);
+    }
+    if (customAssets.length) {
+      const assetText = customAssets
+        .map(a => `${a.name}（${a.category || a.type}·${a.status}${a.location ? `·${a.location}` : ''}${a.periodicIncome > 0 ? `·每${a.periodDays}天+${a.periodicIncome}${currency.primaryName}` : ''}）`)
+        .join('；');
+      lines.push(`- 初始名下资产：${assetText}。`);
     }
     if (relations.length) {
       const relText = relations
@@ -3398,6 +3999,51 @@
       : autoNaturalSummary;
     const starterGear = resolveStarterGearForDraft(world, d, playedProtagonist, existingStat?.持有?.装备, existingStat?.持有?.背包);
 
+    // Stage 3.1: Merge custom initial equipment into 持有.装备 alongside default starterEquip.
+    const mergedEquip = { ...starterGear.装备 };
+    normalizeCustomEquipment(d.customEquipment, false).forEach(eq => {
+      if (!eq.name) return;
+      mergedEquip[eq.name] = {
+        显示名: eq.name,
+        数量: 1,
+        位置: eq.slot || '主武器',
+        描述: eq.description || '',
+        品质: eq.quality || '精良',
+        类型: '装备',
+        标签: [eq.slot || '装备', '开局配置'].filter(Boolean),
+        效果: {},
+        估值: clampInt(eq.value, 0, 999999999, 0),
+        已装备: eq.equipped !== false,
+        标星: false,
+        来源: '开局自设',
+        剧情关键: false,
+      };
+    });
+
+    // Stage 3.1: Merge custom initial assets into 持有.资产 (上次结算时间 strictly = resolvedTime to avoid premature payout!).
+    const mergedAssets = { ...(existingStat?.持有?.资产 || {}) };
+    const defaultAssetCategory = safeText(world?.assetPageConfig?.categories?.[0] || '房产与经营').trim();
+    normalizeCustomAssets(d.customAssets, false).forEach(asset => {
+      if (!asset.name) return;
+      const catLabel = asset.category || defaultAssetCategory;
+      mergedAssets[asset.name] = {
+        显示名: asset.name,
+        品质: asset.quality || '精良',
+        类型: asset.type || '房产',
+        资产分类: catLabel,
+        位置: asset.location || resolvedLocationName,
+        状态: asset.status || '自住',
+        描述: asset.description || '',
+        估值: clampInt(asset.value, 0, 999999999, 0),
+        收益币种: safeText(asset.incomeCurrency || 'primary').trim() || 'primary',
+        周期收益: clampInt(asset.periodicIncome, 0, 999999999, 0),
+        收益周期天数: clampInt(asset.periodDays, 1, 365, 7),
+        上次结算时间: resolvedTime,
+        累计收益: 0,
+        标签: [catLabel, '开局配置'].filter(Boolean),
+      };
+    });
+
     // Stage 2.7: Merge custom initial items into 持有.背包 alongside canon starterBag.
     const mergedBag = { ...starterGear.背包 };
     normalizeCustomItems(d.customItems, false).forEach(item => {
@@ -3474,8 +4120,9 @@
       }
     });
 
-    // Stage 2.8 Pillar A: WYSIWYG initialMoney (0..999999999, explicitly allows 0!).
+    // Stage 2.8 Pillar A: WYSIWYG initialMoney (0..999999999, explicitly allows 0!) + Stage 3.1 initialCredits (up to 4 decimals).
     const resolvedMoney = clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
+    const resolvedCredits = ecoNormalizeCredit(d.initialCredits ?? existingStat?.持有?.标准信用点 ?? 0, 4);
 
     // D-10: Free mode preserves '性爱场景' if already active; on fresh opening uses '自由模式' or '主线'.
     const existingWorldMode = safeText(existingStat?.世界?.模式).trim();
@@ -3548,13 +4195,14 @@
       角色状态: nextRoles,
       持有: {
         金钱: resolvedMoney,
+        标准信用点: resolvedCredits,
         多币种: buildInitialCurrencies(world, existingStat?.持有?.多币种, d.initialCurrencies),
-        资产: { ...(existingStat?.持有?.资产 || {}) },
-        装备: starterGear.装备,
+        资产: mergedAssets,
+        装备: mergedEquip,
         背包: mergedBag,
         素材: { ...(existingStat?.持有?.素材 || {}) },
         _收支账本: Array.isArray(existingStat?.持有?._收支账本)
-          ? existingStat.持有._收支账本.slice(-10)
+          ? existingStat.持有._收支账本.slice(-60)
           : [],
       },
       能力: {
@@ -4146,6 +4794,13 @@
         }
       } catch (error) {
         console.warn('[KinderSurprise] Initial character loadout backfill warning:', error);
+      }
+
+      // Stage 3.1: Sync scoped original protagonist avatar/portrait (worldId::playerName) to 02_ks_console before status bar refresh.
+      try {
+        await syncPlayerVisualToConsoleStorage(draft, false, finalStatData);
+      } catch (error) {
+        console.warn('[KinderSurprise] Player visual sync warning:', error);
       }
 
       try {
@@ -5185,6 +5840,167 @@
   transform: scale(2.15);
   transform-origin: 50% 14%;
 }
+#ks-opening-root .ks-opening-avatar-img[data-ks-crop="splash"] {
+  object-position: 50% 24%;
+  transform: scale(1.62);
+  transform-origin: 50% 28%;
+}
+#ks-opening-root .ks-opening-credit-est {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-wallet-total {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: rgba(14, 116, 144, 0.14);
+  font-size: 12px;
+  color: #bae6fd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-player-visual-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.62);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-pv-previews {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-pv-circle {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 16px;
+}
+#ks-opening-root .ks-opening-pv-portrait {
+  position: relative;
+  width: 52px;
+  height: 68px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: linear-gradient(160deg, rgba(14, 165, 233, 0.35), rgba(15, 23, 42, 0.92));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 15px;
+}
+#ks-opening-root .ks-opening-pv-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+#ks-opening-root .ks-opening-pv-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-pv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-pv-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+#ks-opening-root .ks-opening-pv-status {
+  font-size: 11px;
+  color: #94a3b8;
+}
+#ks-opening-root .ks-opening-pv-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-pv-err {
+  font-size: 11.5px;
+  color: #fca5a5;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-entry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.56);
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-entry-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-entry-top .ks-opening-select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-subgrid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-subgrid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-mini-label {
+  font-size: 11px;
+  color: var(--ks-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
 #ks-opening-root .ks-opening-badge-twin {
   display: inline-flex;
   align-items: center;
@@ -5909,7 +6725,10 @@
   }
   #ks-opening-root .ks-opening-custom-row,
   #ks-opening-root .ks-opening-custom-row.is-item-row,
-  #ks-opening-root .ks-opening-rel-row {
+  #ks-opening-root .ks-opening-rel-row,
+  #ks-opening-root .ks-opening-player-visual-card,
+  #ks-opening-root .ks-opening-subgrid-3,
+  #ks-opening-root .ks-opening-subgrid-2 {
     grid-template-columns: 1fr;
   }
   #ks-opening-root .ks-opening-preview-panel { padding: 10px 12px; }
@@ -6388,8 +7207,8 @@
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.draggable = false;
-      if (avatarCrop === 'fullbody') {
-        img.setAttribute('data-ks-crop', 'fullbody');
+      if (avatarCrop === 'fullbody' || avatarCrop === 'splash') {
+        img.setAttribute('data-ks-crop', avatarCrop);
       }
       attachSafeDualImage(img, cleanUrl, {
         onAllFailed: () => {
@@ -7220,6 +8039,30 @@
     moneyInput.value = String(clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney));
     moneyInput.setAttribute('data-ks-field', 'initialMoney');
     moneyInput.setAttribute('aria-label', `初始${currency.primaryName}`);
+    const moneyCreditEst = el('span', 'ks-opening-credit-est');
+    moneyCreditEst.setAttribute('data-ks-money-credit-est', '1');
+    const walletCreditTotalEl = el('div', 'ks-opening-wallet-total');
+    walletCreditTotalEl.setAttribute('data-ks-wallet-credit-total', '1');
+
+    const currInputs = [];
+    const refreshWalletCreditReadouts = () => {
+      const primaryCr = ecoConvertToCredits(draft.initialMoney, 'primary', world);
+      moneyCreditEst.textContent = `≈ ${ecoFormatCredit(primaryCr)} ◈`;
+      let totalCr = primaryCr + ecoNormalizeCredit(draft.initialCredits, 4);
+      currInputs.forEach(({ def, estEl }) => {
+        const amt = clampInt(
+          draft.initialCurrencies?.[def.id] !== undefined ? draft.initialCurrencies[def.id] : def.defaultAmount,
+          0,
+          999999999,
+          def.defaultAmount,
+        );
+        const cr = ecoConvertToCredits(amt, def.id, world);
+        totalCr += cr;
+        if (estEl) estEl.textContent = `≈ ${ecoFormatCredit(cr)} ◈`;
+      });
+      walletCreditTotalEl.textContent = `初始货币折合估值：≈ ${ecoFormatCredit(totalCr)} ◈（1 ◈ ≈ 通用基准购买力）`;
+    };
+
     bindNumericDraftInput(moneyInput, {
       min: 0,
       max: 999999999,
@@ -7227,20 +8070,26 @@
       onValid: val => {
         draft.initialMoney = val;
         persistDraft();
+        refreshWalletCreditReadouts();
         updateTopSummaryChips();
         updateLivePreviewPanel();
       },
     });
     moneyRow.appendChild(moneyInput);
     moneyRow.appendChild(el('span', 'ks-opening-money-unit', `${currency.primaryName}（${currency.primarySymbol}）`));
+    moneyRow.appendChild(moneyCreditEst);
 
     const quickPills = el('div', 'ks-opening-quick-pills');
-    [
+    const quickVals = [
       { val: 0, label: '0（赤贫）' },
       { val: 1500, label: '1500' },
       { val: 5000, label: '5000' },
       { val: 20000, label: '20000' },
-    ].forEach(preset => {
+    ];
+    if (defaultWorldMoney > 0 && !quickVals.some(q => q.val === defaultWorldMoney)) {
+      quickVals.splice(1, 0, { val: defaultWorldMoney, label: `${defaultWorldMoney}（默认）` });
+    }
+    quickVals.forEach(preset => {
       const pBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', preset.label);
       pBtn.type = 'button';
       pBtn.setAttribute('data-ks-money-preset', String(preset.val));
@@ -7248,6 +8097,7 @@
         draft.initialMoney = preset.val;
         moneyInput.value = String(preset.val);
         persistDraft();
+        refreshWalletCreditReadouts();
         updateTopSummaryChips();
         updateLivePreviewPanel();
       });
@@ -7256,7 +8106,7 @@
     moneyRow.appendChild(quickPills);
     moneyBlock.appendChild(moneyRow);
 
-    // Dynamic special currencies (active world only + cross_beacon)
+    // Dynamic special currencies (active world only + cross_beacon) + editable 标准信用点（◈）
     const currDefs = [];
     const seenCurrIds = new Set();
     (currency.specialCurrencies || []).forEach(sc => {
@@ -7276,54 +8126,98 @@
         defaultAmount: 10,
       });
     }
-    const currInputs = [];
-    if (currDefs.length > 0) {
-      const currGrid = el('div', 'ks-opening-curr-grid');
-      currDefs.forEach(sc => {
-        const item = el('label', 'ks-opening-curr-item');
-        item.appendChild(el('span', 'ks-opening-curr-label', sc.name));
-        const curVal = clampInt(
-          draft.initialCurrencies?.[sc.id] !== undefined ? draft.initialCurrencies[sc.id] : sc.defaultAmount,
-          0,
-          999999999,
-          sc.defaultAmount,
-        );
-        const cIn = el('input', 'ks-opening-input ks-opening-curr-input');
-        cIn.type = 'number';
-        cIn.min = '0';
-        cIn.max = '999999999';
-        cIn.value = String(curVal);
-        cIn.setAttribute('data-ks-currency-id', sc.id);
-        cIn.setAttribute('aria-label', `初始${sc.name}`);
-        bindNumericDraftInput(cIn, {
-          min: 0,
-          max: 999999999,
-          fallback: sc.defaultAmount,
-          onValid: val => {
-            if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
-              draft.initialCurrencies = {};
-            }
-            draft.initialCurrencies[sc.id] = val;
-            persistDraft();
-            updateLivePreviewPanel();
-          },
-        });
-        currInputs.push({ input: cIn, def: sc });
-        item.appendChild(cIn);
-        currGrid.appendChild(item);
+    const currGrid = el('div', 'ks-opening-curr-grid');
+    currDefs.forEach(sc => {
+      const item = el('label', 'ks-opening-curr-item');
+      const lblRow = el('span', 'ks-opening-curr-label');
+      lblRow.textContent = sc.name;
+      item.appendChild(lblRow);
+      const curVal = clampInt(
+        draft.initialCurrencies?.[sc.id] !== undefined ? draft.initialCurrencies[sc.id] : sc.defaultAmount,
+        0,
+        999999999,
+        sc.defaultAmount,
+      );
+      const cIn = el('input', 'ks-opening-input ks-opening-curr-input');
+      cIn.type = 'number';
+      cIn.min = '0';
+      cIn.max = '999999999';
+      cIn.value = String(curVal);
+      cIn.setAttribute('data-ks-currency-id', sc.id);
+      cIn.setAttribute('aria-label', `初始${sc.name}`);
+      const estEl = el('span', 'ks-opening-credit-est');
+      estEl.setAttribute('data-ks-curr-credit-est', sc.id);
+      bindNumericDraftInput(cIn, {
+        min: 0,
+        max: 999999999,
+        fallback: sc.defaultAmount,
+        onValid: val => {
+          if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
+            draft.initialCurrencies = {};
+          }
+          draft.initialCurrencies[sc.id] = val;
+          persistDraft();
+          refreshWalletCreditReadouts();
+          updateLivePreviewPanel();
+        },
       });
-      moneyBlock.appendChild(currGrid);
-    }
+      currInputs.push({ input: cIn, def: sc, estEl });
+      item.appendChild(cIn);
+      item.appendChild(estEl);
+      currGrid.appendChild(item);
+    });
+
+    // Editable initial 标准信用点（◈）, up to 4 decimal places
+    const creditItem = el('label', 'ks-opening-curr-item');
+    creditItem.appendChild(el('span', 'ks-opening-curr-label', '标准信用点（◈）'));
+    const creditIn = el('input', 'ks-opening-input ks-opening-curr-input');
+    creditIn.id = 'ks-initial-credits';
+    creditIn.type = 'number';
+    creditIn.min = '0';
+    creditIn.max = '999999999';
+    creditIn.step = 'any';
+    creditIn.value = ecoFormatCredit(draft.initialCredits ?? 0, 4);
+    creditIn.setAttribute('data-ks-field', 'initialCredits');
+    creditIn.setAttribute('aria-label', '初始标准信用点');
+    onUi(creditIn, 'input', () => {
+      const raw = safeText(creditIn.value).trim();
+      if (raw === '' || raw === '.') return;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) return;
+      draft.initialCredits = ecoNormalizeCredit(n, 4);
+      persistDraft();
+      refreshWalletCreditReadouts();
+      updateLivePreviewPanel();
+    });
+    onUi(creditIn, 'blur', () => {
+      const raw = safeText(creditIn.value).trim();
+      const n = raw === '' ? 0 : Number(raw);
+      draft.initialCredits = ecoNormalizeCredit(Number.isFinite(n) && n >= 0 ? n : 0, 4);
+      creditIn.value = ecoFormatCredit(draft.initialCredits, 4);
+      persistDraft();
+      refreshWalletCreditReadouts();
+      updateLivePreviewPanel();
+    });
+    creditItem.appendChild(creditIn);
+    creditItem.appendChild(el('span', 'ks-opening-credit-est', '支持最多 4 位小数'));
+    currGrid.appendChild(creditItem);
+
+    moneyBlock.appendChild(currGrid);
+    moneyBlock.appendChild(walletCreditTotalEl);
+    refreshWalletCreditReadouts();
 
     onUi(moneyResetBtn, 'click', () => {
       draft.initialMoney = defaultWorldMoney;
+      draft.initialCredits = 0;
       moneyInput.value = String(defaultWorldMoney);
+      creditIn.value = '0';
       draft.initialCurrencies = seedInitialCurrenciesForWorld(world, null);
       currInputs.forEach(({ input, def }) => {
         const v = draft.initialCurrencies[def.id] ?? def.defaultAmount;
         input.value = String(v);
       });
       persistDraft();
+      refreshWalletCreditReadouts();
       updateTopSummaryChips();
       updateLivePreviewPanel();
       showOpeningToast('已恢复当前世界的默认初始资金与币种。', false);
@@ -7479,6 +8373,156 @@
       appendAll(personaBar, [personaInfo, personaActions]);
       protagSec.appendChild(personaBar);
       protagSec.appendChild(personaTip.callout);
+
+      // Stage 3.1: Compact Original Protagonist Avatar / Portrait Upload & HTTPS URL Card (__KS_PLAYER__)
+      const pvCard = el('div', 'ks-opening-player-visual-card');
+      pvCard.setAttribute('data-ks-opening-player-visual', '1');
+      const pvPreviews = el('div', 'ks-opening-pv-previews');
+      const playerMonogram = (safeText(draft.playerName).trim() || '我').slice(0, 1).toUpperCase();
+      const pvCircle = el('div', 'ks-opening-pv-circle');
+      pvCircle.setAttribute('data-ks-opening-pv-circle', '1');
+      const pvPortrait = el('div', 'ks-opening-pv-portrait');
+      pvPortrait.setAttribute('data-ks-opening-pv-portrait', '1');
+      appendAll(pvPreviews, [pvCircle, pvPortrait]);
+
+      const pvControls = el('div', 'ks-opening-pv-controls');
+      const pvHead = el('div', 'ks-opening-pv-head');
+      pvHead.appendChild(el('span', 'ks-opening-pv-title', '主角头像 / 立绘（锁局后同步至总览页与灯箱）'));
+      const pvStatus = el('span', 'ks-opening-pv-status');
+      pvHead.appendChild(pvStatus);
+
+      const pvUrlIn = el('input', 'ks-opening-input');
+      pvUrlIn.type = 'url';
+      pvUrlIn.id = 'ks-opening-player-visual-url';
+      pvUrlIn.placeholder = 'https://... 填写主角头像/立绘外链（可选）';
+      pvUrlIn.value = safeText(draft.playerVisualUrl);
+      pvUrlIn.setAttribute('data-ks-opening-player-url', '1');
+      pvUrlIn.setAttribute('aria-label', '主角头像或立绘 HTTPS 外链');
+
+      const pvErr = el('div', 'ks-opening-pv-err');
+      pvErr.hidden = true;
+
+      const pvFileIn = el('input');
+      pvFileIn.type = 'file';
+      pvFileIn.accept = 'image/*';
+      pvFileIn.hidden = true;
+      if (pvFileIn.style) pvFileIn.style.display = 'none';
+      pvFileIn.setAttribute('aria-label', '选择本地主角头像或立绘');
+      pvFileIn.setAttribute('data-ks-opening-player-file', '1');
+
+      const pvUploadBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '选择本地头像/立绘');
+      pvUploadBtn.type = 'button';
+      pvUploadBtn.setAttribute('data-ks-opening-player-upload-btn', '1');
+      onUi(pvUploadBtn, 'click', () => {
+        try {
+          pvFileIn.click?.();
+        } catch {}
+      });
+
+      const pvClearBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '清除立绘');
+      pvClearBtn.type = 'button';
+      pvClearBtn.setAttribute('data-ks-opening-player-clear', '1');
+
+      const renderPlayerVisualPreview = () => {
+        const info = resolvePlayerPreviewImageSrc(draft);
+        clearNode(pvCircle);
+        clearNode(pvPortrait);
+        const monoNow = (safeText(draft.playerName).trim() || playerMonogram || '我').slice(0, 1).toUpperCase();
+        pvCircle.appendChild(el('span', '', monoNow));
+        pvPortrait.appendChild(el('span', '', monoNow));
+        if (info.src) {
+          const cImg = el('img', 'ks-opening-pv-img');
+          cImg.src = info.src;
+          cImg.alt = '主角圆形头像预览';
+          cImg.referrerPolicy = 'no-referrer';
+          const pImg = el('img', 'ks-opening-pv-img');
+          pImg.src = info.src;
+          pImg.alt = '主角竖版立绘预览';
+          pImg.referrerPolicy = 'no-referrer';
+          onUi(cImg, 'error', () => { cImg.hidden = true; }, { once: true });
+          onUi(pImg, 'error', () => { pImg.hidden = true; }, { once: true });
+          pvCircle.appendChild(cImg);
+          pvPortrait.appendChild(pImg);
+        }
+        if (info.mode === 'local') {
+          pvStatus.textContent = '已载入本地头像/立绘';
+        } else if (info.mode === 'local-pending') {
+          pvStatus.textContent = '已绑定本地立绘（读取中…）';
+        } else if (info.mode === 'url') {
+          pvStatus.textContent = '已设置 https:// 外链立绘';
+        } else {
+          pvStatus.textContent = '当前：默认徽章';
+        }
+        pvClearBtn.disabled = !draft.playerVisualLocalId && !draft.playerVisualUrl;
+      };
+
+      onUi(pvFileIn, 'change', async () => {
+        const file = pvFileIn.files?.[0];
+        pvFileIn.value = '';
+        if (!file) return;
+        pvErr.hidden = true;
+        const res = await uploadOpeningPlayerLocalBlob(file);
+        if (!res.ok) {
+          pvErr.textContent = res.error || '本地图片读取失败';
+          pvErr.hidden = false;
+          return;
+        }
+        draft.playerVisualLocalId = res.id;
+        draft.playerVisualUrl = '';
+        pvUrlIn.value = '';
+        persistDraft();
+        renderPlayerVisualPreview();
+        showOpeningToast('已保存原创主角本地头像/立绘，锁局后自动同步至状态栏。', false);
+      });
+
+      const applyPvUrlValue = (showToastOnErr = false) => {
+        const raw = safeText(pvUrlIn.value).trim();
+        if (!raw) {
+          draft.playerVisualUrl = '';
+          pvErr.hidden = true;
+          persistDraft();
+          renderPlayerVisualPreview();
+          return;
+        }
+        const check = normalizeCustomImageUrl(raw);
+        if (!check.ok) {
+          pvErr.textContent = check.error || '仅支持 https:// 图片链接';
+          pvErr.hidden = false;
+          if (showToastOnErr) showOpeningToast(pvErr.textContent, true);
+          return;
+        }
+        pvErr.hidden = true;
+        draft.playerVisualUrl = check.url;
+        draft.playerVisualLocalId = '';
+        persistDraft();
+        renderPlayerVisualPreview();
+      };
+      onUi(pvUrlIn, 'change', () => applyPvUrlValue(false));
+      onUi(pvUrlIn, 'blur', () => applyPvUrlValue(false));
+
+      onUi(pvClearBtn, 'click', async () => {
+        draft.playerVisualUrl = '';
+        draft.playerVisualLocalId = '';
+        pvUrlIn.value = '';
+        pvErr.hidden = true;
+        await syncPlayerVisualToConsoleStorage(draft, true);
+        persistDraft();
+        renderPlayerVisualPreview();
+        showOpeningToast('已清除自定义主角头像/立绘。', false);
+      });
+
+      const pvActions = el('div', 'ks-opening-pv-actions');
+      appendAll(pvActions, [pvUploadBtn, pvClearBtn, pvFileIn]);
+      appendAll(pvControls, [pvHead, pvUrlIn, pvActions, pvErr]);
+      appendAll(pvCard, [pvPreviews, pvControls]);
+      protagSec.appendChild(pvCard);
+      renderPlayerVisualPreview();
+
+      if (draft.playerVisualLocalId && !openingBlobUrlMap.has(draft.playerVisualLocalId)) {
+        hydrateLocalVisualBlobUrl(draft.playerVisualLocalId).then(objUrl => {
+          if (objUrl && !destroyed) renderPlayerVisualPreview();
+        });
+      }
     } else if (canonProtags.length > 0) {
       // Canon Protagonist Avatar Cards ONLY (NO redundant visible dropdown, NO custom OC card mixed in!)
       const presetGrid = el('div', 'ks-opening-preset-grid');
@@ -7922,6 +8966,504 @@
     );
     abAcc.wrap.setAttribute('data-ks-custom-block', 'abilities');
     charSec.appendChild(abAcc.wrap);
+
+    // Accordion 4.3B: Stage 3.1 自定义初始装备（世界精选装备下拉 + 手动自定义，锁定合并写入 /持有/装备）
+    if (!Array.isArray(draft.customEquipment)) draft.customEquipment = [];
+    const equipScope = makeScopedRegistry();
+    const worldEquipCatalog = Array.isArray(world?.starterEquipmentCatalog) ? world.starterEquipmentCatalog : [];
+    const equipAcc = makeAccordion(
+      'custom-equipment',
+      '自定义初始装备',
+      `${draft.customEquipment.length} 件`,
+      (bodyEl, ctrl) => {
+        const eqHead = el('div', 'ks-opening-custom-head');
+        eqHead.appendChild(el('span', 'ks-opening-sec-hint', '可直接套用本世界精选装备预案，或选「＋ 自定义装备」手动微调'));
+        const addEqBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '+ 添加装备');
+        addEqBtn.type = 'button';
+        addEqBtn.id = 'ks-add-equipment';
+        addEqBtn.setAttribute('data-ks-add-custom', 'equipment');
+        eqHead.appendChild(addEqBtn);
+        const eqList = el('div', 'ks-opening-custom-list');
+
+        const renderEquipList = (focusIdx = -1) => {
+          equipScope.clear();
+          clearNode(eqList);
+          ctrl.setBadge(`${draft.customEquipment.length} 件`);
+          draft.customEquipment.forEach((eq, idx) => {
+            const card = el('div', 'ks-opening-entry-card');
+            card.setAttribute('data-ks-equip-row', String(idx));
+
+            const topRow = el('div', 'ks-opening-entry-top');
+            const catSel = el('select', 'ks-opening-select');
+            catSel.setAttribute('data-ks-equip-catalog', String(idx));
+            catSel.setAttribute('aria-label', '选择当前世界精选装备或自定义');
+            worldEquipCatalog.forEach(item => {
+              const cid = safeText(item?.id).trim();
+              if (!cid) return;
+              const opt = el('option', '', `${safeText(item.name)}（${safeText(item.slot || '装备')} · ${safeText(item.quality || '精良')}）`);
+              opt.value = cid;
+              catSel.appendChild(opt);
+            });
+            const customOpt = el('option', '', '＋ 自定义装备（手动输入）');
+            customOpt.value = '__custom__';
+            catSel.appendChild(customOpt);
+            const hasMatch = eq.catalogId && worldEquipCatalog.some(c => c.id === eq.catalogId);
+            catSel.value = hasMatch ? eq.catalogId : '__custom__';
+
+            const delBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '移除');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-ks-remove-equip', String(idx));
+            equipScope.on(delBtn, 'click', () => {
+              draft.customEquipment.splice(idx, 1);
+              persistDraft();
+              renderEquipList();
+              updateLivePreviewPanel();
+            });
+            appendAll(topRow, [catSel, delBtn]);
+
+            const grid1 = el('div', 'ks-opening-subgrid-3');
+            const nameField = el('label', 'ks-opening-mini-field');
+            nameField.appendChild(el('span', 'ks-opening-mini-label', '装备名称'));
+            const nameIn = el('input', 'ks-opening-input');
+            nameIn.type = 'text';
+            nameIn.placeholder = '输入装备名称';
+            nameIn.value = safeText(eq.name);
+            nameIn.setAttribute('data-ks-equip-name', String(idx));
+            equipScope.on(nameIn, 'input', () => {
+              draft.customEquipment[idx] = { ...draft.customEquipment[idx], name: nameIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            nameField.appendChild(nameIn);
+
+            const slotField = el('label', 'ks-opening-mini-field');
+            slotField.appendChild(el('span', 'ks-opening-mini-label', '装备部位'));
+            const slotSel = el('select', 'ks-opening-select');
+            slotSel.setAttribute('data-ks-equip-slot', String(idx));
+            EQUIPMENT_SLOTS.forEach(s => {
+              const o = el('option', '', s);
+              o.value = s;
+              slotSel.appendChild(o);
+            });
+            slotSel.value = EQUIPMENT_SLOTS.includes(eq.slot) ? eq.slot : EQUIPMENT_SLOTS[0];
+            equipScope.on(slotSel, 'change', () => {
+              draft.customEquipment[idx] = { ...draft.customEquipment[idx], slot: slotSel.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            slotField.appendChild(slotSel);
+
+            const qualField = el('label', 'ks-opening-mini-field');
+            qualField.appendChild(el('span', 'ks-opening-mini-label', '品质'));
+            const qualSel = el('select', 'ks-opening-select');
+            qualSel.setAttribute('data-ks-equip-quality', String(idx));
+            ITEM_QUALITIES.forEach(q => {
+              const o = el('option', '', q);
+              o.value = q;
+              qualSel.appendChild(o);
+            });
+            qualSel.value = ITEM_QUALITIES.includes(eq.quality) ? eq.quality : '精良';
+            equipScope.on(qualSel, 'change', () => {
+              draft.customEquipment[idx] = { ...draft.customEquipment[idx], quality: qualSel.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            qualField.appendChild(qualSel);
+            appendAll(grid1, [nameField, slotField, qualField]);
+
+            const grid2 = el('div', 'ks-opening-subgrid-2');
+            const valField = el('label', 'ks-opening-mini-field');
+            const valHead = el('span', 'ks-opening-mini-label');
+            valHead.appendChild(el('span', '', `估值（${currency.primaryName}）`));
+            const valCrSpan = el('span', 'ks-opening-credit-est', `≈ ${ecoFormatCredit(ecoConvertToCredits(eq.value, 'primary', world))} ◈`);
+            valHead.appendChild(valCrSpan);
+            const valIn = el('input', 'ks-opening-input');
+            valIn.type = 'number';
+            valIn.min = '0';
+            valIn.max = '999999999';
+            valIn.value = String(clampInt(eq.value, 0, 999999999, 0));
+            valIn.setAttribute('data-ks-equip-value', String(idx));
+            bindNumericDraftInput(valIn, {
+              min: 0,
+              max: 999999999,
+              fallback: 0,
+              onValid: v => {
+                draft.customEquipment[idx] = { ...draft.customEquipment[idx], value: v };
+                valCrSpan.textContent = `≈ ${ecoFormatCredit(ecoConvertToCredits(v, 'primary', world))} ◈`;
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, equipScope.on);
+            appendAll(valField, [valHead, valIn]);
+
+            const descField = el('label', 'ks-opening-mini-field');
+            descField.appendChild(el('span', 'ks-opening-mini-label', '装备描述'));
+            const descIn = el('input', 'ks-opening-input');
+            descIn.type = 'text';
+            descIn.placeholder = '外观、来历或特点（可选）';
+            descIn.value = safeText(eq.description);
+            descIn.setAttribute('data-ks-equip-desc', String(idx));
+            equipScope.on(descIn, 'input', () => {
+              draft.customEquipment[idx] = { ...draft.customEquipment[idx], description: descIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            descField.appendChild(descIn);
+            appendAll(grid2, [valField, descField]);
+
+            const eqCheckLbl = el('label', 'ks-opening-toggle-label');
+            const eqCheck = el('input');
+            eqCheck.type = 'checkbox';
+            eqCheck.checked = eq.equipped !== false;
+            eqCheck.setAttribute('data-ks-equip-equipped', String(idx));
+            equipScope.on(eqCheck, 'change', () => {
+              draft.customEquipment[idx] = { ...draft.customEquipment[idx], equipped: Boolean(eqCheck.checked) };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            eqCheckLbl.appendChild(eqCheck);
+            eqCheckLbl.appendChild(el('span', '', '开局默认已装备'));
+
+            equipScope.on(catSel, 'change', () => {
+              const pickedId = catSel.value;
+              const matched = worldEquipCatalog.find(c => c.id === pickedId);
+              if (matched) {
+                const nextSlot = EQUIPMENT_SLOTS.includes(matched.slot) ? matched.slot : '主武器';
+                const nextQual = ITEM_QUALITIES.includes(matched.quality) ? matched.quality : '精良';
+                const nextVal = clampInt(matched.value, 0, 999999999, 0);
+                draft.customEquipment[idx] = {
+                  catalogId: matched.id,
+                  name: safeText(matched.name).trim(),
+                  slot: nextSlot,
+                  quality: nextQual,
+                  value: nextVal,
+                  description: safeText(matched.description).trim(),
+                  equipped: matched.equipped !== false,
+                };
+              } else {
+                draft.customEquipment[idx] = { ...draft.customEquipment[idx], catalogId: '__custom__' };
+              }
+              persistDraft();
+              renderEquipList();
+              updateLivePreviewPanel();
+            });
+
+            appendAll(card, [topRow, grid1, grid2, eqCheckLbl]);
+            eqList.appendChild(card);
+            if (idx === focusIdx) {
+              try {
+                nameIn.focus?.();
+              } catch {}
+            }
+          });
+        };
+
+        onUi(addEqBtn, 'click', () => {
+          draft.customEquipment.push({
+            catalogId: '__custom__',
+            name: '',
+            slot: '主武器',
+            quality: '精良',
+            value: 0,
+            description: '',
+            equipped: true,
+          });
+          persistDraft();
+          renderEquipList(draft.customEquipment.length - 1);
+        });
+        appendAll(bodyEl, [eqHead, eqList]);
+        renderEquipList();
+      },
+    );
+    equipAcc.wrap.setAttribute('data-ks-section', 'custom-equipment');
+    equipAcc.wrap.setAttribute('data-ks-custom-block', 'equipment');
+    charSec.appendChild(equipAcc.wrap);
+
+    // Accordion 4.3C: Stage 3.1 初始房产、载具与经营资产（按世界预案 + 手动自定义，锁定写入 /持有/资产）
+    if (!Array.isArray(draft.customAssets)) draft.customAssets = [];
+    const assetScope = makeScopedRegistry();
+    const worldAssetCatalog = Array.isArray(world?.starterAssetsCatalog) ? world.starterAssetsCatalog : [];
+    const assetPageCfg = world?.assetPageConfig && typeof world.assetPageConfig === 'object' ? world.assetPageConfig : null;
+    const assetCategories = Array.isArray(assetPageCfg?.categories) ? assetPageCfg.categories : [];
+    const assetSectionTitle = safeText(assetPageCfg?.title).trim() || '初始房产、载具与经营资产';
+    const assetAcc = makeAccordion(
+      'custom-assets',
+      assetSectionTitle,
+      `${draft.customAssets.length} 项`,
+      (bodyEl, ctrl) => {
+        const asHead = el('div', 'ks-opening-custom-head');
+        asHead.appendChild(el(
+          'span',
+          'ks-opening-sec-hint',
+          safeText(assetPageCfg?.subtitle).trim() || '选择本世界资产预案或手动定制，周期收益将在游戏时间满周期后自动结算',
+        ));
+        const addAsBtn = el('button', 'ks-opening-btn ks-opening-btn-xs', '+ 添加资产');
+        addAsBtn.type = 'button';
+        addAsBtn.id = 'ks-add-asset';
+        addAsBtn.setAttribute('data-ks-add-custom', 'asset');
+        asHead.appendChild(addAsBtn);
+
+        const catDatalist = el('datalist');
+        catDatalist.id = 'ks-asset-category-datalist';
+        assetCategories.forEach(c => {
+          const opt = el('option');
+          opt.value = safeText(c).trim();
+          catDatalist.appendChild(opt);
+        });
+        bodyEl.appendChild(catDatalist);
+
+        const asList = el('div', 'ks-opening-custom-list');
+        const renderAssetsList = (focusIdx = -1) => {
+          assetScope.clear();
+          clearNode(asList);
+          ctrl.setBadge(`${draft.customAssets.length} 项`);
+          draft.customAssets.forEach((asset, idx) => {
+            const card = el('div', 'ks-opening-entry-card');
+            card.setAttribute('data-ks-asset-row', String(idx));
+
+            const topRow = el('div', 'ks-opening-entry-top');
+            const catSel = el('select', 'ks-opening-select');
+            catSel.setAttribute('data-ks-asset-catalog', String(idx));
+            catSel.setAttribute('aria-label', '选择当前世界精选资产预案或自定义');
+            worldAssetCatalog.forEach(item => {
+              const cid = safeText(item?.id).trim();
+              if (!cid) return;
+              const incTag = Number(item.periodicIncome) > 0
+                ? ` · 每${clampInt(item.periodDays, 1, 365, 7)}天+${item.periodicIncome}${currency.primaryName}`
+                : '';
+              const opt = el('option', '', `${safeText(item.name)}（${safeText(item.category || item.type || '资产')}${incTag}）`);
+              opt.value = cid;
+              catSel.appendChild(opt);
+            });
+            const customOpt = el('option', '', '＋ 自定义资产（手动输入）');
+            customOpt.value = '__custom__';
+            catSel.appendChild(customOpt);
+            const hasMatch = asset.catalogId && worldAssetCatalog.some(c => c.id === asset.catalogId);
+            catSel.value = hasMatch ? asset.catalogId : '__custom__';
+
+            const delBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '移除');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-ks-remove-asset', String(idx));
+            assetScope.on(delBtn, 'click', () => {
+              draft.customAssets.splice(idx, 1);
+              persistDraft();
+              renderAssetsList();
+              updateLivePreviewPanel();
+            });
+            appendAll(topRow, [catSel, delBtn]);
+
+            const grid1 = el('div', 'ks-opening-subgrid-3');
+            const nameField = el('label', 'ks-opening-mini-field');
+            nameField.appendChild(el('span', 'ks-opening-mini-label', '资产名称'));
+            const nameIn = el('input', 'ks-opening-input');
+            nameIn.type = 'text';
+            nameIn.placeholder = '房产、商铺或载具名称';
+            nameIn.value = safeText(asset.name);
+            nameIn.setAttribute('data-ks-asset-name', String(idx));
+            assetScope.on(nameIn, 'input', () => {
+              draft.customAssets[idx] = { ...draft.customAssets[idx], name: nameIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            nameField.appendChild(nameIn);
+
+            const catField = el('label', 'ks-opening-mini-field');
+            catField.appendChild(el('span', 'ks-opening-mini-label', '资产分类'));
+            const catIn = el('input', 'ks-opening-input');
+            catIn.type = 'text';
+            catIn.setAttribute('list', 'ks-asset-category-datalist');
+            catIn.placeholder = assetCategories[0] || '房产 / 商铺 / 载具';
+            catIn.value = safeText(asset.category);
+            catIn.setAttribute('data-ks-asset-category', String(idx));
+            assetScope.on(catIn, 'input', () => {
+              draft.customAssets[idx] = { ...draft.customAssets[idx], category: catIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            catField.appendChild(catIn);
+
+            const locField = el('label', 'ks-opening-mini-field');
+            locField.appendChild(el('span', 'ks-opening-mini-label', '位置'));
+            const locIn = el('input', 'ks-opening-input');
+            locIn.type = 'text';
+            locIn.placeholder = chapter.defaultLocation?.name || '所在街区或地点';
+            locIn.value = safeText(asset.location);
+            locIn.setAttribute('data-ks-asset-location', String(idx));
+            assetScope.on(locIn, 'input', () => {
+              draft.customAssets[idx] = { ...draft.customAssets[idx], location: locIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            locField.appendChild(locIn);
+            appendAll(grid1, [nameField, catField, locField]);
+
+            const grid2 = el('div', 'ks-opening-subgrid-3');
+            const valField = el('label', 'ks-opening-mini-field');
+            const valHead = el('span', 'ks-opening-mini-label');
+            valHead.appendChild(el('span', '', `估值（${currency.primaryName}）`));
+            const valCrSpan = el('span', 'ks-opening-credit-est', `≈ ${ecoFormatCredit(ecoConvertToCredits(asset.value, 'primary', world))} ◈`);
+            valCrSpan.setAttribute('data-ks-asset-credit-est', String(idx));
+            valHead.appendChild(valCrSpan);
+            const valIn = el('input', 'ks-opening-input');
+            valIn.type = 'number';
+            valIn.min = '0';
+            valIn.max = '999999999';
+            valIn.value = String(clampInt(asset.value, 0, 999999999, 0));
+            valIn.setAttribute('data-ks-asset-value', String(idx));
+            bindNumericDraftInput(valIn, {
+              min: 0,
+              max: 999999999,
+              fallback: 0,
+              onValid: v => {
+                draft.customAssets[idx] = { ...draft.customAssets[idx], value: v };
+                valCrSpan.textContent = `≈ ${ecoFormatCredit(ecoConvertToCredits(v, 'primary', world))} ◈`;
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, assetScope.on);
+            appendAll(valField, [valHead, valIn]);
+
+            const statusField = el('label', 'ks-opening-mini-field');
+            statusField.appendChild(el('span', 'ks-opening-mini-label', '经营状态'));
+            const statusSel = el('select', 'ks-opening-select');
+            statusSel.setAttribute('data-ks-asset-status', String(idx));
+            ASSET_STATUS_OPTIONS.forEach(st => {
+              const o = el('option', '', st);
+              o.value = st;
+              statusSel.appendChild(o);
+            });
+            statusSel.value = ASSET_STATUS_OPTIONS.includes(asset.status) ? asset.status : '自住';
+            assetScope.on(statusSel, 'change', () => {
+              draft.customAssets[idx] = { ...draft.customAssets[idx], status: statusSel.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            statusField.appendChild(statusSel);
+
+            const incField = el('label', 'ks-opening-mini-field');
+            const incHead = el('span', 'ks-opening-mini-label');
+            incHead.appendChild(el('span', '', `周期收益（${currency.primaryName}）`));
+            const incCrSpan = el('span', 'ks-opening-credit-est', `≈ ${ecoFormatCredit(ecoConvertToCredits(asset.periodicIncome, asset.incomeCurrency || 'primary', world))} ◈`);
+            incHead.appendChild(incCrSpan);
+            const incIn = el('input', 'ks-opening-input');
+            incIn.type = 'number';
+            incIn.min = '0';
+            incIn.max = '999999999';
+            incIn.value = String(clampInt(asset.periodicIncome, 0, 999999999, 0));
+            incIn.setAttribute('data-ks-asset-income', String(idx));
+            bindNumericDraftInput(incIn, {
+              min: 0,
+              max: 999999999,
+              fallback: 0,
+              onValid: v => {
+                draft.customAssets[idx] = { ...draft.customAssets[idx], periodicIncome: v };
+                incCrSpan.textContent = `≈ ${ecoFormatCredit(ecoConvertToCredits(v, draft.customAssets[idx].incomeCurrency || 'primary', world))} ◈`;
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, assetScope.on);
+            appendAll(incField, [incHead, incIn]);
+            appendAll(grid2, [valField, statusField, incField]);
+
+            const grid3 = el('div', 'ks-opening-subgrid-2');
+            const periodField = el('label', 'ks-opening-mini-field');
+            periodField.appendChild(el('span', 'ks-opening-mini-label', '结算周期（天）'));
+            const periodIn = el('input', 'ks-opening-input');
+            periodIn.type = 'number';
+            periodIn.min = '1';
+            periodIn.max = '365';
+            periodIn.value = String(clampInt(asset.periodDays, 1, 365, 7));
+            periodIn.setAttribute('data-ks-asset-period', String(idx));
+            bindNumericDraftInput(periodIn, {
+              min: 1,
+              max: 365,
+              fallback: 7,
+              onValid: v => {
+                draft.customAssets[idx] = { ...draft.customAssets[idx], periodDays: v };
+                persistDraft();
+                updateLivePreviewPanel();
+              },
+            }, assetScope.on);
+            periodField.appendChild(periodIn);
+
+            const descField = el('label', 'ks-opening-mini-field');
+            descField.appendChild(el('span', 'ks-opening-mini-label', '资产简介'));
+            const descIn = el('input', 'ks-opening-input');
+            descIn.type = 'text';
+            descIn.placeholder = '规模、格局、收益来源或特色（可选）';
+            descIn.value = safeText(asset.description);
+            descIn.setAttribute('data-ks-asset-desc', String(idx));
+            assetScope.on(descIn, 'input', () => {
+              draft.customAssets[idx] = { ...draft.customAssets[idx], description: descIn.value };
+              persistDraft();
+              updateLivePreviewPanel();
+            });
+            descField.appendChild(descIn);
+            appendAll(grid3, [periodField, descField]);
+
+            assetScope.on(catSel, 'change', () => {
+              const pickedId = catSel.value;
+              const matched = worldAssetCatalog.find(c => c.id === pickedId);
+              if (matched) {
+                const nextStatus = ASSET_STATUS_OPTIONS.includes(matched.status) ? matched.status : '自住';
+                const nextQual = ITEM_QUALITIES.includes(matched.quality) ? matched.quality : '精良';
+                draft.customAssets[idx] = {
+                  catalogId: matched.id,
+                  name: safeText(matched.name).trim(),
+                  category: safeText(matched.category || assetCategories[0] || '').trim(),
+                  type: safeText(matched.type || '房产').trim() || '房产',
+                  location: safeText(matched.location).trim(),
+                  quality: nextQual,
+                  value: clampInt(matched.value, 0, 999999999, 0),
+                  status: nextStatus,
+                  incomeCurrency: safeText(matched.incomeCurrency || 'primary').trim() || 'primary',
+                  periodicIncome: clampInt(matched.periodicIncome, 0, 999999999, 0),
+                  periodDays: clampInt(matched.periodDays, 1, 365, 7),
+                  description: safeText(matched.description).trim(),
+                };
+              } else {
+                draft.customAssets[idx] = { ...draft.customAssets[idx], catalogId: '__custom__' };
+              }
+              persistDraft();
+              renderAssetsList();
+              updateLivePreviewPanel();
+            });
+
+            appendAll(card, [topRow, grid1, grid2, grid3]);
+            asList.appendChild(card);
+            if (idx === focusIdx) {
+              try {
+                nameIn.focus?.();
+              } catch {}
+            }
+          });
+        };
+
+        onUi(addAsBtn, 'click', () => {
+          draft.customAssets.push({
+            catalogId: '__custom__',
+            name: '',
+            category: assetCategories[0] || '',
+            type: '房产',
+            location: '',
+            quality: '精良',
+            value: 0,
+            status: '自住',
+            incomeCurrency: 'primary',
+            periodicIncome: 0,
+            periodDays: 7,
+            description: '',
+          });
+          persistDraft();
+          renderAssetsList(draft.customAssets.length - 1);
+        });
+        appendAll(bodyEl, [asHead, asList]);
+        renderAssetsList();
+      },
+    );
+    assetAcc.wrap.setAttribute('data-ks-section', 'custom-assets');
+    assetAcc.wrap.setAttribute('data-ks-custom-block', 'assets');
+    charSec.appendChild(assetAcc.wrap);
 
     // Accordion 4.4: 自定义随身物品 + Starter Gear Preview & Toggle (H-04 + H-08)
     if (!Array.isArray(draft.customItems)) draft.customItems = [];
@@ -8980,6 +10522,7 @@
       activeRoot = null;
     }
     activeMount = null;
+    revokeOpeningBlobUrls();
     removeStyles();
     try {
       if (HOST && HOST.__KS_OPENING__ === publicApi) {
@@ -9012,6 +10555,7 @@
     applyMyPersona,
     loadMyPersona,
     getExcludedCharIds,
+    getPlayerVisualScopeKey,
   };
 
   // ---------------------------------------------------------------------------

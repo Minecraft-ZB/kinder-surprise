@@ -6,6 +6,7 @@
  *   - `/* __KS_INJECT_MVU_BRIDGE__ *\/` -> `src/scripts/shared/mvu-bridge.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_CHAR_PARSER__ *\/` -> `src/scripts/shared/character-parser.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_MEDIA_HELPER__ *\/` -> `src/scripts/shared/media-helper.js`（剥离顶层 export）
+ *   - `/* __KS_INJECT_ECONOMY_HELPER__ *\/` -> `src/scripts/shared/economy-helper.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_STATUS_SHELL__ *\/` -> `const KS_STATUS_SHELL_HTML = <JSON>;`
  * - 严格按 KeyOrder 组装完整 CCv3 角色卡 JSON
  * - 先在 OS 临时目录（ks-build-）原子暂存并回读校验 PNG CRC32 与 chara/ccv3 字节一致，再原子发布到 dist/ 并自动清理临时目录
@@ -38,6 +39,7 @@ const INJECT_PATTERNS = {
   mvuBridge: /\/\*\s*__KS_INJECT_MVU_BRIDGE__\s*\*\//g,
   charParser: /\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g,
   mediaHelper: /\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g,
+  economyHelper: /\/\*\s*__KS_INJECT_ECONOMY_HELPER__\s*\*\//g,
   statusShell: /\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g,
 };
 
@@ -195,6 +197,8 @@ export function stripExportKeywords(jsSource) {
  *   charParser?: string,
  *   mediaHelperSource?: string,
  *   mediaHelper?: string,
+ *   economyHelperSource?: string,
+ *   economyHelper?: string,
  *   statusShellHtml?: string,
  *   statusBarShellHtml?: string,
  * }} injectionContext
@@ -258,6 +262,17 @@ export function compileScriptContent(rawSource, injectionContext = {}) {
   }
   INJECT_PATTERNS.mediaHelper.lastIndex = 0;
 
+  if (INJECT_PATTERNS.economyHelper.test(out)) {
+    INJECT_PATTERNS.economyHelper.lastIndex = 0;
+    const rawEconomyHelper = injectionContext.economyHelperSource ?? injectionContext.economyHelper;
+    if (typeof rawEconomyHelper !== 'string') {
+      throw new Error('脚本包含 /* __KS_INJECT_ECONOMY_HELPER__ */ 占位符，但 injectionContext 缺少 economyHelperSource');
+    }
+    const stripped = stripExportKeywords(rawEconomyHelper);
+    out = out.replace(INJECT_PATTERNS.economyHelper, () => stripped);
+  }
+  INJECT_PATTERNS.economyHelper.lastIndex = 0;
+
   if (INJECT_PATTERNS.statusShell.test(out)) {
     INJECT_PATTERNS.statusShell.lastIndex = 0;
     const rawHtml = injectionContext.statusShellHtml ?? injectionContext.statusBarShellHtml;
@@ -286,6 +301,7 @@ export async function loadInjectionContext(srcDir) {
   const mvuBridgePath = resolveSrcFile(srcDir, 'scripts/shared/mvu-bridge.js', 'injection.mvuBridge');
   const charParserPath = resolveSrcFile(srcDir, 'scripts/shared/character-parser.js', 'injection.charParser');
   const mediaHelperPath = resolveSrcFile(srcDir, 'scripts/shared/media-helper.js', 'injection.mediaHelper');
+  const economyHelperPath = resolveSrcFile(srcDir, 'scripts/shared/economy-helper.js', 'injection.economyHelper');
   const statusShellPath = resolveSrcFile(srcDir, 'ui/templates/status-bar-shell.html', 'injection.statusShell');
 
   const registryMod = await import(pathToFileURL(registryPath).href);
@@ -300,6 +316,7 @@ export async function loadInjectionContext(srcDir) {
   const mvuBridgeSource = fs.readFileSync(mvuBridgePath, 'utf8');
   const charParserSource = fs.readFileSync(charParserPath, 'utf8');
   const mediaHelperSource = fs.readFileSync(mediaHelperPath, 'utf8');
+  const economyHelperSource = fs.readFileSync(economyHelperPath, 'utf8');
   const statusShellHtml = fs.readFileSync(statusShellPath, 'utf8');
 
   return {
@@ -307,6 +324,7 @@ export async function loadInjectionContext(srcDir) {
     mvuBridgeSource,
     charParserSource,
     mediaHelperSource,
+    economyHelperSource,
     statusShellHtml,
   };
 }

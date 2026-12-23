@@ -1,7 +1,7 @@
 /**
  * KinderSurprise（多世界角色卡框架）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
  * 八道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
- *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 单份 KS_REGISTRY 注入门禁 / 四源版本一致 / 4 世界注册与 maps 槽位校验）
+ *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 单份 KS_REGISTRY 注入门禁 / 四源版本一致 / 4 世界注册与 maps+经济基准契约校验）
  *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 外部图床白名单 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
  *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 严禁裸单字汉字与≤2字母ASCII主键 / 禁止副本兜底函数）
@@ -860,6 +860,226 @@ export function validateWorldMaps(registrySnapshot) {
   return { errors, worldCount: worldList.length, mapCount };
 }
 
+/**
+ * 校验 Stage 3.1 跨世界统一经济标尺（economyBenchmark）与全部 4 部正式世界的货币汇率、钱包名、资产页面配置、物价表及开局装备/资产预案契约。
+ * @param {object} registrySnapshot
+ */
+export function validateEconomySchema(registrySnapshot) {
+  const errors = [];
+  let priceGuideTotal = 0;
+  let equipmentTotal = 0;
+  let assetsTotal = 0;
+
+  const bench = registrySnapshot?.economyBenchmark;
+  if (!bench || typeof bench !== 'object' || Array.isArray(bench)) {
+    errors.push('[经济基准] KS_REGISTRY 缺少必填对象 economyBenchmark');
+  } else {
+    if (bench.id !== 'standard_credit') {
+      errors.push(`[经济基准] economyBenchmark.id 必须为 "standard_credit"，实际为 ${JSON.stringify(bench.id)}`);
+    }
+    if (bench.symbol !== '◈') {
+      errors.push(`[经济基准] economyBenchmark.symbol 必须为 "◈"，实际为 ${JSON.stringify(bench.symbol)}`);
+    }
+    if (bench.allowDecimal !== true) {
+      errors.push(`[经济基准] economyBenchmark.allowDecimal 必须为 true，实际为 ${JSON.stringify(bench.allowDecimal)}`);
+    }
+    if (bench.crossBeaconCredits !== 1000) {
+      errors.push(`[经济基准] economyBenchmark.crossBeaconCredits 必须为 1000，实际为 ${JSON.stringify(bench.crossBeaconCredits)}`);
+    }
+    if (typeof bench.name !== 'string' || bench.name.trim().length === 0) {
+      errors.push('[经济基准] economyBenchmark.name 必须为非空字符串');
+    }
+  }
+
+  const worldList = Array.isArray(registrySnapshot?.worldList) ? registrySnapshot.worldList : [];
+  const worldsById = new Map(worldList.filter((w) => w?.id).map((w) => [w.id, w]));
+
+  for (const requiredWorldId of REQUIRED_OFFICIAL_WORLD_IDS) {
+    const world = worldsById.get(requiredWorldId) || registrySnapshot?.worlds?.[requiredWorldId];
+    if (!world || typeof world !== 'object') {
+      errors.push(`[经济配置] 缺少正式世界 "${requiredWorldId}"，无法校验经济契约`);
+      continue;
+    }
+
+    const wCtx = `世界 "${requiredWorldId}"`;
+
+    // 1. currency.primaryCreditRate > 0 & specialCurrencies[].creditRate > 0
+    const cur = world.currency;
+    if (!cur || typeof cur !== 'object') {
+      errors.push(`[经济配置] ${wCtx} 缺少 currency 对象`);
+    } else {
+      if (typeof cur.primaryCreditRate !== 'number' || !Number.isFinite(cur.primaryCreditRate) || cur.primaryCreditRate <= 0) {
+        errors.push(`[经济配置] ${wCtx} currency.primaryCreditRate 必须为 > 0 的有限数值，实际为 ${JSON.stringify(cur.primaryCreditRate)}`);
+      }
+      if (!Array.isArray(cur.specialCurrencies) || cur.specialCurrencies.length === 0) {
+        errors.push(`[经济配置] ${wCtx} currency.specialCurrencies 必须为非空数组`);
+      } else {
+        for (let si = 0; si < cur.specialCurrencies.length; si++) {
+          const sc = cur.specialCurrencies[si];
+          const scLabel = `${wCtx} specialCurrencies[${si}](${sc?.id || '?'})`;
+          if (!sc || typeof sc !== 'object') {
+            errors.push(`[经济配置] ${scLabel} 必须为对象`);
+            continue;
+          }
+          if (typeof sc.creditRate !== 'number' || !Number.isFinite(sc.creditRate) || sc.creditRate <= 0) {
+            errors.push(`[经济配置] ${scLabel} creditRate 必须为 > 0 的有限数值，实际为 ${JSON.stringify(sc.creditRate)}`);
+          } else if (sc.id === 'cross_beacon' && sc.creditRate !== 1000) {
+            errors.push(`[经济配置] ${scLabel} cross_beacon.creditRate 必须为 1000，实际为 ${JSON.stringify(sc.creditRate)}`);
+          }
+        }
+      }
+    }
+
+    // 2. walletAppName
+    if (typeof world.walletAppName !== 'string' || world.walletAppName.trim().length === 0) {
+      errors.push(`[经济配置] ${wCtx} 缺少非空字符串 walletAppName`);
+    }
+
+    // 3. assetPageConfig
+    const apc = world.assetPageConfig;
+    if (!apc || typeof apc !== 'object' || Array.isArray(apc)) {
+      errors.push(`[经济配置] ${wCtx} 缺少对象 assetPageConfig`);
+    } else {
+      if (typeof apc.title !== 'string' || apc.title.trim().length === 0) {
+        errors.push(`[经济配置] ${wCtx} assetPageConfig.title 必须为非空字符串`);
+      }
+      if (typeof apc.subtitle !== 'string' || apc.subtitle.trim().length === 0) {
+        errors.push(`[经济配置] ${wCtx} assetPageConfig.subtitle 必须为非空字符串`);
+      }
+      if (
+        !Array.isArray(apc.categories) ||
+        apc.categories.length === 0 ||
+        apc.categories.some((c) => typeof c !== 'string' || c.trim().length === 0)
+      ) {
+        errors.push(`[经济配置] ${wCtx} assetPageConfig.categories 必须为非空字符串数组`);
+      }
+    }
+
+    // 4. priceGuide (>= 6 tiers)
+    if (!Array.isArray(world.priceGuide) || world.priceGuide.length < 6) {
+      errors.push(
+        `[经济配置] ${wCtx} priceGuide 至少需包含 6 档物价，实际 ${Array.isArray(world.priceGuide) ? world.priceGuide.length : typeof world.priceGuide}`
+      );
+    } else {
+      priceGuideTotal += world.priceGuide.length;
+      for (let pi = 0; pi < world.priceGuide.length; pi++) {
+        const row = world.priceGuide[pi];
+        const rCtx = `${wCtx} priceGuide[${pi}]`;
+        if (!row || typeof row !== 'object') {
+          errors.push(`[经济配置] ${rCtx} 必须为对象`);
+          continue;
+        }
+        if (typeof row.tier !== 'string' || !row.tier.trim()) {
+          errors.push(`[经济配置] ${rCtx} 缺少非空 tier`);
+        }
+        if (typeof row.item !== 'string' || !row.item.trim()) {
+          errors.push(`[经济配置] ${rCtx} 缺少非空 item`);
+        }
+        if (typeof row.localPrice !== 'string' || !row.localPrice.trim()) {
+          errors.push(`[经济配置] ${rCtx} 缺少非空 localPrice`);
+        }
+        const validEst =
+          (typeof row.creditEstimate === 'string' && row.creditEstimate.trim().length > 0) ||
+          (typeof row.creditEstimate === 'number' && Number.isFinite(row.creditEstimate) && row.creditEstimate > 0);
+        if (!validEst) {
+          errors.push(`[经济配置] ${rCtx} 缺少有效 creditEstimate`);
+        }
+      }
+    }
+
+    // 5. starterEquipmentCatalog (>= 6 items)
+    if (!Array.isArray(world.starterEquipmentCatalog) || world.starterEquipmentCatalog.length < 6) {
+      errors.push(
+        `[经济配置] ${wCtx} starterEquipmentCatalog 至少需包含 6 件装备预案，实际 ${Array.isArray(world.starterEquipmentCatalog) ? world.starterEquipmentCatalog.length : typeof world.starterEquipmentCatalog}`
+      );
+    } else {
+      equipmentTotal += world.starterEquipmentCatalog.length;
+      const seenEqIds = new Set();
+      for (let ei = 0; ei < world.starterEquipmentCatalog.length; ei++) {
+        const eq = world.starterEquipmentCatalog[ei];
+        const eCtx = `${wCtx} starterEquipmentCatalog[${ei}]`;
+        if (!eq || typeof eq !== 'object') {
+          errors.push(`[经济配置] ${eCtx} 必须为对象`);
+          continue;
+        }
+        const eqId = typeof eq.id === 'string' ? eq.id.trim() : '';
+        if (!eqId) {
+          errors.push(`[经济配置] ${eCtx} 缺少非空 id`);
+        } else if (seenEqIds.has(eqId)) {
+          errors.push(`[经济配置] ${eCtx} 存在重复 id "${eqId}"`);
+        } else {
+          seenEqIds.add(eqId);
+        }
+        if (typeof eq.name !== 'string' || !eq.name.trim()) {
+          errors.push(`[经济配置] ${eCtx} 缺少非空 name`);
+        }
+        if (typeof eq.slot !== 'string' || !eq.slot.trim()) {
+          errors.push(`[经济配置] ${eCtx} 缺少非空 slot`);
+        }
+        if (typeof eq.value !== 'number' || !Number.isFinite(eq.value) || eq.value < 0) {
+          errors.push(`[经济配置] ${eCtx} value 必须为非负有限数值，实际为 ${JSON.stringify(eq.value)}`);
+        }
+      }
+    }
+
+    // 6. starterAssetsCatalog (>= 4 assets)
+    if (!Array.isArray(world.starterAssetsCatalog) || world.starterAssetsCatalog.length < 4) {
+      errors.push(
+        `[经济配置] ${wCtx} starterAssetsCatalog 至少需包含 4 套资产预案，实际 ${Array.isArray(world.starterAssetsCatalog) ? world.starterAssetsCatalog.length : typeof world.starterAssetsCatalog}`
+      );
+    } else {
+      assetsTotal += world.starterAssetsCatalog.length;
+      const seenAssetIds = new Set();
+      for (let ai = 0; ai < world.starterAssetsCatalog.length; ai++) {
+        const asset = world.starterAssetsCatalog[ai];
+        const aCtx = `${wCtx} starterAssetsCatalog[${ai}]`;
+        if (!asset || typeof asset !== 'object') {
+          errors.push(`[经济配置] ${aCtx} 必须为对象`);
+          continue;
+        }
+        const aId = typeof asset.id === 'string' ? asset.id.trim() : '';
+        if (!aId) {
+          errors.push(`[经济配置] ${aCtx} 缺少非空 id`);
+        } else if (seenAssetIds.has(aId)) {
+          errors.push(`[经济配置] ${aCtx} 存在重复 id "${aId}"`);
+        } else {
+          seenAssetIds.add(aId);
+        }
+        if (typeof asset.name !== 'string' || !asset.name.trim()) {
+          errors.push(`[经济配置] ${aCtx} 缺少非空 name`);
+        }
+        if (typeof asset.category !== 'string' || !asset.category.trim()) {
+          errors.push(`[经济配置] ${aCtx} 缺少非空 category`);
+        }
+        if (typeof asset.type !== 'string' || !asset.type.trim()) {
+          errors.push(`[经济配置] ${aCtx} 缺少非空 type`);
+        }
+        if (typeof asset.value !== 'number' || !Number.isFinite(asset.value) || asset.value < 0) {
+          errors.push(`[经济配置] ${aCtx} value 必须为非负有限数值，实际为 ${JSON.stringify(asset.value)}`);
+        }
+        if (
+          typeof asset.periodicIncome !== 'number' ||
+          !Number.isFinite(asset.periodicIncome) ||
+          asset.periodicIncome < 0
+        ) {
+          errors.push(`[经济配置] ${aCtx} periodicIncome 必须为非负有限数值，实际为 ${JSON.stringify(asset.periodicIncome)}`);
+        }
+        if (typeof asset.periodDays !== 'number' || !Number.isFinite(asset.periodDays) || asset.periodDays < 1) {
+          errors.push(`[经济配置] ${aCtx} periodDays 必须为 >= 1 的有限数值，实际为 ${JSON.stringify(asset.periodDays)}`);
+        }
+      }
+    }
+  }
+
+  return {
+    errors,
+    worldCount: REQUIRED_OFFICIAL_WORLD_IDS.length,
+    priceGuideTotal,
+    equipmentTotal,
+    assetsTotal,
+  };
+}
+
 function extractInitVarCardVersion(initVarContent) {
   const m = String(initVarContent || '').match(
     /^[ \t]*卡版本\s*[:：]\s*(?:'([^'\r\n]+)'|"([^"\r\n]+)"|([^\s#\r\n]+))/m
@@ -1179,7 +1399,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.0') {
+function createIdleWorldStatData(cardVersion = '0.3.1') {
   return {
     元数据: {
       schema版本: 1,
@@ -1356,7 +1576,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.0';
+  let resolvedCardVersion = '0.3.1';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -1531,9 +1751,10 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // A3: Official 4-World Registration & `maps: []` Slot Validation
+      // A3: Official 4-World Registration, `maps: []` Slot & Stage 3.1 Economy Benchmark Validation
       let mapCount = 0;
       let worldCount = 0;
+      let economyOk = false;
       if (registrySnapshot) {
         const mountedWorlds = Array.isArray(registrySnapshot.worldList) ? registrySnapshot.worldList : [];
         worldCount = mountedWorlds.length;
@@ -1549,9 +1770,13 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         const mapAudit = validateWorldMaps(registrySnapshot);
         mapCount = mapAudit.mapCount;
         errors.push(...mapAudit.errors);
+
+        const econAudit = validateEconomySchema(registrySnapshot);
+        economyOk = econAudit.errors.length === 0;
+        errors.push(...econAudit.errors);
       }
 
-      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'})`;
+      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';
@@ -1610,7 +1835,11 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // Check shared ESM modules & registry modules syntax
+      // Check shared ESM modules & registry modules syntax (explicitly requiring economy-helper.js)
+      const economyHelperAbs = path.join(srcDir, 'scripts', 'shared', 'economy-helper.js');
+      if (!fs.existsSync(economyHelperAbs)) {
+        errors.push('[经济模块] 缺少共享经济换算模块 src/scripts/shared/economy-helper.js');
+      }
       const extraJsFiles = [
         ...collectTextFiles(path.join(srcDir, 'registry')),
         ...collectTextFiles(path.join(srcDir, 'scripts', 'shared')),

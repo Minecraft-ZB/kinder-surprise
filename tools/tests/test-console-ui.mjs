@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.0',
+      卡版本: '0.3.1',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.0');
+    assert.equal(api.version, '0.3.1');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.0');
+    assert.equal(api.version, '0.3.1');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2015,7 +2015,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.0');
+    assert.equal(api.version, '0.3.1');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2254,7 +2254,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.0');
+    assert.equal(api.version, '0.3.1');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2923,5 +2923,656 @@ test('02_ks_console.js (Stage 3 v0.3.0): 终末地女管理员官图与男管理
   } finally {
     envMt.HOST.__KS_CONSOLE__?.destroy?.();
     envMt.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Stage 3.1 (v0.3.1) — World-Adaptive Assets Page, Idempotent Auto/Manual
+// Passive Income, Atomic Backpack Gift, Exchange & V030-UI-02 Splash Crop
+// ============================================================================
+test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估值、自动/手动周期收租幂等、背包赠礼原子闭环、零吞零头换汇与 V030-UI-02 splash 透传', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  // --------------------------------------------------------------------------
+  // Sub-case A: Silver Palace Assets Page, Portfolio ◈, Toggle Status, 7d Auto/Manual Income Idempotency,
+  //             Zero-Swallowing Exchange, Atomic Gift & Historical-Floor Read-Only Guard
+  // --------------------------------------------------------------------------
+  const stat0 = buildInitialStatData();
+  stat0.世界.时间点 = '菲莉亚娜3年9月1日 09:00';
+  stat0.持有.金钱 = 1500;
+  stat0.持有.标准信用点 = 12.75;
+  stat0.持有.多币种 = { stocks: 1, cross_beacon: 10 };
+  stat0.持有.背包 = {
+    银纹怀表链: {
+      显示名: '银纹怀表链', 数量: 2, 位置: '随身', 描述: '精工打磨的银质怀表链',
+      品质: '精良', 类型: '道具', 标签: ['礼物'], 效果: {}, 估值: 120,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+  stat0.持有.资产 = {
+    四冠街临街茶点铺: {
+      显示名: '四冠街临街茶点铺',
+      资产分类: '商铺与公司证券',
+      品质: '稀有',
+      类型: '商铺',
+      位置: '白银城-四冠街',
+      状态: '正常营业',
+      描述: '每日午茶客流稳定的临街小铺',
+      估值: 32000,
+      收益币种: 'primary',
+      周期收益: 520,
+      收益周期天数: 7,
+      上次结算时间: '菲莉亚娜3年9月1日 09:00',
+      累计收益: 0,
+      标签: ['经营资产'],
+    },
+    爵区单身公寓: {
+      显示名: '爵区单身公寓',
+      资产分类: '事务所与爵区地产',
+      品质: '精良',
+      类型: '住房',
+      位置: '白银城-爵区',
+      状态: '自住',
+      描述: '安静整洁的侦探私宅',
+      估值: 18000,
+      收益币种: 'primary',
+      周期收益: 0,
+      收益周期天数: 7,
+      上次结算时间: '菲莉亚娜3年9月1日 09:00',
+      累计收益: 0,
+      标签: ['房产'],
+    },
+  };
+
+  // Floor 1 advances game time by +7 days (due 1 period = 520 Oz!)
+  const stat1 = structuredClone(stat0);
+  stat1.世界.时间点 = '菲莉亚娜3年9月8日 10:00';
+
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(stat1) },
+    chat: [
+      { name: 'KinderSurprise', is_user: false, mes: '0楼历史', variables: [{ stat_data: structuredClone(stat0) }], swipe_id: 0 },
+      { name: 'KinderSurprise', is_user: false, mes: '1楼最新', variables: [{ stat_data: structuredClone(stat1) }], swipe_id: 0 },
+    ],
+  });
+
+  try {
+    for (const mesId of ['0', '1']) {
+      const mesEl = env.document.createElement('div');
+      mesEl.className = 'mes';
+      mesEl.setAttribute('mesid', mesId);
+      mountHtml(mesEl, STATUS_SHELL_HTML);
+      env.document.body.appendChild(mesEl);
+    }
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(10);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.1');
+    for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
+      assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
+    }
+
+    const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
+    const histRoot = roots[0];
+    const latestRoot = roots[1];
+    api.hydrateStatusBar(histRoot);
+    api.hydrateStatusBar(latestRoot);
+
+    // 1. Inventory tab renders world-adaptive Assets Page, Portfolio ◈ summary, and decimal 标准信用点 (12.75 ◈)!
+    latestRoot.querySelector('[data-ks-tab="inventory"]').click();
+    assert.ok(latestRoot.querySelector('[data-field="currencies"]').textContent.includes('12.75'), '货币区必须精确显示 12.75 ◈ 标准信用点');
+    const portfolioText = latestRoot.querySelector('[data-field="portfolioSummary"]').textContent;
+    assert.ok(portfolioText.includes('◈'), '必须渲染总身家 ◈ 估值摘要');
+    assert.equal(latestRoot.querySelector('[data-field="assetsSectionTitle"]').textContent.trim(), '爵区地产、商铺与载具', '专属资产区标题必须自适应白银之城 assetPageConfig');
+    const assetGroupsText = latestRoot.querySelector('[data-field="assetGroups"]').textContent;
+    assert.ok(assetGroupsText.includes('商铺与公司证券') && assetGroupsText.includes('四冠街临街茶点铺'), '资产分组应渲染经营商铺');
+    assert.ok(assetGroupsText.includes('事务所与爵区地产') && assetGroupsText.includes('爵区单身公寓'), '资产分组应渲染房产');
+
+    // Historical floor read-only guard on asset toggle & gift buttons!
+    histRoot.querySelector('[data-ks-tab="inventory"]').click();
+    const histGiftBtn = histRoot.querySelector('.ks-inv-gift-btn');
+    assert.ok(!histGiftBtn || histGiftBtn.hidden === true || histGiftBtn.disabled === true, '历史楼层赠予按钮必须隐藏或禁用');
+    const histToggleBtns = histRoot.querySelectorAll('.ks-asset-toggle-btn');
+    for (const tb of histToggleBtns) {
+      assert.equal(tb.disabled, true, '历史楼层资产状态切换按钮必须禁用');
+    }
+
+    // 2. Manual 7-day passive income settlement + strict idempotency on 2nd run (0 double payout!)
+    const settle1 = await api.settleDueAssetIncomes({ source: 'test-manual' });
+    assert.equal(settle1.ok, true);
+    assert.equal(settle1.settledCount, 1, '跨 7 天应精确结算 1 项到期资产');
+    const afterSettle1 = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(afterSettle1.持有.金钱, 2020, '结算 520 盎司后 持有.金钱 应为 1500 + 520 = 2020');
+    assert.equal(afterSettle1.持有.资产['四冠街临街茶点铺'].累计收益, 520);
+    assert.equal(afterSettle1.持有.资产['四冠街临街茶点铺'].上次结算时间, '菲莉亚娜3年9月8日 09:00');
+    assert.ok(afterSettle1.持有._收支账本.some(l => l.includes('[资产收益]') && l.includes('520')), '账本应记录 [资产收益] 流水');
+
+    const settle2 = await api.settleDueAssetIncomes({ source: 'test-idempotent' });
+    assert.equal(settle2.settledCount, 0, '同一时间戳二次触发必须严格幂等（0 重复发钱）');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.金钱, 2020);
+
+    // 3. Toggle asset status 正常营业 <-> 停业修缮 (stopped asset earns ZERO even after +14 days!)
+    const togOff = await api.toggleAssetStatus('四冠街临街茶点铺', '停业修缮');
+    assert.equal(togOff.ok, true);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.资产['四冠街临街茶点铺'].状态, '停业修缮');
+    const togOn = await api.toggleAssetStatus('四冠街临街茶点铺', '正常营业');
+    assert.equal(togOn.ok, true);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data.持有.资产['四冠街临街茶点铺'].状态, '正常营业');
+
+    // 4. VARIABLE_UPDATE_ENDED Model A synchronous passive-income auto-settlement (+7 more days -> 9月15日!)
+    const draftVars = { stat_data: structuredClone(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data) };
+    draftVars.stat_data.世界.时间点 = '菲莉亚娜3年9月15日 11:00';
+    env.stContext.eventSource.emit(env.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, draftVars, true);
+    assert.equal(draftVars.stat_data.持有.金钱, 2540, 'VARIABLE_UPDATE_ENDED 应同步自动结算第 2 期 +520 盎司（2020 -> 2540）');
+    assert.equal(draftVars.stat_data.持有.资产['四冠街临街茶点铺'].累计收益, 1040);
+
+    // 5. Zero-swallowing-remainder cross-world exchange (4 盎司 -> 1 阿斯拉铜币, debit 3 盎司, +1 ◈ change!)
+    const exRes = await api.exchangeCurrencies({
+      fromCurrencyId: 'primary',
+      toCurrencyId: 'primary_mushoku_tensei',
+      inputAmount: 4,
+    });
+    assert.equal(exRes.ok, true);
+    const afterEx = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(afterEx.持有.金钱, 2017, '4 盎司换 1 铜币应实扣 3 盎司（2020 - 3 = 2017）');
+    assert.equal(afterEx.持有.标准信用点, 13.75, '多扣的 1 ◈ 差额必须折返至标准信用点（12.75 + 1 = 13.75）');
+    assert.equal(afterEx.持有.多币种.primary_mushoku_tensei, 1, '换得的 1 枚阿斯拉铜币应记入多币种');
+    assert.ok(afterEx.持有._收支账本.some(l => l.includes('[换汇]')), '换汇必须记入 [换汇] 账本');
+
+    // 6. Atomic backpack gift: player 银纹怀表链 (2 -> 1 -> 0 removed) -> target role bag + [赠礼] ledger + 终端同步::gift_*!
+    const giftRes = await api.giftInventoryItemToRole({
+      bucket: '背包',
+      itemKey: '银纹怀表链',
+      targetRoleId: 'SP-CHAR-KABOOM-001',
+      quantity: 2,
+      note: '巡检辛苦啦',
+    });
+    assert.equal(giftRes.ok, true);
+    const afterGift = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
+    assert.equal(afterGift.持有.背包['银纹怀表链'], undefined, '全数赠出后玩家背包中该物品应自动删除');
+    assert.equal(afterGift.角色状态['SP-CHAR-KABOOM-001'].背包.背包['银纹怀表链']?.数量, 2, '受赠角色背包必须增加精确数量 2');
+    assert.ok(afterGift.持有._收支账本.some(l => l.includes('[赠礼]') && l.includes('银纹怀表链')), '赠礼必须记入 [赠礼] 账本');
+    assert.ok(
+      Object.keys(afterGift.剧情状态.待处理事件).some(k => k.startsWith('终端同步::gift_')),
+      '赠礼必须写入 终端同步::gift_* 待处理事件以同步正文叙事',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Sub-case B: V030-UI-02 Endfield data-ks-crop="splash" + Mushoku Ch4 Fitz Gift Modal Anti-Spoiler
+  // --------------------------------------------------------------------------
+  const efSplashStat = buildInitialStatData();
+  efSplashStat.世界 = {
+    作品ID: 'arknights-endfield',
+    大版本: '明日方舟：终末地',
+    小版本: '明日方舟：终末地 / 公测 1.0–1.7',
+    章节号: 2,
+    章节名: '第一章 · 四号谷地开拓篇',
+    地点: { id: 'EF-LOC-002', 显示名: '四号谷地-枢纽区-枢纽基地' },
+    时间点: '星历152年4月1日 09:00',
+    模式: '主线',
+  };
+  efSplashStat.世界线.扮演原著主角ID = 'EF-CHAR-ENDMIN-F-001';
+  efSplashStat.世界线.是否是原著主角 = true;
+  efSplashStat.角色状态 = {
+    'EF-CHAR-YVONNE-001': makeRoleStub({ 显示名: '伊冯', 当前在场: true, 初始装备已载入: true }),
+  };
+  const envSplash = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([401, 436, 437, 454, 455]),
+    initialMvuData: { stat_data: efSplashStat },
+  });
+  try {
+    mountHtml(envSplash.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envSplash);
+    await flushMicrotasks(8);
+    const rootEf = envSplash.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    envSplash.HOST.__KS_CONSOLE__.hydrateStatusBar(rootEf);
+    assert.equal(
+      rootEf.querySelector('[data-field="playerPortrait"]')?.getAttribute('data-ks-crop'),
+      'splash',
+      'V030-UI-02: 终末地概览主角小框必须设置 data-ks-crop="splash"',
+    );
+    rootEf.querySelector('[data-ks-tab="roles"]').click();
+    assert.equal(
+      rootEf.querySelector('.ks-rail-item[data-ks-role-id="EF-CHAR-YVONNE-001"] .ks-rail-avatar-img')?.getAttribute('data-ks-crop'),
+      'splash',
+      'V030-UI-02: 终末地极小圆形导览头像必须透传 data-ks-crop="splash"',
+    );
+    assert.equal(
+      rootEf.querySelector('[data-field="avatar"]')?.getAttribute('data-ks-crop'),
+      'splash',
+      'V030-UI-02: 终末地 48px 角色方头像必须透传 data-ks-crop="splash"',
+    );
+  } finally {
+    envSplash.HOST.__KS_CONSOLE__?.destroy?.();
+    envSplash.cleanupAllTimers();
+  }
+
+  // Mushoku Ch4 Gift Modal respects Fitz anti-spoiler mask (displays 「菲兹学长」, ZERO 「希露菲」!)
+  const mtGiftStat = buildInitialStatData();
+  mtGiftStat.世界 = {
+    作品ID: 'mushoku-tensei',
+    大版本: '无职转生',
+    小版本: '无职转生 / LN V01–V26',
+    章节号: 4,
+    章节名: '第 4 章 · 拉诺亚魔导大学篇',
+    地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+    时间点: '甲龙历422年3月1日 09:00',
+    模式: '主线',
+  };
+  mtGiftStat.持有.背包 = {
+    热可可点心盒: {
+      显示名: '热可可点心盒', 数量: 1, 位置: '随身', 描述: '夏利亚甜品店的热卖点心',
+      品质: '普通', 类型: '道具', 标签: ['食物'], 效果: {}, 估值: 10,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+  mtGiftStat.角色状态 = {
+    'MT-CHAR-SYLPHY-001': makeRoleStub({
+      显示名: '希露菲叶特',
+      当前形态: '菲兹学长',
+      可用形态: ['菲兹学长'],
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '542', wbLiteId: '543' },
+    }),
+  };
+  const envMtGift = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([503, 542, 543]),
+    initialMvuData: { stat_data: mtGiftStat },
+  });
+  try {
+    mountHtml(envMtGift.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envMtGift);
+    await flushMicrotasks(8);
+    const rootMt = envMtGift.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    envMtGift.HOST.__KS_CONSOLE__.hydrateStatusBar(rootMt);
+    rootMt.querySelector('[data-ks-tab="inventory"]').click();
+    const giftBtn = rootMt.querySelector('.ks-inv-gift-btn[data-ks-item-action="gift-item"]');
+    assert.ok(giftBtn, '最新楼层背包物品行必须渲染「赠予」按钮 .ks-inv-gift-btn');
+    giftBtn.click();
+    await flushMicrotasks(4);
+    const giftOverlayText = envMtGift.document.querySelector('.ks-overlay')?.textContent || '';
+    assert.ok(giftOverlayText.includes('菲兹学长'), 'Ch4 赠礼弹窗受赠列表必须显示防剧透名「菲兹学长」');
+    assert.equal(giftOverlayText.includes('希露菲'), false, 'Ch4 赠礼弹窗严禁泄露真名「希露菲」');
+    assert.equal(giftOverlayText.includes('露西'), false, 'Ch4 赠礼弹窗严禁提前列出未出场角色「露西」(firstVisibleChapter: 5)');
+    envMtGift.HOST.__KS_CONSOLE__.closeOverlay();
+  } finally {
+    envMtGift.HOST.__KS_CONSOLE__?.destroy?.();
+    envMtGift.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 3.1 Round 2 S31-P0 & S31-P1): Turn 1 ISO 自动锚定 + microEdit(+8天)收租幂等 与 主角立绘作用域隔离防跨聊劫持', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  // --------------------------------------------------------------------------
+  // Sub-case A: S31-P0-ASSET-TIME-ANCHOR — Seasonal narrative + dateless asset -> Turn 1 ISO -> microEdit +8d!
+  // --------------------------------------------------------------------------
+  const anchorStat = buildInitialStatData();
+  anchorStat.世界.时间点 = '菲莉亚娜3年 · 秋 09:00';
+  anchorStat.持有.金钱 = 1500;
+  anchorStat.持有.资产 = {
+    四冠街临街茶点铺: {
+      显示名: '四冠街临街茶点铺',
+      资产分类: '商铺与公司证券',
+      品质: '稀有',
+      类型: '商铺',
+      位置: '白银城-四冠街',
+      状态: '正常营业',
+      描述: '午茶客流稳定的临街小铺',
+      估值: 32000,
+      收益币种: 'primary',
+      周期收益: 520,
+      收益周期天数: 7,
+      上次结算时间: '菲莉亚娜3年 · 秋 09:00',
+      累计收益: 0,
+      标签: ['经营资产'],
+    },
+    莫格街数探事务所: {
+      显示名: '莫格街数探事务所',
+      资产分类: '事务所与爵区地产',
+      品质: '稀有',
+      类型: '商铺',
+      位置: '白银城-莫格街',
+      状态: '正常营业',
+      描述: '初始时间尚无精确日期的侦探事务所',
+      估值: 25000,
+      收益币种: 'primary',
+      周期收益: 350,
+      收益周期天数: 7,
+      上次结算时间: '三年前 · 浮行之宫授勋日 19:30',
+      累计收益: 0,
+      标签: ['经营资产'],
+    },
+  };
+
+  const envA = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(anchorStat) },
+  });
+  try {
+    mountHtml(envA.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envA);
+    await flushMicrotasks(8);
+    const apiA = envA.HOST.__KS_CONSOLE__;
+    const statusRoot = envA.document.querySelector('.ks-status-root[data-ks-status="1"]');
+
+    // Turn 1: AI normalizes time to ISO '0003-09-15 09:15' -> VARIABLE_UPDATE_ENDED auto-anchors dateless asset with 0 premature payout!
+    const turn1Vars = { stat_data: structuredClone(anchorStat) };
+    turn1Vars.stat_data.世界.时间点 = '0003-09-15 09:15';
+    envA.stContext.eventSource.emit(envA.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, turn1Vars, true);
+    assert.equal(turn1Vars.stat_data.持有.金钱, 1500, 'S31-P0: Turn 1 ISO 规范化锚定时严禁提前发钱');
+    assert.equal(
+      turn1Vars.stat_data.持有.资产['莫格街数探事务所'].上次结算时间,
+      '0003-09-15 09:15',
+      'S31-P0: 无日期旧串资产在 Turn 1 ISO 到达后必须自动锚定基准时间',
+    );
+    await envA.HOST.Mvu.replaceMvuData(turn1Vars, { type: 'message', message_id: 0 });
+    apiA.hydrateStatusBar(statusRoot);
+
+    // Advance +8 days via microEditWorldField('time', '0003-09-23 09:15') -> settle button lights up immediately!
+    const editRes = await apiA.microEditWorldField('time', '0003-09-23 09:15');
+    assert.equal(editRes.ok, true);
+    statusRoot.querySelector('[data-ks-tab="inventory"]').click();
+    const settleBtn = statusRoot.querySelector('[data-ks-action="settle-assets"]');
+    assert.ok(settleBtn && settleBtn.hidden === false, 'S31-P0: 推进 +8 天后状态栏一键领取资产收益按钮必须立即点亮');
+
+    // Claim income -> BOTH assets pay accurately (+520 + 350 = +870), 2nd claim is strictly 0!
+    const claim1 = await apiA.settleDueAssetIncomes({ source: 's31-p0-test' });
+    assert.equal(claim1.ok, true);
+    assert.equal(claim1.settledCount, 2, '两项资产跨 8 天均应准确结算 1 期');
+    const afterClaim = Schema.parse(envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(afterClaim.持有.金钱, 2370, '1500 + 520 + 350 = 2370 盎司');
+    assert.equal(afterClaim.持有.资产['四冠街临街茶点铺'].累计收益, 520);
+    assert.equal(afterClaim.持有.资产['莫格街数探事务所'].累计收益, 350);
+
+    const claim2 = await apiA.settleDueAssetIncomes({ source: 's31-p0-idempotent' });
+    assert.equal(claim2.settledCount, 0, '二次触发收租必须严格幂等（0 重发）');
+    assert.equal(envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱, 2370);
+  } finally {
+    envA.HOST.__KS_CONSOLE__?.destroy?.();
+    envA.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Sub-case B: S31-P1-CUSTOM-PLAYER-VISUAL-LEAK — Scoped playerByScope isolation & Canon priority
+  // --------------------------------------------------------------------------
+  const envScope = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([200, 400, 436, 437]),
+    initialMvuData: { stat_data: buildInitialStatData() },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envScope);
+    await flushMicrotasks(8);
+    const apiS = envScope.HOST.__KS_CONSOLE__;
+    assert.equal(typeof apiS.getPlayerVisualScopeKey, 'function', 'HOST.__KS_CONSOLE__ 必须导出 getPlayerVisualScopeKey()');
+
+    const spGuState = buildInitialStatData();
+    spGuState.身份.姓名 = '顾怀安';
+    spGuState.世界.作品ID = 'silver-palace';
+    spGuState.世界线.是否是原著主角 = false;
+    spGuState.世界线.扮演原著主角ID = '';
+    const guScope = apiS.getPlayerVisualScopeKey(spGuState);
+    assert.equal(guScope, 'silver-palace::顾怀安');
+
+    const setRes = apiS.setCustomVisualUrl('portrait', 'https://cdn.example.com/gu-huaian.png', '__KS_PLAYER__', guScope);
+    assert.equal(setRes.ok, true);
+
+    // 1. Silver Palace 「顾怀安」 -> custom URL!
+    const visGu = apiS.resolvePlayerVisual(spGuState);
+    assert.equal(visGu.source, 'custom');
+    assert.equal(visGu.portraitUrl, 'https://cdn.example.com/gu-huaian.png');
+
+    // 2. Endfield Canon Female Endministrator -> official portrait + splash crop (ZERO hijack!)
+    const efEndminState = buildInitialStatData();
+    efEndminState.身份.姓名 = '管理员';
+    efEndminState.世界.作品ID = 'arknights-endfield';
+    efEndminState.世界线.是否是原著主角 = true;
+    efEndminState.世界线.扮演原著主角ID = 'EF-CHAR-ENDMIN-F-001';
+    const visEndmin = apiS.resolvePlayerVisual(efEndminState);
+    assert.equal(visEndmin.source, 'canon', '原著女管理员绝不能被他聊自定义主角立绘覆盖');
+    assert.equal(visEndmin.portraitUrl, KS_MEDIA_URLS['arknights-endfield'].portraits['01-endministrator-f.png']);
+    assert.equal(visEndmin.crop, 'splash');
+
+    // 3. Mushoku OC 「林川」 (no custom visual in its scope) -> monogram fallback (ZERO leak!)
+    const mtLinState = buildInitialStatData();
+    mtLinState.身份.姓名 = '林川';
+    mtLinState.世界.作品ID = 'mushoku-tensei';
+    mtLinState.世界线.是否是原著主角 = false;
+    mtLinState.世界线.扮演原著主角ID = '';
+    const visLin = apiS.resolvePlayerVisual(mtLinState);
+    assert.equal(visLin.hasPortrait, false, '无职原创角色林川未配置立绘时必须回退首字徽章，严禁串图');
+
+    // 4. Back to Silver Palace 「顾怀安」 -> custom URL intact!
+    const visGuAgain = apiS.resolvePlayerVisual(spGuState);
+    assert.equal(visGuAgain.source, 'custom');
+    assert.equal(visGuAgain.portraitUrl, 'https://cdn.example.com/gu-huaian.png');
+  } finally {
+    envScope.HOST.__KS_CONSOLE__?.destroy?.();
+    envScope.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage 3.1 Round 2 V031-UI-01 & P1-UX-31-01): 动态资产/赠礼样式防 DOMPurify 孤岛化 + 自住非经营资产隐藏营业按钮 + firstVisibleChapter 赠礼门控', async () => {
+  // --------------------------------------------------------------------------
+  // Sub-case A: V031-UI-01 (#ks-console-style dynamic CSS) & P1-UX-31-01 (operating vs 自住 assets)
+  // --------------------------------------------------------------------------
+  const assetStat = buildInitialStatData();
+  assetStat.世界.时间点 = '0003-09-15 09:30';
+  assetStat.持有.金钱 = 1500;
+  assetStat.持有.资产 = {
+    莫格街数探事务所: {
+      显示名: '莫格街数探事务所',
+      资产分类: '事务所与爵区地产',
+      品质: '稀有',
+      类型: '商铺',
+      位置: '白银城-莫格街',
+      状态: '正常营业',
+      描述: '承接白银城委托调查的经营性事务所',
+      估值: 25000,
+      收益币种: 'primary',
+      周期收益: 350,
+      收益周期天数: 7,
+      上次结算时间: '0003-09-15 09:30',
+      累计收益: 700,
+      标签: ['经营资产'],
+    },
+    黑色双马蒸汽轿厢车: {
+      显示名: '黑色双马蒸汽轿厢车',
+      资产分类: '私人载具与马车',
+      品质: '精良',
+      类型: '载具',
+      位置: '白银城-莫格街车库',
+      状态: '自住',
+      描述: '私人出行使用的双马蒸汽轿厢车',
+      估值: 4800,
+      收益币种: 'primary',
+      周期收益: 0,
+      收益周期天数: 7,
+      上次结算时间: '0003-09-15 09:30',
+      累计收益: 0,
+      标签: ['载具'],
+    },
+    爵区单身公寓: {
+      显示名: '爵区单身公寓',
+      资产分类: '事务所与爵区地产',
+      品质: '精良',
+      类型: '房产',
+      位置: '白银城-下爵区',
+      状态: '自住',
+      描述: '个人起居住所，无对外经营流水',
+      估值: 12000,
+      收益币种: 'primary',
+      周期收益: 0,
+      收益周期天数: 7,
+      上次结算时间: '0003-09-15 09:30',
+      累计收益: 0,
+      标签: ['房产'],
+    },
+  };
+
+  const envCss = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: structuredClone(assetStat) },
+  });
+  try {
+    mountHtml(envCss.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envCss);
+    await flushMicrotasks(8);
+
+    const styleEl = envCss.document.getElementById('ks-console-style');
+    assert.ok(styleEl, 'V031-UI-01: 必须向 head 注入 #ks-console-style 全局样式表');
+    const styleCss = styleEl.textContent || '';
+
+    const requiredSelectors = [
+      '.ks-asset-groups',
+      '.ks-asset-group',
+      '.ks-asset-group-title',
+      '.ks-asset-card',
+      '.ks-asset-card-meta',
+      '.ks-asset-meta-item',
+      '.ks-asset-toggle-btn',
+      '.ks-asset-settle-btn',
+      '.ks-inv-gift-btn',
+    ];
+    for (const sel of requiredSelectors) {
+      assert.ok(
+        styleCss.includes(sel),
+        `V031-UI-01: #ks-console-style 必须显式声明动态节点选择器 ${sel}（防止 DOMPurify .custom- 前缀孤岛化）`,
+      );
+    }
+
+    assert.ok(
+      /\.ks-asset-toggle-btn[^{]*\{[^}]*appearance\s*:\s*none/i.test(styleCss),
+      'V031-UI-01: .ks-asset-toggle-btn 必须声明 appearance:none 消除浏览器默认白底按钮',
+    );
+    assert.ok(
+      /\.ks-asset-settle-btn[^{]*\{[^}]*appearance\s*:\s*none/i.test(styleCss),
+      'V031-UI-01: .ks-asset-settle-btn 必须声明 appearance:none',
+    );
+    assert.ok(
+      /\.ks-inv-gift-btn[^{]*\{[^}]*appearance\s*:\s*none/i.test(styleCss),
+      'V031-UI-01: .ks-inv-gift-btn 必须声明 appearance:none',
+    );
+    const metaMatch = styleCss.match(/\.ks-asset-card-meta\s*\{([^}]+)\}/i);
+    assert.ok(metaMatch, 'V031-UI-01: #ks-console-style 必须声明 .ks-asset-card-meta 规则块');
+    assert.ok(/display\s*:\s*flex/i.test(metaMatch[1]), 'V031-UI-01: .ks-asset-card-meta 必须声明 display:flex');
+    assert.ok(/gap\s*:/i.test(metaMatch[1]), 'V031-UI-01: .ks-asset-card-meta 必须声明 gap 避免字段粘连');
+
+    const root = envCss.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    envCss.HOST.__KS_CONSOLE__.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="inventory"]').click();
+
+    const opCard = root.querySelector('.ks-asset-card[data-ks-asset-key="莫格街数探事务所"]');
+    assert.ok(opCard, '经营性资产「莫格街数探事务所」必须渲染 .ks-asset-card');
+    const opToggle = opCard.querySelector('.ks-asset-toggle-btn');
+    assert.ok(opToggle, 'P1-UX-31-01: 存在周期收益的经营资产必须渲染 .ks-asset-toggle-btn');
+    assert.equal(opToggle.textContent, '暂停营业');
+    assert.ok(opCard.querySelectorAll('.ks-asset-meta-item').length >= 3, '经营资产卡片必须渲染多枚 .ks-asset-meta-item 胶囊');
+
+    const carCard = root.querySelector('.ks-asset-card[data-ks-asset-key="黑色双马蒸汽轿厢车"]');
+    assert.ok(carCard, '私人载具「黑色双马蒸汽轿厢车」必须渲染 .ks-asset-card');
+    assert.equal(
+      carCard.querySelector('.ks-asset-toggle-btn'),
+      null,
+      'P1-UX-31-01: 周期收益=0 且状态为「自住」的私人载具严禁渲染「暂停营业/恢复营业」按钮',
+    );
+
+    const aptCard = root.querySelector('.ks-asset-card[data-ks-asset-key="爵区单身公寓"]');
+    assert.ok(aptCard, '个人房产「爵区单身公寓」必须渲染 .ks-asset-card');
+    assert.equal(
+      aptCard.querySelector('.ks-asset-toggle-btn'),
+      null,
+      'P1-UX-31-01: 周期收益=0 且状态为「自住」的个人住宅严禁渲染「暂停营业/恢复营业」按钮',
+    );
+    assert.equal(envCss.document._innerHtmlWriteCount, 0);
+  } finally {
+    envCss.HOST.__KS_CONSOLE__?.destroy?.();
+    envCss.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Sub-case B: firstVisibleChapter gift modal gate (Ch4 Mainline hides 露西; Ch5 Mainline & Free Mode show 露西)
+  // --------------------------------------------------------------------------
+  const mtGateStat = buildInitialStatData();
+  mtGateStat.世界.作品ID = 'mushoku-tensei';
+  mtGateStat.世界.大版本 = '无职转生';
+  mtGateStat.世界.章节号 = 4;
+  mtGateStat.世界.当前章节 = '第四章 拉诺亚魔法大学篇';
+  mtGateStat.控制.自由模式 = false;
+  mtGateStat.持有.背包 = {
+    木雕护身符: {
+      显示名: '木雕护身符', 数量: 2, 位置: '随身', 描述: '手工雕刻的小挂饰',
+      品质: '普通', 类型: '道具', 标签: ['礼物'], 效果: {}, 估值: 15,
+      已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+    },
+  };
+  const envMtGate = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([503, 542, 543]),
+    initialMvuData: { stat_data: structuredClone(mtGateStat) },
+  });
+  try {
+    mountHtml(envMtGate.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envMtGate);
+    await flushMicrotasks(8);
+    const apiGate = envMtGate.HOST.__KS_CONSOLE__;
+    const rootGate = envMtGate.document.querySelector('.ks-status-root[data-ks-status="1"]');
+
+    const openGiftAndInspect = async () => {
+      apiGate.hydrateStatusBar(rootGate);
+      rootGate.querySelector('[data-ks-tab="inventory"]').click();
+      const btn = rootGate.querySelector('.ks-inv-gift-btn[data-ks-item-action="gift-item"]');
+      assert.ok(btn, '应渲染 .ks-inv-gift-btn');
+      btn.click();
+      await flushMicrotasks(4);
+      const overlay = envMtGate.document.querySelector('.ks-overlay');
+      const sel = overlay?.querySelector('[data-ks-gift-target="1"]');
+      const values = sel ? sel.querySelectorAll('option').map(o => o.value) : [];
+      const text = overlay?.textContent || '';
+      apiGate.closeOverlay();
+      return { values, text };
+    };
+
+    // Ch4 Mainline: alive characters (deadFromChapter: null) MUST be kept, while Lucie (firstVisibleChapter: 5) MUST be filtered out!
+    const ch4 = await openGiftAndInspect();
+    assert.ok(
+      ch4.values.length >= 5 && ch4.values.includes('MT-CHAR-ROXY-001'),
+      `无职 Ch4 主线赠礼弹窗必须保留 deadFromChapter=null 的在世角色（防 Number(null)===0 误杀全员），实际候选数=${ch4.values.length}`,
+    );
+    assert.equal(ch4.values.includes('MT-CHAR-LUCIE-001'), false, '无职 Ch4 主线赠礼下拉必须过滤 MT-CHAR-LUCIE-001');
+    assert.equal(ch4.text.includes('露西'), false, '无职 Ch4 主线模式赠礼弹窗必须过滤未出场角色露西 (firstVisibleChapter: 5)');
+
+    // Ch5 Mainline: Lucie MUST appear!
+    const ch5Stat = structuredClone(mtGateStat);
+    ch5Stat.世界.章节号 = 5;
+    await envMtGate.HOST.Mvu.replaceMvuData({ stat_data: ch5Stat }, { type: 'message', message_id: 0 });
+    const ch5 = await openGiftAndInspect();
+    assert.ok(ch5.values.includes('MT-CHAR-LUCIE-001') && ch5.text.includes('露西'), '无职 Ch5 主线模式赠礼弹窗应恢复显示露西');
+
+    // Ch6 Mainline: deceased Paul (deadFromChapter: 6) MUST be filtered out while Lucie stays visible!
+    const ch6Stat = structuredClone(mtGateStat);
+    ch6Stat.世界.章节号 = 6;
+    await envMtGate.HOST.Mvu.replaceMvuData({ stat_data: ch6Stat }, { type: 'message', message_id: 0 });
+    const ch6 = await openGiftAndInspect();
+    assert.equal(ch6.values.includes('MT-CHAR-PAUL-001'), false, '无职 Ch6 主线赠礼下拉必须过滤已故角色保罗 (deadFromChapter: 6)');
+    assert.ok(ch6.values.includes('MT-CHAR-LUCIE-001'), '无职 Ch6 主线赠礼下拉应保留露西');
+
+    // Ch4 Free Mode: Lucie MUST appear!
+    const ch4FreeStat = structuredClone(mtGateStat);
+    ch4FreeStat.控制.自由模式 = true;
+    await envMtGate.HOST.Mvu.replaceMvuData({ stat_data: ch4FreeStat }, { type: 'message', message_id: 0 });
+    const ch4Free = await openGiftAndInspect();
+    assert.ok(ch4Free.values.includes('MT-CHAR-LUCIE-001') && ch4Free.text.includes('露西'), '无职 Ch4 自由模式应解除章节剧透门控并显示露西');
+  } finally {
+    envMtGate.HOST.__KS_CONSOLE__?.destroy?.();
+    envMtGate.cleanupAllTimers();
   }
 });

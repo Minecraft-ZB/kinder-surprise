@@ -2136,6 +2136,8 @@ export async function loadInjectionContext(force = false) {
   const charParserSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'character-parser.js'), 'utf8');
   const mediaHelperPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'media-helper.js');
   const mediaHelperSrc = fs.existsSync(mediaHelperPath) ? fs.readFileSync(mediaHelperPath, 'utf8') : '';
+  const economyHelperPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'economy-helper.js');
+  const economyHelperSrc = fs.existsSync(economyHelperPath) ? fs.readFileSync(economyHelperPath, 'utf8') : '';
   const statusShellPath = path.join(PROJECT_ROOT, 'src', 'ui', 'templates', 'status-bar-shell.html');
   const statusShellHtml = fs.existsSync(statusShellPath) ? fs.readFileSync(statusShellPath, 'utf8') : '';
 
@@ -2144,6 +2146,7 @@ export async function loadInjectionContext(force = false) {
     mvuBridgeCode: stripExportKeywords(mvuBridgeSrc),
     charParserCode: stripExportKeywords(charParserSrc),
     mediaHelperCode: stripExportKeywords(mediaHelperSrc),
+    economyHelperCode: stripExportKeywords(economyHelperSrc),
     statusShellHtml,
   };
   return cachedInjectionContext;
@@ -2155,6 +2158,7 @@ export function compileScriptWithInjections(rawSource, ctx) {
   out = out.replace(/\/\*\s*__KS_INJECT_MVU_BRIDGE__\s*\*\//g, () => ctx.mvuBridgeCode);
   out = out.replace(/\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g, () => ctx.charParserCode);
   out = out.replace(/\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g, () => ctx.mediaHelperCode || '');
+  out = out.replace(/\/\*\s*__KS_INJECT_ECONOMY_HELPER__\s*\*\//g, () => ctx.economyHelperCode || '');
   out = out.replace(/\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g, `const KS_STATUS_SHELL_HTML = ${JSON.stringify(ctx.statusShellHtml)};`);
   return out;
 }

@@ -25,12 +25,17 @@ const SUITES = [
   },
   {
     id: 'phone-apps',
-    label: '通讯终端 7 应用、反向跨界池与概率调优',
+    label: '通讯终端 8 应用、钱包账单、反向跨界池与概率调优',
     file: path.join(TESTS_DIR, 'test-phone-apps.mjs'),
   },
   {
+    id: 'economy',
+    label: '共享经济标尺、精确小数信用点、多世界换汇与资产周期收租',
+    file: path.join(TESTS_DIR, 'test-economy.mjs'),
+  },
+  {
     id: 'regex-and-security',
-    label: '12 条局部正则、ReDoS 基准与 Stage 3 四世界安全门',
+    label: '12 条局部正则、ReDoS 基准与 Stage 3.1 四世界安全门',
     file: path.join(TESTS_DIR, 'test-regex-and-security.mjs'),
   },
 ];
@@ -86,7 +91,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.0）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.1）');
   console.log('====================================================================');
 
   const results = [];

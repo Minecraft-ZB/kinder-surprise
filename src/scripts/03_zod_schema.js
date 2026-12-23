@@ -1,6 +1,6 @@
 import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
 
-const KS_SCHEMA_VERSION = '0.3.0';
+const KS_SCHEMA_VERSION = '0.3.1';
 
 const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
@@ -58,6 +58,12 @@ const clampNumber = (value, min, max) => (
 const 关系值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100));
 const 百分值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100));
 const 资金值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 999999999));
+const 信用点数值 = z.coerce.number().transform(value => {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  const clamped = clampNumber(num, 0, 999999999);
+  return Math.round(clamped * 10000 + 1e-9) / 10000;
+});
 const 布尔值 = z.preprocess(value => {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value > 0 : false;
@@ -404,10 +410,16 @@ const 不动产资产条目 = z.object({
   显示名: z.string().prefault(''),
   品质: z.string().prefault('稀有'),
   类型: z.string().prefault('住房'),
+  资产分类: z.string().prefault(''),
   位置: z.string().prefault(''),
   状态: z.string().prefault('正常'),
   描述: z.string().prefault(''),
   估值: 资金值.prefault(0),
+  收益币种: z.string().prefault(''),
+  周期收益: 资金值.prefault(0),
+  收益周期天数: z.coerce.number().transform(v => clampNumber(Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.round(Number(v)) : 7, 1, 365)).prefault(7),
+  上次结算时间: z.string().prefault(''),
+  累计收益: 资金值.prefault(0),
   标签: z.array(z.string()).prefault([]),
 }).prefault({});
 
@@ -584,7 +596,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.3.0'),
+      卡版本: z.string().prefault('0.3.1'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -636,6 +648,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     角色状态: z.record(z.string(), 角色状态).prefault({}),
     持有: z.object({
       金钱: 资金值.prefault(defaultMoney),
+      标准信用点: 信用点数值.prefault(0),
       多币种: z.record(z.string(), 资金值).prefault(defaultSpecialBalances),
       资产: z.record(z.string(), 不动产资产条目).prefault({}),
       装备: z.record(z.string(), 持有条目).prefault({}),
@@ -652,7 +665,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
         note: z.string(),
         createdAt: z.string(),
       })).optional(),
-      _收支账本: z.array(z.string()).transform(list => list.slice(-10)).prefault([]),
+      _收支账本: z.array(z.string()).transform(list => list.slice(-60)).prefault([]),
     }).prefault({}),
     能力: z.object({
       能力条目: z.record(z.string(), 能力条目).prefault({}),

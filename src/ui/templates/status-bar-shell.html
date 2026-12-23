@@ -190,9 +190,19 @@
           <section class="ks-status-section">
             <h4>钱包与多币种</h4>
             <div class="ks-status-currencies" data-field="currencies"></div>
+            <div class="ks-portfolio-summary" data-field="portfolioSummary"></div>
+          </section>
+          <section class="ks-status-section ks-assets-section" data-ks-assets-section="1">
+            <div class="ks-status-sec-head">
+              <h4 data-field="assetsSectionTitle">名下资产与经营</h4>
+              <button type="button" class="ks-status-quick-button ks-asset-settle-btn" data-ks-action="settle-assets" data-ks-status-action="settle-assets" hidden>领取到期收益</button>
+            </div>
+            <div class="ks-assets-subtitle" data-field="assetsSectionSubtitle" hidden></div>
+            <div class="ks-assets-due-banner" data-field="assetsDueBanner" hidden></div>
+            <div class="ks-asset-groups" data-field="assetGroups"></div>
           </section>
           <section class="ks-status-section">
-            <h4>装备、背包与资产</h4>
+            <h4>装备、背包与素材</h4>
             <div class="ks-inv-toolbar">
               <input type="search" class="ks-inv-search" data-ks-inv-search="1" placeholder="搜索装备 / 背包 / 素材…" aria-label="搜索物品">
               <div class="ks-inv-filters" role="group" aria-label="物品筛选">
@@ -267,7 +277,7 @@
 .ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}
 .ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
-.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-status-role-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-status-role-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
 .ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}
 .ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}
@@ -275,6 +285,7 @@
 .ks-status-player-portrait-box:hover,.ks-status-player-portrait-box:focus-visible{border-color:rgba(125,211,252,.78);box-shadow:0 8px 22px rgba(56,189,248,.24)}
 .ks-status-player-portrait-img{width:100%;height:100%;object-fit:cover;object-position:center 15%;display:block;opacity:1}
 .ks-status-player-portrait-img[data-ks-crop="fullbody"]{object-fit:contain;object-position:center top}
+.ks-status-player-portrait-img[data-ks-crop="splash"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}
 .ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}
 .ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}
 .ks-status-role-hero{display:flex;align-items:stretch;gap:12px;margin-bottom:8px;min-width:0;max-width:100%}
@@ -291,6 +302,7 @@
 .ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}
 .ks-status-avatar-image{width:100%;height:100%;object-fit:cover;object-position:center top}
 .ks-status-avatar-image[data-ks-crop="fullbody"]{transform:scale(2.15);transform-origin:50% 14%}
+.ks-status-avatar-image[data-ks-crop="splash"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}
 .ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
 .ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
 .ks-status-portrait-zoom-hint{right:10px;bottom:10px;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
@@ -324,7 +336,25 @@
 .ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}
 .ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
 .ks-inv-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
-.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-inv-gift-btn{border-color:rgba(192,132,252,.44);background:rgba(59,28,92,.42);color:#e9d5ff}
+.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.72);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}
+.ks-portfolio-summary:empty{display:none}
+.ks-portfolio-summary strong{color:#fde68a;font-weight:700}
+.ks-assets-section{border-color:rgba(245,158,11,.24)}
+.ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}
+.ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%}
+.ks-asset-settle-btn{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.22);color:#6ee7b7;font-size:11.5px;font-weight:700;padding:3px 9px;white-space:nowrap}
+.ks-asset-groups{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}
+.ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}
+.ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(245,158,11,.24)}
+.ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:9px;background:rgba(30,41,59,.54);min-width:0;max-width:100%}
+.ks-asset-card-main{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+.ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:3px;min-width:0}
+.ks-asset-card-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:#94a3b8;min-width:0}
+.ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
+.ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}
 .ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}
 .ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:2;margin:0}
 .ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:2;margin:0}
@@ -338,7 +368,7 @@
 .ks-status-root[data-ui-visible="false"] .ks-status-ui-restore{display:inline-flex}
 .ks-status-root[data-ui-visible="false"] .ks-status-art-zoom{display:inline-flex}
 .ks-status-root[data-collapsed="true"] .ks-status-scroll,.ks-status-root[data-collapsed="true"] .ks-status-footer{display:none}
-.ks-status-root[data-ks-readonly="true"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly="true"] [data-ks-item-action],.ks-status-root[data-ks-readonly="true"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
+.ks-status-root[data-ks-readonly="true"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly="true"] [data-ks-item-action],.ks-status-root[data-ks-readonly="true"] .ks-inv-gift-btn,.ks-status-root[data-ks-readonly="true"] .ks-asset-toggle-btn,.ks-status-root[data-ks-readonly="true"] .ks-asset-settle-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-action="settle-assets"],.ks-status-root[data-ks-readonly="true"] [data-ks-asset-action],.ks-status-root[data-ks-readonly="true"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
 .ks-status-tab.is-active,.ks-status-tab[aria-selected="true"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}
 .ks-inv-chip.is-active,.ks-inv-chip[aria-pressed="true"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}
 .ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
@@ -346,6 +376,6 @@
 @media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
 @media (max-width:600px){.ks-status-role-hero{flex-direction:column;align-items:stretch}.ks-status-role-portrait-box{width:100%;max-width:220px;height:232px;margin:0 auto}}
 @media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
-@media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}}
+@media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}.ks-asset-card{padding:7px 8px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}
 @media (prefers-reduced-motion:reduce){.ks-status-zoom-hint,.ks-status-player-portrait-box,.ks-status-role-portrait-box,.ks-status-role-portrait-box .ks-status-portrait-zoom-hint{transition:none!important}}
 </style>

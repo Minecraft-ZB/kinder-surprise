@@ -370,7 +370,8 @@ export function getCharacterAvatarCrop(charId, registry) {
   }
   let ch = reg?.characters?.[id];
   if (!ch && Array.isArray(reg?.protagonists)) {
-    ch = reg.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;
+    const pro = reg.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;
+    ch = pro && pro.avatarCrop ? pro : (pro?.charId ? reg?.characters?.[pro.charId] : pro);
   }
-  return ch?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot';
+  return ch?.avatarCrop === 'splash' ? 'splash' : (ch?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot');
 }

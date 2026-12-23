@@ -1,8 +1,8 @@
-# Kinder Surprise（`v0.3.0`）
+# Kinder Surprise（`v0.3.1`）
 
-**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.3.0`** 正式内置 **4 部完整作品世界卡带** —— **《白银之城》（`silver-palace`）**、**《想要成为影之实力者！》（`eminence-in-shadow`）**、**《明日方舟：终末地》（`arknights-endfield`）** 与 **《无职转生》（`mushoku-tensei`）**（共 `320` 条世界书、`120` 张双域官方图、`5` 张拓扑图），搭载 `KS_REGISTRY` 单份共享去重瘦身架构（4 世界体积反较 2 世界更轻巧），并在用户原样配置下通过 **常驻三席独立验收团（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）** 全票签字。
+**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.3.1`** 正式内置 **4 部完整作品世界卡带** —— **《白银之城》（`silver-palace`）**、**《想要成为影之实力者！》（`eminence-in-shadow`）**、**《明日方舟：终末地》（`arknights-endfield`）** 与 **《无职转生》（`mushoku-tensei`）**（共 `320` 条世界书、`120` 张双域官方图、`5` 张拓扑图），搭载 `KS_REGISTRY` 单份共享去重架构与跨世界 **`标准信用点（◈）`** 清算体系（开局自定义立绘/装备/资产、状态栏专属资产自动收租与背包原子赠礼、8 应用 / 8 叶片风车「钱包与账单」），并在用户原样配置下通过 **常驻三席独立验收团（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）** 全票签字。
 
-> **English Summary**: *Kinder Surprise* (`v0.3.0`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping **four full world cartridges** — **Silver Palace** (`silver-palace`), **The Eminence in Shadow** (`eminence-in-shadow`), **Arknights: Endfield** (`arknights-endfield`), and **Mushoku Tensei** (`mushoku-tensei`) — comprising 320 worldbook entries, 120 dual-domain media assets, and 5 topology maps. It features a deduplicated single-copy shared `KS_REGISTRY` runtime handshake (saving ~3.64 MiB), a redesigned WYSIWYG auto-send Opening Lobby (cross-chat presets, reusable cross-world personal persona, per-protagonist/NPC worldline exclusion, inline money/multi-currency/affinity/trust/form/relation editing), multi-floor isolated Status Bar with high-clarity character & canon-protagonist portrait showcases and world-adaptive field cleanup, 4-world dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
+> **English Summary**: *Kinder Surprise* (`v0.3.1`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping **four full world cartridges** — **Silver Palace** (`silver-palace`), **The Eminence in Shadow** (`eminence-in-shadow`), **Arknights: Endfield** (`arknights-endfield`), and **Mushoku Tensei** (`mushoku-tensei`) — comprising 320 worldbook entries, 120 dual-domain media assets, and 5 topology maps. It features a deduplicated single-copy shared `KS_REGISTRY` runtime handshake (saving ~3.79 MiB), a unified cross-world **`Standard Credits (◈)`** BigInt micro-unit economy & dual-hop FX engine, a redesigned WYSIWYG Opening Lobby (custom protagonist portrait upload/URL, starter gear & world-preset assets, reusable cross-world personal persona, per-protagonist/NPC worldline exclusion), multi-floor isolated Status Bar (high-clarity portraits, world-adaptive exclusive assets with idempotent periodic passive income, atomic item gifting), an 8-app / 8-blade Windmill Portable Terminal featuring a dedicated Wallet & 60-entry Filterable Ledger app, 4-world dynamic Reverse Cross-World Gacha (`跨界结缘`), dual-domain personal media fallback, native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and test pipeline.
 
 ---
 
@@ -11,16 +11,19 @@
 - **四部官方正式世界卡带（完全解耦、持续可扩展，共 `320` 条世界书 / `120` 张双域图 / `5` 张拓扑图）**：
   - **《白银之城》（`silver-palace`）**：覆盖公测 1.0 主线与角色群像（含双子侦探排他逻辑、反应釜属性扩展字段及可选 1.1 前瞻角色开关），通讯终端自适应为「白银讯机」、主货币「盎司」；
   - **《想要成为影之实力者！》（`eminence-in-shadow`）**：覆盖轻小说主线与暗影庭园/王都群像，原生支持 `same_body` 表里马甲形态切换与三层信息差隔离，通讯终端自适应为「四越讯网」、主货币「索尼」；
-  - **《明日方舟：终末地》（`arknights-endfield`）**：5 章 / 30 角色 / 86 条世界书 / 28 张双域图 / 2 张拓扑图，支持双性别管理员互斥与平滑交棒，通讯终端自适应为「帝江通讯终端」；
-  - **《无职转生》（`mushoku-tensei`）**：7 章 / 26 角色 / 86 条世界书 / 37 张双域图 / 1 张拓扑图，支持鲁迪与希露菲多阶段形态、Ch4 菲兹伪装期防剧透与单态锁定、保罗按章退场与幼年情欲保护，通讯终端自适应为「魔导通讯水晶」。
-- **单一权威注册表 + 单份 `KS_REGISTRY` 共享去重瘦身**：`src/registry/` 集中定义世界、章节、币种、主角预设、角色与多形态立绘映射、世界地图槽位（`maps: []`）、论坛板块、委托池与跨界结缘池来源；构建期仅在 `01_ks_opening.js` 注入唯一一份 `KS_REGISTRY`（净省约 `3.64 MiB`），其余脚本通过 `HOST.__KS_REGISTRY__` 与 `HOST.__KS_REGISTRY_LISTENERS__` 乱序握手共享读取，兼顾零漂移与极低卡包体积。
+  - **《明日方舟：终末地》（`arknights-endfield`）**：5 章 / 30 角色 / 86 条世界书 / 28 张双域图（含 `2048×2048` 宽幅图 `splash` 小头像面部聚焦） / 2 张拓扑图，支持双性别管理员互斥与平滑交棒，通讯终端自适应为「帝江通讯终端」；
+  - **《无职转生》（`mushoku-tensei`）**：7 章 / 26 角色 / 86 条世界书 / 37 张双域图 / 1 张拓扑图，主钱包采用整数「阿斯拉铜币」+ 完整十进制币种体系，支持鲁迪与希露菲多阶段形态、Ch4 菲兹伪装期防剧透与单态锁定、保罗按章退场与幼年情欲保护，通讯终端自适应为「魔导通讯水晶」。
+- **单一权威注册表 + 单份 `KS_REGISTRY` 共享去重瘦身**：`src/registry/` 集中定义世界、章节、币种汇率、主角预设、角色与多形态立绘映射、世界地图槽位（`maps: []`）、论坛板块、委托池与跨界结缘池来源；构建期仅在 `01_ks_opening.js` 注入唯一一份 `KS_REGISTRY`（净省约 `3.79 MiB`），其余脚本通过 `HOST.__KS_REGISTRY__` 与 `HOST.__KS_REGISTRY_LISTENERS__` 乱序握手共享读取，兼顾零漂移与轻量化。
+- **开局捏人三件套 + 跨世界 `标准信用点（◈）` 清算与防通胀物价体系**：
+  - 开局大厅支持原创主角直接上传/外链立绘（按 `worldId::playerName` 作用域隔离，互通总览立绘与全屏灯箱）、精选+自定义初始装备手风琴、按世界预案+自定义初始资产手风琴，以及实时 `◈` 折算与初始 `标准信用点` 设定；
+  - `src/scripts/shared/economy-helper.js` 基于 `BigInt` 微单位（最多 4 位精确小数去尾零，`1 ◈ ≈ 1 元`，`1,000 ◈ = 1 跨界信标`）支撑四世界双跳换汇零吞零头，并配套 4 部世界 6 档防通胀物价锚点表。
 - **四世界动态反向跨界结缘（Reverse Cross-World Gacha）**：`跨界结缘` 严格遵循 **`originWorldId !== activeWorldId`** 反向过滤规则（任一世界均自动收录其余 3 部异界并在卡池主页直显收录异界清单，0 本世界泄露）；支持「跨界角色 UP 池 / 跨界奇物综合池」、跨池共享保底、心愿定轨与实时直达率、纯原著休眠开关、满池/重复折算，以及 4 种渐进式跨界登场模式（发初联私信 / 埋旅途伏笔 / 据点待命 / 一键随行入队；跨界角色自带原世界初始装备，本地货币从 `0` 起步）。
 - **双域名个人图床回退（`120` 张官方视觉）与多形态立绘联动**：`src/registry/media-urls.mjs` + `src/scripts/shared/media-helper.js` 实现主域名 `pic.91qubaobao.com` -> 备域名 `img.ghuaoi.cc.cd` -> 主题单字徽章的三级无损容灾（零可见断图），切换角色多形态/表里马甲时自动联动更新全界面立绘。
 - **世界书角色标准格式 v1 与分片清单同步**：支持 `元信息` 机读头、多行 `- ` 列表、二级嵌套人际关系、`阶段差异` 防剧透剥离、可选扩展属性映射、松弛配对（`detail || brief`）与双轨初始装备推演；通过 `tools/sync-worldbook-manifest.mjs` 将核心条目与各世界分片清单确定性合并为 `src/worldbook/manifest.json`。
 - **事件回执闭环、完整双端交互与零 `innerHTML` 安全门禁**：
   - 生成前事件入队 + `VARIABLE_UPDATE_ENDED` 回执核销（彻底根治同回合离场竞态 **D-11** + 情欲单调防误降），`0005`~`0008` 条件导演空闲保持 0 Token；
-  - 状态栏支持 **多楼层按实例隔离与零弹回稳态切角**、**`196×212` 角色清晰大立绘展柜** 与 **扮演原著主角总览立绘 / 全屏 Lightbox 大图鉴赏**、**世界观自适应隐藏不适用占位字段**、主角/角色 **本地选图与外链双轨自定义视觉**、背包/装备 **原位搜索/筛选/穿戴/标星** 与 **历史楼层只读保护**；
-  - 便携通讯终端支持窄屏右侧贴边 `38×38` 零遮挡悬浮球、**650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动来信规则（含跨午夜免打扰）**、**自由拖拽 + 7 叶风车双桌面**，以及 **4 模式独立 LLM 配置**；
+  - 状态栏支持 **多楼层按实例隔离与零弹回稳态切角**、**`196×212` 角色清晰大立绘展柜** 与 **扮演原著主角/原创自设总览立绘 & 全屏 Lightbox 大图鉴赏**、**世界观自适应专属资产页面与周期被动收入自动结算（含叙事时间→ISO 自动锚定与防重幂等）**、背包/装备 **原位搜索/筛选/穿戴/标星与原子「赠予角色」闭环**（扣己/加彼/入 `[赠礼]` 账单/推送主线同步）及 **历史楼层只读保护**；
+  - 便携通讯终端对称升级为 **8 应用（4+4 双排网格 & 8 叶片风车三视口零重叠）**，新增第 8 独立应用 **「钱包与账单」**（世界自适应标题 + 总览双跳换汇 / 专属资产 / 60 条 6 分类筛选账单 / 6 档物价与快捷送礼），并具备窄屏右侧贴边 `38×38` 零遮挡悬浮球、**650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动来信规则（含跨午夜免打扰）** 与 **4 模式独立 LLM 配置**；
   - 前端 UI 100% 使用 `createElement` / `textContent` 构建，局部 CSS 严格使用 `.ks-*` 前缀与移动端 `dvh` 视口定位，不篡改宿主 `character_allowed_regex`，全量 12 条局部正则均通过线性时间 ReDoS 防护审计。
 
 ---
@@ -43,12 +46,12 @@ flowchart LR
     BLD["build.mjs<br/>单份 KS_REGISTRY 注入 & PNG 打包"]
     VAL["validate.mjs<br/>结构/安全/EJS/格式/跨界池/ReDoS 门禁"]
     VER["verify-roundtrip.mjs<br/>CRC32 + 双构建一致性校验"]
-    TST["run-tests.mjs<br/>5 组离线自动化单测"]
+    TST["run-tests.mjs<br/>6 组离线自动化单测"]
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.3.0.json"]
-    PNG["KinderSurprise-v0.3.0.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.3.1.json"]
+    PNG["KinderSurprise-v0.3.1.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -78,7 +81,7 @@ npm run cover
 # 合并核心与各世界分片清单生成 src/worldbook/manifest.json
 npm run sync-wb
 
-# 组装并原子输出 dist/KinderSurprise-v0.3.0.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.3.1.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、跨界池隔离、离线 EJS 与 ReDoS 全量门禁
@@ -87,14 +90,14 @@ npm run validate
 # 运行 PNG CRC32、chara/ccv3 无损往返与双构建确定性校验
 npm run verify
 
-# 运行 5 组离线单元测试（角色解析 / 开局与 Zod / 控制台 / 通讯终端 / 正则安全）
+# 运行 6 组离线单元测试（角色解析 / 开局与 Zod / 控制台 / 通讯终端 / 跨世界经济 / 正则安全）
 npm test
 
 # 一键串联执行 build -> validate -> verify -> test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.3.0.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.3.1.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -110,7 +113,8 @@ npm run check
 ├── docs/                            # 长期架构蓝图、角色格式规范、UX 审计与独立验收报告
 │   ├── framework-patterns-blueprint.md
 │   ├── character-format-spec.md
-│   ├── qa-report-v0.3.0.md          # 最新有效三席独立验收团全票签字报告（v0.3.0 · 4 世界）
+│   ├── qa-report-v0.3.1.md          # 最新有效三席独立验收团全票签字报告（v0.3.1）
+│   ├── qa-report-v0.3.0.md          # 历史原样配置三席验收归档（v0.3.0 · 4 世界）
 │   ├── qa-report-v0.2.5.md          # 历史原样配置三席验收归档（v0.2.5）
 │   ├── opening-ux-audit-v0.2.4.md   # Stage 2.8 开局大厅三视角 UX/WYSIWYG 深度审计
 │   ├── qa-report-v0.2.4.md          # 历史原样配置三席验收归档（v0.2.4）
@@ -150,13 +154,14 @@ npm run check
 │       ├── manifest.json            # 5 条 Tavern Helper 脚本清单
 │       ├── 00_mvu_loader.js         # 单源 MagVarUpdate 加载器（铁律）
 │       ├── 01_ks_opening.js         # 多世界开局大厅与捏人建档
-│       ├── 02_ks_console.js         # 状态栏水合（Lightbox/原位装备标星）、事件回执闭环、控制台与快捷选项
+│       ├── 02_ks_console.js         # 状态栏水合（Lightbox/专属资产收租/原位装备标星与赠礼）、事件回执闭环、控制台与快捷选项
 │       ├── 03_zod_schema.js         # 9 域 Zod 状态 Schema 与后处理
-│       ├── 04_ks_phone.js           # 7 应用便携通讯终端（反向跨界结缘/650ms转账/聊天记忆/主动规则/双桌面/4模式LLM）
+│       ├── 04_ks_phone.js           # 8 应用便携通讯终端（钱包与60条筛选账单/反向跨界结缘/650ms转账/聊天记忆/主动规则/8叶风车双桌面/4模式LLM）
 │       └── shared/
 │           ├── mvu-bridge.js        # 统一非阻塞 MVU 宿主桥
 │           ├── character-parser.js  # 世界书角色标准格式 v1 解析器
-│           └── media-helper.js      # 双域名图床回退与多形态立绘解析器
+│           ├── media-helper.js      # 双域名图床回退与多形态/splash立绘解析器
+│           └── economy-helper.js    # BigInt 微单位标准信用点（◈）与跨世界双跳换汇引擎
 └── tools/
     ├── generate-cover.mjs           # 纯内置 zlib 无版权封面生成器
     ├── sync-worldbook-manifest.mjs  # 世界书分片清单合并与校验器
@@ -165,7 +170,7 @@ npm run check
     ├── validate.mjs                 # 离线架构/安全/跨界池/EJS/格式/ReDoS 校验门禁
     ├── verify-roundtrip.mjs         # 无损往返与确定性双构建校验
     ├── run-tests.mjs                # 自动化测试总入口
-    └── tests/                       # 5 组模块单测与无头 DOM Mock
+    └── tests/                       # 6 组模块单测与无头 DOM Mock
 ```
 
 ---
@@ -175,7 +180,7 @@ npm run check
 1. **创建世界注册模块**：在 `src/registry/worlds/<world-id>.mjs` 导出世界定义对象（包含 `id`、名称、终端名称、章节列表、默认地点/时间、多币种、主角预设、角色与多形态映射、世界地图槽位 `maps: []`、论坛板块、委托池、`crossWorldPool` 跨界池条目与可选事件钩子）。
 2. **注册到单一真源**：在 `src/registry/index.mjs` 中导入并挂载该世界模块，并在 `src/registry/media-urls.mjs` 中登记对应的双域立绘/场景索引（如无图片可留空自动回退主题单字徽章）。
 3. **编写世界书卡带与分片清单**：在 `src/worldbook/worlds/<world-id>/` 下按统一模板存放章节（`<章节>`）、地点（`<地点>`）、连线（`<连线>`）、规则（`<规则>`）、资源（`<资源>`）以及符合 **角色标准格式 v1** 的角色档案（`<角色档案_详>` / `<角色档案_略>`），生成 `world-entries.json` 与 `char-entries.json`（单字主关键词必须配置 `selective: true` 与非空 `secondary_keys`），然后运行 `npm run sync-wb` 合并总清单。
-4. **构建并验证**：运行 `npm run check`，确认打包、全量门禁、无损往返校验与 5 组单测全部通过。
+4. **构建并验证**：运行 `npm run check`，确认打包、全量门禁、无损往返校验与 6 组单测全部通过。
 
 详细字段与模板规范请参阅下方文档索引。
 
@@ -185,7 +190,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
-- [常驻三席独立验收团全票签字报告（`v0.3.0` 四世界正式版两轮实测，`docs/qa-report-v0.3.0.md`）](docs/qa-report-v0.3.0.md) — Stage 3 接入《明日方舟：终末地》与《无职转生》、四世界反向跨界池及单份 `KS_REGISTRY` 去重瘦身在用户原样零改动配置下的三席（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.2.5.md`](docs/qa-report-v0.2.5.md) / [`v0.2.4`](docs/qa-report-v0.2.4.md) / [`v0.2.3`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
+- [常驻三席独立验收团全票签字报告（`v0.3.1` 经济清算 / 资产收租 / 赠礼 / 8 应用风车钱包，`docs/qa-report-v0.3.1.md`）](docs/qa-report-v0.3.1.md) — Stage 3.1 开局自定义立绘/装备/资产、`标准信用点 (◈)` 跨世界双跳换汇、专属资产自动收租、原子赠礼闭环与 8 应用/8 叶片风车钱包在用户原样零改动配置下的三席（`strict-qa-ai` + `strict-qa-ui` + `blind-ux-player`）全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.3.0.md`](docs/qa-report-v0.3.0.md) / [`v0.2.5`](docs/qa-report-v0.2.5.md) / [`v0.2.4`](docs/qa-report-v0.2.4.md) / [`v0.2.3`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废，仅作审计留痕）。
 - [开局大厅三视角 UX 与「所见即能改」深度审计（`docs/opening-ux-audit-v0.2.4.md`）](docs/opening-ux-audit-v0.2.4.md) — 蒙眼盲测玩家 + 视觉审美 + WYSIWYG 交互体检与 Stage 2.8 改造清单。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。
 

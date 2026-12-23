@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.0',
+      卡版本: '0.3.1',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.0');
+    assert.equal(phone.version, '0.3.1');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -541,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.0');
+    assert.equal(phone.version, '0.3.1');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -767,14 +767,14 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
     // 1. Legacy 'host' migrated -> 'raw_main'
     assert.equal(phone.getSettings().llmMode, 'raw_main', '旧版 host 模式必须自动迁移为 raw_main');
 
-    // 2. Dual Desktop: Windmill mode renders 7 blades & persists; Free-Drag reorder persists & resets
+    // 2. Dual Desktop: Windmill mode renders 8 symmetric blades & persists; Free-Drag reorder persists & resets
     phone.open();
     phone.switchApp('home');
     const wmRes = phone.setDesktopMode('windmill');
     assert.equal(wmRes.ok, true);
     assert.equal(phone.getState().desktopMode, 'windmill');
     const blades = env.document.querySelectorAll('.ks-p-windmill-blade');
-    assert.equal(blades.length, 7, '风车桌面必须渲染全部 7 枚独立应用叶片按钮');
+    assert.equal(blades.length, 8, 'Stage 3.1: 风车桌面必须渲染全部 8 枚对称 45° 应用叶片按钮');
 
     phone.reloadState();
     assert.equal(phone.getState().desktopMode, 'windmill', '风车桌面模式必须持久化保留');
@@ -979,9 +979,26 @@ test('04_ks_phone.js (Stage 3 QA P0/P1 回归 v0.3.0): autoSyncToStory、发送�
     /calc\(100dvh\s*-\s*196px\)/.test(PHONE_SOURCE) && /bottom\s*:\s*auto/.test(PHONE_SOURCE),
     'UI-03: 移动端 #ks-phone-fab 必须上移至 calc(100dvh - 196px) 且 bottom: auto 避开 ST 底部快捷栏',
   );
+  const toastMatch = PHONE_SOURCE.match(/\.ks-p-toast\s*\{([^}]+)\}/i);
+  assert.ok(toastMatch, 'V031-UI-02: 04_ks_phone.js 必须声明 .ks-p-toast 规则块');
+  const toastCss = toastMatch[1];
   assert.ok(
-    /\.ks-p-toast[^{]*\{[^}]*top\s*:\s*96px[^}]*left\s*:\s*50%[^}]*right\s*:\s*auto[^}]*bottom\s*:\s*auto[^}]*pointer-events\s*:\s*none/is.test(PHONE_SOURCE),
-    'UI-R2-01: .ks-p-toast 必须锚定在应用标题栏下方（top: 96px; left: 50%; right: auto; bottom: auto; pointer-events: none），同时避开 .ks-p-app-header 与 .ks-p-footer-nav',
+    /top\s*:\s*auto\b/i.test(toastCss)
+      && /bottom\s*:\s*54px\b/i.test(toastCss)
+      && /left\s*:\s*50%/i.test(toastCss)
+      && /right\s*:\s*auto\b/i.test(toastCss)
+      && /pointer-events\s*:\s*none\b/i.test(toastCss)
+      && !/top\s*:\s*96px\b/i.test(toastCss),
+    'V031-UI-02: .ks-p-toast 必须锚定在手机底部导航栏上方（top: auto; bottom: 54px; left: 50%; right: auto; pointer-events: none），严禁遮挡钱包子页签栏',
+  );
+  const selectMatch = PHONE_SOURCE.match(/#\$\{OVERLAY_ID\}\s+\.ks-p-select\s*\{([^}]+)\}/i);
+  assert.ok(selectMatch, 'P2-UX-31-02: 04_ks_phone.js 必须为 .ks-p-select 声明独立自定义下拉箭头规则块');
+  const selectCss = selectMatch[1];
+  assert.ok(
+    /appearance\s*:\s*none\b/i.test(selectCss)
+      && /padding-right\s*:\s*28px\b/i.test(selectCss)
+      && /linear-gradient\s*\(/i.test(selectCss),
+    'P2-UX-31-02: .ks-p-select 必须包含 appearance: none、padding-right: 28px 与纯 CSS linear-gradient 下拉箭头',
   );
   assert.ok(
     /\.ks-p-memory-dock[^{]*\{[^}]*max-height\s*:\s*40%/is.test(PHONE_SOURCE),
@@ -1037,7 +1054,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.0');
+    assert.equal(phone.version, '0.3.1');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1166,7 +1183,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.0');
+      assert.equal(phone.version, '0.3.1');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1236,5 +1253,632 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       env.HOST.__KS_PHONE__?.destroy?.();
       env.cleanupAllTimers();
     }
+  }
+});
+
+test('04_ks_phone.js (Stage 3.1 v0.3.1): 旧 7 应用迁移至 8 应用 4+4 网格、8 叶片风车、4 世界钱包自适应标题与 4 子页签经济闭环', async () => {
+  const { Schema } = await loadZodSchemaInMock();
+
+  // 1. Verify all 4 world-adaptive wallet app titles + Endfield V030-UI-02 splash avatar crop!
+  const expectedWalletTitles = [
+    ['silver-palace', '爵区银库账簿'],
+    ['eminence-in-shadow', '四越财账'],
+    ['arknights-endfield', '协议资金台账'],
+    ['mushoku-tensei', '商会钱袋与账本'],
+  ];
+  for (const [wid, expectedTitle] of expectedWalletTitles) {
+    const envW = createMockHost({
+      initialMvuData: {
+        stat_data: makePhoneBaseStatData({
+          世界: {
+            作品ID: wid,
+            大版本: registryMod.KS_REGISTRY.worlds[wid].name,
+            小版本: registryMod.KS_REGISTRY.worlds[wid].version || '',
+            章节号: 1,
+            章节名: registryMod.KS_REGISTRY.worlds[wid].chapters[0].title,
+            地点: { id: 'LOC-W', 显示名: '测试点' },
+            时间点: '0001-01-01 09:00',
+            模式: '主线',
+          },
+          角色状态: wid === 'arknights-endfield'
+            ? {
+              'EF-CHAR-YVONNE-001': {
+                显示名: '伊冯',
+                当前在场: true,
+                好感度: 40,
+                信任度: 50,
+                情欲度: 0,
+                已知信息: {},
+              },
+            }
+            : {},
+        }),
+      },
+    });
+    try {
+      await runScriptInMockHost('src/scripts/04_ks_phone.js', envW);
+      await flushMicrotasks(6);
+      const phoneW = envW.HOST.__KS_PHONE__;
+      assert.equal(phoneW.getWalletAppTitle(), expectedTitle, `${wid} 钱包应用标题必须自适应为「${expectedTitle}」`);
+
+      if (wid === 'arknights-endfield') {
+        phoneW.open();
+        phoneW.switchApp('contacts');
+        await flushMicrotasks(4);
+        const splashImgs = envW.document.querySelectorAll('.ks-p-avatar-img[data-ks-crop="splash"]');
+        assert.ok(splashImgs.length >= 1, 'V030-UI-02: 终末地通讯录头像必须透传 data-ks-crop="splash"');
+      }
+    } finally {
+      envW.HOST.__KS_PHONE__?.destroy?.();
+      envW.cleanupAllTimers();
+    }
+  }
+
+  // 2. Legacy 7-app saved layout migration -> 8-app (4+4) + 8-blade windmill + Wallet 4 sub-tabs full closure!
+  const eisWalletStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'eminence-in-shadow',
+      大版本: '想要成为影之实力者！',
+      小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+      章节号: 2,
+      章节名: '第1卷 · 米德加尔魔剑士学园篇',
+      地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都' },
+      时间点: '2026-03-08 10:00',
+      模式: '主线',
+    },
+    持有: {
+      金钱: 30000,
+      标准信用点: 0,
+      多币种: { mitsugoshi_note: 2, midgar_gold: 0, shadow_crest: 0, cross_beacon: 10 },
+      资产: {
+        四越商会王都加盟商铺: {
+          显示名: '四越商会王都加盟商铺',
+          资产分类: '四越商铺与股权',
+          品质: '稀有',
+          类型: '商铺',
+          位置: '米德加尔王都商业街',
+          状态: '正常营业',
+          描述: '热门巧克力与护肤品专营店',
+          估值: 1800000,
+          收益币种: 'primary',
+          周期收益: 18000,
+          收益周期天数: 7,
+          上次结算时间: '2026-03-01 09:00',
+          累计收益: 0,
+          标签: ['四越商会'],
+        },
+      },
+      装备: {},
+      背包: {
+        四越限定黑巧礼盒: {
+          显示名: '四越限定黑巧礼盒', 数量: 2, 位置: '随身', 描述: '四越商会冬季限定手制黑巧',
+          品质: '精良', 类型: '道具', 标签: ['甜点'], 效果: {}, 估值: 1500,
+          已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+        },
+      },
+      素材: {},
+      _收支账本: [
+        ...Array.from({ length: 62 }, (_, i) => `[支出] 日常消费 #${i + 1}`),
+        '[收入] 委托赏金 +500 索尼',
+      ],
+    },
+    角色状态: {
+      'EIS-CHAR-ALPHA-001': {
+        显示名: '阿尔法',
+        代号: '七影第一席',
+        当前在场: true,
+        好感度: 50,
+        信任度: 60,
+        情欲度: 0,
+        背包: { 装备: {}, 背包: {}, 素材: {} },
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: eisWalletStat },
+  });
+  // Pre-seed legacy 7-app saved drag order WITHOUT 'wallet' inside LS_WALLPAPER_KEY!
+  env.HOST.localStorage.setItem(
+    'kinder-surprise:phone:wallpaper:v1',
+    JSON.stringify({
+      desktopLayout: {
+        appOrder: ['gacha', 'messages', 'contacts', 'forum', 'bounty', 'wallpaper', 'settings'],
+      },
+    }),
+  );
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(6);
+    const phone = env.HOST.__KS_PHONE__;
+
+    // Legacy 7-app order migrated -> preserves 7 positions + appends 'wallet' at index 7 (8 apps total!)
+    const migratedOrder = [...phone.getState().desktopLayout.appOrder];
+    assert.equal(migratedOrder.length, 8, '旧 7 应用保存布局必须平滑迁移补入第 8 应用 wallet');
+    assert.deepEqual(
+      migratedOrder,
+      ['gacha', 'messages', 'contacts', 'forum', 'bounty', 'wallpaper', 'settings', 'wallet'],
+      '迁移必须完整保留原 7 应用顺序并将 wallet 补入第 8 槽',
+    );
+
+    // 8-blade windmill renders 8 blades
+    phone.open();
+    phone.setDesktopMode('windmill');
+    phone.switchApp('home');
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-blade').length, 8, '风车桌面必须渲染 8 枚叶片');
+
+    // Open Wallet App -> test ALL 4 sub-tabs ('overview', 'assets', 'ledger', 'guide')!
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    for (const tabKey of ['overview', 'assets', 'ledger', 'guide']) {
+      const btn = env.document.querySelector(`[data-ks-wallet-tab="${tabKey}"]`);
+      assert.ok(btn, `钱包应用必须渲染子页签按钮：${tabKey}`);
+    }
+
+    // Sub-tab 1 (overview): exact decimal exchange 15 索尼 -> 0.75 ◈!
+    const exRes = await phone.exchangeCurrencies({
+      fromCurrencyId: 'primary',
+      toCurrencyId: 'standard_credit',
+      inputAmount: 15,
+    });
+    assert.equal(exRes.ok, true);
+    const afterEx = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(afterEx.持有.金钱, 29985, '15 索尼换信用点后余额应为 29,985 索尼');
+    assert.equal(afterEx.持有.标准信用点, 0.75, '15 索尼必须精确换得 0.75 ◈');
+    assert.ok(env.document.querySelector('[data-ks-wallet-credit="1"]')?.textContent.includes('0.75'));
+
+    // Sub-tab 2 (assets): settle due 7-day shop income (+18,000 Sony) & verify 2nd run is idempotent!
+    env.document.querySelector('[data-ks-wallet-tab="assets"]').click();
+    assert.ok(env.document.body.textContent.includes('四越商会王都加盟商铺'));
+    const settleRes1 = await phone.settleDueAssetIncomes();
+    assert.equal(settleRes1.ok, true);
+    assert.equal(settleRes1.settledCount, 1);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱, 47985);
+    const settleRes2 = await phone.settleDueAssetIncomes();
+    assert.equal(settleRes2.settledCount, 0, '小手机资产二次结算必须严格幂等（0 重发）');
+
+    const togRes = await phone.toggleAssetStatus('四越商会王都加盟商铺');
+    assert.equal(togRes.ok, true);
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.资产['四越商会王都加盟商铺'].状态, '停业修缮');
+
+    // Sub-tab 4 (guide): renders 6-tier priceGuide + executes atomic quick gift!
+    env.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    assert.ok(env.document.body.textContent.includes('热饭') || env.document.body.textContent.includes('物价'), '物价与送礼页签应展示当前世界 6 档物价速查表');
+    const giftRes = await phone.giftInventoryItemToRole({
+      bucket: '背包',
+      itemKey: '四越限定黑巧礼盒',
+      targetRoleId: 'EIS-CHAR-ALPHA-001',
+      quantity: 1,
+      note: '给七影首席的慰劳礼',
+    });
+    assert.equal(giftRes.ok, true);
+    const afterGift = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
+    assert.equal(afterGift.持有.背包['四越限定黑巧礼盒']?.数量, 1, '赠出 1 件后玩家背包剩余应为 1');
+    assert.equal(afterGift.角色状态['EIS-CHAR-ALPHA-001'].背包.背包['四越限定黑巧礼盒']?.数量, 1, '阿尔法背包应入账 1 盒黑巧');
+    assert.ok(Object.keys(afterGift.剧情状态.待处理事件).some(k => k.startsWith('终端同步::gift_')), '小手机赠礼必须同步写入 终端同步::gift_*');
+
+    // Sub-tab 3 (ledger): cap-60 retention + ALL 6 category filter pills!
+    assert.equal(afterGift.持有._收支账本.length, 60, '账本上限必须精确保持 60 条');
+    env.document.querySelector('[data-ks-wallet-tab="ledger"]').click();
+    const expectedFilterMatches = [
+      ['all', '[赠礼]'],
+      ['income', '[收入]'],
+      ['expense', '[支出]'],
+      ['exchange', '[换汇]'],
+      ['asset_income', '[资产收益]'],
+      ['gift', '[赠礼]'],
+    ];
+    for (const [fKey, expectedTag] of expectedFilterMatches) {
+      const fBtn = env.document.querySelector(`[data-ks-ledger-filter="${fKey}"]`);
+      assert.ok(fBtn, `收支账单必须渲染分类筛选芯片：${fKey}`);
+      fBtn.click();
+      assert.ok(
+        env.document.body.textContent.includes(expectedTag),
+        `筛选分类 ${fKey} 后页面应显示包含 ${expectedTag} 的账单流水`,
+      );
+    }
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage 3.1 Round 2 S31-P1 & S31-P2): 钱包送礼按世界收口/零表里剧透/Ch4菲兹防回退/跨聊重置页签 与 8叶片风车6字终端名零截断', async () => {
+  // --------------------------------------------------------------------------
+  // Sub-case A: Eminence Ch2 四越财账 gift dropdown — 0 un-summoned cross-world leaks & 0 表＝/里＝/暗影庭园/教团/666 leaks!
+  // --------------------------------------------------------------------------
+  const eisStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'eminence-in-shadow',
+      大版本: '想要成为影之实力者！',
+      小版本: '想要成为影之实力者！ / 正篇 V1–V6',
+      章节号: 2,
+      章节名: '第1卷 · 米德加尔魔剑士学园篇',
+      地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都' },
+      时间点: '入学第1年-春季 08:30',
+      模式: '主线',
+    },
+    持有: {
+      金钱: 30000,
+      标准信用点: 0,
+      多币种: { cross_beacon: 10 },
+      资产: {},
+      装备: {},
+      背包: {
+        四越限定巧克力: {
+          显示名: '四越限定巧克力', 数量: 3, 位置: '随身', 描述: '王都流行甜点',
+          品质: '普通', 类型: '道具', 标签: ['甜点'], 效果: {}, 估值: 500,
+          已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+        },
+      },
+      素材: {},
+      _收支账本: [],
+    },
+    角色状态: {
+      'EIS-CHAR-CID-001': { 显示名: '希德·卡盖诺', 当前在场: true, 好感度: 30, 信任度: 40, 情欲度: 0, 已知信息: {} },
+      // One legitimately summoned cross-world guest (Munin) SHOULD be allowed!
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 40, 信任度: 50, 情欲度: 0, 已知信息: { 跨界来源世界: 'silver-palace' } },
+    },
+  });
+
+  const envEis = createMockHost({
+    initialMvuData: { stat_data: eisStat },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-gift-eis' },
+  });
+  // Inject a Console mock exposing raw faction with 表＝/里＝ to ensure Phone never leaks raw faction into gift dropdown!
+  envEis.HOST.__KS_CONSOLE__ = {
+    getParsedCharacters: () => [
+      { id: 'EIS-CHAR-CID-001', displayName: '希德·卡盖诺', faction: '表＝卡盖诺男爵家 / 里＝暗影庭园首领' },
+      { id: 'EIS-CHAR-ROSE-001', displayName: '萝丝·奥里亚纳', faction: '表＝米德加尔学生会 / 里＝暗影庭园编号666' },
+    ],
+  };
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', envEis);
+    await flushMicrotasks(6);
+    const phoneEis = envEis.HOST.__KS_PHONE__;
+    phoneEis.open();
+    phoneEis.switchApp('wallet');
+    envEis.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    await flushMicrotasks(4);
+
+    const giftSel = envEis.document.querySelector('[data-ks-gift-target="1"]');
+    assert.ok(giftSel, '物价与送礼页签必须渲染受赠角色下拉框 [data-ks-gift-target="1"]');
+    const giftOpts = giftSel.querySelectorAll('option');
+    assert.ok(giftOpts.length >= 5, '影实本世界角色应正常列出');
+
+    const optIds = giftOpts.map(o => o.value);
+    assert.ok(optIds.includes('SP-CHAR-MUNIN-001'), '已真实入队当前存档的跨界角色雾宁应允许送礼');
+    for (const leakedId of ['SP-CHAR-CINDERELLA-001', 'EF-CHAR-PERLICA-001', 'EF-CHAR-YVONNE-001', 'MT-CHAR-RUDEUS-001', 'MT-CHAR-SYLPHY-001']) {
+      assert.equal(optIds.includes(leakedId), false, `S31-P1: 影实送礼下拉严禁泄露未入队跨界角色 ${leakedId}`);
+    }
+    for (const opt of giftOpts) {
+      const txt = opt.textContent || '';
+      assert.equal(
+        /表＝|里＝|暗影庭园|迪亚波罗斯|教团|七影|编号666|灰姑娘|希露菲/.test(txt),
+        false,
+        `S31-P1: 影实 Ch2 送礼下拉选项严禁包含表里/阵营/后期剧透：「${txt}」`,
+      );
+    }
+
+    // --------------------------------------------------------------------------
+    // Sub-case B: Switch chat/world -> Mushoku Ch4 Fitz mask preserved (0 希露菲!) + walletTab auto-reset -> 'overview'!
+    // --------------------------------------------------------------------------
+    const mtCh4Stat = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 4,
+        章节名: '第 4 章 · 拉诺亚魔导大学篇',
+        地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+        时间点: '甲龙历422年-春季 09:00',
+        模式: '主线',
+      },
+      持有: {
+        金钱: 300,
+        标准信用点: 0,
+        多币种: { asura_silver: 2, cross_beacon: 10 },
+        资产: {},
+        装备: {},
+        背包: {
+          夏利亚热奶茶: {
+            显示名: '夏利亚热奶茶', 数量: 1, 位置: '随身', 描述: '暖手饮品',
+            品质: '普通', 类型: '道具', 标签: ['饮品'], 效果: {}, 估值: 4,
+            已装备: false, 标星: false, 来源: '测试', 剧情关键: false,
+          },
+        },
+        素材: {},
+        _收支账本: [],
+      },
+      角色状态: {
+        'MT-CHAR-SYLPHY-001': {
+          显示名: '希露菲叶特',
+          当前形态: '菲兹学长',
+          当前在场: true,
+          好感度: 45,
+          信任度: 50,
+          情欲度: 0,
+          已知信息: {},
+        },
+      },
+    });
+    // Console returns raw unmasked 0542 profile to prove Phone Source 2 protects spoilerMasked!
+    envEis.HOST.__KS_CONSOLE__ = {
+      getParsedCharacters: () => [
+        { id: 'MT-CHAR-SYLPHY-001', displayName: '希露菲叶特', faction: '表＝爱丽儿派 / 里＝布耶纳村' },
+      ],
+    };
+    envEis.chatMetadata.chat_id = 's31-gift-mt-ch4';
+    envEis.stContext.chatId = 's31-gift-mt-ch4';
+    await envEis.HOST.Mvu.replaceMvuData({ stat_data: mtCh4Stat }, { type: 'message', message_id: 0 });
+    envEis.stContext.eventSource.emit(envEis.HOST.tavern_events?.CHAT_CHANGED || 'chat_changed', 's31-gift-mt-ch4');
+    phoneEis.switchApp('wallet');
+    await flushMicrotasks(6);
+
+    // Wallet tab MUST have auto-reset from 'guide' back to 'overview' on chat/world switch!
+    const overviewBtnAfterSwitch = envEis.document.querySelector('[data-ks-wallet-tab="overview"]');
+    assert.ok(overviewBtnAfterSwitch?.classList.contains('is-active'), 'S31-P1: 跨聊天/切世界后钱包子页签必须自动复位为 overview');
+
+    // Open guide & contacts in Mushoku Ch4 -> MT-CHAR-SYLPHY-001 MUST display 「菲兹学长」 with ZERO 「希露菲」!
+    envEis.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    await flushMicrotasks(4);
+    const mtGiftOpt = envEis.document.querySelector('[data-ks-gift-target="1"] option[value="MT-CHAR-SYLPHY-001"]');
+    assert.ok(mtGiftOpt, '无职 Ch4 送礼下拉应包含 MT-CHAR-SYLPHY-001');
+    assert.ok(mtGiftOpt.textContent.includes('菲兹学长'), `无职 Ch4 送礼下拉必须显示「菲兹学长」，实际：${mtGiftOpt.textContent}`);
+    assert.equal(mtGiftOpt.textContent.includes('希露菲'), false, `无职 Ch4 送礼下拉严禁被 Source 2 覆盖回「希露菲」，实际：${mtGiftOpt.textContent}`);
+
+    phoneEis.switchApp('contacts');
+    await flushMicrotasks(4);
+    const contactsText = envEis.document.body.textContent || '';
+    assert.ok(contactsText.includes('菲兹学长'), '无职 Ch4 通讯录必须显示「菲兹学长」');
+    assert.equal(contactsText.includes('希露菲'), false, '无职 Ch4 通讯录严禁泄露「希露菲」');
+
+    // Ch6 deceased Paul (deadFromChapter: 6) MUST be excluded from gift targets!
+    const mtCh6Stat = structuredClone(mtCh4Stat);
+    mtCh6Stat.世界.章节号 = 6;
+    const ch6Targets = phoneEis.getGiftTargetContacts(mtCh6Stat).map(c => c.id);
+    assert.equal(ch6Targets.includes('MT-CHAR-PAUL-001'), false, '无职 Ch6 送礼目标列表必须过滤已故角色保罗');
+
+    // --------------------------------------------------------------------------
+    // Sub-case C: S31-P2-WINDMILL-HUB-TRUNCATE — Full 6-char hub title on 8-blade windmill!
+    // --------------------------------------------------------------------------
+    phoneEis.setDesktopMode('windmill');
+    phoneEis.switchApp('home');
+    await flushMicrotasks(4);
+    const mtHubTitle = envEis.document.querySelector('[data-ks-windmill-hub-title="1"]');
+    assert.ok(mtHubTitle, '风车中心毂必须渲染 [data-ks-windmill-hub-title="1"]');
+    assert.equal(mtHubTitle.textContent, '魔导通讯水晶', 'S31-P2: 无职转生 6 字终端名「魔导通讯水晶」必须完整展示，严禁 5 字截断');
+    assert.equal(mtHubTitle.classList.contains('is-compact'), true, '6 字终端名应启用 .is-compact 紧凑双行排版');
+
+    // Verify Endfield 6-char hub title 「帝江通讯终端」 too!
+    const efHubStat = structuredClone(mtCh4Stat);
+    efHubStat.世界.作品ID = 'arknights-endfield';
+    efHubStat.世界.大版本 = '明日方舟：终末地';
+    efHubStat.世界.章节号 = 2;
+    await envEis.HOST.Mvu.replaceMvuData({ stat_data: efHubStat }, { type: 'message', message_id: 0 });
+    envEis.stContext.eventSource.emit('chat_id_changed', 's31-hub-ef');
+    phoneEis.switchApp('home');
+    await flushMicrotasks(4);
+    const efHubTitle = envEis.document.querySelector('[data-ks-windmill-hub-title="1"]');
+    assert.equal(efHubTitle?.textContent, '帝江通讯终端', 'S31-P2: 终末地 6 字终端名「帝江通讯终端」必须完整展示，严禁截断');
+    assert.equal(envEis.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEis.HOST.__KS_PHONE__?.destroy?.();
+    envEis.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage 3.1 Round 2 V031-AI-01 & P1-UX-31-01): firstVisibleChapter 通讯录/送礼防剧透门控 + 钱包自住非经营资产隐藏营业按钮', async () => {
+  const mtCh4Stat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'mushoku-tensei',
+      大版本: '无职转生',
+      小版本: '无职转生 / LN V01–V26',
+      章节号: 4,
+      章节名: '第四章 拉诺亚魔法大学篇',
+      地点: { id: 'MT-LOC-004', 显示名: '魔法都市夏利亚' },
+      时间点: '甲龙历422年 · 冬 11:00',
+      模式: '主线',
+    },
+    控制: {
+      自由模式: false,
+      剧情锁定: false,
+      特殊角色情欲保护: true,
+      性爱场景: false,
+    },
+    持有: {
+      金钱: 300,
+      背包: {
+        蜂蜜糖果盒: {
+          显示名: '蜂蜜糖果盒',
+          数量: 2,
+          位置: '随身',
+          描述: '魔法都市夏利亚甜品店的礼盒',
+          品质: '普通',
+          类型: '道具',
+          标签: ['礼物'],
+          效果: {},
+          估值: 12,
+          已装备: false,
+          标星: false,
+          来源: '测试',
+          剧情关键: false,
+        },
+      },
+      资产: {
+        四冠街临街茶点铺: {
+          显示名: '四冠街临街茶点铺',
+          资产分类: '商铺与公司证券',
+          品质: '稀有',
+          类型: '商铺',
+          位置: '魔法都市夏利亚-商业街',
+          状态: '正常营业',
+          描述: '定期分红的经营性店铺',
+          估值: 1800,
+          收益币种: 'primary',
+          周期收益: 180,
+          收益周期天数: 7,
+          上次结算时间: '0422-12-01 11:00',
+          累计收益: 360,
+          标签: ['经营资产'],
+        },
+        爵区单身公寓: {
+          显示名: '爵区单身公寓',
+          资产分类: '事务所与爵区地产',
+          品质: '精良',
+          类型: '房产',
+          位置: '魔法都市夏利亚-住宅区',
+          状态: '自住',
+          描述: '个人居住公寓，无对外收益',
+          估值: 1200,
+          收益币种: 'primary',
+          周期收益: 0,
+          收益周期天数: 7,
+          上次结算时间: '0422-12-01 11:00',
+          累计收益: 0,
+          标签: ['房产'],
+        },
+        黑色双马蒸汽轿厢车: {
+          显示名: '黑色双马蒸汽轿厢车',
+          资产分类: '私人载具与马车',
+          品质: '精良',
+          类型: '载具',
+          位置: '夏利亚马厩',
+          状态: '自住',
+          描述: '私人出行代步车厢',
+          估值: 600,
+          收益币种: 'primary',
+          周期收益: 0,
+          收益周期天数: 7,
+          上次结算时间: '0422-12-01 11:00',
+          累计收益: 0,
+          标签: ['载具'],
+        },
+      },
+    },
+    角色状态: {
+      'MT-CHAR-SYLPHY-001': {
+        显示名: '希露菲叶特',
+        当前形态: '菲兹学长',
+        当前在场: true,
+        好感度: 45,
+        信任度: 50,
+        情欲度: 0,
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(mtCh4Stat) },
+  });
+  env.chatMetadata.chat_id = 's31-r2-mt-ch4';
+  env.stContext.chatId = 's31-r2-mt-ch4';
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.open();
+
+    // 1. V031-AI-01: Mushoku Ch4 Mainline MUST omit unborn MT-CHAR-LUCIE-001 (firstVisibleChapter: 5) from BOTH Contacts & Wallet Gift dropdown!
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const ch4ContactsText = env.document.body.textContent || '';
+    assert.equal(
+      ch4ContactsText.includes('露西'),
+      false,
+      'V031-AI-01: 无职 Ch4 主线通讯录严禁出现尚未出生的女儿「露西」(firstVisibleChapter: 5)',
+    );
+
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    env.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    await flushMicrotasks(4);
+    const ch4GiftSel = env.document.querySelector('[data-ks-gift-target="1"]');
+    assert.ok(ch4GiftSel && ch4GiftSel.querySelectorAll('option').length >= 3, '无职 Ch4 钱包送礼下拉 [data-ks-gift-target="1"] 必须存在且包含本世界可赠角色');
+    assert.equal(
+      ch4GiftSel.querySelector('option[value="MT-CHAR-LUCIE-001"]'),
+      null,
+      'V031-AI-01: 无职 Ch4 主线钱包送礼下拉 [data-ks-gift-target="1"] 严禁包含 MT-CHAR-LUCIE-001',
+    );
+    assert.equal(
+      phone.getGiftTargetContacts(mtCh4Stat).some(c => c.id === 'MT-CHAR-LUCIE-001'),
+      false,
+      'V031-AI-01: getGiftTargetContacts(Ch4 主线) 必须过滤 MT-CHAR-LUCIE-001',
+    );
+
+    // 2. P1-UX-31-01: Phone Wallet assets sub-tab MUST omit toggle button on non-operating 自住 assets (周期收益=0), while keeping it on operating assets (周期收益>0)!
+    env.document.querySelector('[data-ks-wallet-tab="assets"]').click();
+    await flushMicrotasks(4);
+    const opCard = env.document.querySelector('[data-ks-asset-card="四冠街临街茶点铺"]');
+    assert.ok(opCard, '钱包资产子页签必须渲染经营资产卡「四冠街临街茶点铺」');
+    const opBtn = opCard.querySelector('[data-ks-action="toggle-asset-status"]');
+    assert.ok(opBtn, 'P1-UX-31-01: 周期收益>0 的经营资产必须在钱包中渲染营业状态切换钮');
+    assert.equal(opBtn.textContent, '暂停营业');
+
+    for (const selfUseKey of ['爵区单身公寓', '黑色双马蒸汽轿厢车']) {
+      const card = env.document.querySelector(`[data-ks-asset-card="${selfUseKey}"]`);
+      assert.ok(card, `钱包资产子页签必须渲染自住资产卡「${selfUseKey}」`);
+      assert.equal(
+        card.querySelector('[data-ks-action="toggle-asset-status"]'),
+        null,
+        `P1-UX-31-01: 周期收益=0 且状态为自住的「${selfUseKey}」严禁渲染「暂停营业/恢复营业」按钮`,
+      );
+      const cardText = card.textContent || '';
+      assert.equal(cardText.includes('暂停营业'), false, `自住资产「${selfUseKey}」不得包含「暂停营业」文案`);
+      assert.equal(cardText.includes('恢复营业'), false, `自住资产「${selfUseKey}」不得包含「恢复营业」文案`);
+    }
+
+    // 3. Ch5 Mainline MUST restore MT-CHAR-LUCIE-001 in BOTH Contacts & Wallet Gift dropdown!
+    const mtCh5Stat = structuredClone(mtCh4Stat);
+    mtCh5Stat.世界.章节号 = 5;
+    mtCh5Stat.世界.当前章节 = '第五章 迷宫都市与新生命篇';
+    assert.equal(
+      phone.getGiftTargetContacts(mtCh5Stat).some(c => c.id === 'MT-CHAR-LUCIE-001'),
+      true,
+      'V031-AI-01: 无职 Ch5 主线应恢复 MT-CHAR-LUCIE-001 为可赠礼对象',
+    );
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtCh5Stat }, { type: 'message', message_id: 0 });
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    assert.ok(
+      (env.document.body.textContent || '').includes('露西'),
+      'V031-AI-01: 无职 Ch5 主线通讯录应恢复显示「露西」',
+    );
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    env.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    await flushMicrotasks(4);
+    assert.ok(
+      env.document.querySelector('[data-ks-gift-target="1"] option[value="MT-CHAR-LUCIE-001"]'),
+      'V031-AI-01: 无职 Ch5 主线钱包送礼下拉应包含 MT-CHAR-LUCIE-001',
+    );
+
+    // 4. Ch4 Free Mode MUST also unlock MT-CHAR-LUCIE-001!
+    const mtCh4FreeStat = structuredClone(mtCh4Stat);
+    mtCh4FreeStat.控制.自由模式 = true;
+    assert.equal(
+      phone.getGiftTargetContacts(mtCh4FreeStat).some(c => c.id === 'MT-CHAR-LUCIE-001'),
+      true,
+      'V031-AI-01: 无职 Ch4 自由模式应解除 firstVisibleChapter 门控并包含 MT-CHAR-LUCIE-001',
+    );
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtCh4FreeStat }, { type: 'message', message_id: 0 });
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    env.document.querySelector('[data-ks-wallet-tab="guide"]').click();
+    await flushMicrotasks(4);
+    assert.ok(
+      env.document.querySelector('[data-ks-gift-target="1"] option[value="MT-CHAR-LUCIE-001"]'),
+      'V031-AI-01: 无职 Ch4 自由模式钱包送礼下拉应包含 MT-CHAR-LUCIE-001',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });

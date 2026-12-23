@@ -54,7 +54,7 @@ function clonePlainData(value) {
 }
 
 function normalizeAvatarCrop(value) {
-  return value === 'fullbody' ? 'fullbody' : 'headshot';
+  return value === 'splash' ? 'splash' : (value === 'fullbody' ? 'fullbody' : 'headshot');
 }
 
 function normalizeOptionalNumberMap(value) {
@@ -131,7 +131,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.0',
+  version: '0.3.1',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -140,6 +140,16 @@ export const KS_META = deepFreeze({
   gachaAppTitle: '跨界结缘',
   defaultCurrencyName: '货币',
   defaultGachaTokenName: '跨界信标',
+});
+
+export const KS_ECONOMY_BENCHMARK = deepFreeze({
+  id: 'standard_credit',
+  name: '标准信用点',
+  symbol: '◈',
+  allowDecimal: true,
+  maxDecimals: 4,
+  crossBeaconCredits: 1000,
+  benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转，日常街头不直接支付）',
 });
 
 const worldsMap = {};
@@ -162,8 +172,21 @@ const mergedMilestones = [];
 const crossWorldSourcesMap = {};
 
 for (const world of REGISTERED_WORLDS) {
+  const resolvedDefaultMoney = Number.isFinite(Number(world.defaultMoney))
+    ? Number(world.defaultMoney)
+    : (Number.isFinite(Number(world.currency?.defaultMoney))
+      ? Number(world.currency.defaultMoney)
+      : KS_META.defaultMoney);
+  const normalizedCurrency = world.currency && typeof world.currency === 'object'
+    ? {
+      ...world.currency,
+      defaultMoney: resolvedDefaultMoney,
+    }
+    : world.currency;
   const normalizedWorld = {
     ...world,
+    defaultMoney: resolvedDefaultMoney,
+    currency: normalizedCurrency,
     sceneUrls: world.sceneUrls && typeof world.sceneUrls === 'object' ? clonePlainData(world.sceneUrls) : {},
     statusBarConfig: normalizeStatusBarConfig(world.statusBarConfig),
   };
@@ -259,10 +282,10 @@ for (const world of REGISTERED_WORLDS) {
     }
   }
 
-  if (world.currency) {
-    currencyByWorld[world.id] = world.currency;
-    if (Array.isArray(world.currency.specialCurrencies)) {
-      for (const sc of world.currency.specialCurrencies) {
+  if (normalizedCurrency) {
+    currencyByWorld[world.id] = normalizedCurrency;
+    if (Array.isArray(normalizedCurrency.specialCurrencies)) {
+      for (const sc of normalizedCurrency.specialCurrencies) {
         if (!currencyById[sc.id]) {
           currencyById[sc.id] = { ...sc, worldId: world.id };
         }
@@ -309,6 +332,7 @@ if (!currencyById.cross_beacon) {
     id: 'cross_beacon',
     name: KS_META.defaultGachaTokenName,
     defaultAmount: 10,
+    creditRate: KS_ECONOMY_BENCHMARK.crossBeaconCredits,
     worldId: 'cross-world',
   };
 }
@@ -672,6 +696,7 @@ export const KS_GACHA_POOLS = deepFreeze(
 
 export const KS_REGISTRY = deepFreeze({
   meta: KS_META,
+  economyBenchmark: KS_ECONOMY_BENCHMARK,
   mediaHosts: KS_MEDIA_HOSTS,
   worlds: KS_WORLDS,
   worldList: KS_WORLD_LIST,

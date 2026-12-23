@@ -4,8 +4,9 @@
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
+  /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.0';
+  const KS_PHONE_VERSION = '0.3.1';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -149,7 +150,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.0',
+      version: '0.3.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -166,6 +167,7 @@
         shortName: '白银之城',
         version: '白银之城 / 公测 1.0',
         terminalTitle: '白银讯机',
+        walletAppName: '爵区银库账簿',
         themeColor: '#94a3b8',
         accentColor: '#38bdf8',
         defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
@@ -173,10 +175,24 @@
         currency: {
           primaryName: '盎司',
           primarySymbol: 'Oz',
+          primaryCreditRate: 1,
           specialCurrencies: [
-            { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
+            { id: 'cross_beacon', name: '跨界信标', creditRate: 1000, defaultAmount: 10 },
           ],
         },
+        assetPageConfig: {
+          title: '爵区地产、事务所与载具',
+          subtitle: '白银城名下房产、商铺产业与液银座驾台账',
+          categories: ['房产与事务所', '商铺与产业', '载具与股权'],
+        },
+        priceGuide: [
+          { tier: '日常餐饮', item: '街头热饮与简餐', localPrice: '15~40 盎司', creditEstimate: '15~40 ◈', note: '莫格街与爵区平价餐馆' },
+          { tier: '旅宿出行', item: '旅馆单晚 / 马车通行', localPrice: '80~220 盎司', creditEstimate: '80~220 ◈', note: '按区域安全度浮动' },
+          { tier: '侦探补给', item: '照明与常规调查耗材', localPrice: '50~200 盎司', creditEstimate: '50~200 ◈', note: '液银灯油、卷宗与药膏' },
+          { tier: '制式武装', item: '银工左轮 / 战术外套', localPrice: '600~2,500 盎司', creditEstimate: '600~2,500 ◈', note: '精工定制另计' },
+          { tier: '载具大件', item: '液银摩托 / 私人马车', localPrice: '6,000~20,000 盎司', creditEstimate: '6,000~20,000 ◈', note: '含保养牌照' },
+          { tier: '不动产业', item: '爵区事务所 / 商业铺面', localPrice: '45,000~180,000 盎司', creditEstimate: '45,000~180,000 ◈', note: '可产生周期经营收益' },
+        ],
         characters: {
           'SP-CHAR-MUNIN-001': {
             id: 'SP-CHAR-MUNIN-001',
@@ -227,6 +243,7 @@
         shortName: '影之实力者',
         version: '影之实力者 / LN V1–V6',
         terminalTitle: '四越讯网',
+        walletAppName: '四越财账',
         themeColor: '#a855f7',
         accentColor: '#e11d48',
         defaultLocation: { id: 'EIS-LOC-001', name: '米德加尔王国-王都-魔剑士学园' },
@@ -234,9 +251,15 @@
         currency: {
           primaryName: '索尼',
           primarySymbol: 'ZN',
+          primaryCreditRate: 0.05,
           specialCurrencies: [
-            { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10 },
+            { id: 'cross_beacon', name: '跨界信标', creditRate: 1000, defaultAmount: 10 },
           ],
+        },
+        assetPageConfig: {
+          title: '王都房产、四越商号与股权',
+          subtitle: '米德加尔名下宅邸、商会分店与隐秘据点台账',
+          categories: ['王都宅邸与据点', '商铺与四越份额', '马车与特殊资产'],
         },
         characters: {
           'EIS-CHAR-ALPHA-001': {
@@ -497,12 +520,40 @@
   const APP_CATALOG = Object.freeze([
     { id: 'messages', name: '消息', short: '消息', icon: '💬', color: '#38bdf8', defaultPage: 0 },
     { id: 'contacts', name: '通讯录', short: '通讯录', icon: '📇', color: '#34d399', defaultPage: 0 },
+    { id: 'wallet', name: '钱包与账单', short: '钱包', icon: '◈', iconType: 'wallet-svg', color: '#eab308', defaultPage: 0 },
     { id: 'forum', name: '社区论坛', short: '论坛', icon: '🌐', color: '#a78bfa', defaultPage: 0 },
     { id: 'bounty', name: '委托板', short: '委托', icon: '📋', color: '#f59e0b', defaultPage: 0 },
     { id: 'gacha', name: '跨界结缘', short: '结缘', icon: '✦', color: '#f472b6', defaultPage: 0 },
     { id: 'wallpaper', name: '壁纸桌面', short: '壁纸', icon: '🎨', color: '#2dd4bf', defaultPage: 0 },
     { id: 'settings', name: '终端设置', short: '设置', icon: '⚙️', color: '#94a3b8', defaultPage: 0 },
   ]);
+
+  function createWalletSvgIcon() {
+    if (!DOC || typeof DOC.createElementNS !== 'function') {
+      return h('span', { text: '◈', style: { color: '#facc15', fontWeight: '700' } });
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = DOC.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'ks-p-svg-icon');
+    const addNode = (tag, attrs) => {
+      const el = DOC.createElementNS(NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+      svg.appendChild(el);
+    };
+    addNode('rect', { x: 2.5, y: 5, width: 19, height: 14, rx: 3 });
+    addNode('path', { d: 'M15.5 10h6v4h-6a2 2 0 0 1 0-4z' });
+    addNode('polygon', { points: '8.5,9.2 11.2,12 8.5,14.8 5.8,12', fill: 'currentColor', stroke: 'none' });
+    return svg;
+  }
 
   // Strict CSS url() sanitizer for local IDB wallpapers (blocks quotes, parens, backslashes, whitespace, javascript:, external http)
   function sanitizeImageUrl(raw) {
@@ -568,16 +619,19 @@
   }
 
   function resolveAvatarCropMode(charId, explicitCrop = '') {
-    if (explicitCrop === 'fullbody' || explicitCrop === 'headshot') return explicitCrop;
+    if (explicitCrop === 'splash' || explicitCrop === 'fullbody' || explicitCrop === 'headshot') return explicitCrop;
     const id = safeText(charId).trim();
+    const regChar = id ? getRegCharactersMap()[id] : null;
+    if (regChar?.avatarCrop === 'splash' || regChar?.avatarCrop === 'fullbody' || regChar?.avatarCrop === 'headshot') {
+      return regChar.avatarCrop;
+    }
     if (id && typeof getCharacterAvatarCrop === 'function') {
       try {
         const mode = getCharacterAvatarCrop(id, getRegistry());
-        if (mode === 'fullbody' || mode === 'headshot') return mode;
+        if (mode === 'splash' || mode === 'fullbody' || mode === 'headshot') return mode;
       } catch {}
     }
-    const regChar = id ? getRegCharactersMap()[id] : null;
-    return regChar?.avatarCrop === 'fullbody' ? 'fullbody' : 'headshot';
+    return 'headshot';
   }
 
   function isFreeModeActive(stat = null) {
@@ -911,6 +965,352 @@
     return safeText(w?.terminalTitle || getRegMeta()?.terminalTitleFallback || BUTTON_LABEL).trim() || '通讯终端';
   }
 
+  function getWalletAppTitle(stat = null) {
+    const w = getActiveWorld(stat);
+    return safeText(w?.walletAppName || '钱包与账单').trim() || '钱包与账单';
+  }
+
+  function getAppDisplayMeta(app, stat = null) {
+    if (!app) return { name: '', short: '' };
+    if (app.id === 'wallet') {
+      const full = getWalletAppTitle(stat);
+      return { name: full, short: full };
+    }
+    return { name: app.name, short: app.short };
+  }
+
+  // Economy Helper Bridge (consumes injected economy-helper functions with exact standalone fallbacks)
+  function econGetBenchmark() {
+    if (typeof KS_ECONOMY_BENCHMARK !== 'undefined' && KS_ECONOMY_BENCHMARK && typeof KS_ECONOMY_BENCHMARK === 'object') {
+      return KS_ECONOMY_BENCHMARK;
+    }
+    const regB = getRegistry()?.economyBenchmark;
+    if (regB && typeof regB === 'object') return regB;
+    return {
+      id: 'standard_credit',
+      name: '标准信用点',
+      symbol: '◈',
+      allowDecimal: true,
+      maxDecimals: 4,
+      crossBeaconCredits: 1000,
+      benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转）',
+    };
+  }
+
+  function econNormalizeCredit(value, maxDecimals = 4) {
+    if (typeof normalizeDecimalCredit === 'function') {
+      try { return normalizeDecimalCredit(value, maxDecimals); } catch {}
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    const dec = clamp(Math.trunc(Number(maxDecimals) || 4), 0, 6);
+    const factor = 10 ** dec;
+    return Math.min(TX_MAX_AMOUNT, Math.round(n * factor) / factor);
+  }
+
+  function econFormatCredit(value, maxDecimals = 4) {
+    if (typeof formatCreditDisplay === 'function') {
+      try { return formatCreditDisplay(value, maxDecimals); } catch {}
+    }
+    const norm = econNormalizeCredit(value, maxDecimals);
+    if (norm === 0) return '0';
+    return norm.toFixed(clamp(Math.trunc(Number(maxDecimals) || 4), 0, 6)).replace(/\.?0+$/, '');
+  }
+
+  function econFormatAmount(amount, currencyDef, opts = {}) {
+    if (typeof formatCurrencyAmount === 'function') {
+      try { return formatCurrencyAmount(amount, currencyDef, opts); } catch {}
+    }
+    if (currencyDef?.allowDecimal || currencyDef?.isStandardCredit || currencyDef?.id === 'standard_credit') {
+      return econFormatCredit(amount);
+    }
+    const n = Math.max(0, Math.round(Number(amount) || 0));
+    return opts.locale === false ? String(n) : n.toLocaleString('en-US');
+  }
+
+  function econListAllCurrencies(stat = null) {
+    const reg = getRegistry();
+    const activeW = getActiveWorkId(stat);
+    if (typeof listAllCurrencies === 'function') {
+      try {
+        const res = listAllCurrencies(reg, activeW);
+        if (Array.isArray(res) && res.length) return res;
+      } catch {}
+    }
+    const bench = econGetBenchmark();
+    const out = [{
+      id: 'standard_credit',
+      name: bench.name || '标准信用点',
+      symbol: bench.symbol || '◈',
+      worldId: '',
+      worldName: '跨界基准',
+      creditRate: 1,
+      allowDecimal: true,
+      isPrimary: false,
+      isStandardCredit: true,
+      isCrossBeacon: false,
+    }];
+    const seen = new Set(['standard_credit']);
+    const worldsMap = getRegWorldsMap();
+    const orderedWorlds = [
+      worldsMap[activeW],
+      ...Object.values(worldsMap).filter(w => w && w.id !== activeW),
+    ].filter(Boolean);
+    orderedWorlds.forEach(w => {
+      const cur = w.currency || {};
+      const isActive = w.id === activeW;
+      const pId = isActive ? 'primary' : `${w.id}:primary`;
+      if (!seen.has(pId)) {
+        seen.add(pId);
+        out.push({
+          id: pId,
+          name: safeText(cur.primaryName || cur.primary || '货币').trim(),
+          symbol: safeText(cur.primarySymbol || 'CR').trim(),
+          worldId: w.id,
+          worldName: safeText(w.name || w.id).trim(),
+          creditRate: Math.max(0.0001, Number(cur.primaryCreditRate) || 1),
+          allowDecimal: false,
+          isPrimary: isActive,
+          isStandardCredit: false,
+          isCrossBeacon: false,
+        });
+      }
+      (Array.isArray(cur.specialCurrencies) ? cur.specialCurrencies : []).forEach(sc => {
+        const sid = safeText(sc?.id).trim();
+        if (!sid || seen.has(sid)) return;
+        seen.add(sid);
+        out.push({
+          id: sid,
+          name: safeText(sc.name || sid).trim(),
+          symbol: safeText(sc.symbol || sc.name || sid).trim(),
+          worldId: sid === 'cross_beacon' ? '' : w.id,
+          worldName: sid === 'cross_beacon' ? '跨界通用' : safeText(w.name || w.id).trim(),
+          creditRate: Math.max(0.0001, Number(sc.creditRate) || (sid === 'cross_beacon' ? (bench.crossBeaconCredits || 1000) : 1)),
+          allowDecimal: Boolean(sc.allowDecimal),
+          isPrimary: false,
+          isStandardCredit: false,
+          isCrossBeacon: sid === 'cross_beacon',
+        });
+      });
+    });
+    if (!seen.has('cross_beacon')) {
+      out.push({
+        id: 'cross_beacon',
+        name: safeText(getRegMeta()?.defaultGachaTokenName || '跨界信标').trim(),
+        symbol: 'CB',
+        worldId: '',
+        worldName: '跨界通用',
+        creditRate: bench.crossBeaconCredits || 1000,
+        allowDecimal: false,
+        isPrimary: false,
+        isStandardCredit: false,
+        isCrossBeacon: true,
+      });
+    }
+    return out;
+  }
+
+  function econGetRate(currencyId, stat = null) {
+    const reg = getRegistry();
+    const world = getActiveWorld(stat);
+    if (typeof getCurrencyRate === 'function') {
+      try {
+        const r = Number(getCurrencyRate(currencyId, world, reg));
+        if (Number.isFinite(r) && r > 0) return r;
+      } catch {}
+    }
+    const list = econListAllCurrencies(stat);
+    const hit = list.find(c => c.id === currencyId || c.name === currencyId);
+    return hit ? Math.max(0.0001, Number(hit.creditRate) || 1) : 1;
+  }
+
+  function econComputePortfolio(stat = null) {
+    const s = stat || getLiveStatData();
+    const world = getActiveWorld(s);
+    const reg = getRegistry();
+    if (typeof computePortfolioCredits === 'function') {
+      try {
+        const res = computePortfolioCredits(s, world, reg);
+        if (res && typeof res === 'object') {
+          const liquid = econNormalizeCredit(res.liquidCredits ?? res.cashCredits ?? 0);
+          return {
+            totalCredits: econNormalizeCredit(res.totalCredits ?? res.total ?? 0),
+            cashCredits: liquid,
+            liquidCredits: liquid,
+            assetsCredits: econNormalizeCredit(res.assetsCredits ?? res.assetCredits ?? 0),
+            breakdown: res.items || res.breakdown || null,
+          };
+        }
+        if (Number.isFinite(Number(res))) {
+          return { totalCredits: econNormalizeCredit(res), cashCredits: econNormalizeCredit(res), assetsCredits: 0, breakdown: null };
+        }
+      } catch {}
+    }
+    const primaryBal = getWalletBalance(TX_PLAYER, 'primary', s);
+    const primaryRate = econGetRate('primary', s);
+    let cashCredits = econNormalizeCredit(primaryBal * primaryRate);
+    const stdCredit = econNormalizeCredit(s?.持有?.标准信用点 ?? 0);
+    cashCredits = econNormalizeCredit(cashCredits + stdCredit);
+    Object.entries(s?.持有?.多币种 || {}).forEach(([cid, val]) => {
+      const n = Math.max(0, Number(val) || 0);
+      if (n > 0) cashCredits = econNormalizeCredit(cashCredits + n * econGetRate(cid, s));
+    });
+    let assetsCredits = 0;
+    Object.values(s?.持有?.资产 || {}).forEach(asset => {
+      const v = Math.max(0, Number(asset?.估值) || 0);
+      if (v > 0) assetsCredits = econNormalizeCredit(assetsCredits + v * primaryRate);
+    });
+    return {
+      totalCredits: econNormalizeCredit(cashCredits + assetsCredits),
+      cashCredits,
+      assetsCredits,
+      breakdown: null,
+    };
+  }
+
+  function econPreviewExchange({ fromCurrencyId, toCurrencyId, inputAmount, stat = null, availableBalance = undefined }) {
+    const s = stat || getLiveStatData();
+    const world = getActiveWorld(s);
+    const reg = getRegistry();
+    const avail = availableBalance !== undefined ? availableBalance : getWalletBalance(TX_PLAYER, fromCurrencyId, s);
+    if (typeof previewCurrencyExchange === 'function') {
+      try {
+        return previewCurrencyExchange({
+          fromCurrencyId,
+          toCurrencyId,
+          inputAmount,
+          worldCfg: world,
+          registry: reg,
+          availableBalance: avail,
+        });
+      } catch {}
+    }
+    const all = econListAllCurrencies(s);
+    const fromCur = all.find(c => c.id === fromCurrencyId) || resolveCurrency(fromCurrencyId, s);
+    const toCur = all.find(c => c.id === toCurrencyId) || resolveCurrency(toCurrencyId, s);
+    if (!fromCur || !toCur) return { ok: false, error: '未识别的币种' };
+    if (fromCur.id === toCur.id) return { ok: false, error: '源币种与目标币种不能相同' };
+    const reqNum = Number(inputAmount);
+    if (!Number.isFinite(reqNum) || reqNum <= 0) return { ok: false, error: '请输入大于 0 的换汇数额' };
+    const reqNormalized = fromCur.allowDecimal ? econNormalizeCredit(reqNum) : Math.floor(reqNum);
+    if (reqNormalized <= 0) return { ok: false, error: '整数币种换汇数额至少为 1' };
+    if (reqNormalized > avail + 1e-9) return { ok: false, error: `${fromCur.name} 余额不足（当前 ${econFormatAmount(avail, fromCur)}）` };
+    const fromRate = Math.max(0.0001, Number(fromCur.creditRate) || econGetRate(fromCur.id, s));
+    const toRate = Math.max(0.0001, Number(toCur.creditRate) || econGetRate(toCur.id, s));
+    const rawCredits = econNormalizeCredit(reqNormalized * fromRate);
+    let actualDebit = reqNormalized;
+    let remainderInput = 0;
+    let outputAmount = 0;
+    let changeCredits = 0;
+    if (toCur.allowDecimal) {
+      outputAmount = econNormalizeCredit(rawCredits / toRate);
+    } else {
+      outputAmount = Math.floor((rawCredits + 1e-9) / toRate);
+      if (outputAmount <= 0) {
+        return { ok: false, error: `输入数额不足以兑换 1 ${toCur.name}（需至少 ${econFormatCredit(toRate)} ◈）` };
+      }
+      const neededCredits = econNormalizeCredit(outputAmount * toRate);
+      if (fromCur.allowDecimal) {
+        actualDebit = econNormalizeCredit(neededCredits / fromRate);
+        remainderInput = econNormalizeCredit(Math.max(0, reqNormalized - actualDebit));
+      } else {
+        const minWholeUnits = Math.ceil((neededCredits - 1e-9) / fromRate);
+        actualDebit = Math.min(reqNormalized, Math.max(1, minWholeUnits));
+        remainderInput = Math.max(0, reqNormalized - actualDebit);
+        const debitedCredits = econNormalizeCredit(actualDebit * fromRate);
+        changeCredits = econNormalizeCredit(Math.max(0, debitedCredits - neededCredits));
+      }
+    }
+    const creditValue = econNormalizeCredit(actualDebit * fromRate);
+    const isCrossWorld = Boolean(fromCur.worldId && toCur.worldId && fromCur.worldId !== toCur.worldId);
+    const isMultiHop = Boolean(!fromCur.isStandardCredit && !toCur.isStandardCredit && (isCrossWorld || fromCur.isCrossBeacon || toCur.isCrossBeacon));
+    const rateText = `1 ${fromCur.name} = ${econFormatCredit(fromRate)} ◈ ｜ 1 ${toCur.name} = ${econFormatCredit(toRate)} ◈`;
+    const ledgerLine = `${econFormatAmount(actualDebit, fromCur)} ${fromCur.name} → ${econFormatAmount(outputAmount, toCur)} ${toCur.name}${changeCredits > 0 ? `（找零 +${econFormatCredit(changeCredits)} ◈）` : ''}`;
+    return {
+      ok: true,
+      error: '',
+      fromCurrency: fromCur,
+      toCurrency: toCur,
+      requestedInput: reqNormalized,
+      actualDebit,
+      remainderInput,
+      outputAmount,
+      changeCredits,
+      creditValue,
+      rateText,
+      isCrossWorld,
+      isMultiHop,
+      ledgerLine,
+    };
+  }
+
+  function econParseGameDaysFallback(timeStr) {
+    const s = safeText(timeStr).trim();
+    if (!s) return null;
+    const iso = s.match(/(\d{1,4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) {
+      const y = Number(iso[1]);
+      const m = Number(iso[2]);
+      const d = Number(iso[3]);
+      return { cal: 'gregorian', days: y * 365 + (m - 1) * 30 + d, suffix: s.slice(iso.index + iso[0].length) };
+    }
+    const cn = s.match(/([^\d\s]{0,8})(\d{1,4})年\s*(\d{1,2})月\s*(\d{1,2})日/);
+    if (cn) {
+      const era = cn[1] || 'cn';
+      const y = Number(cn[2]);
+      const m = Number(cn[3]);
+      const d = Number(cn[4]);
+      return { cal: `era:${era}`, days: y * 365 + (m - 1) * 30 + d, suffix: s.slice(cn.index + cn[0].length) };
+    }
+    const dayOnly = s.match(/第\s*(\d+)\s*天/);
+    if (dayOnly) {
+      return { cal: 'day', days: Number(dayOnly[1]), suffix: s.slice(dayOnly.index + dayOnly[0].length) };
+    }
+    return null;
+  }
+
+  function econComputeDueAssetIncome(asset, currentGameTimeStr) {
+    if (typeof computeDueAssetIncome === 'function') {
+      try { return computeDueAssetIncome(asset, currentGameTimeStr); } catch {}
+    }
+    if (!asset || typeof asset !== 'object') return { duePeriods: 0, totalIncome: 0, nextSettledTime: '', daysElapsed: 0, periodDays: 7 };
+    const status = safeText(asset.状态 || '').trim();
+    if (status && status !== '正常营业' && status !== '正常') {
+      return { duePeriods: 0, totalIncome: 0, nextSettledTime: safeText(asset.上次结算时间 || ''), daysElapsed: 0, periodDays: Math.max(1, Math.round(Number(asset.收益周期天数) || 7)) };
+    }
+    const periodIncome = Math.max(0, Number(asset.周期收益) || 0);
+    const periodDays = clamp(Math.round(Number(asset.收益周期天数) || 7), 1, 365);
+    if (periodIncome <= 0) return { duePeriods: 0, totalIncome: 0, nextSettledTime: safeText(asset.上次结算时间 || ''), daysElapsed: 0, periodDays };
+    const lastStr = safeText(asset.上次结算时间 || '').trim();
+    const curStr = safeText(currentGameTimeStr || '').trim();
+    if (!lastStr || !curStr || lastStr === curStr) {
+      return { duePeriods: 0, totalIncome: 0, nextSettledTime: lastStr || curStr, daysElapsed: 0, periodDays };
+    }
+    const a = econParseGameDaysFallback(lastStr);
+    const b = econParseGameDaysFallback(curStr);
+    if (!a || !b || a.cal !== b.cal) {
+      return { duePeriods: 0, totalIncome: 0, nextSettledTime: lastStr, daysElapsed: 0, periodDays };
+    }
+    const daysElapsed = Math.max(0, b.days - a.days);
+    const duePeriods = Math.floor(daysElapsed / periodDays);
+    if (duePeriods < 1) {
+      return { duePeriods: 0, totalIncome: 0, nextSettledTime: lastStr, daysElapsed, periodDays };
+    }
+    const totalIncome = Math.round(duePeriods * periodIncome);
+    const advDays = a.days + duePeriods * periodDays;
+    let nextSettledTime = curStr;
+    if (a.cal === 'gregorian') {
+      const y = Math.floor(advDays / 365);
+      const rem = advDays - y * 365;
+      const m = Math.floor(rem / 30) + 1;
+      const d = (rem % 30) || 1;
+      nextSettledTime = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}${b.suffix || ''}`;
+    } else if (a.cal === 'day') {
+      nextSettledTime = `第${advDays}天${b.suffix || ''}`;
+    }
+    return { duePeriods, totalIncome, nextSettledTime, daysElapsed, periodDays };
+  }
+
   function getGachaAppTitle() {
     return safeText(getRegMeta()?.gachaAppTitle || '跨界结缘').trim() || '跨界结缘';
   }
@@ -958,18 +1358,63 @@
   function resolveCurrency(rawIdOrName, stat = null) {
     const { primary, specials } = getWorldCurrencies(stat);
     const q = safeText(rawIdOrName).trim();
+    const bench = econGetBenchmark();
+    if (q === 'standard_credit' || q === '标准信用点' || q === (bench.symbol || '◈') || q === bench.name) {
+      return {
+        id: 'standard_credit',
+        key: 'standard_credit',
+        name: bench.name || '标准信用点',
+        symbol: bench.symbol || '◈',
+        creditRate: 1,
+        allowDecimal: true,
+        isPrimary: false,
+        isStandardCredit: true,
+        defaultAmount: 0,
+      };
+    }
     if (!q || q === 'primary' || q === '金钱' || q === 'credits' || q === primary.name || q === primary.symbol) {
-      return primary;
+      return {
+        ...primary,
+        creditRate: econGetRate('primary', stat),
+        allowDecimal: false,
+        isStandardCredit: false,
+      };
     }
     const found = specials.find(c => c.id === q || c.name === q || c.symbol === q);
-    if (found) return found;
+    if (found) {
+      return {
+        ...found,
+        creditRate: econGetRate(found.id, stat),
+        allowDecimal: false,
+        isStandardCredit: false,
+      };
+    }
+    const globalHit = econListAllCurrencies(stat).find(c => c.id === q || c.name === q || c.symbol === q);
+    if (globalHit) {
+      return {
+        id: globalHit.id,
+        key: globalHit.id,
+        name: globalHit.name,
+        symbol: globalHit.symbol,
+        worldId: globalHit.worldId || '',
+        worldName: globalHit.worldName || '',
+        creditRate: Math.max(0.0001, Number(globalHit.creditRate) || 1),
+        allowDecimal: Boolean(globalHit.allowDecimal),
+        isPrimary: Boolean(globalHit.isPrimary && (!globalHit.worldId || globalHit.worldId === getActiveWorkId(stat))),
+        isStandardCredit: Boolean(globalHit.isStandardCredit || globalHit.id === 'standard_credit'),
+        defaultAmount: 0,
+      };
+    }
     // Allow custom currency id cleanly (no hardcoded enum!)
     return {
       id: q,
       key: q,
       name: q,
       symbol: q,
+      creditRate: 1,
+      allowDecimal: false,
       isPrimary: false,
+      isStandardCredit: false,
       defaultAmount: 0,
     };
   }
@@ -1005,7 +1450,7 @@
       },
       剧情状态: { 长期目标: '', 当前事件: '', 当前节点: '', 待处理事件: {}, 已完成角色事件: {}, 剧情触发器: {} },
       角色状态: {},
-      持有: { 金钱: defMoney, 多币种: specialMap, 资产: {}, 装备: {}, 背包: {}, 素材: {}, _收支账本: [] },
+      持有: { 金钱: defMoney, 标准信用点: 0, 多币种: specialMap, 资产: {}, 装备: {}, 背包: {}, 素材: {}, _收支账本: [] },
       能力: { 能力条目: {}, 当前限制: {} },
       世界线: { 原著主角处理模式: '存在且顶替', 是否是原著主角: false, 扮演原著主角ID: '', 关键事件承担者: '玩家', 已发生世界线变化: {}, 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
       控制: { 详细角色上限: 3, 自由模式: false, 散落地点: {}, 自由探索模式: false, 后日谈模式: false, 世界书条目覆盖: {}, 手动固定详细角色: {}, 跨作品启用: true, 特殊角色情欲保护: true },
@@ -1019,6 +1464,7 @@
     if (!stat.持有 || typeof stat.持有 !== 'object') {
       stat.持有 = {
         金钱: getDefaultMoney(),
+        标准信用点: 0,
         多币种: buildDefaultMultiCurrencyMap(stat),
         资产: {},
         装备: {},
@@ -1030,9 +1476,13 @@
     if (stat.持有.金钱 === undefined || stat.持有.金钱 === null || !Number.isFinite(Number(stat.持有.金钱))) {
       stat.持有.金钱 = getDefaultMoney();
     }
+    stat.持有.标准信用点 = econNormalizeCredit(stat.持有.标准信用点 ?? 0);
     if (!stat.持有.多币种 || typeof stat.持有.多币种 !== 'object') {
       stat.持有.多币种 = buildDefaultMultiCurrencyMap(stat);
     }
+    if (!stat.持有.资产 || typeof stat.持有.资产 !== 'object') stat.持有.资产 = {};
+    if (!stat.持有.背包 || typeof stat.持有.背包 !== 'object') stat.持有.背包 = {};
+    if (!stat.持有.素材 || typeof stat.持有.素材 !== 'object') stat.持有.素材 = {};
     if (!Array.isArray(stat.持有._收支账本)) stat.持有._收支账本 = [];
   }
 
@@ -1167,7 +1617,10 @@
     const cur = resolveCurrency(currencyIdOrName, stat);
     const holder = ownerId === TX_PLAYER ? stat?.持有 : stat?.角色状态?.[ownerId];
     if (!holder || typeof holder !== 'object') {
-      return ownerId === TX_PLAYER ? cur.defaultAmount : 0;
+      return ownerId === TX_PLAYER ? (cur.isStandardCredit ? 0 : cur.defaultAmount) : 0;
+    }
+    if (cur.isStandardCredit || cur.id === 'standard_credit') {
+      return econNormalizeCredit(holder.标准信用点 ?? 0);
     }
     if (cur.isPrimary) {
       const raw = holder.金钱;
@@ -1203,7 +1656,7 @@
     if (!holding) return;
     if (!Array.isArray(holding._收支账本)) holding._收支账本 = [];
     holding._收支账本.push(`[${getGameTimeLabel(stat)}] ${safeText(text).trim()}`);
-    holding._收支账本 = holding._收支账本.slice(-10);
+    holding._收支账本 = holding._收支账本.slice(-60);
   }
 
   // Canonical Zod-compliant character record builder (Fixes D-02, D-06, D-07, D-08, D-09)
@@ -1923,18 +2376,34 @@
     };
 
     const freeMode = isFreeModeActive(stat);
+    const mvuRolesEarly = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
 
     // Source 1: KS_REGISTRY characters
     const regChars = getRegCharactersMap();
     Object.entries(regChars).forEach(([cid, info]) => {
       const entry = ensureEntry(cid);
       if (!entry || !info) return;
-      entry.name = safeText(info.displayName || info.name || info.显示名 || entry.name).trim();
+      const chNum = getCurrentChapterNum(stat);
+      const byChName = (!freeMode && info.openingDisplayNameByChapter && typeof info.openingDisplayNameByChapter === 'object')
+        ? safeText(info.openingDisplayNameByChapter[chNum] || info.openingDisplayNameByChapter[String(chNum)] || '').trim()
+        : '';
+      const isSpoilerMasked = !freeMode && (
+        Boolean(byChName)
+        || (Array.isArray(info.spoilerMaskChapters) && info.spoilerMaskChapters.includes(chNum))
+        || (Number.isFinite(Number(info.spoilerMaskUntilChapter)) && chNum <= Number(info.spoilerMaskUntilChapter))
+        || (info.openingMask === true && Number.isFinite(Number(info.openingMaskUntilChapter)) && chNum <= Number(info.openingMaskUntilChapter) && !Array.isArray(info.spoilerMaskChapters))
+      );
+      const maskedDisplayName = byChName || (isSpoilerMasked ? safeText(info.openingDisplayName || '').trim() : '');
+      entry.name = safeText(
+        maskedDisplayName || info.displayName || info.name || info.显示名 || entry.name,
+      ).trim();
+      entry.spoilerMasked = isSpoilerMasked;
       const rawCodename = (!freeMode && info.publicCodename !== undefined)
         ? safeText(info.publicCodename).trim()
         : sanitizePlayerFacingText(info.codename || info.代号 || '');
       entry.codename = rawCodename === entry.name ? '' : rawCodename;
       entry.workId = safeText(info.worldId || info.workId || entry.workId).trim();
+      entry.worldId = entry.workId;
       entry.faction = safeText(info.faction || '').trim();
       entry.identity = safeText(
         (!freeMode && info.publicIdentityTag)
@@ -1942,8 +2411,12 @@
           : sanitizePlayerFacingText(info.publicIdentityTag || info.identity || info.faction || ''),
       ).trim();
       entry.tier = safeText(info.tier || '').trim();
-      if (!freeMode && Number.isFinite(Number(info.deadFromChapter)) && Number(info.deadFromChapter) > 0 && getCurrentChapterNum(stat) >= Number(info.deadFromChapter)) {
+      if (!freeMode && Number.isFinite(Number(info.deadFromChapter)) && Number(info.deadFromChapter) > 0 && chNum >= Number(info.deadFromChapter)) {
         entry.unavailable = true;
+      }
+      if (!freeMode && Number.isFinite(Number(info.firstVisibleChapter)) && Number(info.firstVisibleChapter) > chNum && !Object.prototype.hasOwnProperty.call(mvuRolesEarly, cid)) {
+        entry.unavailable = true;
+        entry.notYetIntroduced = true;
       }
       entry.affection = Number(info.initialAffection ?? 0) || 0;
       entry.affectionStage = affectionStageFor(entry.affection).name;
@@ -1978,15 +2451,24 @@
         if (!entry) return;
         const bi = p.basicInfo || {};
         const regInfo = regChars[cid] || null;
-        entry.name = safeText(p.displayName || p.name || p.meta?.displayName || p.title?.replace(/^#\s*/, '') || entry.name).trim();
-        if (freeMode || !regInfo || regInfo.publicCodename === undefined) {
+        if (!entry.spoilerMasked) {
+          entry.name = safeText(p.displayName || p.name || p.meta?.displayName || p.title?.replace(/^#\s*/, '') || entry.name).trim();
+        }
+        if (freeMode || (!entry.spoilerMasked && (!regInfo || regInfo.publicCodename === undefined))) {
           const parsedCode = sanitizePlayerFacingText(p.codename || bi.代号 || entry.codename);
           entry.codename = parsedCode === entry.name ? '' : parsedCode;
         }
         entry.workId = safeText(p.workId || p.worldId || p.meta?.workId || entry.workId).trim();
-        entry.faction = safeText(p.faction || bi.阵营 || entry.faction).trim();
-        if (freeMode || !regInfo?.publicIdentityTag) {
-          entry.identity = sanitizePlayerFacingText(p.identityTag || bi.身份定位 || entry.identity);
+        entry.worldId = entry.workId;
+        const parsedFaction = safeText(p.faction || bi.阵营 || '').trim();
+        if (parsedFaction && (freeMode || (!entry.spoilerMasked && !/表\s*[=＝：:]|里\s*[=＝：:]/.test(parsedFaction)))) {
+          entry.faction = parsedFaction;
+        }
+        if (freeMode || (!entry.spoilerMasked && !regInfo?.publicIdentityTag)) {
+          const parsedIdent = sanitizePlayerFacingText(p.identityTag || bi.身份定位 || '');
+          if (parsedIdent && (freeMode || !/表\s*[=＝：:]|里\s*[=＝：:]/.test(parsedIdent))) {
+            entry.identity = parsedIdent;
+          }
         }
         entry.tier = safeText(p.powerTier || bi.战力等级 || entry.tier).trim();
         const formsList = Array.isArray(p.forms) && p.forms.length ? p.forms : (Array.isArray(p.meta?.forms) ? p.meta.forms : []);
@@ -2019,9 +2501,9 @@
     Object.entries(phoneState.contacts || {}).forEach(([cid, c]) => {
       const entry = ensureEntry(cid);
       if (!entry || !c) return;
-      if (c.name) entry.name = safeText(c.name).trim();
-      if (c.codename) entry.codename = safeText(c.codename).trim();
-      if (c.faction) entry.faction = safeText(c.faction).trim();
+      if (c.name && !entry.spoilerMasked) entry.name = safeText(c.name).trim();
+      if (c.codename && !entry.spoilerMasked) entry.codename = safeText(c.codename).trim();
+      if (c.faction && !entry.spoilerMasked) entry.faction = safeText(c.faction).trim();
       if (c.customAvatar) entry.customAvatar = sanitizeImageUrl(c.customAvatar);
       if (c.greeting && !entry.greeting) entry.greeting = safeText(c.greeting).trim();
       entry.monogram = entry.name.slice(0, 1);
@@ -2033,19 +2515,26 @@
       if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
       const entry = ensureEntry(cid);
       if (!entry) return;
+      const regInfo = regChars[cid] || null;
       entry.inMvu = true;
       entry.source = 'mvu';
-      if (rec.显示名) entry.name = safeText(rec.显示名).trim();
-      if (rec.代号) entry.codename = safeText(rec.代号).trim();
-      if (rec.阵营) entry.faction = safeText(rec.阵营).trim();
-      if (rec.身份标签) entry.identity = safeText(rec.身份标签).trim();
+      if (rec.显示名) {
+        const mvuName = safeText(rec.显示名).trim();
+        const unmaskedCanon = regInfo ? safeText(regInfo.displayName || regInfo.name || '').trim() : '';
+        if (!(entry.spoilerMasked && unmaskedCanon && mvuName === unmaskedCanon)) {
+          entry.name = mvuName;
+        }
+      }
+      if (rec.代号 && !entry.spoilerMasked) entry.codename = safeText(rec.代号).trim();
+      if (rec.阵营 && !entry.spoilerMasked) entry.faction = safeText(rec.阵营).trim();
+      if (rec.身份标签 && !entry.spoilerMasked) entry.identity = safeText(rec.身份标签).trim();
       if (rec._战斗力 || rec.战力基准) entry.tier = safeText(rec._战斗力 || rec.战力基准).trim();
       if (Number.isFinite(Number(rec.好感度))) entry.affection = clamp(Number(rec.好感度), -100, 100);
       entry.affectionStage = safeText(rec._关系阶段 || affectionStageFor(entry.affection).name).trim();
       if (Number.isFinite(Number(rec.信任度))) entry.trust = clamp(Math.round(Number(rec.信任度)), 0, 100);
       entry.trustStage = safeText(rec._信任阶段 || trustStageFor(entry.trust).name).trim();
       entry.present = rec.当前在场 === true;
-      entry.unavailable = /死亡|已死|已故|阵亡|消亡|失联|封印|沉睡/.test(safeText(rec.生死状态));
+      entry.unavailable = Boolean(entry.unavailable || /死亡|已死|已故|阵亡|消亡|失联|封印|沉睡/.test(safeText(rec.生死状态)));
       if (rec.当前形态) entry.currentForm = safeText(rec.当前形态).trim();
       if (Array.isArray(rec.可用形态) && rec.可用形态.length) {
         entry.forms = getUnlockedFormsForChar({ forms: rec.可用形态, formUnlockChapters: entry.formUnlockChapters }, stat, entry.currentForm);
@@ -4935,6 +5424,394 @@
   }
 
   // =========================================================================
+  // 12.5 APP 8 ENGINE: WALLET, EXCHANGE, ASSETS SETTLEMENT, LEDGER & QUICK GIFT
+  // =========================================================================
+  function getWalletSummary(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const world = getActiveWorld(stat);
+    const { primary, specials } = getWorldCurrencies(stat);
+    const primaryBalance = getWalletBalance(TX_PLAYER, 'primary', stat);
+    const standardCredit = getWalletBalance(TX_PLAYER, 'standard_credit', stat);
+    const specialBalances = specials.map(sc => ({
+      ...sc,
+      balance: getWalletBalance(TX_PLAYER, sc.id, stat),
+    }));
+    const knownIds = new Set(['primary', 'standard_credit', ...specials.map(s => s.id)]);
+    const allCurMap = new Map(econListAllCurrencies(stat).map(c => [c.id, c]));
+    const foreignBalances = Object.entries(stat?.持有?.多币种 || {})
+      .filter(([cid, val]) => !knownIds.has(cid) && Number(val) > 0)
+      .map(([cid, val]) => {
+        const meta = allCurMap.get(cid) || resolveCurrency(cid, stat);
+        return {
+          id: cid,
+          name: meta.name || cid,
+          symbol: meta.symbol || cid,
+          worldName: meta.worldName || '',
+          balance: Math.max(0, Math.round(Number(val) || 0)),
+        };
+      });
+    const portfolio = econComputePortfolio(stat);
+    const assetsObj = stat?.持有?.资产 && typeof stat.持有.资产 === 'object' ? stat.持有.资产 : {};
+    const curTime = getGameTimeLabel(stat);
+    let dueAssetsCount = 0;
+    Object.values(assetsObj).forEach(asset => {
+      if (!asset || typeof asset !== 'object') return;
+      const calc = econComputeDueAssetIncome(asset, curTime);
+      if (calc && calc.duePeriods >= 1 && calc.totalIncome > 0) dueAssetsCount += 1;
+    });
+    return {
+      worldId: world?.id || getActiveWorkId(stat),
+      worldName: safeText(world?.name || '').trim(),
+      walletTitle: getWalletAppTitle(stat),
+      primary: { ...primary, balance: primaryBalance },
+      standardCredit,
+      standardCreditDisplay: econFormatCredit(standardCredit),
+      specialBalances,
+      foreignBalances,
+      portfolio,
+      dueAssetsCount,
+    };
+  }
+
+  function previewPhoneCurrencyExchange({ fromCurrencyId = 'primary', toCurrencyId = 'standard_credit', inputAmount = 0 } = {}, statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    return econPreviewExchange({
+      fromCurrencyId: safeText(fromCurrencyId).trim() || 'primary',
+      toCurrencyId: safeText(toCurrencyId).trim() || 'standard_credit',
+      inputAmount,
+      stat,
+      availableBalance: getWalletBalance(TX_PLAYER, fromCurrencyId, stat),
+    });
+  }
+
+  async function exchangeCurrencies({ fromCurrencyId = 'primary', toCurrencyId = 'standard_credit', inputAmount = 0 } = {}) {
+    const fromId = safeText(fromCurrencyId).trim() || 'primary';
+    const toId = safeText(toCurrencyId).trim() || 'standard_credit';
+    const cb = consoleBridge();
+    if (cb && typeof cb.exchangeCurrencies === 'function') {
+      try {
+        const res = await cb.exchangeCurrencies({ fromCurrencyId: fromId, toCurrencyId: toId, inputAmount });
+        if (res && typeof res === 'object') {
+          if (res.ok) {
+            showToast(`💱 换汇成功：${safeText(res.ledgerLine || res.summary || '已更新余额')}`);
+            if (uiState.open) renderPhone();
+          } else if (res.error) {
+            showToast(res.error, true);
+          }
+          return res;
+        }
+      } catch {}
+    }
+
+    let finalPreview = null;
+    let errMsg = '';
+    const commitRes = await commitPhoneStatChanges(s => {
+      ensureHoldingShape(s);
+      const preview = previewPhoneCurrencyExchange({ fromCurrencyId: fromId, toCurrencyId: toId, inputAmount }, s);
+      if (!preview || !preview.ok) {
+        errMsg = preview?.error || '换汇参数无效';
+        return false;
+      }
+      finalPreview = preview;
+      const activeW = getActiveWorkId(s);
+      const debitCur = preview.fromCurrency || resolveCurrency(fromId, s);
+      const creditCur = preview.toCurrency || resolveCurrency(toId, s);
+      const isDebitPrimary = Boolean(debitCur.isPrimary && (!debitCur.worldId || debitCur.worldId === activeW));
+      const isCreditPrimary = Boolean(creditCur.isPrimary && (!creditCur.worldId || creditCur.worldId === activeW));
+      const isDebitStd = Boolean(debitCur.isStandardCredit || debitCur.id === 'standard_credit');
+      const isCreditStd = Boolean(creditCur.isStandardCredit || creditCur.id === 'standard_credit');
+
+      if (isDebitStd) {
+        s.持有.标准信用点 = econNormalizeCredit(Math.max(0, getWalletBalance(TX_PLAYER, 'standard_credit', s) - preview.actualDebit));
+      } else if (isDebitPrimary) {
+        s.持有.金钱 = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, 'primary', s) - preview.actualDebit));
+      } else {
+        s.持有.多币种[debitCur.id] = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, debitCur.id, s) - preview.actualDebit));
+      }
+
+      if (isCreditStd) {
+        s.持有.标准信用点 = econNormalizeCredit(getWalletBalance(TX_PLAYER, 'standard_credit', s) + preview.outputAmount);
+      } else if (isCreditPrimary) {
+        s.持有.金钱 = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, 'primary', s) + preview.outputAmount));
+      } else {
+        s.持有.多币种[creditCur.id] = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, creditCur.id, s) + preview.outputAmount));
+      }
+
+      if (Number(preview.changeCredits) > 0) {
+        s.持有.标准信用点 = econNormalizeCredit((Number(s.持有.标准信用点) || 0) + Number(preview.changeCredits));
+      }
+      const line = safeText(preview.ledgerLine || `${preview.actualDebit} ${debitCur.name} → ${preview.outputAmount} ${creditCur.name}`);
+      appendLedger(s.持有, line.startsWith('[换汇]') ? line : `[换汇] ${line}`, s);
+      return true;
+    }, { source: 'phone-wallet-exchange', refreshStatus: true });
+
+    if (!commitRes.ok || !finalPreview) {
+      const msg = errMsg || commitRes.error || '换汇失败';
+      showToast(msg, true);
+      return { ok: false, error: msg };
+    }
+    showToast(`💱 换汇成功：${finalPreview.ledgerLine}`);
+    if (uiState.open) renderPhone();
+    return { ok: true, ...finalPreview };
+  }
+
+  async function toggleAssetStatus(assetKey) {
+    const key = safeText(assetKey).trim();
+    if (!key) return { ok: false, error: '无效资产标识' };
+    let nextStatus = '';
+    let assetName = key;
+    const commitRes = await commitPhoneStatChanges(s => {
+      ensureHoldingShape(s);
+      const asset = s.持有.资产?.[key];
+      if (!asset || typeof asset !== 'object') return false;
+      assetName = safeText(asset.显示名 || asset.名称 || key);
+      const cur = safeText(asset.状态 || '正常营业').trim();
+      nextStatus = (cur === '停业修缮' || cur === '停业') ? '正常营业' : '停业修缮';
+      asset.状态 = nextStatus;
+      return true;
+    }, { source: 'phone-asset-toggle', refreshStatus: true });
+    if (!commitRes.ok) return { ok: false, error: commitRes.error || '未找到目标资产' };
+    showToast(`🏛️ 「${assetName}」状态已切换为：${nextStatus}`);
+    if (uiState.open) renderPhone();
+    return { ok: true, assetKey: key, status: nextStatus };
+  }
+
+  async function settleDueAssetIncomes(options = {}) {
+    const cb = consoleBridge();
+    if (cb && typeof cb.settleDueAssetIncomes === 'function') {
+      try {
+        const res = await cb.settleDueAssetIncomes(options);
+        if (res && typeof res === 'object') {
+          const cnt = Number(res.settledCount ?? res.count ?? 0);
+          if (cnt > 0) showToast(`💰 已结算 ${cnt} 项资产到期收益`);
+          else if (!options.silent) showToast('当前暂无已到期可结算的资产收益');
+          if (uiState.open) renderPhone();
+          return res;
+        }
+      } catch {}
+    }
+
+    const settledItems = [];
+    const totalByCurrency = {};
+    const commitRes = await commitPhoneStatChanges(s => {
+      ensureHoldingShape(s);
+      const assets = s.持有.资产 && typeof s.持有.资产 === 'object' ? s.持有.资产 : {};
+      const curTime = getGameTimeLabel(s);
+      let any = false;
+      Object.entries(assets).forEach(([key, asset]) => {
+        if (!asset || typeof asset !== 'object') return;
+        const st = safeText(asset.状态 || '正常营业').trim();
+        if (st !== '正常营业' && st !== '正常') return;
+        if (!(Number(asset.周期收益) > 0)) return;
+        const calc = econComputeDueAssetIncome(asset, curTime);
+        if (!calc || calc.duePeriods < 1 || !(calc.totalIncome > 0)) return;
+        const curIdRaw = safeText(asset.收益币种 || 'primary').trim() || 'primary';
+        const cur = resolveCurrency(curIdRaw, s);
+        if (cur.isStandardCredit || cur.id === 'standard_credit') {
+          s.持有.标准信用点 = econNormalizeCredit((Number(s.持有.标准信用点) || 0) + calc.totalIncome);
+        } else if (cur.isPrimary) {
+          s.持有.金钱 = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, 'primary', s) + calc.totalIncome));
+        } else {
+          s.持有.多币种[cur.id] = Math.max(0, Math.round(getWalletBalance(TX_PLAYER, cur.id, s) + calc.totalIncome));
+        }
+        asset.上次结算时间 = calc.nextSettledTime || curTime;
+        asset.累计收益 = Math.max(0, Math.round((Number(asset.累计收益) || 0) + calc.totalIncome));
+        const name = safeText(asset.显示名 || asset.名称 || key);
+        const amtText = econFormatAmount(calc.totalIncome, cur);
+        appendLedger(s.持有, `[资产收益] ${name} 结算 ${calc.duePeriods} 期 +${amtText} ${cur.name}`, s);
+        settledItems.push({ assetKey: key, name, duePeriods: calc.duePeriods, totalIncome: calc.totalIncome, currencyId: cur.id, currencyName: cur.name, nextSettledTime: asset.上次结算时间 });
+        totalByCurrency[cur.id] = (totalByCurrency[cur.id] || 0) + calc.totalIncome;
+        any = true;
+      });
+      return any;
+    }, { source: 'phone-asset-settle', refreshStatus: true });
+
+    if (settledItems.length > 0) {
+      showToast(`💰 已结算 ${settledItems.length} 项资产到期收益`);
+      if (uiState.open) renderPhone();
+      return { ok: true, settledCount: settledItems.length, items: settledItems, totalByCurrency };
+    }
+    if (!options.silent) showToast('当前暂无已到期可结算的资产收益');
+    return { ok: true, settledCount: 0, items: [], totalByCurrency: {} };
+  }
+
+  function classifyLedgerEntry(line) {
+    const s = safeText(line);
+    if (/\[换汇\]|换汇|兑换|汇兑/.test(s)) return 'exchange';
+    if (/\[资产收益\]|资产收益|商铺收益|租金|分红/.test(s)) return 'asset_income';
+    if (/\[赠礼\]|赠予|赠礼/.test(s)) return 'gift';
+    if (/(?:^|\s)\+\d|入账|奖励|退回|收款|折算/.test(s)) return 'income';
+    if (/(?:^|\s)-\d|转出|结缘|扣除|支出|购买/.test(s)) return 'expense';
+    return 'other';
+  }
+
+  function getFilteredLedgerEntries(category = 'all', statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const rawList = Array.isArray(stat?.持有?._收支账本) ? stat.持有._收支账本.slice(-60) : [];
+    const entries = rawList
+      .map((raw, idx) => ({ raw: safeText(raw), category: classifyLedgerEntry(raw), index: idx }))
+      .reverse();
+    if (!category || category === 'all') return entries;
+    return entries.filter(e => e.category === category);
+  }
+
+  function sanitizeGiftTargetSubLabel(rawIdentity, contact = null) {
+    const raw = safeText(rawIdentity || '').trim();
+    if (!raw) return '';
+    let text = raw;
+    if (/表\s*[=＝：:]/.test(text)) {
+      const pubMatch = text.match(/表\s*[=＝：:]\s*([^/／|｜;；\n]+)/);
+      text = pubMatch ? pubMatch[1].trim() : '';
+    }
+    text = text
+      .replace(/(?:^|[\s/／|｜;；，,·]+)里\s*[=＝：:][^/／|｜;；\n]*/g, '')
+      .trim();
+    text = sanitizePlayerFacingText(text);
+    if (!text) return '';
+    if (/表\s*[=＝：:]|里\s*[=＝：:]|暗影庭园|迪亚波罗斯|教团|七影|希露菲|灰姑娘|编号\s*666|666态|凶手/.test(text)) {
+      return '';
+    }
+    if (contact && text === contact.name) return '';
+    return text.slice(0, 18);
+  }
+
+  function getGiftTargetContacts(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const activeW = getActiveWorkId(stat);
+    const mvuRoles = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
+    const excludedSet = getExcludedIdSet(stat);
+    return getMergedContacts(stat).filter(c => {
+      if (!c || !c.id) return false;
+      if (excludedSet.has(c.id)) return false;
+      if (c.unavailable) return false;
+      const cWorld = safeText(c.worldId || c.workId || '').trim();
+      const inActiveWorld = Boolean(cWorld && cWorld === activeW);
+      const inCurrentSaveMvu = Boolean(c.inMvu || Object.prototype.hasOwnProperty.call(mvuRoles, c.id));
+      return inActiveWorld || inCurrentSaveMvu;
+    });
+  }
+
+  function listPlayerGiftableItems(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const out = [];
+    ['背包', '素材'].forEach(bucket => {
+      const map = stat?.持有?.[bucket];
+      if (!map || typeof map !== 'object') return;
+      Object.entries(map).forEach(([key, item]) => {
+        if (!item || typeof item !== 'object') return;
+        const qty = Math.max(0, Math.trunc(Number(item.数量 ?? item.quantity ?? 1) || 0));
+        if (qty <= 0) return;
+        out.push({
+          ref: `${bucket}::${key}`,
+          bucket,
+          itemKey: key,
+          name: safeText(item.显示名 || item.名称 || item.name || key).trim(),
+          quantity: qty,
+          quality: safeText(item.品质 || item.quality || '').trim(),
+          description: safeText(item.描述 || item.description || '').trim(),
+        });
+      });
+    });
+    return out;
+  }
+
+  async function giftInventoryItemToRole({ bucket = '背包', itemKey = '', targetRoleId = '', quantity = 1, note = '' } = {}) {
+    const bkt = bucket === '素材' ? '素材' : '背包';
+    const key = safeText(itemKey).trim();
+    const roleId = safeText(targetRoleId).trim();
+    const qty = Math.max(1, Math.trunc(Number(quantity) || 1));
+    const cleanNote = safeText(note).trim().slice(0, 80);
+    if (!key) return { ok: false, error: '请选择要赠予的物品' };
+    if (!roleId) return { ok: false, error: '请选择收礼角色' };
+    if (isCharacterExcluded(roleId)) return { ok: false, error: '该角色已从当前世界线剔除，无法赠礼' };
+
+    const cb = consoleBridge();
+    if (cb && typeof cb.giftInventoryItemToRole === 'function') {
+      try {
+        const res = await cb.giftInventoryItemToRole({ bucket: bkt, itemKey: key, targetRoleId: roleId, quantity: qty, note: cleanNote });
+        if (res && typeof res === 'object') {
+          if (res.ok) {
+            showToast(`🎁 已赠予 ${safeText(res.targetName || roleId)} ${safeText(res.itemName || key)}×${qty}`);
+            if (uiState.open) renderPhone();
+          } else if (res.error) {
+            showToast(res.error, true);
+          }
+          return res;
+        }
+      } catch {}
+    }
+
+    let itemName = key;
+    let targetName = roleId;
+    let errMsg = '';
+    const commitRes = await commitPhoneStatChanges(s => {
+      ensureHoldingShape(s);
+      const srcMap = s.持有[bkt];
+      const srcItem = srcMap?.[key];
+      if (!srcItem || typeof srcItem !== 'object') {
+        errMsg = '背包中未找到该物品';
+        return false;
+      }
+      const curQty = Math.max(0, Math.trunc(Number(srcItem.数量 ?? 1) || 0));
+      if (qty > curQty) {
+        errMsg = `数量不足（当前仅有 ${curQty} 件）`;
+        return false;
+      }
+      itemName = safeText(srcItem.显示名 || srcItem.名称 || srcItem.name || key).trim();
+      const contact = findContact(roleId, s);
+      targetName = safeText(contact?.name || s.角色状态?.[roleId]?.显示名 || roleId);
+
+      // 1. Deduct from player
+      const remain = curQty - qty;
+      if (remain <= 0) delete srcMap[key];
+      else srcItem.数量 = remain;
+
+      // 2. Credit to target character bag
+      if (!s.角色状态 || typeof s.角色状态 !== 'object') s.角色状态 = {};
+      if (!s.角色状态[roleId] || typeof s.角色状态[roleId] !== 'object') {
+        s.角色状态[roleId] = buildZodCharacterRecord(contact || { id: roleId, name: targetName }, { present: Boolean(contact?.present) }, s);
+      }
+      const rec = s.角色状态[roleId];
+      if (!rec.背包 || typeof rec.背包 !== 'object') rec.背包 = { 背包: {}, 素材: {} };
+      if (!rec.背包[bkt] || typeof rec.背包[bkt] !== 'object') rec.背包[bkt] = {};
+      const existing = rec.背包[bkt][key];
+      if (existing && typeof existing === 'object') {
+        existing.数量 = Math.max(1, Math.trunc(Number(existing.数量) || 0) + qty);
+      } else {
+        rec.背包[bkt][key] = { ...deepClone(srcItem), 数量: qty };
+      }
+
+      // 3. Append [赠礼] ledger entry
+      appendLedger(s.持有, `[赠礼] 赠予 ${targetName} ${itemName}×${qty}${cleanNote ? `（${cleanNote}）` : ''}`, s);
+
+      // 4. Push 终端同步::gift_* pending event (Zod-valid Record<string, string | boolean>) for 0008 mainline narrative reaction
+      if (!s.剧情状态 || typeof s.剧情状态 !== 'object') {
+        s.剧情状态 = { 长期目标: '', 当前事件: '', 当前节点: '', 待处理事件: {}, 已完成角色事件: {}, 剧情触发器: {} };
+      }
+      if (!s.剧情状态.待处理事件 || typeof s.剧情状态.待处理事件 !== 'object' || Array.isArray(s.剧情状态.待处理事件)) {
+        s.剧情状态.待处理事件 = {};
+      }
+      const slug = safeText(roleId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 24) || 'role';
+      const evtKey = `终端同步::gift_${slug}_${Date.now()}`;
+      s.剧情状态.待处理事件[evtKey] = `玩家通过通讯终端向「${targetName}」赠予了「${itemName}×${qty}」${cleanNote ? `，并附言：“${cleanNote}”` : ''}（${getGameTimeLabel(s)}）。`;
+      const syncKeys = Object.keys(s.剧情状态.待处理事件).filter(k => k.startsWith('终端同步::'));
+      if (syncKeys.length > 6) {
+        syncKeys.slice(0, syncKeys.length - 6).forEach(oldKey => { delete s.剧情状态.待处理事件[oldKey]; });
+      }
+      return true;
+    }, { source: 'phone-wallet-gift', refreshStatus: true });
+
+    if (!commitRes.ok) {
+      const msg = errMsg || commitRes.error || '赠予失败';
+      showToast(msg, true);
+      return { ok: false, error: msg };
+    }
+    showToast(`🎁 已赠予 ${targetName} ${itemName}×${qty}`);
+    if (uiState.open) renderPhone();
+    return { ok: true, bucket: bkt, itemKey: key, itemName, targetRoleId: roleId, targetName, quantity: qty, note: cleanNote };
+  }
+
+  // =========================================================================
   // 13. INCOMING STORY TAG RECONCILER (<ks_msg>, <ks_forum_seed>, <ks_bounty_done>)
   // =========================================================================
   function parseAttrs(attrStr) {
@@ -5254,7 +6131,8 @@
   transition: transform 0.14s ease;
 }
 #${OVERLAY_ID} .ks-p-app-tile:hover .ks-p-app-icon { transform: translateY(-2px); }
-#${OVERLAY_ID} .ks-p-app-label { font-size: 11px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 72px; }
+#${OVERLAY_ID} .ks-p-app-label { font-size: 11px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80px; }
+#${OVERLAY_ID} .ks-p-svg-icon { width: 22px; height: 22px; display: block; color: #facc15; }
 #${OVERLAY_ID} .ks-p-badge {
   position: absolute; top: 0; right: 6px; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 999px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 700;
@@ -5321,6 +6199,19 @@
   border: 1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.88);
   color: #f8fafc; padding: 7px 10px; font-size: 13px; font-family: inherit;
 }
+#${OVERLAY_ID} .ks-p-select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 28px; cursor: pointer;
+  background-color: rgba(15,23,42,0.88);
+  background-image:
+    linear-gradient(45deg, transparent 50%, #94a3b8 50%),
+    linear-gradient(135deg, #94a3b8 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) calc(50% - 1px),
+    calc(100% - 10px) calc(50% - 1px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
 #${OVERLAY_ID} .ks-p-textarea { min-height: 62px; resize: vertical; }
 #${OVERLAY_ID} .ks-p-avatar {
   width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
@@ -5345,6 +6236,13 @@
   object-position: center top;
   transform: scale(2.15);
   transform-origin: 50% 14%;
+}
+#${OVERLAY_ID} .ks-p-avatar img[data-ks-crop="splash"],
+#${OVERLAY_ID} .ks-p-avatar-img[data-ks-crop="splash"] {
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.65);
+  transform-origin: 50% 18%;
 }
 #${OVERLAY_ID} .ks-p-gacha-showcase {
   position: relative; width: 84px; height: 108px; flex-shrink: 0;
@@ -5416,7 +6314,7 @@
 }
 #${OVERLAY_ID} .ks-p-muted { font-size: 12px; color: #94a3b8; }
 #${OVERLAY_ID} .ks-p-toast {
-  position: absolute; top: 96px; left: 50%; right: auto; bottom: auto; z-index: 50;
+  position: absolute; top: auto; bottom: 54px; left: 50%; right: auto; z-index: 50;
   transform: translateX(-50%); width: fit-content; max-width: calc(100% - 28px);
   padding: 8px 14px; border-radius: 12px; background: rgba(15,23,42,0.96);
   border: 1px solid rgba(56,189,248,0.5); color: #f8fafc; font-size: 12px;
@@ -5445,23 +6343,56 @@
 #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning { animation: ks-p-windmill-spin 42s linear infinite; }
 #${OVERLAY_ID} .ks-p-windmill-hub {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 84px; height: 84px; border-radius: 50%; z-index: 4;
+  width: 78px; height: 78px; border-radius: 50%; z-index: 4;
   background: rgba(15,23,42,0.92); border: 1px solid rgba(56,189,248,0.55);
   box-shadow: 0 0 24px rgba(56,189,248,0.28);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  text-align: center; padding: 6px; cursor: pointer; color: #f8fafc;
+  text-align: center; padding: 4px; cursor: pointer; color: #f8fafc; overflow: hidden;
+}
+#${OVERLAY_ID} .ks-p-windmill-hub-title {
+  font-size: 11px; font-weight: 700; line-height: 1.2; color: #f8fafc;
+  max-width: 56px; text-align: center; word-break: break-all; overflow-wrap: anywhere;
+}
+#${OVERLAY_ID} .ks-p-windmill-hub-title.is-compact {
+  font-size: 10px; line-height: 1.18; max-width: 34px;
 }
 #${OVERLAY_ID} .ks-p-windmill-blade {
   position: absolute; transform: translate(-50%, -50%);
-  min-width: 56px; min-height: 60px; padding: 4px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  width: 60px; min-width: 54px; min-height: 56px; padding: 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   border: none; background: transparent; color: #f8fafc; cursor: pointer; z-index: 3;
 }
 #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning .ks-p-windmill-blade {
   animation: ks-p-windmill-counter 42s linear infinite;
 }
 #${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-icon {
-  width: 44px; height: 44px; border-radius: 14px; font-size: 20px;
+  width: 40px; height: 40px; border-radius: 13px; font-size: 18px;
+}
+#${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-label {
+  font-size: 10px; max-width: 60px;
+}
+#${OVERLAY_ID} .ks-p-wallet-metric {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+  border-radius: 10px; background: rgba(15,23,42,0.62); border: 1px solid rgba(148,163,184,0.18);
+  flex: 1 1 115px; min-width: 0;
+}
+#${OVERLAY_ID} .ks-p-wallet-val { font-size: 15px; font-weight: 700; color: #f8fafc; word-break: break-word; }
+#${OVERLAY_ID} .ks-p-wallet-val.is-gold { color: #fcd34d; }
+#${OVERLAY_ID} .ks-p-wallet-val.is-cyan { color: #7dd3fc; }
+#${OVERLAY_ID} .ks-p-exchange-preview {
+  padding: 9px 10px; border-radius: 10px; background: rgba(15,23,42,0.78);
+  border: 1px solid rgba(56,189,248,0.32); font-size: 12px; line-height: 1.45;
+  display: flex; flex-direction: column; gap: 3px;
+}
+#${OVERLAY_ID} .ks-p-price-row {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: 6px 0; border-bottom: 1px dashed rgba(148,163,184,0.16); font-size: 12px;
+}
+#${OVERLAY_ID} .ks-p-price-row:last-child { border-bottom: none; padding-bottom: 0; }
+#${OVERLAY_ID} .ks-p-ledger-row {
+  display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px;
+  border-radius: 10px; background: rgba(15,23,42,0.58); border: 1px solid rgba(148,163,184,0.14);
+  font-size: 12px; line-height: 1.4; word-break: break-word;
 }
 @media (prefers-reduced-motion: reduce) {
   #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning,
@@ -5506,6 +6437,14 @@
   #${OVERLAY_ID} .ks-p-home { padding: 10px; gap: 8px; }
   #${OVERLAY_ID} .ks-p-statusbar .ks-p-pill { max-width: 112px; padding: 2px 7px; font-size: 10px; }
   #${OVERLAY_ID} .ks-p-app-icon { width: 48px; height: 48px; font-size: 21px; }
+  #${OVERLAY_ID} .ks-p-app-label { font-size: 10.5px; max-width: 74px; }
+  #${OVERLAY_ID} .ks-p-windmill-stage { width: 308px; height: 308px; }
+  #${OVERLAY_ID} .ks-p-windmill-hub { width: 72px; height: 72px; padding: 3px; }
+  #${OVERLAY_ID} .ks-p-windmill-hub-title { font-size: 10px; max-width: 50px; }
+  #${OVERLAY_ID} .ks-p-windmill-hub-title.is-compact { font-size: 9.5px; max-width: 32px; }
+  #${OVERLAY_ID} .ks-p-windmill-blade { width: 56px; min-width: 50px; min-height: 52px; }
+  #${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-icon { width: 38px; height: 38px; font-size: 17px; }
+  #${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-label { font-size: 9.5px; max-width: 56px; }
 }
 `;
   }
@@ -5527,11 +6466,21 @@
   // =========================================================================
   const uiState = {
     open: false,
-    activeApp: 'home', // 'home' | 'messages' | 'contacts' | 'forum' | 'bounty' | 'gacha' | 'wallpaper' | 'settings'
+    activeApp: 'home', // 'home' | 'messages' | 'contacts' | 'wallet' | 'forum' | 'bounty' | 'gacha' | 'wallpaper' | 'settings'
     desktopPage: wallpaperPrefs.desktopLayout.defaultPage || 0,
     freeDragEditMode: false,
     draggingAppId: '',
     windmillSpinning: false,
+    walletTab: 'overview', // 'overview' | 'assets' | 'ledger' | 'guide'
+    exchangeFromId: 'primary',
+    exchangeToId: 'standard_credit',
+    exchangeAmount: '',
+    ledgerFilter: 'all', // 'all' | 'income' | 'expense' | 'exchange' | 'asset_income' | 'gift'
+    giftItemRef: '',
+    giftItemKey: '',
+    giftTargetId: '',
+    giftQty: '1',
+    giftNote: '',
     openChatKey: '',
     dmSendingByChat: {},
     shouldScrollThreadToBottom: false,
@@ -5658,12 +6607,18 @@
   }
 
   function renderAppTile(app, unreadCount, opts = {}) {
+    const stat = opts.stat || null;
+    const disp = getAppDisplayMeta(app, stat);
     const badge = app.id === 'messages' && unreadCount > 0
       ? h('span', { className: 'ks-p-badge', text: String(unreadCount > 99 ? '99+' : unreadCount) })
       : null;
     const isDragging = opts.draggable && uiState.draggingAppId === app.id;
+    const iconBox = app.iconType === 'wallet-svg'
+      ? h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color, color: app.color } }, [createWalletSvgIcon()])
+      : h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color }, text: app.icon });
     const btn = h('button', {
       className: `${opts.windmill ? 'ks-p-windmill-blade' : 'ks-p-app-tile'}${isDragging ? ' is-dragging' : ''}`,
+      title: disp.name,
       draggable: opts.draggable ? 'true' : undefined,
       style: opts.style || undefined,
       dataset: { ksApp: app.id, ksDesktopTile: opts.windmill ? 'windmill' : 'free' },
@@ -5688,8 +6643,8 @@
         }
       },
     }, [
-      h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color }, text: app.icon }),
-      h('span', { className: 'ks-p-app-label', text: app.short }),
+      iconBox,
+      h('span', { className: 'ks-p-app-label', text: opts.windmill && disp.short.length > 4 ? '钱包' : disp.short }),
       badge,
     ]);
 
@@ -5788,31 +6743,37 @@
         }),
     ]);
 
-    const dockIds = ['messages', 'contacts', 'gacha', 'settings'];
+    const dockIds = ['messages', 'contacts', 'wallet', 'settings'];
     const dock = h('div', { className: 'ks-p-dock' }, dockIds.map(id => {
       const app = APP_CATALOG.find(a => a.id === id);
-      return app ? renderAppTile(app, unread) : null;
+      return app ? renderAppTile(app, unread, { stat }) : null;
     }));
 
     if (desktopMode === 'windmill') {
-      // Radial 7-blade Windmill Desktop (320px stage, radius 116px -> >= 32px clearance at 360px/390px/1440px!)
-      const radiusPct = 36.25; // 116 / 320 * 100
+      // Symmetric 8-blade 45-degree Windmill Desktop (320px/308px stage, radiusPct 37.5 -> >=23px clearance at 360px/390px/1440px!)
+      const radiusPct = 37.5;
       const blades = orderedApps.map((app, i) => {
         const rad = ((-90 + i * (360 / orderedApps.length)) * Math.PI) / 180;
         const leftPct = Number((50 + radiusPct * Math.cos(rad)).toFixed(2));
         const topPct = Number((50 + radiusPct * Math.sin(rad)).toFixed(2));
         return renderAppTile(app, unread, {
+          stat,
           windmill: true,
           style: { left: `${leftPct}%`, top: `${topPct}%` },
         });
       });
+      const hubTitleText = getTerminalTitle(stat);
       const hub = h('button', {
         className: 'ks-p-windmill-hub',
-        title: '点击切换风车旋转',
+        title: `${hubTitleText} · 点击切换风车旋转`,
         onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
       }, [
-        h('strong', { text: getTerminalTitle(stat).slice(0, 5), style: { fontSize: '12px' } }),
-        h('span', { className: 'ks-p-muted', text: formatShortClock(getGameTimeLabel(stat)), style: { fontSize: '11px' } }),
+        h('strong', {
+          className: `ks-p-windmill-hub-title${hubTitleText.length >= 5 ? ' is-compact' : ''}`,
+          dataset: { ksWindmillHubTitle: '1' },
+          text: hubTitleText,
+        }),
+        h('span', { className: 'ks-p-muted', text: formatShortClock(getGameTimeLabel(stat)), style: { fontSize: '10px', lineHeight: '1.1' } }),
       ]);
       const stage = h('div', { className: 'ks-p-windmill-stage', dataset: { ksWindmillStage: '1' } }, [
         h('div', { className: `ks-p-windmill-ring${uiState.windmillSpinning ? ' is-spinning' : ''}` }, blades),
@@ -5858,7 +6819,7 @@
         h('div', { className: 'ks-p-muted', style: { marginTop: '6px' }, text: `待同步主线记录：${phoneState.pendingStorySync.length} 条｜未读消息：${unread} 条` }),
       ]);
 
-    const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread, { draggable: true })));
+    const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread, { stat, draggable: true })));
 
     const page2AppCount = orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === 1).length;
     const showPager = page2Enabled && (page2AppCount > 0 || uiState.freeDragEditMode || activePage === 1);
@@ -6541,7 +7502,7 @@
 
   // --- App 2: Contacts UI ---
   function renderContactsApp(stat) {
-    const allContacts = getMergedContacts(stat);
+    const allContacts = getMergedContacts(stat).filter(c => !c.notYetIntroduced);
     const activeW = getActiveWorkId(stat);
 
     if (uiState.inspectContactId) {
@@ -7323,9 +8284,10 @@
         h('span', { text: '自由桌面启用双页分页（关闭则全部应用合一页）' }),
       ]),
       ...getOrderedApps().map(app => {
+        const disp = getAppDisplayMeta(app);
         const curPage = wallpaperPrefs.desktopLayout.appPages[app.id] ?? app.defaultPage;
         return h('div', { className: 'ks-p-row-between', style: { fontSize: '12px' } }, [
-          h('span', { text: `${app.icon} ${app.name}` }),
+          h('span', { text: `${app.icon} ${disp.name}` }),
           h('div', { className: 'ks-p-row' }, [
             h('button', { className: 'ks-p-mini-btn', text: '↑', title: '上移', onClick: () => moveDesktopApp(app.id, 'prev') }),
             h('button', { className: 'ks-p-mini-btn', text: '↓', title: '下移', onClick: () => moveDesktopApp(app.id, 'next') }),
@@ -7346,6 +8308,450 @@
 
     return h('div', { style: { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' } }, [
       renderAppHeader('壁纸与双桌面'),
+      scroll,
+    ]);
+  }
+
+  // --- App 8: Wallet, Exchange, Exclusive Assets, Ledger & Quick Gift UI ---
+  function renderWalletApp(stat) {
+    const world = getActiveWorld(stat);
+    const activeW = getActiveWorkId(stat);
+    const summary = getWalletSummary(stat);
+    const scroll = h('div', { className: 'ks-p-scroll' });
+
+    scroll.appendChild(h('div', { className: 'ks-p-tabs' }, [
+      { k: 'overview', label: '总览与换汇' },
+      { k: 'assets', label: summary.dueAssetsCount > 0 ? `专属资产 (${summary.dueAssetsCount}待领)` : '专属资产' },
+      { k: 'ledger', label: '收支账单' },
+      { k: 'guide', label: '物价与送礼' },
+    ].map(t => h('button', {
+      className: `ks-p-tab${uiState.walletTab === t.k ? ' is-active' : ''}`,
+      dataset: { ksWalletTab: t.k },
+      text: t.label,
+      onClick: () => { uiState.walletTab = t.k; renderPhone(); },
+    }))));
+
+    if (uiState.walletTab === 'assets') {
+      const assetCfg = world?.assetPageConfig || {
+        title: '名下资产与经营产业',
+        subtitle: '名下不动产、商铺与载具台账',
+        categories: ['房产与据点', '商铺与产业', '载具与股权'],
+      };
+      const assetsObj = stat?.持有?.资产 && typeof stat.持有.资产 === 'object' ? stat.持有.资产 : {};
+      const entries = Object.entries(assetsObj).filter(([, a]) => a && typeof a === 'object');
+      const curTime = getGameTimeLabel(stat);
+      const primaryRate = econGetRate('primary', stat);
+
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksWalletAssetsHead: '1' } }, [
+        h('div', { className: 'ks-p-row-between' }, [
+          h('strong', { text: safeText(assetCfg.title || '专属资产'), style: { fontSize: '14px' } }),
+          h('button', {
+            className: `ks-p-btn${summary.dueAssetsCount > 0 ? ' is-amber' : ' is-ghost'}`,
+            dataset: { ksAction: 'settle-assets' },
+            text: summary.dueAssetsCount > 0 ? `💰 结算到期收益 (${summary.dueAssetsCount})` : '💰 结算已到期收益',
+            onClick: async () => { await settleDueAssetIncomes(); },
+          }),
+        ]),
+        assetCfg.subtitle ? h('div', { className: 'ks-p-muted', text: safeText(assetCfg.subtitle) }) : null,
+        h('div', { className: 'ks-p-muted', text: `名下资产共 ${entries.length} 项 ｜ 资产折合估值：${econFormatCredit(summary.portfolio.assetsCredits)} ◈` }),
+      ]));
+
+      if (!entries.length) {
+        scroll.appendChild(h('div', { className: 'ks-p-card ks-p-muted', text: '当前名下暂无登记资产。可在开局或剧情中置办房产、商铺与载具。' }));
+      } else {
+        const categories = Array.isArray(assetCfg.categories) && assetCfg.categories.length ? [...assetCfg.categories] : [];
+        const grouped = new Map();
+        categories.forEach(cat => grouped.set(cat, []));
+        entries.forEach(([key, asset]) => {
+          const catRaw = safeText(asset.资产分类 || asset.分类 || asset.类型 || '').trim();
+          const matchedCat = categories.find(c => c === catRaw || (catRaw && c.includes(catRaw))) || (catRaw || '其他资产');
+          if (!grouped.has(matchedCat)) grouped.set(matchedCat, []);
+          grouped.get(matchedCat).push([key, asset]);
+        });
+
+        grouped.forEach((groupList, catTitle) => {
+          if (!groupList.length) return;
+          scroll.appendChild(h('strong', { text: `${catTitle}（${groupList.length}）`, style: { fontSize: '12.5px', color: '#94a3b8', marginTop: '2px' } }));
+          groupList.forEach(([key, asset]) => {
+            const name = safeText(asset.显示名 || asset.名称 || key);
+            const loc = safeText(asset.位置 || asset.地点 || '').trim();
+            const valLocal = Math.max(0, Math.round(Number(asset.估值) || 0));
+            const valCredit = econNormalizeCredit(valLocal * primaryRate);
+            const periodInc = Math.max(0, Number(asset.周期收益) || 0);
+            const status = safeText(asset.状态 || (periodInc > 0 ? '正常营业' : '自住')).trim();
+            const isPaused = status === '停业修缮' || status === '停业';
+            const isOperatingAsset = periodInc > 0 || status === '正常营业' || status === '停业修缮' || status === '停业';
+            const periodDays = clamp(Math.round(Number(asset.收益周期天数) || 7), 1, 365);
+            const incCur = resolveCurrency(safeText(asset.收益币种 || 'primary').trim() || 'primary', stat);
+            const cumInc = Math.max(0, Math.round(Number(asset.累计收益) || 0));
+            const due = econComputeDueAssetIncome(asset, curTime);
+
+            scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksAssetCard: key } }, [
+              h('div', { className: 'ks-p-row-between' }, [
+                h('strong', { text: name, style: { fontSize: '13.5px' } }),
+                h('span', { className: `ks-p-pill${isPaused ? '' : ' is-accent'}`, text: status }),
+              ]),
+              loc ? h('div', { className: 'ks-p-muted', text: `📍 ${loc}` }) : null,
+              h('div', { className: 'ks-p-row' }, [
+                h('span', { className: 'ks-p-pill is-gold is-wide', text: `估值 ${valLocal.toLocaleString('en-US')} ${summary.primary.name}（≈ ${econFormatCredit(valCredit)} ◈）` }),
+                periodInc > 0
+                  ? h('span', { className: 'ks-p-pill is-accent is-wide', text: `每 ${periodDays} 天 +${econFormatAmount(periodInc, incCur)} ${incCur.name}` })
+                  : h('span', { className: 'ks-p-pill', text: '自用/无周期收益' }),
+              ]),
+              periodInc > 0
+                ? h('div', { className: 'ks-p-muted', text: `累计收益：${cumInc.toLocaleString('en-US')} ${incCur.name}${due.duePeriods > 0 ? ` ｜ 待结算 ${due.duePeriods} 期（+${econFormatAmount(due.totalIncome, incCur)} ${incCur.name}）` : ''}` })
+                : null,
+              asset.描述 ? h('div', { className: 'ks-p-muted', text: safeText(asset.描述) }) : null,
+              isOperatingAsset
+                ? h('div', { className: 'ks-p-row' }, [
+                  h('button', {
+                    className: `ks-p-btn ${isPaused ? '' : 'is-ghost'}`,
+                    dataset: { ksAction: 'toggle-asset-status', ksAssetKey: key },
+                    text: isPaused ? '恢复营业' : '暂停营业',
+                    onClick: async () => { await toggleAssetStatus(key); },
+                  }),
+                ])
+                : null,
+            ]));
+          });
+        });
+      }
+    } else if (uiState.walletTab === 'ledger') {
+      const filters = [
+        { k: 'all', label: '全部' },
+        { k: 'income', label: '收入' },
+        { k: 'expense', label: '支出' },
+        { k: 'exchange', label: '换汇' },
+        { k: 'asset_income', label: '资产收益' },
+        { k: 'gift', label: '赠礼' },
+      ];
+      scroll.appendChild(h('div', { className: 'ks-p-tabs' }, filters.map(f => h('button', {
+        className: `ks-p-tab${uiState.ledgerFilter === f.k ? ' is-active' : ''}`,
+        dataset: { ksLedgerFilter: f.k },
+        text: f.label,
+        onClick: () => { uiState.ledgerFilter = f.k; renderPhone(); },
+      }))));
+
+      const entries = getFilteredLedgerEntries(uiState.ledgerFilter, stat);
+      const catBadgeMap = {
+        income: { label: '收入', cls: 'is-accent' },
+        expense: { label: '支出', cls: '' },
+        exchange: { label: '换汇', cls: 'is-gold' },
+        asset_income: { label: '资产', cls: 'is-accent' },
+        gift: { label: '赠礼', cls: 'is-gold' },
+        other: { label: '记录', cls: '' },
+      };
+      if (!entries.length) {
+        scroll.appendChild(h('div', { className: 'ks-p-card ks-p-muted', text: '当前筛选下暂无收支账单记录（最多保留最近 60 条）。' }));
+      } else {
+        scroll.appendChild(h('div', { className: 'ks-p-muted', text: `共 ${entries.length} 条流水（按最新倒序，上限 60 条）` }));
+        entries.forEach(item => {
+          const badge = catBadgeMap[item.category] || catBadgeMap.other;
+          scroll.appendChild(h('div', { className: 'ks-p-ledger-row', dataset: { ksLedgerCategory: item.category } }, [
+            h('span', { className: `ks-p-pill ${badge.cls}`, text: badge.label, style: { flexShrink: '0' } }),
+            h('span', { text: item.raw, style: { flex: '1', minWidth: '0' } }),
+          ]));
+        });
+      }
+    } else if (uiState.walletTab === 'guide') {
+      const priceGuide = Array.isArray(world?.priceGuide) ? world.priceGuide : [];
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksPriceGuide: '1' } }, [
+        h('strong', { text: `📊 ${safeText(world?.name || '本世界')} 6 档物价速查表` }),
+        ...(priceGuide.length
+          ? priceGuide.map(row => h('div', { className: 'ks-p-price-row' }, [
+            h('div', { style: { flex: '1', minWidth: '0' } }, [
+              h('div', { style: { fontWeight: '600', color: '#f8fafc' }, text: `${safeText(row.tier)} · ${safeText(row.item)}` }),
+              row.note ? h('div', { className: 'ks-p-muted', text: safeText(row.note), style: { fontSize: '11px' } }) : null,
+            ]),
+            h('div', { style: { textAlign: 'right', flexShrink: '0' } }, [
+              h('div', { style: { color: '#fcd34d', fontWeight: '600' }, text: safeText(row.localPrice) }),
+              row.creditEstimate ? h('div', { className: 'ks-p-muted', text: safeText(row.creditEstimate), style: { fontSize: '11px' } }) : null,
+            ]),
+          ]))
+          : [h('div', { className: 'ks-p-muted', text: '当前世界暂无内置物价参考。' })]),
+      ]));
+
+      const allWorlds = Object.values(getRegWorldsMap());
+      const bench = econGetBenchmark();
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksWorldRatesCard: '1' } }, [
+        h('strong', { text: `🌐 四世界主货币对标准信用点（${bench.symbol || '◈'}）汇率对照` }),
+        h('div', { className: 'ks-p-muted', text: safeText(bench.benchmarkNote || '1 ◈ ≈ 通用跨界估值标尺与换汇中转') }),
+        ...allWorlds.map(w => {
+          const pName = safeText(w?.currency?.primaryName || w?.currency?.primary || '货币');
+          const pSym = safeText(w?.currency?.primarySymbol || '');
+          const rate = Math.max(0.0001, Number(w?.currency?.primaryCreditRate) || 1);
+          return h('div', { className: 'ks-p-price-row' }, [
+            h('span', { text: `${safeText(w.name)} · ${pName}${pSym ? ` (${pSym})` : ''}` }),
+            h('span', { className: 'ks-p-pill is-accent', text: `1 ${pName} = ${econFormatCredit(rate)} ◈` }),
+          ]);
+        }),
+        h('div', { className: 'ks-p-price-row' }, [
+          h('span', { text: '跨界通用 · 跨界信标' }),
+          h('span', { className: 'ks-p-pill is-gold', text: `1 跨界信标 = ${econFormatCredit(bench.crossBeaconCredits || 1000)} ◈` }),
+        ]),
+      ]));
+
+      // Quick Backpack Gift (strictly active world + recruited MVU chars, zero spoiler factions)
+      const giftItems = listPlayerGiftableItems(stat);
+      const contacts = getGiftTargetContacts(stat);
+      if (giftItems.length && !giftItems.some(it => it.ref === uiState.giftItemRef)) {
+        uiState.giftItemRef = giftItems[0].ref;
+        uiState.giftItemKey = giftItems[0].itemKey;
+      } else if (!giftItems.length) {
+        uiState.giftItemRef = '';
+        uiState.giftItemKey = '';
+      }
+      if (contacts.length && !contacts.some(c => c.id === uiState.giftTargetId)) {
+        uiState.giftTargetId = contacts[0].id;
+      } else if (!contacts.length) {
+        uiState.giftTargetId = '';
+      }
+      const chosenItem = giftItems.find(it => it.ref === uiState.giftItemRef) || giftItems[0] || null;
+
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksQuickGift: '1' } }, [
+        h('strong', { text: '🎁 背包快捷送礼（直通角色行囊与主线演出）' }),
+        giftItems.length && contacts.length
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '7px' } }, [
+            h('select', {
+              className: 'ks-p-select',
+              dataset: { ksGiftItem: '1' },
+              value: uiState.giftItemRef,
+              onChange: e => {
+                uiState.giftItemRef = e.target.value;
+                uiState.giftItemKey = e.target.value.split('::').slice(1).join('::');
+                uiState.giftQty = '1';
+                renderPhone();
+              },
+            }, giftItems.map(it => {
+              const opt = h('option', { value: it.ref, text: `[${it.bucket}] ${it.name} ×${it.quantity}${it.quality ? `（${it.quality}）` : ''}` });
+              if (it.ref === uiState.giftItemRef) opt.selected = true;
+              return opt;
+            })),
+            h('select', {
+              className: 'ks-p-select',
+              dataset: { ksGiftTarget: '1' },
+              value: uiState.giftTargetId,
+              onChange: e => { uiState.giftTargetId = e.target.value; },
+            }, contacts.map(c => {
+              const sub = sanitizeGiftTargetSubLabel(c.identity, c);
+              const opt = h('option', { value: c.id, text: sub ? `${c.name}（${sub}）` : c.name });
+              if (c.id === uiState.giftTargetId) opt.selected = true;
+              return opt;
+            })),
+            h('div', { className: 'ks-p-row' }, [
+              h('input', {
+                className: 'ks-p-input',
+                type: 'number',
+                min: '1',
+                max: String(chosenItem?.quantity || 1),
+                value: String(clamp(Math.trunc(Number(uiState.giftQty) || 1), 1, chosenItem?.quantity || 1)),
+                style: { width: '88px' },
+                dataset: { ksGiftQty: '1' },
+                onInput: e => { uiState.giftQty = e.target.value; },
+              }),
+              h('div', { style: { flex: '1', minWidth: '120px' } }, [
+                h('input', {
+                  className: 'ks-p-input',
+                  placeholder: '赠礼附言（可选，如：路过给你带的）',
+                  value: uiState.giftNote,
+                  dataset: { ksGiftNote: '1' },
+                  onInput: e => { uiState.giftNote = e.target.value; },
+                }),
+              ]),
+            ]),
+            h('button', {
+              className: 'ks-p-btn is-amber',
+              dataset: { ksAction: 'confirm-gift' },
+              text: '🎁 确认赠予并同步主线',
+              onClick: async () => {
+                const ref = uiState.giftItemRef || giftItems[0]?.ref || '';
+                const [bucket, ...rest] = ref.split('::');
+                const itemKey = rest.join('::');
+                const res = await giftInventoryItemToRole({
+                  bucket,
+                  itemKey,
+                  targetRoleId: uiState.giftTargetId || contacts[0]?.id || '',
+                  quantity: Number(uiState.giftQty) || 1,
+                  note: uiState.giftNote,
+                });
+                if (res.ok) {
+                  uiState.giftNote = '';
+                  uiState.giftQty = '1';
+                }
+              },
+            }),
+          ])
+          : h('div', { className: 'ks-p-muted', text: !giftItems.length ? '当前背包与素材栏暂无可赠予物品。' : '当前暂无可选收礼联系人。' }),
+      ]));
+    } else {
+      // Tab 1: Overview & Real-Time Bidirectional Exchange
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksWalletSummary: '1' } }, [
+        h('div', { className: 'ks-p-row-between' }, [
+          h('strong', { text: `${summary.walletTitle} · 资金总览`, style: { fontSize: '14px' } }),
+          h('span', { className: 'ks-p-pill', text: summary.worldName || activeW }),
+        ]),
+        h('div', { className: 'ks-p-row' }, [
+          h('div', { className: 'ks-p-wallet-metric' }, [
+            h('span', { className: 'ks-p-muted', text: `主货币（${summary.primary.name}）` }),
+            h('span', { className: 'ks-p-wallet-val is-gold', text: `${summary.primary.balance.toLocaleString('en-US')} ${summary.primary.name}` }),
+          ]),
+          h('div', { className: 'ks-p-wallet-metric' }, [
+            h('span', { className: 'ks-p-muted', text: '标准信用点（◈）' }),
+            h('span', { className: 'ks-p-wallet-val is-cyan', dataset: { ksWalletCredit: '1' }, text: `${summary.standardCreditDisplay} ◈` }),
+          ]),
+        ]),
+        h('div', { className: 'ks-p-pill is-accent is-wide', dataset: { ksWalletPortfolio: '1' }, text: `总身家折合：${econFormatCredit(summary.portfolio.totalCredits)} ◈（现金 ${econFormatCredit(summary.portfolio.cashCredits)} ◈ ＋ 资产 ${econFormatCredit(summary.portfolio.assetsCredits)} ◈）` }),
+        h('div', { className: 'ks-p-row' }, [
+          ...summary.specialBalances.map(sc => h('span', { className: 'ks-p-pill', text: `${sc.name}: ${sc.balance.toLocaleString('en-US')}` })),
+          ...summary.foreignBalances.map(fc => h('span', { className: 'ks-p-pill is-gold', text: `${fc.name}: ${fc.balance.toLocaleString('en-US')}` })),
+        ]),
+      ]));
+
+      const allCurrencies = econListAllCurrencies(stat);
+      const sourceOptions = allCurrencies.filter(c => {
+        const bal = getWalletBalance(TX_PLAYER, c.id, stat);
+        const isActiveCur = c.isStandardCredit || c.isCrossBeacon || c.id === 'primary' || c.worldId === activeW;
+        return bal > 0 || isActiveCur;
+      });
+      const targetOptions = allCurrencies.filter(c => c.id !== uiState.exchangeFromId);
+      if (!sourceOptions.some(c => c.id === uiState.exchangeFromId)) {
+        uiState.exchangeFromId = sourceOptions[0]?.id || 'primary';
+      }
+      if (!targetOptions.some(c => c.id === uiState.exchangeToId) || uiState.exchangeToId === uiState.exchangeFromId) {
+        const nextTo = allCurrencies.find(c => c.id !== uiState.exchangeFromId && c.id === 'standard_credit')
+          || allCurrencies.find(c => c.id !== uiState.exchangeFromId);
+        uiState.exchangeToId = nextTo?.id || 'standard_credit';
+      }
+      const fromCur = allCurrencies.find(c => c.id === uiState.exchangeFromId) || resolveCurrency(uiState.exchangeFromId, stat);
+      const fromBal = getWalletBalance(TX_PLAYER, fromCur.id, stat);
+
+      const previewContainer = h('div', { className: 'ks-p-exchange-preview', dataset: { ksExchangePreview: '1' } });
+      const updateExchangePreviewDom = () => {
+        clearEl(previewContainer);
+        const rawAmt = safeText(uiState.exchangeAmount).trim();
+        if (!rawAmt) {
+          const toCur = allCurrencies.find(c => c.id === uiState.exchangeToId) || resolveCurrency(uiState.exchangeToId, stat);
+          const fRate = econGetRate(fromCur.id, stat);
+          const tRate = econGetRate(toCur.id, stat);
+          previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: `参考汇率：1 ${fromCur.name} = ${econFormatCredit(fRate)} ◈ ｜ 1 ${toCur.name} = ${econFormatCredit(tRate)} ◈` }));
+          previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: '输入数额或点击「一半 / 最大」实时预览精准换算结果（零吞零头）。' }));
+          return;
+        }
+        const p = previewPhoneCurrencyExchange({
+          fromCurrencyId: uiState.exchangeFromId,
+          toCurrencyId: uiState.exchangeToId,
+          inputAmount: Number(rawAmt),
+        }, stat);
+        if (!p || !p.ok) {
+          previewContainer.appendChild(h('div', { style: { color: '#fca5a5' }, text: `⚠️ ${safeText(p?.error || '无法换算')}` }));
+          return;
+        }
+        previewContainer.appendChild(h('div', { style: { color: '#7dd3fc', fontWeight: '600' }, text: `预计到账：+${econFormatAmount(p.outputAmount, p.toCurrency)} ${p.toCurrency.name}` }));
+        previewContainer.appendChild(h('div', { text: `实际扣款：-${econFormatAmount(p.actualDebit, p.fromCurrency)} ${p.fromCurrency.name}${Number(p.remainderInput) > 0 ? `（保留原币零头 ${econFormatAmount(p.remainderInput, p.fromCurrency)}）` : ''}` }));
+        if (Number(p.changeCredits) > 0) {
+          previewContainer.appendChild(h('div', { style: { color: '#fcd34d' }, text: `零头自动返还：+${econFormatCredit(p.changeCredits)} ◈（入账标准信用点，绝不吞零头）` }));
+        }
+        previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: `折合估值：${econFormatCredit(p.creditValue)} ◈ ｜ ${safeText(p.rateText)}` }));
+      };
+      updateExchangePreviewDom();
+
+      const amountInput = h('input', {
+        className: 'ks-p-input',
+        type: 'number',
+        min: '0',
+        step: fromCur.allowDecimal ? 'any' : '1',
+        placeholder: `输入换汇数额（可用 ${econFormatAmount(fromBal, fromCur)} ${fromCur.name}）`,
+        value: safeText(uiState.exchangeAmount),
+        dataset: { ksExchangeAmount: '1' },
+        onInput: e => {
+          uiState.exchangeAmount = e.target.value;
+          updateExchangePreviewDom();
+        },
+      });
+
+      scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksWalletExchange: '1' } }, [
+        h('strong', { text: '💱 实时双向换汇器（支持同世界面额 / ◈ 信用点 / 四世界跨界）' }),
+        h('div', { className: 'ks-p-muted', text: '转出币种：' }),
+        h('select', {
+          className: 'ks-p-select',
+          dataset: { ksExchangeFrom: '1' },
+          value: uiState.exchangeFromId,
+          onChange: e => {
+            uiState.exchangeFromId = e.target.value;
+            if (uiState.exchangeToId === uiState.exchangeFromId) {
+              uiState.exchangeToId = uiState.exchangeFromId === 'standard_credit' ? 'primary' : 'standard_credit';
+            }
+            uiState.exchangeAmount = '';
+            renderPhone();
+          },
+        }, sourceOptions.map(c => {
+          const bal = getWalletBalance(TX_PLAYER, c.id, stat);
+          const tag = c.worldName && !c.isStandardCredit && !c.isCrossBeacon ? ` · ${c.worldName}` : '';
+          const opt = h('option', { value: c.id, text: `${c.name}（余额 ${econFormatAmount(bal, c)}）${tag}` });
+          if (c.id === uiState.exchangeFromId) opt.selected = true;
+          return opt;
+        })),
+        h('div', { className: 'ks-p-muted', text: '换入币种：' }),
+        h('select', {
+          className: 'ks-p-select',
+          dataset: { ksExchangeTo: '1' },
+          value: uiState.exchangeToId,
+          onChange: e => {
+            uiState.exchangeToId = e.target.value;
+            renderPhone();
+          },
+        }, allCurrencies.filter(c => c.id !== uiState.exchangeFromId).map(c => {
+          const tag = c.worldName && !c.isStandardCredit && !c.isCrossBeacon ? ` · ${c.worldName}` : '';
+          const opt = h('option', { value: c.id, text: `${c.name}（1 = ${econFormatCredit(c.creditRate)} ◈）${tag}` });
+          if (c.id === uiState.exchangeToId) opt.selected = true;
+          return opt;
+        })),
+        h('div', { className: 'ks-p-row' }, [
+          h('div', { style: { flex: '1', minWidth: '140px' } }, [amountInput]),
+          h('button', {
+            className: 'ks-p-btn is-ghost',
+            dataset: { ksAction: 'exchange-half' },
+            text: '一半',
+            onClick: () => {
+              const half = fromCur.allowDecimal ? econNormalizeCredit(fromBal / 2) : Math.floor(fromBal / 2);
+              uiState.exchangeAmount = half > 0 ? String(half) : '';
+              amountInput.value = uiState.exchangeAmount;
+              updateExchangePreviewDom();
+            },
+          }),
+          h('button', {
+            className: 'ks-p-btn is-ghost',
+            dataset: { ksAction: 'exchange-max' },
+            text: '最大',
+            onClick: () => {
+              uiState.exchangeAmount = fromBal > 0 ? String(fromCur.allowDecimal ? econNormalizeCredit(fromBal) : Math.floor(fromBal)) : '';
+              amountInput.value = uiState.exchangeAmount;
+              updateExchangePreviewDom();
+            },
+          }),
+        ]),
+        previewContainer,
+        h('button', {
+          className: 'ks-p-btn is-amber',
+          dataset: { ksAction: 'confirm-exchange' },
+          text: '💱 确认换汇',
+          onClick: async () => {
+            const res = await exchangeCurrencies({
+              fromCurrencyId: uiState.exchangeFromId,
+              toCurrencyId: uiState.exchangeToId,
+              inputAmount: Number(uiState.exchangeAmount),
+            });
+            if (res.ok) {
+              uiState.exchangeAmount = '';
+              renderPhone();
+            }
+          },
+        }),
+      ]));
+    }
+
+    return h('div', { style: { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' } }, [
+      renderAppHeader(summary.walletTitle),
       scroll,
     ]);
   }
@@ -7519,6 +8925,37 @@
   // =========================================================================
   // 18. OVERLAY MOUNT, FLOATING FAB & NAVIGATION
   // =========================================================================
+  let lastTrackedContextKey = '';
+
+  function resetWalletTransientUiState() {
+    uiState.walletTab = 'overview';
+    uiState.exchangeFromId = 'primary';
+    uiState.exchangeToId = 'standard_credit';
+    uiState.exchangeAmount = '';
+    uiState.ledgerFilter = 'all';
+    uiState.giftItemRef = '';
+    uiState.giftItemKey = '';
+    uiState.giftTargetId = '';
+    uiState.giftQty = '1';
+    uiState.giftNote = '';
+  }
+
+  function syncActiveContextReset(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const ctx = liveContext();
+    const cid = safeText(ctx?.chatId || ctx?.chat_id || '').trim();
+    const wId = getActiveWorkId(stat);
+    const nextKey = `${cid}::${wId}`;
+    if (lastTrackedContextKey && lastTrackedContextKey !== nextKey) {
+      resetWalletTransientUiState();
+      uiState.openChatKey = '';
+      uiState.inspectContactId = '';
+      uiState.gachaPoolId = '';
+      uiState.rateDraft = null;
+    }
+    lastTrackedContextKey = nextKey;
+  }
+
   function renderPhone() {
     if (!DOC || !DOC.body) return;
     if (!phoneState) loadPhoneState();
@@ -7532,6 +8969,8 @@
     }
 
     flushRenderMediaCleanups();
+    const stat = getLiveStatData();
+    syncActiveContextReset(stat);
 
     if (!overlay) {
       overlay = h('div', { id: OVERLAY_ID, dataset: { activeApp: uiState.activeApp } });
@@ -7546,12 +8985,12 @@
     }
 
     clearEl(overlay);
-    const stat = getLiveStatData();
 
     let bodyNode;
     switch (uiState.activeApp) {
       case 'messages': bodyNode = renderMessagesApp(stat); break;
       case 'contacts': bodyNode = renderContactsApp(stat); break;
+      case 'wallet': bodyNode = renderWalletApp(stat); break;
       case 'forum': bodyNode = renderForumApp(stat); break;
       case 'bounty': bodyNode = renderBountyApp(stat); break;
       case 'gacha': bodyNode = renderGachaApp(stat); break;
@@ -7844,6 +9283,7 @@
             const map = {
               messages: 'messages', msg: 'messages', 消息: 'messages',
               contacts: 'contacts', 通讯录: 'contacts',
+              wallet: 'wallet', 钱包: 'wallet', 账单: 'wallet', 资产: 'wallet', 换汇: 'wallet',
               forum: 'forum', 论坛: 'forum', 朋友圈: 'forum',
               bounty: 'bounty', 委托: 'bounty',
               gacha: 'gacha', 结缘: 'gacha', 跨界结缘: 'gacha', 抽卡: 'gacha',
@@ -7853,7 +9293,7 @@
             openPhone(map[v] || 'home');
             return '';
           },
-          helpString: '打开或切换多世界便携通讯终端（消息/通讯录/论坛/委托/跨界结缘/双桌面/AI设置）',
+          helpString: '打开或切换多世界便携通讯终端（消息/通讯录/钱包与账单/论坛/委托/跨界结缘/双桌面/AI设置）',
         }));
       }
     } catch {}
@@ -7878,6 +9318,7 @@
     const onEvt = typeof eventOn === 'function' ? eventOn : (HOST.eventOn || globalThis.eventOn);
     const onOpeningLocked = () => {
       openingLockedByEvent = true;
+      syncActiveContextReset();
       syncFabOpeningVisibility();
       emitUnreadIfChanged(true);
       if (uiState.open) renderPhone();
@@ -7889,6 +9330,7 @@
       syncFabOpeningVisibility();
     };
     const onStateUpdated = () => {
+      syncActiveContextReset();
       syncFabOpeningVisibility();
       emitUnreadIfChanged();
       if (uiState.open) renderPhone();
@@ -7912,7 +9354,9 @@
         uiState.inspectContactId = '';
         uiState.transferReview = null;
         uiState.msgContextMenu = null;
+        resetWalletTransientUiState();
         loadPhoneState();
+        syncActiveContextReset();
         pruneStaleProactiveMessages();
         reconcileStoryTags();
         emitUnreadIfChanged(true);
@@ -7954,6 +9398,7 @@
         if (uiState.open) renderPhone();
       });
       const onMvuVars = () => {
+        syncActiveContextReset();
         syncFabOpeningVisibility();
         emitUnreadIfChanged();
         if (uiState.open) renderPhone();
@@ -8047,6 +9492,8 @@
     if (isDestroyed) return;
     isDestroyed = true;
     openingLockedByEvent = false;
+    lastTrackedContextKey = '';
+    resetWalletTransientUiState();
     uiState.open = false;
     uiState.transferReview = null;
     uiState.msgContextMenu = null;
@@ -8130,6 +9577,7 @@
   // Bootstrap
   installFetchToolUnwrapBridge();
   loadPhoneState();
+  syncActiveContextReset();
   reconcileStoryTags();
   registerPhoneButton();
   registerPhoneSlashCommand();
@@ -8169,6 +9617,7 @@
         version: VERSION,
         open: uiState.open,
         activeApp: uiState.activeApp,
+        walletTab: uiState.walletTab,
         desktopPage: uiState.desktopPage,
         desktopMode: wallpaperPrefs.desktopLayout.desktopMode,
         desktopLayout: deepClone(wallpaperPrefs.desktopLayout),
@@ -8222,6 +9671,17 @@
     // App 2: Contacts & Worldline Exclusion
     getContacts: () => getMergedContacts(),
     getExcludedCharacterIds,
+    // App 8: Wallet, Bidirectional Exchange, Assets Settlement, Ledger Filter & Quick Gift
+    getWalletAppTitle,
+    getWalletSummary,
+    getGiftTargetContacts,
+    sanitizeGiftTargetSubLabel,
+    previewCurrencyExchange: previewPhoneCurrencyExchange,
+    exchangeCurrencies,
+    toggleAssetStatus,
+    settleDueAssetIncomes,
+    getFilteredLedgerEntries,
+    giftInventoryItemToRole,
     // App 3: Forum & Moments
     getForumPosts,
     getMoments,
