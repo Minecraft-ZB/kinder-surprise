@@ -16,21 +16,20 @@
       <span class="ks-status-mode" data-field="mode">主线</span>
       <span class="ks-status-readonly-badge" data-field="readonlyBadge" hidden>历史楼层只读</span>
       <div class="ks-status-quick-actions" role="toolbar" aria-label="快捷控制台工具栏">
-        <button type="button" class="ks-status-quick-button ks-status-plot-btn" data-ks-status-action="open-plot" title="打开剧情控制台" aria-label="打开剧情控制台">剧情</button>
+        <button type="button" class="ks-status-quick-button ks-status-plot-btn" data-ks-status-action="open-plot" title="打开剧情控制台" aria-label="打开剧情控制台">剧情台</button>
         <button type="button" class="ks-status-quick-button ks-status-wb-btn" data-ks-status-action="open-worldbook" title="打开世界书控制台" aria-label="打开世界书控制台">世界书</button>
         <button type="button" class="ks-status-quick-button ks-status-opt-btn" data-ks-status-action="open-options-drawer" title="打开快捷行动选项" aria-label="打开快捷行动选项">
           <span>选项</span>
-          <span class="ks-status-opt-badge" data-field="actionOptionsCount">0</span>
+          <span class="ks-status-opt-badge" data-field="actionOptionsCount" hidden>0</span>
         </button>
         <button type="button" class="ks-status-quick-button ks-status-dock-btn" data-ks-status-action="open-phone" title="打开通讯终端（小手机）" aria-label="打开通讯终端（小手机）">
-          <span>终端</span>
+          <span>通讯终端</span>
           <span class="ks-status-dock-badge" data-field="phoneUnreadBadge" hidden>0</span>
         </button>
         <button type="button" class="ks-status-quick-button ks-status-visual-entry" data-ks-status-action="open-visuals" title="自定义头像、立绘与状态栏背景" aria-label="自定义头像、立绘与状态栏背景">视觉</button>
         <button type="button" class="ks-status-quick-button ks-status-zoom-btn" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">立绘</button>
-        <button type="button" class="ks-status-quick-button ks-status-ui-toggle" data-ks-status-action="toggle-ui" aria-pressed="false" title="隐藏状态栏界面，仅欣赏立绘" aria-label="隐藏状态栏界面，仅欣赏立绘">
-          <span>UI</span>
-          <span data-field="uiToggleLabel">隐藏界面</span>
+        <button type="button" class="ks-status-quick-button ks-status-ui-toggle" data-ks-status-action="toggle-ui" aria-pressed="false" title="隐藏状态栏面板，仅欣赏立绘" aria-label="隐藏状态栏面板，仅欣赏立绘">
+          <span data-field="uiToggleLabel">隐藏面板</span>
         </button>
         <button type="button" class="ks-status-quick-button ks-status-collapse-btn" data-ks-status-action="toggle-collapse" aria-expanded="true" title="折叠或展开状态栏" aria-label="折叠或展开状态栏">
           <span class="ks-status-collapse-label">折叠</span>
@@ -47,9 +46,8 @@
       <span class="ks-status-zoom-hint ks-status-portrait-zoom-hint" data-field="portraitZoomHint" aria-hidden="true">🔍 点击放大</span>
     </div>
     <div class="ks-status-art-controls">
-      <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
-        <span>UI</span>
-        <span data-field="uiToggleLabel">显示界面</span>
+      <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏面板">
+        <span data-field="uiToggleLabel">显示面板</span>
       </button>
       <button type="button" class="ks-status-quick-button ks-status-art-zoom" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍 放大</button>
     </div>
@@ -63,15 +61,15 @@
               <div class="ks-status-player-portrait-box" data-ks-player-portrait-box="1" data-action="open-lightbox" data-ks-status-action="open-lightbox" data-ks-lightbox-target="player" data-ks-lightbox-source="player" role="button" tabindex="0" title="点击放大查看主角立绘" aria-label="点击放大查看主角立绘">
                 <img class="ks-status-player-portrait-img" data-field="playerPortrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
                 <div class="ks-status-player-monogram" data-field="playerMonogram">?</div>
-                <span class="ks-status-player-portrait-tag" data-field="playerPortraitTag">点击放大</span>
+                <span class="ks-status-player-portrait-tag" data-field="playerPortraitTag">上传立绘</span>
               </div>
               <div class="ks-status-detail-grid">
                 <div class="ks-status-detail"><span>姓名</span><strong data-field="playerName">尚未创建身份</strong></div>
-                <div class="ks-status-detail"><span>性别与代词</span><strong data-field="playerGender">未记录</strong></div>
-                <div class="ks-status-detail"><span>年龄或外观年龄</span><strong data-field="playerAge">未记录</strong></div>
-                <div class="ks-status-detail"><span>种族或出身</span><strong data-field="playerRaceOrigin">未记录</strong></div>
-                <div class="ks-status-detail"><span>身份来历</span><strong data-field="playerIdentityOrigin">未记录</strong></div>
-                <div class="ks-status-detail"><span>所在地点</span><strong data-field="playerLocation">未记录</strong></div>
+                <div class="ks-status-detail" data-ks-detail="playerGender"><span>性别与代词</span><strong data-field="playerGender">未记录</strong></div>
+                <div class="ks-status-detail" data-ks-detail="playerAge"><span>年龄或外观年龄</span><strong data-field="playerAge">未记录</strong></div>
+                <div class="ks-status-detail" data-ks-detail="playerRaceOrigin"><span>种族或出身</span><strong data-field="playerRaceOrigin">未记录</strong></div>
+                <div class="ks-status-detail" data-ks-detail="playerIdentityOrigin"><span>身份来历</span><strong data-field="playerIdentityOrigin">未记录</strong></div>
+                <div class="ks-status-detail" data-ks-detail="playerLocation" hidden><span>所在地点</span><strong data-field="playerLocation">未记录</strong></div>
                 <div class="ks-status-detail ks-status-detail--wide">
                   <span>当前目标 <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑当前目标" aria-label="编辑当前目标">✎</button></span>
                   <strong data-field="playerGoal">未设置</strong>
@@ -83,6 +81,7 @@
           <section class="ks-status-section">
             <h4>资金与多币种</h4>
             <div class="ks-status-currencies" data-field="currencies"></div>
+            <div class="ks-portfolio-summary" data-field="portfolioSummary"></div>
           </section>
           <section class="ks-status-section">
             <h4>随身持有速览</h4>
@@ -111,21 +110,26 @@
               <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
             </div>
             <div class="ks-status-affection">
-              <div class="ks-status-affection-head">
-                <span>好感度</span>
+              <div class="ks-status-meter ks-status-meter-row">
+                <span class="ks-status-meter-label">好感度</span>
+                <span class="ks-status-meter-val"><strong data-field="characterAffection">--</strong><span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span></span>
                 <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
               </div>
-              <strong data-field="characterAffection">--</strong>
-              <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
-              <div class="ks-status-meters">
-                <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
-                <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
+              <div class="ks-status-meter ks-status-meter-row">
+                <span class="ks-status-meter-label">信任度</span>
+                <span class="ks-status-meter-val"><strong data-field="characterTrust">--</strong></span>
+                <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button>
+              </div>
+              <div class="ks-status-meter ks-status-meter-row">
+                <span class="ks-status-meter-label">情欲值</span>
+                <span class="ks-status-meter-val"><strong data-field="characterDesire">--</strong></span>
+                <span class="ks-status-meter-spacer" aria-hidden="true"></span>
               </div>
             </div>
           </div>
           <div class="ks-status-badges">
             <div class="ks-status-badge" data-field="presence">当前在场</div>
-            <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
+            <div class="ks-status-badge" data-field="intimacy" hidden>非性爱状态</div>
           </div>
           <section class="ks-status-section">
             <h4>心里话</h4>
@@ -214,23 +218,23 @@
           <section class="ks-status-section">
             <h4>当前世界与章节</h4>
             <div class="ks-status-kv-list">
-              <div class="ks-status-kv"><span>作品版本</span><strong data-field="version">未记录</strong></div>
-              <div class="ks-status-kv"><span>当前章节</span><strong data-field="chapter">未记录</strong></div>
-              <div class="ks-status-kv"><span>当前地点</span><strong data-field="storyLocation">未记录</strong></div>
-              <div class="ks-status-kv"><span>当前时间</span><strong data-field="storyTime">未记录</strong></div>
-              <div class="ks-status-kv"><span>游玩模式</span><strong data-field="storyMode">主线</strong></div>
+              <div class="ks-status-kv" data-ks-kv="version"><span>原著设定基准</span><strong data-field="version">未记录</strong></div>
+              <div class="ks-status-kv" data-ks-kv="chapter"><span>当前章节</span><strong data-field="chapter">未记录</strong></div>
+              <div class="ks-status-kv" data-ks-kv="storyLocation" hidden><span>当前地点</span><strong data-field="storyLocation">未记录</strong></div>
+              <div class="ks-status-kv" data-ks-kv="storyTime" hidden><span>当前时间</span><strong data-field="storyTime">未记录</strong></div>
+              <div class="ks-status-kv" data-ks-kv="storyMode" hidden><span>游玩模式</span><strong data-field="storyMode">主线</strong></div>
             </div>
           </section>
           <section class="ks-status-section">
             <h4>剧情推进</h4>
             <div class="ks-status-kv-list">
-              <div class="ks-status-kv"><span>长期目标</span><div class="ks-status-inline-edit"><strong data-field="goal">未设置</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑长期目标" aria-label="编辑长期目标">✎</button></div></div>
+              <div class="ks-status-kv"><span>当前目标</span><div class="ks-status-inline-edit"><strong data-field="goal">未设置</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="goal" title="编辑当前目标" aria-label="编辑当前目标">✎</button></div></div>
               <div class="ks-status-kv"><span>当前事件</span><strong data-field="event">暂无进行中事件</strong></div>
               <div class="ks-status-kv"><span>上一事件</span><strong data-field="lastEvent">无</strong></div>
             </div>
           </section>
           <section class="ks-status-section">
-            <h4>剧情触发器</h4>
+            <h4>已激活暗线 / 关键节点</h4>
             <div class="ks-status-list" data-field="storyTriggers"></div>
           </section>
           <section class="ks-status-section">
@@ -242,9 +246,9 @@
     </div>
   </div>
   <nav class="ks-status-footer" style="--ks-status-tab-count:4" role="tablist" aria-label="状态栏分区">
-    <button type="button" class="ks-status-tab is-active" data-ks-tab="overview" role="tab" aria-selected="true"><span class="ks-status-tab-icon" aria-hidden="true">◈</span><span>概览</span></button>
+    <button type="button" class="ks-status-tab is-active" data-ks-tab="overview" role="tab" aria-selected="true"><span class="ks-status-tab-icon" aria-hidden="true">◎</span><span>概览</span></button>
     <button type="button" class="ks-status-tab" data-ks-tab="roles" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◉</span><span>角色</span></button>
-    <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◫</span><span>持有</span></button>
+    <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">▣</span><span>持有</span></button>
     <button type="button" class="ks-status-tab" data-ks-tab="plot" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">▤</span><span>剧情</span></button>
   </nav>
   </div>
@@ -267,7 +271,7 @@
 .ks-status-sec-head h4{margin:0}
 .ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}
 .ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}
-.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty{display:none}
+.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty,.ks-status-opt-badge:empty{display:none}
 .ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}
 .ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}
 .ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}
@@ -292,13 +296,18 @@
 .ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
 .ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
 .ks-status-portrait-zoom-hint{right:10px;bottom:10px;z-index:4;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
-.ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 180px;min-width:0;max-width:100%}
-.ks-status-affection-head{flex-wrap:nowrap;justify-content:space-between}
-.ks-status-meters{gap:4px 10px;margin-top:4px}
-.ks-status-meter{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;flex-wrap:nowrap;max-width:100%;font-size:12px}
-.ks-status-meter strong{white-space:nowrap}
-.ks-status-affection-head .ks-micro-edit-btn,.ks-status-meter .ks-micro-edit-btn{flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
+.ks-status-affection{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 200px;min-width:0;max-width:100%}
+.ks-status-meter{display:grid;grid-template-columns:46px minmax(0,1fr) 26px;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}
+.ks-status-meter-label{color:#cbd5e1;white-space:nowrap}
+.ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0;white-space:normal}
+.ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}
+.ks-status-affection-stage{font-size:11px;color:#cbd5e1}
+.ks-status-meter .ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
+.ks-status-meter-spacer{display:inline-block;width:24px;height:1px}
+.ks-empty-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border:1px dashed rgba(148,163,184,.22);border-radius:8px;background:rgba(15,23,42,.48);color:#cbd5e1;font-size:11.5px;line-height:1.35}
 .ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}
+.ks-status-section[data-ks-empty="true"]{padding:6px 10px;margin:5px 0}
+.ks-status-section[data-ks-empty="true"] h4{margin-bottom:3px}
 .ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}
 .ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}
 .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);font-size:12.5px;color:#e2e8f0;overflow-wrap:anywhere;word-break:break-word}
@@ -308,7 +317,8 @@
 .ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-detail--wide{grid-column:1/-1}
 .ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
-.ks-status-rail-items{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;max-width:100%}
+.ks-status-relation-rail{position:relative;max-width:100%}
+.ks-status-rail-items{display:flex;gap:6px;overflow-x:auto;padding:0 18px 4px 0;max-width:100%;scrollbar-width:thin;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
 .ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}
 .ks-inv-toolbar{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0;max-width:100%}
 .ks-inv-search{width:100%;max-width:100%;min-width:0;padding:6px 10px;border:1px solid rgba(148,163,184,.32);border-radius:8px;background:rgba(15,23,42,.82);color:#f1f5f9;font:inherit;font-size:12px}
@@ -319,12 +329,14 @@
 .ks-inv-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}
 .ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}
 .ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
-.ks-inv-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
+.ks-inv-item-actions{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:100%}
 .ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ks-inv-star-btn{order:99;min-width:28px}
 .ks-inv-gift-btn{border-color:rgba(192,132,252,.44);background:rgba(59,28,92,.42);color:#e9d5ff}
-.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.72);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}
+.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}
 .ks-portfolio-summary:empty{display:none}
 .ks-portfolio-summary strong{color:#fde68a;font-weight:700}
+.ks-portfolio-summary .ks-muted,.ks-portfolio-summary span{color:#cbd5e1}
 .ks-assets-section{border-color:rgba(245,158,11,.24)}
 .ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}
 .ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%}
@@ -340,27 +352,28 @@
 .ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}
 .ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-avatar-frame,.ks-status-root[data-ks-has-portrait="true"] [data-field="avatarFrame"]{display:none}
 .ks-status-root[data-ks-has-portrait="true"] [data-field="portrait"]{opacity:1;z-index:2}
 .ks-status-root[data-ks-has-portrait="true"] [data-field="portraitPrev"]{z-index:1;transition:opacity .26s ease}
-.ks-status-root [data-field="portrait"][data-ks-portrait-crop="headshot"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%}
-.ks-status-root [data-field="portrait"][data-ks-portrait-crop="fullbody"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 3%}
+.ks-status-root [data-field="portrait"][data-ks-portrait-crop="headshot"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%;padding-top:14px}
+.ks-status-root [data-field="portrait"][data-ks-portrait-crop="fullbody"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 0%;padding-top:24px}
 .ks-status-root [data-field="portrait"][data-ks-portrait-crop="splash"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.36) 0%,rgba(8,12,24,.10) 36%,rgba(8,12,24,.16) 72%,rgba(8,12,24,.48) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.24)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar{background:rgba(11,17,32,.66);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer{background:rgba(9,14,26,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:rgba(13,20,36,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{background:rgba(13,20,36,.46);border-color:rgba(148,163,184,.22);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail,.ks-status-root[data-ks-has-portrait="true"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-quote,.ks-status-root[data-ks-has-portrait="true"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-affection,.ks-status-root[data-ks-has-portrait="true"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-badge,.ks-status-root[data-ks-has-portrait="true"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg="true"] .ks-inv-item,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card,.ks-status-root[data-ks-has-portrait="true"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg="true"] .ks-portfolio-summary{background:rgba(15,23,42,.48);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card-meta{color:#cbd5e1}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar{background:rgba(11,17,32,.80);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer{background:rgba(9,14,26,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{background:rgba(11,17,32,.76);border-color:rgba(148,163,184,.24);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail,.ks-status-root[data-ks-has-portrait="true"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-quote,.ks-status-root[data-ks-has-portrait="true"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-affection,.ks-status-root[data-ks-has-portrait="true"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-badge,.ks-status-root[data-ks-has-portrait="true"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg="true"] .ks-inv-item,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card,.ks-status-root[data-ks-has-portrait="true"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg="true"] .ks-portfolio-summary{background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.18);border-radius:8px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card-meta,.ks-status-root[data-ks-has-portrait="true"] .ks-portfolio-summary .ks-muted,.ks-status-root[data-ks-has-custom-bg="true"] .ks-portfolio-summary .ks-muted{color:#cbd5e1}
 .ks-status-root .ks-rail-item.is-active,.ks-status-root .ks-rail-item[aria-selected="true"],.ks-status-root .ks-rail-item[aria-pressed="true"],.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item[aria-selected="true"],.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item[aria-selected="true"],.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item[aria-pressed="true"],.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item[aria-pressed="true"]{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
 .ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:5;margin:0}
 .ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:5;margin:0}
-.ks-status-root[data-ui-visible="false"]{min-height:360px;background:#080b14}
+.ks-status-root[data-ui-visible="false"]{min-height:360px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
 .ks-status-root[data-ui-visible="false"] .ks-status-stage-body,.ks-status-root[data-ui-visible="false"] [data-ks-stage-body="1"]{min-height:360px}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-stage{pointer-events:auto;cursor:zoom-in}
-.ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;opacity:1}
-.ks-status-root[data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],.ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"]{object-fit:contain;object-position:center center}
+.ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;padding:12px 0;opacity:1}
+.ks-status-root[data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],.ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"]{object-fit:contain;object-position:center center;padding:12px 0}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-scrim{opacity:0}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-zoom-hint,.ks-status-root[data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
 .ks-status-root[data-ui-visible="false"] .ks-status-topbar,.ks-status-root[data-ui-visible="false"] .ks-status-scroll,.ks-status-root[data-ui-visible="false"] .ks-status-footer{display:none}
@@ -374,8 +387,9 @@
 .ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
 .ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-equip"][aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
 @media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
-@media (max-width:720px){.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer,.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section,.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current{background:rgba(13,20,36,.60)}}
-@media (max-width:480px){.ks-status-root[data-ui-visible="false"],.ks-status-root[data-ui-visible="false"] .ks-status-stage-body,.ks-status-root[data-ui-visible="false"] [data-ks-stage-body="1"]{min-height:300px}.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}.ks-status-role{font-size:10.5px;padding:1px 6px}}
+@media (max-width:720px){.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer,.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section,.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current,.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail,.ks-status-root[data-ks-has-portrait="true"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-quote,.ks-status-root[data-ks-has-portrait="true"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-affection,.ks-status-root[data-ks-has-portrait="true"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-attitude,.ks-status-root[data-ks-has-portrait="true"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg="true"] .ks-inv-item,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card,.ks-status-root[data-ks-has-portrait="true"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg="true"] .ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:600px){.ks-status-pin{display:none}}
+@media (max-width:480px){.ks-status-root[data-ui-visible="false"],.ks-status-root[data-ui-visible="false"] .ks-status-stage-body,.ks-status-root[data-ui-visible="false"] [data-ks-stage-body="1"]{min-height:300px}.ks-status-topbar{padding:6px 8px;gap:4px}.ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}.ks-status-world-tag{flex:0 0 auto;white-space:nowrap}.ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}.ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}.ks-status-world-meta{width:100%;gap:4px 6px}.ks-status-time{font-size:11.5px;white-space:nowrap}.ks-status-quick-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}.ks-status-quick-actions .ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}.ks-status-scroll{max-height:min(520px,calc(100vh - 340px));max-height:min(520px,calc(100dvh - 340px));min-height:180px;padding:7px 9px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:3px 6px;font-size:11px}.ks-status-role{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}.ks-asset-card{padding:7px 8px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}
 @media (prefers-reduced-motion:reduce){.ks-status-portrait-image,.ks-portrait-layer-prev,.ks-portrait-layer-curr,.ks-status-portrait-scrim,.ks-status-zoom-hint,.ks-status-player-portrait-box{transition:none!important}}
 </style>

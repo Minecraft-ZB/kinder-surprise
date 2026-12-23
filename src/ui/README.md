@@ -38,16 +38,18 @@
 
 ## 三、状态栏外壳契约（`src/ui/templates/status-bar-shell.html`）
 
-已与 `src/scripts/02_ks_console.js`（v0.3.2）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
+已与 `src/scripts/02_ks_console.js`（v0.3.4）逐字段交叉对齐，并兼容 SillyTavern DOMPurify `custom-` 类名前缀：
 
 - **根节点**：`<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-has-portrait="false" data-ks-has-custom-bg="false" data-ks-readonly="false" data-swipe-ignore="true">`
-- **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（概览）、`roles`（角色）、`inventory`（持有）、`plot`（剧情）；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`
+- **4 个主分区 Tab（`data-ks-tab` / `data-ks-pane`）**：`overview`（◎ 概览）、`roles`（◉ 角色）、`inventory`（▣ 持有）、`plot`（▤ 剧情）；单色符号与货币估值尺 `◈` 完全区分；激活态同时匹配 `.ks-status-tab.is-active` 与 `.ks-status-tab[aria-selected="true"]`
 - **交互动作钩子（`data-ks-status-action` / `data-action`）**：
-  - `open-plot`、`open-worldbook`、`open-options-drawer`、`open-phone`、`open-visuals`、`open-lightbox`（配合 `data-ks-lightbox-target="player"` 与 `data-ks-lightbox-source` 挂载在主角立绘框 `[data-ks-player-portrait-box="1"]`、`[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏「立绘」按钮与纯立绘模式缩放按钮）、`settle-assets`、`toggle-ui`、`toggle-collapse`
-- **异度风双层大背景立绘与小头像智能裁切（方案 A / Round 2 精修）**：
-  - `.ks-status-topbar` 固定位于 `.ks-status-root` 顶部，紧跟其后由 `.ks-status-stage-body`（`[data-ks-stage-body="1"]`，`position: relative; overflow: hidden; flex: 1 1 auto;`）统一包裹 `[data-field="portraitStage"]`、`.ks-status-art-controls`、`.ks-status-scroll` 与 `.ks-status-footer`，保证立绘舞台严格从顶栏下方起始，桌面/移动端绝不遮压人物头部。
-  - 立绘舞台 `[data-field="portraitStage"]` 内含双层 `<img>`：`[data-field="portraitPrev"]`（`.ks-portrait-layer-prev`，`.26s ease` 切角淡出）与 `[data-field="portrait"]`（`.ks-portrait-layer-curr`，激活态 `[data-ks-has-portrait="true"]` 下 `opacity: 1; z-index: 2`），按 `[data-ks-portrait-crop="headshot|fullbody|splash"]` 分别聚焦 `50% 12% / 50% 3% / 50% 10%`；配套轻柔渐变晕影 `.ks-status-portrait-scrim`、高对比通透玻璃内容卡片（含 `.ks-rail-item.is-active` 深青玻璃实底 `rgba(12,45,72,.86)` 与 `.ks-status-attitude` 柔和内衬底 `rgba(15,23,42,.46)`；`<= 720px` 关闭重度 `backdrop-filter` 并同步将 `.ks-status-section` / `.ks-status-current` 不透明度提至 `.60`；`<= 480px` 微调 `.ks-status-role` 至 `10.5px` 防孤字换行）。
-  - 纯欣赏模式 `[data-ui-visible="false"]` 下顶栏隐藏、`.ks-status-stage-body` 自动撑满 `min-height: 360px`（移动端 `300px`）、`scrim opacity: 0`、`object-fit: contain; object-position: center center`，同时彻底隐藏 `[data-field="portraitZoomHint"]`（`.ks-status-portrait-zoom-hint`），仅保留干净的左上角 `.ks-status-art-controls`（`UI 显示界面` + `🔍 放大`）。
+  - `open-plot`（剧情台）、`open-worldbook`（世界书）、`open-options-drawer`（选项，0 条默认隐藏角标）、`open-phone`（通讯终端）、`open-visuals`（视觉）、`open-lightbox`（配合 `data-ks-lightbox-target="player"` 与 `data-ks-lightbox-source` 挂载在主角立绘框 `[data-ks-player-portrait-box="1"]`、`[data-field="avatarFrame"]`、`[data-field="portraitStage"]`、顶栏「立绘」按钮与纯立绘模式缩放按钮）、`settle-assets`、`toggle-ui`（隐藏面板 / 显示面板）、`toggle-collapse`
+- **异度风双层大背景立绘、去三重人脸与高可读玻璃卡（v0.3.4 Phase 3 精修）**：
+  - `.ks-status-topbar` 固定位于 `.ks-status-root` 顶部，紧跟其后由 `.ks-status-stage-body`（`[data-ks-stage-body="1"]`，`position: relative; overflow: hidden; flex: 1 1 auto;`）统一包裹 `[data-field="portraitStage"]`、`.ks-status-art-controls`、`.ks-status-scroll` 与 `.ks-status-footer`，保证立绘舞台严格从顶栏下方起始。
+  - 当背景立绘激活（`[data-ks-has-portrait="true"]`）时自动隐藏头卡冗余方头像（`.ks-status-avatar-frame` / `[data-field="avatarFrame"]`），杜绝同屏三重人脸叠图；无背景立绘时保留 `48×48` 头像回退。
+  - 立绘舞台 `[data-field="portraitStage"]` 内含双层 `<img>`：`[data-field="portraitPrev"]`（`.ks-portrait-layer-prev`，`.26s ease` 切角淡出）与 `[data-field="portrait"]`（`.ks-portrait-layer-curr`，激活态 `opacity: 1; z-index: 2`），按 `[data-ks-portrait-crop="headshot|fullbody|splash"]` 分别采用 `50% 12% + padding-top:14px`、`50% 0% + padding-top:24px`、`50% 10%` 留足顶部安全偏移防角色轨切头；中段遮罩 `.ks-status-portrait-scrim` 加深至 `rgba(8,12,24,.44)`，内容卡片不透明度提升至 `rgba(11,17,32,.76)`（`<= 720px` 关闭 `backdrop-filter` 并提至 `.82`）杜绝白发/亮光透字；`.ks-portfolio-summary` 说明字提亮至 `#cbd5e1` 并在概览与持有页双端复用；`.ks-rail-item.is-active` 采用深青玻璃实底 `rgba(12,45,72,.86)`。
+  - 角色好感/信任/情欲采用 3 行 3 列（`46px minmax(0,1fr) 26px`）齐整栅格（`.ks-status-meter.ks-status-meter-row`），`[✎]` 按钮右侧垂直对齐；角色轨增加右侧渐变 mask 防半字硬裁；提供 `.ks-empty-compact` 紧凑单行空态；`<= 600px` 隐藏 `.ks-status-pin` 消灭孤立圆点 `•`；`<= 480px` 压缩顶栏为单行省略地点 + 横滚快捷条并将 `.ks-status-scroll` 设为 `max-height: min(520px, calc(100dvh - 340px))` 确保底栏 4 Tab 稳留首屏。
+  - 纯欣赏模式 `[data-ui-visible="false"]` 采用柔和径向氛围渐变底、`min-height: 360px`（移动端 `300px`）、`scrim opacity: 0`、`object-fit: contain; object-position: center center; padding: 12px 0`，彻底隐藏 `[data-field="portraitZoomHint"]`，仅保留左上角 `.ks-status-art-controls`（`显示面板` + `🔍 放大`）。
   - 概览区主角小框 `[data-ks-player-portrait-box="1"]`（`88×116px` / 移动端 `76×100px`，含 `[data-field="playerPortrait"]`、`[data-field="playerMonogram"]`、`[data-field="playerPortraitTag"]`，支持 `fullbody` / `splash` 裁切）。
   - 角色姓名旁 `48×48` 头像小框 `[data-field="avatar"]` 默认 `object-position: center top`，支持 `data-ks-crop="fullbody"`（`scale(2.15)`）与 `data-ks-crop="splash"`（`scale(1.62)`）头部聚焦裁切。
 - **世界观自适应隐藏容器（`data-ks-detail` / `data-ks-section`）**：
@@ -62,7 +64,7 @@
   - 提示徽章：`[data-field="readonlyBadge"]`（`.ks-status-readonly-badge`，默认 `hidden`，历史楼层由控制台显示）
 - **核心数据补液钩子（`data-field`）**：
   - 顶栏与立绘舞台：`portraitStage`、`portraitPrev`、`portrait`、`portraitZoomHint`、`uiToggleLabel`、`worldName`、`location`、`time`、`mode`、`readonlyBadge`、`actionOptionsCount`、`phoneUnreadBadge`
-  - 概览区（`overview`）：`playerPortrait`、`playerMonogram`、`playerPortraitTag`、`playerName`、`playerGender`、`playerAge`、`playerRaceOrigin`、`playerIdentityOrigin`、`playerLocation`、`playerGoal`、`playerSummary`、`currencies`、`playerHoldings`
+  - 概览区（`overview`）：`playerPortrait`、`playerMonogram`、`playerPortraitTag`、`playerName`、`playerGender`、`playerAge`、`playerRaceOrigin`、`playerIdentityOrigin`、`playerLocation`（默认 `hidden` 避免与顶栏重复）、`playerGoal`、`playerSummary`、`currencies`、`portfolioSummary`、`playerHoldings`
   - 角色区（`roles`，完整对接角色标准格式 v1）：`relationRail`、`avatarFrame`、`avatar`、`monogram`、`name`、`roleCodename`、`characterRoles`、`characterSubtitle`、`roleFormBar`、`characterAffection`、`characterRelationshipStage`、`characterTrust`、`characterDesire`、`presence`、`intimacy`、`innerThought`、`characterAttitude`、`combatPower`、`affinity`、`exclusiveGear`、`specialMark`、`roleExtensions`、`roleAppearance`、`roleOutfit`、`outfitTop`、`outfitBottom`、`outfitAccessory`、`outfitOther`、`roleGearList`、`roleAbilities`、`roleRelationships`
   - 持有区（`inventory`）：`currencies`、`portfolioSummary`、`assetsSectionTitle`、`assetsSectionSubtitle`、`assetsDueBanner`、`assetGroups`、`inventoryItems`
   - 剧情区（`plot`）：`version`、`chapter`、`storyLocation`、`storyTime`、`storyMode`、`goal`、`event`、`lastEvent`、`storyTriggers`、`worldlineChanges`

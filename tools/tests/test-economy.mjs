@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   KS_ECONOMY_BENCHMARK,
+  KS_ECONOMY_MAX_BALANCE,
   normalizeDecimalCredit,
   formatCreditDisplay,
   formatCurrencyAmount,
@@ -10,6 +11,8 @@ import {
   convertToCredits,
   computePortfolioCredits,
   previewCurrencyExchange,
+  computeExchangeQuote,
+  computeLegacyCreditCashout,
   parseGameTimeDays,
   computeDueAssetIncome,
 } from '../../src/scripts/shared/economy-helper.js';
@@ -199,9 +202,10 @@ test('economy-helper.js: 跨世界双跳换汇、零吞零头返 ◈ 与总身�
   assert.equal(crToBeaconRem.actualDebit, 1000);
   assert.equal(crToBeaconRem.remainderInput, 500);
 
-  // Cross-world multi-hop: 4 盎司 (2 ◈ each) -> 阿斯拉铜币 (5 ◈ each):
-  // 4*2 = 8 ◈ -> max 1 铜币 (cost 5 ◈) -> ceil(5/2) = 3 盎司 debited (6 ◈), 1 盎司 remainder, +1 ◈ change!
-  const ozToCopper = previewCurrencyExchange({
+  // Cross-world multi-hop (v0.3.4 Phase 3 Plan B exact GCD lot — ZERO legacy credit resurrection!):
+  // 盎司 (2 ◈) <-> 阿斯拉铜币 (5 ◈): gcd(2,5)=1 => 最小整手 5 盎司 = 2 阿斯拉铜币！
+  // 4 盎司不足 1 整手拒绝；7 盎司 -> 2 铜币，实扣 5 盎司，原币余留 2 盎司，changeCredits === 0！
+  const oz4TooSmall = previewCurrencyExchange({
     fromCurrencyId: 'primary',
     toCurrencyId: 'primary_mushoku_tensei',
     inputAmount: 4,
@@ -209,14 +213,24 @@ test('economy-helper.js: 跨世界双跳换汇、零吞零头返 ◈ 与总身�
     registry: KS_REGISTRY,
     availableBalance: 10,
   });
+  assert.equal(oz4TooSmall.ok, false, 'Plan B 整转整：4 盎司不足 1 整手 (5 盎司 = 2 铜币) 必须安全拦截，严禁凭空复活标准信用点');
+
+  const ozToCopper = previewCurrencyExchange({
+    fromCurrencyId: 'primary',
+    toCurrencyId: 'primary_mushoku_tensei',
+    inputAmount: 7,
+    worldCfg: spWorld,
+    registry: KS_REGISTRY,
+    availableBalance: 10,
+  });
   assert.equal(ozToCopper.ok, true);
   assert.equal(ozToCopper.isCrossWorld, true);
   assert.equal(ozToCopper.isMultiHop, true);
-  assert.equal(ozToCopper.outputAmount, 1, '4 盎司 (8 ◈) 最多兑 1 阿斯拉铜币 (5 ◈)');
-  assert.equal(ozToCopper.actualDebit, 3, '实扣 3 盎司 (6 ◈)');
-  assert.equal(ozToCopper.remainderInput, 1, '原币余留 1 盎司不扣');
-  assert.equal(ozToCopper.changeCredits, 1, '多扣的 1 ◈ 差额必须折返标准信用点（零吞零头）');
-  assert.ok(ozToCopper.ledgerLine.includes('[换汇]') && ozToCopper.ledgerLine.includes('+1 ◈'));
+  assert.equal(ozToCopper.outputAmount, 2, '7 盎司按 GCD 整手精确兑 2 阿斯拉铜币 (10 ◈)');
+  assert.equal(ozToCopper.actualDebit, 5, '实扣 5 盎司 (10 ◈)');
+  assert.equal(ozToCopper.remainderInput, 2, '原币余留 2 盎司不扣');
+  assert.equal(ozToCopper.changeCredits, 0, 'Plan B 整转整严禁产生 changeCredits 复活标准信用点');
+  assert.ok(ozToCopper.ledgerLine.includes('[换汇]') && ozToCopper.ledgerLine.includes('2'));
 
   // Guard checks: insufficient balance & same-currency rejection
   const overBal = previewCurrencyExchange({
@@ -237,24 +251,30 @@ test('economy-helper.js: 跨世界双跳换汇、零吞零头返 ◈ 与总身�
   });
   assert.equal(sameCur.ok, false, '同币种互换必须拦截');
 
-  // computePortfolioCredits: primary + decimal standard_credit + special + cross_beacon + assets
+  // computePortfolioCredits (v0.3.4 Plan B): primary + legacy decimal standard_credit + special (WITHOUT cross_beacon) + assets
   const portfolio = computePortfolioCredits({
     世界: { 作品ID: 'silver-palace' },
     持有: {
       金钱: 1500, // 3000 ◈
-      标准信用点: 12.75, // 12.75 ◈
-      多币种: { stocks: 2, cross_beacon: 3 }, // 4000 ◈ + 3000 ◈
+      标准信用点: 12.75, // 12.75 ◈ (legacy)
+      多币种: { stocks: 2, cross_beacon: 3 }, // stocks: 4000 ◈; cross_beacon: 3000 ◈ (excluded from cash/total!)
       资产: {
         莫格街数探事务所: { 显示名: '莫格街数探事务所', 估值: 25000, 状态: '正常营业' }, // 50000 ◈
       },
     },
   }, spWorld, KS_REGISTRY);
   assert.equal(portfolio.primaryCredits, 3000);
+  assert.equal(portfolio.legacyStandardCredits, 12.75);
   assert.equal(portfolio.standardCredits, 12.75);
-  assert.equal(portfolio.specialCredits, 7000);
-  assert.equal(portfolio.liquidCredits, 10012.75);
+  assert.equal(portfolio.specialWithoutBeaconCredits, 4000);
+  assert.equal(portfolio.specialCredits, 4000);
+  assert.equal(portfolio.cashCredits, 7012.75);
+  assert.equal(portfolio.liquidCredits, 7012.75);
+  assert.equal(portfolio.liquidWithoutBeaconCredits, 7012.75);
+  assert.equal(portfolio.crossBeaconAmount, 3);
+  assert.equal(portfolio.crossBeaconCredits, 3000);
   assert.equal(portfolio.assetsCredits, 50000);
-  assert.equal(portfolio.totalCredits, 60012.75);
+  assert.equal(portfolio.totalCredits, 57012.75);
 });
 
 test('economy-helper.js: 资产周期自动收租（parseGameTimeDays 与 computeDueAssetIncome 幂等/余数天数/停业/坏日期防护）', () => {
@@ -393,4 +413,142 @@ test('economy-helper.js (Stage 3.1 Round 2 S31-P0-ASSET-TIME-ANCHOR): 季节叙�
   // Non-operating asset does NOT request anchor
   const closedAnchor = computeDueAssetIncome({ ...datelessAsset, 状态: '停业修缮' }, '0152-04-01 09:00');
   assert.equal(closedAnchor.needsTimeAnchor, false);
+});
+
+test('economy-helper.js (Stage v0.3.4 方案 B 纯标尺契约): 抽卡券彻底踢出现金/总身家、独立返回 crossBeacon 与 computeExchangeQuote 纯标尺汇率文案', () => {
+  assert.ok(
+    KS_ECONOMY_BENCHMARK.benchmarkNote.includes('仅作通用估值与汇率标尺')
+      && KS_ECONOMY_BENCHMARK.benchmarkNote.includes('非独立余额账户'),
+    `KS_ECONOMY_BENCHMARK.benchmarkNote 必须说明纯标尺口径，实际：${KS_ECONOMY_BENCHMARK.benchmarkNote}`,
+  );
+  assert.equal(computeExchangeQuote, previewCurrencyExchange, 'computeExchangeQuote 必须导出为 previewCurrencyExchange 别名');
+
+  // 1. All 4 worlds: cross_beacon = 99 MUST NEVER pollute cashCredits / liquidCredits / totalCredits!
+  for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
+    const wCfg = KS_REGISTRY.worlds[wid];
+    const baseMoney = Number(wCfg.currency.defaultMoney);
+    const p10 = computePortfolioCredits({
+      世界: { 作品ID: wid },
+      持有: { 金钱: baseMoney, 标准信用点: 0, 多币种: { cross_beacon: 10 }, 资产: {} },
+    }, wCfg, KS_REGISTRY);
+    const p99 = computePortfolioCredits({
+      世界: { 作品ID: wid },
+      持有: { 金钱: baseMoney, 标准信用点: 0, 多币种: { cross_beacon: 99 }, 资产: {} },
+    }, wCfg, KS_REGISTRY);
+    assert.equal(p10.cashCredits, p99.cashCredits, `${wid}: 跨界信标数量变化绝不能影响 cashCredits`);
+    assert.equal(p10.liquidCredits, p99.liquidCredits, `${wid}: 跨界信标数量变化绝不能影响 liquidCredits`);
+    assert.equal(p10.totalCredits, p99.totalCredits, `${wid}: 跨界信标数量变化绝不能影响 totalCredits`);
+    assert.equal(p10.legacyStandardCredits, 0);
+    assert.equal(p10.crossBeaconAmount, 10);
+    assert.equal(p10.crossBeaconCredits, 10000);
+    assert.equal(p99.crossBeaconAmount, 99);
+    assert.equal(p99.crossBeaconCredits, 99000);
+  }
+
+  // 2. previewCurrencyExchange / computeExchangeQuote Plan B fields & plain-language ruler rateText (ZERO 「中转」 jargon!)
+  const spWorld = KS_REGISTRY.worlds['silver-palace'];
+  const mtWorld = KS_REGISTRY.worlds['mushoku-tensei'];
+
+  const spToEis = computeExchangeQuote({
+    fromCurrencyId: 'primary',
+    toCurrencyId: 'primary_eminence_in_shadow',
+    inputAmount: 1500,
+    worldCfg: spWorld,
+    registry: KS_REGISTRY,
+  });
+  assert.equal(spToEis.ok, true);
+  assert.equal(spToEis.outputAmount, 60000);
+  assert.equal(spToEis.fromCreditRate, 2);
+  assert.equal(spToEis.toCreditRate, 0.05);
+  assert.equal(spToEis.valueCredits, 3000);
+  assert.equal(spToEis.valueCredits, spToEis.creditValue);
+  assert.equal(/中转|经标准信用点/.test(spToEis.rateText), false, `rateText 严禁残留「中转」黑话，实际：${spToEis.rateText}`);
+  assert.ok(spToEis.rateText.includes('◈') && spToEis.rateText.includes('索尼'), `rateText 应为清晰直算标尺，实际：${spToEis.rateText}`);
+
+  const spToBeacon = computeExchangeQuote({
+    fromCurrencyId: 'primary',
+    toCurrencyId: 'cross_beacon',
+    inputAmount: 500,
+    worldCfg: spWorld,
+    registry: KS_REGISTRY,
+  });
+  assert.equal(spToBeacon.ok, true);
+  assert.equal(spToBeacon.outputAmount, 1);
+  assert.equal(spToBeacon.fromCreditRate, 2);
+  assert.equal(spToBeacon.toCreditRate, 1000);
+  assert.equal(spToBeacon.valueCredits, 1000);
+  assert.equal(/中转|经标准信用点/.test(spToBeacon.rateText), false);
+
+  const mtCuToAg = computeExchangeQuote({
+    fromCurrencyId: 'primary',
+    toCurrencyId: 'asura_silver',
+    inputAmount: 100,
+    worldCfg: mtWorld,
+    registry: KS_REGISTRY,
+  });
+  assert.equal(mtCuToAg.ok, true);
+  assert.equal(mtCuToAg.outputAmount, 1);
+  assert.equal(mtCuToAg.fromCreditRate, 5);
+  assert.equal(mtCuToAg.toCreditRate, 500);
+  assert.equal(mtCuToAg.valueCredits, 500);
+  assert.equal(/中转|经标准信用点/.test(mtCuToAg.rateText), false);
+});
+
+test('economy-helper.js (Stage v0.3.4 Phase 3 对抗边界): 防 BigInt(Infinity)/超上限崩溃、目标余额溢出防蒸发、GCD 零复活信用点与 computeLegacyCreditCashout 小数尾数清零', () => {
+  assert.equal(KS_ECONOMY_MAX_BALANCE, 999999999);
+  const spWorld = KS_REGISTRY.worlds['silver-palace'];
+
+  // 1. Non-finite / negative / >999,999,999 inputs MUST return ok:false WITHOUT throwing BigInt(Infinity)!
+  for (const badInput of [Infinity, -Infinity, NaN, -5, 0, 1e12, KS_ECONOMY_MAX_BALANCE + 1]) {
+    const res = previewCurrencyExchange({
+      fromCurrencyId: 'primary',
+      toCurrencyId: 'primary_eminence_in_shadow',
+      inputAmount: badInput,
+      worldCfg: spWorld,
+      registry: KS_REGISTRY,
+    });
+    assert.equal(res.ok, false, `异常输入 ${String(badInput)} 必须安全拦截且不抛异常`);
+  }
+
+  // 2. Target balance overflow protection (200,000 antique coins -> 16B Zeni > 999,999,999 MUST reject to prevent wealth evaporation!)
+  const overflowRes = previewCurrencyExchange({
+    fromCurrencyId: 'antique_coin',
+    toCurrencyId: 'primary_eminence_in_shadow',
+    inputAmount: 200000,
+    worldCfg: spWorld,
+    registry: KS_REGISTRY,
+    availableBalance: 200000,
+    targetBalance: 0,
+    maxBalance: KS_ECONOMY_MAX_BALANCE,
+  });
+  assert.equal(overflowRes.ok, false, '入账超出 999,999,999 上限必须直接拒绝以防财富蒸发');
+
+  const nearCapOverflow = previewCurrencyExchange({
+    fromCurrencyId: 'primary',
+    toCurrencyId: 'primary_eminence_in_shadow',
+    inputAmount: 100, // 4,000 Zeni
+    worldCfg: spWorld,
+    registry: KS_REGISTRY,
+    availableBalance: 1000,
+    targetBalance: KS_ECONOMY_MAX_BALANCE - 1000,
+    maxBalance: KS_ECONOMY_MAX_BALANCE,
+  });
+  assert.equal(nearCapOverflow.ok, false, '目标当前余额 + 预计到账 > maxBalance 时必须拒绝');
+
+  // 3. computeLegacyCreditCashout: ceiling division zeroes fractional tail cleanly (eliminating <1 primary-unit deadlock!)
+  const cashSp = computeLegacyCreditCashout(12.75, 2);
+  assert.equal(cashSp.ok, true);
+  assert.equal(cashSp.outputPrimary, 7, '12.75 ◈ 按 2 ◈/盎司向上补整必须得 7 盎司');
+  assert.equal(cashSp.remainderCredits, 0, '清零折现后 remainderCredits 必须严格为 0');
+
+  const cashTiny = computeLegacyCreditCashout(0.01, 5);
+  assert.equal(cashTiny.ok, true);
+  assert.equal(cashTiny.outputPrimary, 1, '0.01 ◈ 不足 1 阿斯拉铜币 (5◈) 时向上补整得 1 铜币彻底消除死锁');
+  assert.equal(cashTiny.remainderCredits, 0);
+
+  const cashOverflow = computeLegacyCreditCashout(10, 2, {
+    targetBalance: KS_ECONOMY_MAX_BALANCE - 2,
+    maxBalance: KS_ECONOMY_MAX_BALANCE,
+  });
+  assert.equal(cashOverflow.ok, false, '折现入账超过 maxBalance 时必须拦截');
 });

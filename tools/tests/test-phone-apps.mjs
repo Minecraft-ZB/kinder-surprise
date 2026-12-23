@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.3',
+      卡版本: '0.3.4',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.3');
+    assert.equal(phone.version, '0.3.4');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -541,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.3');
+    assert.equal(phone.version, '0.3.4');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -985,13 +985,13 @@ test('04_ks_phone.js (Stage 3 QA P0/P1 回归 v0.3.0): autoSyncToStory、发送�
   assert.ok(toastMatch, 'V031-UI-02: 04_ks_phone.js 必须声明 .ks-p-toast 规则块');
   const toastCss = toastMatch[1];
   assert.ok(
-    /top\s*:\s*auto\b/i.test(toastCss)
-      && /bottom\s*:\s*54px\b/i.test(toastCss)
+    /top\s*:\s*46px\b/i.test(toastCss)
+      && /bottom\s*:\s*auto\b/i.test(toastCss)
       && /left\s*:\s*50%/i.test(toastCss)
       && /right\s*:\s*auto\b/i.test(toastCss)
       && /pointer-events\s*:\s*none\b/i.test(toastCss)
       && !/top\s*:\s*96px\b/i.test(toastCss),
-    'V031-UI-02: .ks-p-toast 必须锚定在手机底部导航栏上方（top: auto; bottom: 54px; left: 50%; right: auto; pointer-events: none），严禁遮挡钱包子页签栏',
+    'Phase 3: .ks-p-toast 必须锚定在顶部安全区（top: 46px; bottom: auto; left: 50%; right: auto; pointer-events: none），彻底避开底部汇率文字与子页签栏',
   );
   const selectMatch = PHONE_SOURCE.match(/#\$\{OVERLAY_ID\}\s+\.ks-p-select\s*\{([^}]+)\}/i);
   assert.ok(selectMatch, 'P2-UX-31-02: 04_ks_phone.js 必须为 .ks-p-select 声明独立自定义下拉箭头规则块');
@@ -1056,7 +1056,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.3');
+    assert.equal(phone.version, '0.3.4');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1185,7 +1185,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.3');
+      assert.equal(phone.version, '0.3.4');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1930,7 +1930,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.3');
+    assert.equal(phone.version, '0.3.4');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -1959,9 +1959,9 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     const toolbar = env.document.querySelector('[data-ks-home-toolbar="1"]');
     assert.ok(toolbar, '主屏必须渲染单行工具栏 [data-ks-home-toolbar="1"]');
     const pageLabelEl = toolbar.querySelector('[data-ks-home-page-label="1"]');
-    assert.equal(pageLabelEl?.textContent, '自由桌面 · 第 1 页', 'V033-UI-04: 分页开启时主屏工具栏左侧应显示「自由桌面 · 第 1 页」');
+    assert.equal(pageLabelEl?.textContent, '自由桌面 · 全部应用', 'Phase 3: 默认单页模式 (page2Enabled=false) 时主屏工具栏左侧应显示「自由桌面 · 全部应用」');
     const toolbarText = toolbar.textContent || '';
-    assert.ok(toolbarText.includes('⇅ 排序') && toolbarText.includes('↺ 重置'), `单行工具栏右侧必须保留「⇅ 排序」与「↺ 重置」，实际：${toolbarText}`);
+    assert.ok(toolbarText.includes('⇅ 排序') && toolbarText.includes('↺ 重置'), `单行工具栏右侧必须保留「⇅ 排序」与「↺ 重置排序」，实际：${toolbarText}`);
     assert.equal(toolbarText.includes('风车桌面'), false, '主屏工具栏严禁出现「风车桌面」');
     assert.equal(toolbarText.includes('缓慢旋转'), false, '主屏工具栏严禁出现「缓慢旋转」');
     const homeFullText = env.document.body.textContent || '';
@@ -2074,14 +2074,17 @@ test('04_ks_phone.js (Stage v0.3.3 Round 2 Shift-Left): 清零「双桌面」/ID
     assert.equal(typeof phone.getProactiveSettingsContacts, 'function', 'HOST.__KS_PHONE__ 必须导出 getProactiveSettingsContacts()');
     phone.open();
 
-    // A. V033-UI-04 / P2-UX-33-02: 3-state home toolbar page label (第 1 页 -> 第 2 页 -> 全部应用) while status bar keeps terminal name
+    // A. V033-UI-04 / Phase 3: default page2Enabled:false -> 「自由桌面 · 全部应用」; setDesktopPage(1) auto-enables page 2 -> 「自由桌面 · 第 2 页」 -> page 0 -> 「自由桌面 · 第 1 页」!
     phone.switchApp('home');
     await flushMicrotasks(4);
     assert.ok(env.document.querySelector('.ks-p-statusbar')?.textContent.includes('白银讯机'));
-    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 第 1 页');
+    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 全部应用');
     phone.setDesktopPage(1);
     await flushMicrotasks(2);
     assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 第 2 页');
+    phone.setDesktopPage(0);
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 第 1 页');
 
     // B. P1-UX-33-02 & V033-UI-01: Wallpaper app header 「壁纸与桌面」, footer 「━━ 返回桌面 ━━」, visible local picker button + hidden file input + zero 「IDB」 jargon!
     phone.switchApp('wallpaper');
@@ -2169,6 +2172,668 @@ test('04_ks_phone.js (Stage v0.3.3 Round 2 Shift-Left): 清零「双桌面」/ID
     const fitzEntry = mtCh4Contacts.find(c => c.id === 'MT-CHAR-SYLPHY-001');
     assert.ok(fitzEntry && fitzEntry.name.includes('菲兹'), `V033-UI-03: 无职 Ch4 主动来信名单必须以菲兹学长遮罩展示，实际：${fitzEntry?.name}`);
     assert.equal(fitzEntry.name.includes('希露菲'), false, 'V033-UI-03: 无职 Ch4 主动来信名单严禁泄露「希露菲」真名');
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 3区块同屏1秒心算/0信用点隐身/抽卡券分栏跳结缘/旧存档一键折现/智能兑换配对与互换 + 设置页nowrap/去D-01/雾宁不截末字', async () => {
+  // 1. Fresh Silver Palace save (标准信用点 === 0, cross_beacon === 10, zero-balance specials)
+  const spFresh = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 1,
+      章节名: '序章 浮行之宫授勋遇袭案',
+      地点: { id: 'SP-LOC-001', 显示名: '白银城-浮行之宫' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    持有: {
+      金钱: 1500,
+      标准信用点: 0,
+      多币种: { stocks: 0, antique_coin: 0, cross_beacon: 10 },
+      资产: {},
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spFresh) },
+  });
+  env.chatMetadata.chat_id = 'v034-plan-b-sp';
+  env.stContext.chatId = 'v034-plan-b-sp';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.3.4');
+    phone.open();
+
+    // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const summaryCard = env.document.querySelector('[data-ks-wallet-summary="1"]');
+    assert.ok(summaryCard, '方案 B: 钱包概览必须渲染区块一 [data-ks-wallet-summary="1"]');
+    const sumText = summaryCard.textContent || '';
+    assert.equal(env.document.querySelector('[data-ks-legacy-credit-bar="1"]'), null, '标准信用点===0 时旧版留存迁移条必须彻底隐身');
+    assert.equal(/标准信用点[（(]◈[）)]\s*[:：]\s*0/.test(sumText), false, '方案 B: 严禁再渲染「标准信用点（◈）：0」卡片');
+    assert.ok(sumText.includes('1,500') && /估值参考\s*≈\s*3,000\s*◈/.test(sumText), `主货币必须带「估值参考 ≈ 3,000 ◈」，实际：${sumText}`);
+    assert.ok(/总身家估值\s*≈\s*3,000\s*◈/.test(sumText) && /可用资金\s*3,000\s*◈/.test(sumText) && /固定资产\s*0\s*◈/.test(sumText), `总身家汇总条必须满足同屏 1 秒心算且不含抽卡券，实际：${sumText}`);
+    assert.equal(/13,?000/.test(sumText), false, '总身家严禁把 10 枚抽卡券 (10,000 ◈) 计入现金或总身家');
+    assert.equal(/古董币\s*[:：]\s*0|证券\s*[:：]\s*0/.test(sumText), false, '余额为 0 的特殊货币不得噪音平铺');
+
+    // B. Plan B Block 2 (跨界抽卡券独立栏) + 去结缘 → jump to gacha!
+    const beaconCard = env.document.querySelector('[data-ks-wallet-beacon="1"]');
+    assert.ok(beaconCard, '方案 B: 钱包概览必须渲染区块二 [data-ks-wallet-beacon="1"]');
+    const beaconText = beaconCard.textContent || '';
+    assert.ok(beaconText.includes('跨界信标（抽卡券）') && beaconText.includes('10') && beaconText.includes('不计入现金与总身家'), `抽卡券独立栏文案不完整：${beaconText}`);
+    const gotoGachaBtn = beaconCard.querySelector('[data-ks-action="goto-gacha"]');
+    assert.ok(gotoGachaBtn && gotoGachaBtn.textContent.includes('去结缘'), '抽卡券栏必须渲染「去结缘 →」按钮');
+    gotoGachaBtn.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.getElementById('ks-phone-overlay')?.getAttribute('data-active-app'), 'gacha', '点击「去结缘 →」必须直跳跨界结缘 App');
+
+    // Return to wallet -> C. Plan B Block 3 (⇄ 货币兑换): no standard_credit in dropdowns, smart default pair (primary -> cross_beacon), swap button, deduped ruler preview!
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const exCard = env.document.querySelector('[data-ks-wallet-exchange="1"]');
+    assert.ok(exCard && exCard.textContent.includes('⇄ 货币兑换'), '方案 B / Phase 3: 必须渲染区块三「⇄ 货币兑换」（单色符号替代系统 Emoji）');
+    const fromSel = exCard.querySelector('[data-ks-exchange-from="1"]');
+    const toSel = exCard.querySelector('[data-ks-exchange-to="1"]');
+    assert.ok(fromSel && toSel);
+    assert.equal(fromSel.querySelector('option[value="standard_credit"]'), null, '标准信用点===0 时转出下拉框严禁包含 standard_credit');
+    assert.equal(toSel.querySelector('option[value="standard_credit"]'), null, '转入下拉框永久严禁包含 standard_credit');
+    assert.equal(fromSel.value, 'primary', '白银之城默认转出币种应为 primary (盎司)');
+    assert.equal(toSel.value, 'cross_beacon', '单主币世界默认转入币种应为 cross_beacon (跨界信标)');
+
+    // Swap direction button (⇅ 互换方向)
+    const swapBtn = exCard.querySelector('[data-ks-action="swap-exchange-pair"]');
+    assert.ok(swapBtn && swapBtn.textContent.includes('互换方向'), '必须渲染「⇅ 互换方向」按钮');
+    swapBtn.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-exchange-from="1"]')?.value, 'cross_beacon', '点击互换方向后转出应变为 cross_beacon');
+    assert.equal(env.document.querySelector('[data-ks-exchange-to="1"]')?.value, 'primary', '点击互换方向后转入应变为 primary');
+
+    // Cross-world preview: 1500 Oz -> 60000 Sony, plain-language ruler & ZERO 「经标准信用点中转」 jargon!
+    const fromSel2 = env.document.querySelector('[data-ks-exchange-from="1"]');
+    const toSel2 = env.document.querySelector('[data-ks-exchange-to="1"]');
+    fromSel2.value = 'primary';
+    fromSel2.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    toSel2.value = 'primary_eminence_in_shadow';
+    toSel2.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    const amtIn = env.document.querySelector('[data-ks-wallet-exchange="1"] input[type="number"]');
+    amtIn.value = '1500';
+    amtIn.dispatchEvent(new env.HOST.Event('input', { bubbles: true }));
+    const exText = env.document.querySelector('[data-ks-wallet-exchange="1"]')?.textContent || '';
+    assert.ok(exText.includes('60,000') && exText.includes('汇率标尺'), `跨界预览应显示 60,000 索尼与清晰汇率标尺，实际：${exText}`);
+    assert.equal(/经标准信用点中转|中转/.test(exText), false, `兑换预览严禁残留「中转」黑话，实际：${exText}`);
+
+    // D. Legacy save migration bar (标准信用点 === 10) -> 一键折现为主货币 (+5 Oz -> 1505, legacy credit -> 0, bar disappears!)
+    const spLegacy = structuredClone(spFresh);
+    spLegacy.持有.标准信用点 = 10;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: spLegacy }, { type: 'message', message_id: 0 });
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const legacyBar = env.document.querySelector('[data-ks-legacy-credit-bar="1"]');
+    assert.ok(legacyBar && legacyBar.textContent.includes('10'), '旧存档标准信用点>0 时必须渲染旧版留存迁移条');
+    assert.ok(env.document.querySelector('[data-ks-exchange-from="1"] option[value="standard_credit"]'), '旧存档标准信用点>0 时转出框应临时允许选择留存信用点折现');
+    assert.equal(env.document.querySelector('[data-ks-exchange-to="1"] option[value="standard_credit"]'), null, '转入框任何情况下均不得允许新换入 standard_credit');
+    const liqBtn = legacyBar.querySelector('[data-ks-action="liquidate-legacy-credit"]');
+    assert.ok(liqBtn && liqBtn.textContent.includes('一键折现为主货币'));
+    liqBtn.click();
+    await flushMicrotasks(6);
+    const afterLiq = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(afterLiq.持有.金钱, 1505, '10 ◈ 一键折现为白银盎司 (2◈/Oz) 应精确到账 +5 盎司 (1500 -> 1505)');
+    assert.equal(afterLiq.持有.标准信用点, 0, '一键折现后旧版标准信用点必须归零');
+    assert.equal(env.document.querySelector('[data-ks-legacy-credit-bar="1"]'), null, '归零后旧版留存迁移条必须立即消失');
+
+    // E. Mushoku smart default exchange pair: 阿斯拉铜币 (primary) -> 阿斯拉银币 (asura_silver)!
+    const mtStat = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 2,
+        章节名: '第二章 魔大陆求生篇',
+        地点: { id: 'MT-LOC-002', 显示名: '魔大陆' },
+        时间点: '甲龙历417年 · 春 09:00',
+        模式: '主线',
+      },
+      持有: { 金钱: 300, 标准信用点: 0, 多币种: { asura_silver: 1, cross_beacon: 10 }, 资产: {} },
+    });
+    env.chatMetadata.chat_id = 'v034-plan-b-mt';
+    env.stContext.chatId = 'v034-plan-b-mt';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtStat }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit(env.HOST.tavern_events?.CHAT_CHANGED || 'chat_changed', 'v034-plan-b-mt');
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    assert.equal(env.document.querySelector('[data-ks-exchange-from="1"]')?.value, 'primary');
+    assert.equal(env.document.querySelector('[data-ks-exchange-to="1"]')?.value, 'asura_silver', '无职转生多本地币种世界默认兑换对必须为 阿斯拉铜币 -> 阿斯拉银币');
+
+    // F. V033R2-UI-01 & V033R2-UI-02: Settings context-sync checkboxes nowrap + zero 「D-01 接口」 + Munin full subtitle not truncated!
+    env.chatMetadata.chat_id = 'v034-plan-b-sp-back';
+    env.stContext.chatId = 'v034-plan-b-sp-back';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: structuredClone(spFresh) }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit(env.HOST.tavern_events?.CHAT_CHANGED || 'chat_changed', 'v034-plan-b-sp-back');
+    phone.switchApp('settings');
+    await flushMicrotasks(4);
+    const ctxSyncCard = env.document.querySelector('[data-ks-context-sync-card="1"]');
+    assert.ok(ctxSyncCard, '设置页必须渲染 [data-ks-context-sync-card="1"]');
+    const ctxLabels = ctxSyncCard.querySelectorAll('label');
+    assert.ok(ctxLabels.length >= 2, '上下文摘要与同步选项卡片应包含至少 2 枚勾选框');
+    for (const lb of ctxLabels) {
+      assert.equal(lb.style.flexWrap, 'nowrap', 'V033R2-UI-01: 设置页上下文勾选行必须 flexWrap: nowrap');
+      assert.equal(lb.style.alignItems, 'flex-start', 'V033R2-UI-01: 设置页上下文勾选行必须 alignItems: flex-start');
+      const cb = lb.querySelector('input[type="checkbox"]');
+      assert.equal(cb?.style.flexShrink, '0', 'V033R2-UI-01: 复选框必须 flexShrink: 0');
+    }
+    const settingsText = env.document.body.textContent || '';
+    assert.equal(/D-01\s*接口|调用控制台\s*D-01/i.test(settingsText), false, 'V033R2-UI-01: 设置页严禁暴露「调用控制台 D-01 接口」开发术语');
+    const muninRow = env.document.querySelector('label[data-ks-proactive-contact-id="SP-CHAR-MUNIN-001"]');
+    assert.ok(muninRow, '白银设置页主动来信名单应包含雾宁');
+    assert.ok(
+      muninRow.textContent.includes('侦探'),
+      `V033R2-UI-02: 雾宁副标必须完整保留末字「侦探」不得截断为「侦」，实际：${muninRow.textContent}`,
+    );
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.4 Phase 3 对抗永久回归): 消息空态 0 跨界剧透、CHAT_CHANGED 清理 lastGachaPulls/防串档、移除裸 catch 双扣、副币 ≈ X ◈ 1秒心算、小数旧信用点折现与结缘 + 兑换信标/保底说明', async () => {
+  const spCh2 = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    持有: {
+      金钱: 1500,
+      标准信用点: 12.75,
+      多币种: { stocks: 0, antique_coin: 0, cross_beacon: 10 },
+      资产: {},
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spCh2) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-p3-phone-chat-1' },
+  });
+  env.stContext.chatId = 'v034-p3-phone-chat-1';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.open();
+
+    // 1. P0 Empty Messages screen (V034-LIVE-BUG-01): ZERO cross-world spoilers (露西 / 塞妮丝 / MT-CHAR-*)!
+    phone.switchApp('messages');
+    await flushMicrotasks(4);
+    const quickCard = env.document.querySelector('[data-ks-empty-msg-quick-start="1"]');
+    assert.ok(quickCard, '消息空态应渲染快捷私聊推荐卡片 [data-ks-empty-msg-quick-start="1"]');
+    const quickText = quickCard.textContent || '';
+    assert.ok(quickText.includes('雾宁'), '白银 Ch2 消息空态推荐应包含本世界角色雾宁');
+    assert.equal(quickText.includes('露西'), false, 'V034-LIVE-BUG-01 (P0): 白银消息空态严禁泄露无职角色「露西」');
+    assert.equal(quickText.includes('塞妮丝'), false, 'V034-LIVE-BUG-01 (P0): 白银消息空态严禁泄露无职角色「塞妮丝」');
+
+    // 2. P1 Gacha pity rule & + 兑换信标 jump button + P0 CHAT_CHANGED clears lastGachaPulls!
+    phone.switchApp('gacha');
+    await flushMicrotasks(4);
+    assert.ok(env.document.querySelector('[data-ks-gacha-pity-rule="1"]'), '结缘页必须展示保底规则说明 [data-ks-gacha-pity-rule="1"]');
+    const toWalletBtn = env.document.querySelector('[data-ks-action="goto-wallet-exchange"]');
+    assert.ok(toWalletBtn && toWalletBtn.textContent.includes('兑换信标'), '结缘页跨界信标旁必须渲染「+ 兑换信标」快捷回跳按钮');
+
+    const pullRes = await phone.performGachaPull(1);
+    assert.equal(pullRes.ok, true);
+    assert.ok((env.document.body.textContent || '').includes('本次结缘'), '抽卡后结缘页应展示本次结缘结果');
+
+    toWalletBtn.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.getElementById('ks-phone-overlay')?.getAttribute('data-active-app'), 'wallet', '点击「+ 兑换信标」必须直跳钱包应用');
+
+    // Switch chat via 'chat_id_changed' -> lastGachaPulls MUST be cleared (ZERO cross-chat pull bleed!)
+    env.chatMetadata.chat_id = 'v034-p3-phone-chat-2';
+    env.stContext.chatId = 'v034-p3-phone-chat-2';
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-p3-phone-chat-2');
+    await flushMicrotasks(4);
+    phone.switchApp('gacha');
+    await flushMicrotasks(4);
+    assert.equal((env.document.body.textContent || '').includes('本次结缘'), false, 'A#2 (P0): chat_id_changed 切聊后必须清空 lastGachaPulls 杜绝跨聊残留抽卡结果');
+
+    // 3. P0 No bare catch {} double-deduction: when delegated Console.exchangeCurrencies throws KS_STALE_TARGET, Phone returns ok:false & NEVER deducts locally!
+    const moneyBeforeFail = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱;
+    env.HOST.__KS_CONSOLE__ = {
+      exchangeCurrencies: async () => { throw new Error('KS_STALE_TARGET'); },
+    };
+    const failEx = await phone.exchangeCurrencies({
+      fromCurrencyId: 'primary',
+      toCurrencyId: 'cross_beacon',
+      inputAmount: 500,
+    });
+    assert.equal(failEx.ok, false, 'A#8 (P0): 委派 Console 抛错时必须直接返回 ok:false，严禁裸 catch 降级本地二次扣款');
+    assert.equal(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱, moneyBeforeFail, '委派失败后玩家余额严禁被本地二次扣减');
+    env.HOST.__KS_CONSOLE__ = undefined;
+
+    // 4. P1 Legacy fractional cashout (12.75 ◈ -> +7 Oz, 持有.标准信用点 === 0)
+    assert.equal(typeof phone.cashoutLegacyStandardCredit, 'function', 'HOST.__KS_PHONE__ 必须导出 cashoutLegacyStandardCredit()');
+    const cashRes = await phone.cashoutLegacyStandardCredit();
+    assert.equal(cashRes.ok, true);
+    const afterCash = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(afterCash.持有.金钱, moneyBeforeFail + 7, '12.75 ◈ 按 2◈/Oz 向上补整折现必须到账 +7 盎司');
+    assert.equal(afterCash.持有.标准信用点, 0, '折现后旧版标准信用点必须彻底归零');
+
+    // 5. P1 Sub-currency 1-sec mental math in Mushoku (100 Cu = 500 ◈ + 4 Silver = ≈ 2,000 ◈ -> Total 2,500 ◈)
+    const mtMath = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 4,
+        章节名: '第四章 拉诺亚魔法大学篇',
+        地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+        时间点: '甲龙历422年 · 冬 11:00',
+        模式: '主线',
+      },
+      持有: { 金钱: 100, 标准信用点: 0, 多币种: { asura_silver: 4, cross_beacon: 10 }, 资产: {} },
+    });
+    env.chatMetadata.chat_id = 'v034-p3-mt-math';
+    env.stContext.chatId = 'v034-p3-mt-math';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtMath }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-p3-mt-math');
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const mtSumText = env.document.querySelector('[data-ks-wallet-summary="1"]')?.textContent || '';
+    assert.ok(mtSumText.includes('阿斯拉银币') && /2,000\s*◈/.test(mtSumText), `A-P1-1: 无职副币胶囊必须同行标出 ≈ 2,000 ◈ 估值支持 1 秒心算，实际：${mtSumText}`);
+    assert.ok(/2,500\s*◈/.test(mtSumText), `总身家应为 500 + 2,000 = 2,500 ◈，实际：${mtSumText}`);
+
+    // Home screen hides 0-balance specials & displays already-prefixed chapter title cleanly (NO double prefix!)
+    phone.switchApp('home');
+    await flushMicrotasks(4);
+    const chapterLabel = env.document.querySelector('[data-ks-home-chapter-label="1"]')?.textContent || '';
+    assert.equal(chapterLabel, '第四章 拉诺亚魔法大学篇', `自带章节前缀的章节名应直接展示不得叠拼「第 4 章 · 第四章」，实际：${chapterLabel}`);
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.4 Round 3 Shift-Left 回归): 通讯录默认本世界与全页签防剧透、被顶替不出场原著主角海基全链路过滤、无矛盾结缘保底与去向说明、主屏章节去双前缀、千分位委托领奖解析与桌面钱包/360px/设置去彩标', async () => {
+  const spReplacedStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    世界线: {
+      原著主角处理模式: '存在且顶替',
+      是否是原著主角: false,
+      扮演原著主角ID: '',
+      关键事件承担者: '玩家',
+      已发生世界线变化: {
+        原著主角去留: '海基（核心主角位由玩家顶替，本存档不出场）',
+      },
+      排除角色ID列表: [],
+      排除后主线交接策略: '平滑交棒',
+    },
+    持有: {
+      金钱: 1500,
+      标准信用点: 0,
+      多币种: { stocks: 0, antique_coin: 0, cross_beacon: 10 },
+      资产: {},
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 25, 信任度: 30, 情欲度: 0, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spReplacedStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-r3-phone-sp' },
+  });
+  env.stContext.chatId = 'v034-r3-phone-sp';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.open();
+
+    // 1. A2 / R2-A-P2-1: Home screen chapter display removes double prefix ('第一章 · 焚尽灰姑娘', NEVER '第 2 章 · 第一章 · 焚尽灰姑娘')!
+    const homeCh1 = env.document.querySelector('[data-ks-home-chapter-label="1"]')?.textContent || '';
+    assert.equal(homeCh1, '第一章 · 焚尽灰姑娘', `R2-A-P2-1: 主屏章节名自带「第一章」前缀时严禁叠拼「第 2 章 · 」，实际：${homeCh1}`);
+    assert.equal(homeCh1.includes('第 2 章'), false);
+
+    // 2. R2-A-P1-1: Contacts App defaults to 'world' (当前世界), NOT 'all', showing ONLY active-world contacts!
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const activeTab = env.document.querySelector('[data-ks-contact-tab].is-active');
+    assert.equal(activeTab?.getAttribute('data-ks-contact-tab'), 'world', 'R2-A-P1-1: 通讯录默认激活页签必须为「当前世界」(world)');
+    const worldContactsText = env.document.body.textContent || '';
+    assert.ok(worldContactsText.includes('雾宁'), '当前世界页签应展示白银角色雾宁');
+    assert.equal(worldContactsText.includes('鲁迪乌斯'), false, 'R2-A-P1-1: 默认当前世界页签严禁泄露无职角色鲁迪乌斯');
+    assert.equal(worldContactsText.includes('佩丽卡'), false, 'R2-A-P1-1: 默认当前世界页签严禁泄露终末地角色佩丽卡');
+    assert.equal(worldContactsText.includes('海基'), false, 'R2-A2: 本存档不出场的被顶替原著主角海基必须从通讯录(当前世界)过滤');
+
+    // Switch to 'all' tab: Hugin STILL filtered out!
+    env.document.querySelector('[data-ks-contact-tab="all"]').click();
+    await flushMicrotasks(2);
+    assert.equal((env.document.body.textContent || '').includes('海基'), false, 'R2-A2: 通讯录「全部」页签也必须过滤本存档不出场的海基');
+
+    // 3. R2-A2: Hugin filtered across Messages empty quick-start, Proactive settings, Gift targets & proactive eligibility!
+    phone.switchApp('messages');
+    await flushMicrotasks(4);
+    const emptyQuickText = env.document.querySelector('[data-ks-empty-msg-quick-start="1"]')?.textContent || '';
+    assert.ok(emptyQuickText.includes('雾宁'), '消息空态快捷私聊应保留在场角色雾宁');
+    assert.equal(emptyQuickText.includes('海基'), false, 'audit-newcomer-e2e / R2-A2: 消息空态快捷私聊严禁列出本存档不出场的「海基」');
+
+    const proactiveIds = phone.getProactiveSettingsContacts().map(c => c.id);
+    assert.equal(proactiveIds.includes('SP-CHAR-HUGIN-001'), false, 'R2-A2: 主动来信名单严禁包含本存档不出场的海基');
+    const giftIds = phone.getGiftTargetContacts().map(c => c.id);
+    assert.equal(giftIds.includes('SP-CHAR-HUGIN-001'), false, 'R2-A2: 赠礼候选名单严禁包含本存档不出场的海基');
+    const eligTargeted = phone.evaluateProactiveEligibility({ roleId: 'SP-CHAR-HUGIN-001', ignoreInterval: true });
+    assert.equal(eligTargeted.eligible, false, 'R2-A2: 主动来信触发门控必须拒绝本存档不出场的海基');
+    assert.equal(eligTargeted.reason, 'replaced_protagonist_absent', 'R2-A2: 主动来信拒绝原因应明确为 replaced_protagonist_absent');
+    const eligPool = phone.evaluateProactiveEligibility({ ignoreInterval: true });
+    assert.equal(
+      (eligPool.candidates || []).some(c => c.id === 'SP-CHAR-HUGIN-001'),
+      false,
+      'R2-A2: 主动来信候选池严禁包含本存档不出场的海基',
+    );
+
+    // 4. R2-A-P1-2: Gacha pity rule has ZERO contradiction ('每 10 抽 SR+' + '满 10 抽 SSR') and states reward destination!
+    phone.switchApp('gacha');
+    await flushMicrotasks(4);
+    const pityText = env.document.querySelector('[data-ks-gacha-pity-rule="1"]')?.textContent || '';
+    assert.ok(pityText.includes('第 7 抽起') && pityText.includes('满 10 抽必出 SSR'), `R2-A-P1-2: 标准 10 抽池应准确写明第 7 抽起递增、满 10 抽必出 SSR，实际：${pityText}`);
+    assert.equal(
+      pityText.includes('每 10 抽必出 SR 及以上') && pityText.includes('满 10 抽必出 SSR'),
+      false,
+      `R2-A-P1-2: 严禁再出现「每 10 抽必出 SR 及以上」与「满 10 抽必出 SSR」自相矛盾文案，实际：${pityText}`,
+    );
+    assert.ok(pityText.includes('通讯录') && pityText.includes('入队'), `R2-A-P1-2: 保底规则应说明抽中角色去向（通讯录/入队），实际：${pityText}`);
+
+    // 5. R2-A-P2-2/3/4: Bounty board grouped numbers, 落石帮 (0 Stonefall Syndicate), and normalizeBountyReward('1,350 盎司') === 1350!
+    phone.switchApp('bounty');
+    await flushMicrotasks(4);
+    const bountyText = env.document.body.textContent || '';
+    assert.ok(bountyText.includes('落石帮'), 'R2-A-P2-3: 委托板 SP-BNT-003 应显示译名「落石帮」');
+    assert.equal(/Stonefall\s+Syndicate/i.test(bountyText), false, 'R2-A-P2-3: 委托板严禁残存未译英文 Stonefall Syndicate');
+    assert.ok(bountyText.includes('2,000 证券') && bountyText.includes('1,350 盎司'), `R2-A-P2-3: 委托板赏金必须统一千分位逗号，实际：${bountyText}`);
+
+    // Trigger savePhoneState() via accepting SP-BNT-005, then inject a legacy string reward with comma ('1,350 盎司') to verify normalizeBountyReward parses 1350 (NEVER truncated at ',' to 1!)
+    const accRes = phone.acceptBounty('SP-BNT-005');
+    assert.equal(accRes.ok, true, 'SP-BNT-005 应成功接取并落盘');
+    const persistedKey = Object.keys(env.chatMetadata).find(k => env.chatMetadata[k]?.bounties?.items);
+    assert.ok(persistedKey, 'chatMetadata 中应存在持久化手机状态');
+    env.chatMetadata[persistedKey].bounties.items['SP-BNT-COMMA-STR'] = {
+      id: 'SP-BNT-COMMA-STR',
+      workId: 'silver-palace',
+      title: '千分位字符串赏金回归验证',
+      difficulty: '进阶',
+      issuer: '古科',
+      description: '验证 normalizeBountyReward 解析逗号千分位字符串',
+      reward: '1,350 盎司',
+      status: 'active',
+    };
+    phone.reloadState();
+    const moneyBeforeClaim = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱;
+    const claimRes = await phone.claimBountyReward('SP-BNT-COMMA-STR');
+    assert.equal(claimRes.ok, true, '千分位字符串赏金委托应成功领奖');
+    assert.equal(
+      env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.持有.金钱,
+      moneyBeforeClaim + 1350,
+      'R2-A-P2-3: normalizeBountyReward("1,350 盎司") 必须精确到账 +1350（严禁被逗号截断成 +1）',
+    );
+
+    // 6. R2-A-P2-2 & R2-A-P2-4: Desktop 860px height / .ks-p-wallet-scroll / desktop toast top:4px / portfolio nowrap / Settings zero 🔍
+    const phoneCss = env.document.getElementById('ks-phone-style')?.textContent || '';
+    assert.ok(/\.ks-p-device\s*\{[^}]*height\s*:\s*min\(860px/is.test(phoneCss), 'R2-A-P2-2: 桌面 .ks-p-device 高度上限应扩至 860px 确保钱包完整露出确认兑换');
+    assert.ok(phoneCss.includes('.ks-p-wallet-scroll'), 'R2-A-P2-2: 应包含钱包专属紧凑排版样式 .ks-p-wallet-scroll');
+    assert.ok(/@media\s*\(min-width\s*:\s*768px\)\s*\{[^}]*\.ks-p-toast\s*\{[^}]*top\s*:\s*4px/is.test(phoneCss), 'R2-A-P2-4: 桌面端 Toast 应锚定 top: 4px 避开子标题');
+
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const portfolioNode = env.document.querySelector('[data-ks-wallet-portfolio="1"]');
+    assert.ok(portfolioNode, '钱包页应渲染 [data-ks-wallet-portfolio="1"]');
+    const fixedAssetSpan = portfolioNode.querySelectorAll('span').find(s => (s.textContent || '').includes('固定资产'));
+    assert.ok(fixedAssetSpan && fixedAssetSpan.style.whiteSpace === 'nowrap', 'R2-A-P2-4: 「固定资产」片段必须设 whiteSpace: nowrap 防止 360px 断词为「固定资/产」');
+
+    phone.switchApp('settings');
+    await flushMicrotasks(4);
+    const settingsText = env.document.body.textContent || '';
+    assert.ok(settingsText.includes('≡ 预览当前启用的世界书摘要'), 'R2-A-P2-4: 设置页世界书预览按钮应使用单色符号「≡」');
+    assert.equal(settingsText.includes('🔍'), false, 'R2-A-P2-4: 设置页严禁残存彩色放大镜 emoji 🔍');
+
+    // 7. Positive control & chat_id_changed reset:
+    //    (a) chat_id_changed resets Contacts filter back from 'all' -> 'world' & 'all' still filters unborn Lucie at Mushoku Ch4!
+    //    (b) Unprefixed chapter title still receives '第 3 章 · ' prefix; '照常存在' retains Hugin!
+    const mtCh4 = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 4,
+        章节名: '旧塔迷踪',
+        地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+        时间点: '甲龙历422年 · 冬 11:00',
+        模式: '主线',
+      },
+      角色状态: {
+        'MT-CHAR-SYLPHY-001': { 显示名: '菲兹学长', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+      },
+    });
+    env.chatMetadata.chat_id = 'v034-r3-phone-mt';
+    env.stContext.chatId = 'v034-r3-phone-mt';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtCh4 }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-r3-phone-mt');
+    await flushMicrotasks(4);
+
+    phone.switchApp('home');
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-home-chapter-label="1"]')?.textContent, '第 4 章 · 旧塔迷踪', '无前缀章节名仍应自动补齐「第 4 章 · 」');
+
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    assert.equal(
+      env.document.querySelector('[data-ks-contact-tab].is-active')?.getAttribute('data-ks-contact-tab'),
+      'world',
+      'R2-A-P1-1: chat_id_changed 切聊后通讯录必须重置回默认「当前世界」(world)',
+    );
+    env.document.querySelector('[data-ks-contact-tab="all"]').click();
+    await flushMicrotasks(2);
+    assert.equal((env.document.body.textContent || '').includes('露西'), false, 'R2-A-P1-1: 通讯录「全部」页签在无职 Ch4 严禁泄露未出生露西');
+
+    // Positive control: when 原著主角去留 marks '照常存在', Hugin IS retained!
+    const spKeepHugin = structuredClone(spReplacedStat);
+    spKeepHugin.世界线.已发生世界线变化.原著主角去留 = '海基（照常存在）';
+    env.chatMetadata.chat_id = 'v034-r3-phone-sp-keep';
+    env.stContext.chatId = 'v034-r3-phone-sp-keep';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: spKeepHugin }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-r3-phone-sp-keep');
+    await flushMicrotasks(4);
+    assert.equal(
+      phone.getProactiveSettingsContacts().some(c => c.id === 'SP-CHAR-HUGIN-001'),
+      true,
+      '正对照：当原著主角去留标注「海基（照常存在）」时必须正常保留海基',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.4 Round 3 R3-A-P1-1 Shift-Left 永久回归): 通讯录全 4 世界防剧透脱敏（白银 Ch2 厄什栗/Ch3 解锁、无职 Ch4 菲兹/七星、终末地 Ch3 耶尔什旅人）、去作者元标注与卡片头部 flexWrap:nowrap', async () => {
+  const spCh2 = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 25, 信任度: 30, 情欲度: 0, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spCh2) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-r3-p1-contacts-sp2' },
+  });
+  env.stContext.chatId = 'v034-r3-p1-contacts-sp2';
+  // Inject verbatim frozen-worldbook spoiler faction string via Console Source 2 bridge!
+  env.HOST.__KS_CONSOLE__ = {
+    getParsedCharacters: () => ({
+      'SP-CHAR-CINDERELLA-001': {
+        id: 'SP-CHAR-CINDERELLA-001',
+        name: '灰姑娘',
+        displayName: '灰姑娘',
+        faction: '数探事务所（前期公开身份）/ 砾区复仇者',
+        abilities: [],
+      },
+    }),
+  };
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.open();
+
+    // 1. Silver Palace Ch2: SP-CHAR-CINDERELLA-001 MUST display as 厄什栗 + 莫格街数探事务所 (ZERO 灰姑娘 / 前期公开身份 / 砾区复仇者 / duplicate ｜厄什栗)!
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+
+    const headers = env.document.querySelectorAll('[data-ks-contact-header="1"]');
+    assert.ok(headers.length >= 2, `通讯录列表应渲染至少 2 张角色卡头部，实际：${headers.length}`);
+    for (const hdr of headers) {
+      assert.equal(hdr.style.flexWrap, 'nowrap', 'R3-A-P1-1: 所有通讯录卡片头部 [data-ks-contact-header="1"] 必须强制 flexWrap: nowrap');
+      assert.equal(hdr.children[0]?.style.flexShrink, '0', 'R3-A-P1-1: 通讯录卡片头像必须设 flexShrink: 0 防止被挤压');
+      assert.equal(hdr.children[1]?.style.minWidth, '0', 'R3-A-P1-1: 通讯录卡片右侧文字容器必须设 minWidth: 0 防止长副标顶掉整列');
+      assert.equal(hdr.children[1]?.style.overflowWrap, 'anywhere', 'R3-A-P1-1: 通讯录卡片右侧文字容器必须设 overflowWrap: anywhere');
+    }
+
+    const cindCard = env.document.querySelector('[data-ks-contact-card="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindCard, '白银 Ch2 通讯录（当前世界）应展示 SP-CHAR-CINDERELLA-001 卡片');
+    const cindCardText = cindCard.textContent || '';
+    assert.ok(cindCardText.includes('厄什栗'), `R3-A-P1-1: 白银 Ch2 列表卡展示名必须脱敏为「厄什栗」，实际：${cindCardText}`);
+    assert.ok(cindCardText.includes('莫格街数探事务所'), `R3-A-P1-1: 白银 Ch2 列表卡公开副标应为「莫格街数探事务所」，实际：${cindCardText}`);
+    for (const leaked of ['灰姑娘', '前期公开身份', '砾区复仇者', '｜厄什栗', '| 厄什栗']) {
+      assert.equal(cindCardText.includes(leaked), false, `R3-A-P1-1: 白银 Ch2 通讯录列表卡严禁泄露或重复「${leaked}」，实际：${cindCardText}`);
+    }
+
+    // Open inspect detail page for SP-CHAR-CINDERELLA-001 -> equally spoiler-safe & nowrap!
+    const inspectBtn = cindCard.querySelectorAll('button').find(b => (b.textContent || '').includes('档案'));
+    assert.ok(inspectBtn, '角色卡应包含「📄 档案」按钮');
+    inspectBtn.click();
+    await flushMicrotasks(2);
+    const detailText = env.document.body.textContent || '';
+    assert.ok(detailText.includes('档案 · 厄什栗'), `R3-A-P1-1: 详情页标题必须为「档案 · 厄什栗」，实际：${detailText}`);
+    assert.ok(detailText.includes('莫格街数探事务所'), `R3-A-P1-1: 详情页阵营副标应为「莫格街数探事务所」，实际：${detailText}`);
+    for (const leaked of ['灰姑娘', '前期公开身份', '砾区复仇者', '形态：厄什栗', '形态：灰姑娘']) {
+      assert.equal(detailText.includes(leaked), false, `R3-A-P1-1: 白银 Ch2 详情页严禁泄露「${leaked}」，实际：${detailText}`);
+    }
+
+    // 2. Silver Palace Ch3: SP-CHAR-CINDERELLA-001 unlocks 「灰姑娘」, STILL stripping author meta-annotations!
+    const spCh3 = structuredClone(spCh2);
+    spCh3.世界.章节号 = 3;
+    spCh3.世界.章节名 = '第二章 · 灰烬余温';
+    env.chatMetadata.chat_id = 'v034-r3-p1-contacts-sp3';
+    env.stContext.chatId = 'v034-r3-p1-contacts-sp3';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: spCh3 }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-r3-p1-contacts-sp3');
+    await flushMicrotasks(4);
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const cindCh3Text = env.document.querySelector('[data-ks-contact-card="SP-CHAR-CINDERELLA-001"]')?.textContent || '';
+    assert.ok(cindCh3Text.includes('灰姑娘'), `R3-A-P1-1: 白银 Ch3 应正常解锁真名「灰姑娘」，实际：${cindCh3Text}`);
+    assert.equal(cindCh3Text.includes('前期公开身份'), false, `R3-A-P1-1: 解锁后仍严禁暴露作者元标注「前期公开身份」，实际：${cindCh3Text}`);
+
+    // 3. Mushoku Tensei Ch4: Fitz (MT-CHAR-SYLPHY-001) & Silent Sevenstar (MT-CHAR-NANAHOSHI-001) spoiler-masked!
+    const mtCh4 = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 4,
+        章节名: '第四章 拉诺亚魔法大学篇',
+        地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+        时间点: '甲龙历422年 · 冬 11:00',
+        模式: '主线',
+      },
+      角色状态: {},
+    });
+    env.chatMetadata.chat_id = 'v034-r3-p1-contacts-mt4';
+    env.stContext.chatId = 'v034-r3-p1-contacts-mt4';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: mtCh4 }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-r3-p1-contacts-mt4');
+    await flushMicrotasks(4);
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const sylText = env.document.querySelector('[data-ks-contact-card="MT-CHAR-SYLPHY-001"]')?.textContent || '';
+    assert.ok(sylText.includes('菲兹学长'), `R3-A-P1-1: 无职 Ch4 通讯录必须将希露菲脱敏为「菲兹学长」，实际：${sylText}`);
+    assert.equal(sylText.includes('希露菲'), false, `R3-A-P1-1: 无职 Ch4 严禁泄露真名「希露菲」，实际：${sylText}`);
+    assert.equal(sylText.includes('｜菲兹学长'), false, `R3-A-P1-1: 无职 Ch4 严禁重复拼接「｜菲兹学长」，实际：${sylText}`);
+
+    const nanaText = env.document.querySelector('[data-ks-contact-card="MT-CHAR-NANAHOSHI-001"]')?.textContent || '';
+    assert.ok(nanaText.includes('塞伦特·塞文斯塔'), `R3-A-P1-1: 无职 Ch4 通讯录必须将七星脱敏为「塞伦特·塞文斯塔」，实际：${nanaText}`);
+    assert.equal(nanaText.includes('七星静香'), false, `R3-A-P1-1: 无职 Ch4 严禁泄露真名「七星静香」，实际：${nanaText}`);
+
+    // 4. Arknights: Endfield Ch3: Ardashir (EF-CHAR-ARDASHIR-001) masked as 「耶尔什旅人」!
+    const efCh3 = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'arknights-endfield',
+        大版本: '明日方舟：终末地',
+        小版本: '明日方舟：终末地 / 公测 1.0–1.7',
+        章节号: 3,
+        章节名: '第二章 · 武陵风云',
+        地点: { id: 'EF-LOC-003', 显示名: '武陵' },
+        时间点: '塔罗斯历 0152年 · 武陵 09:00',
+        模式: '主线',
+      },
+      角色状态: {},
+    });
+    env.chatMetadata.chat_id = 'v034-r3-p1-contacts-ef3';
+    env.stContext.chatId = 'v034-r3-p1-contacts-ef3';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: efCh3 }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v034-r3-p1-contacts-ef3');
+    await flushMicrotasks(4);
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const ardText = env.document.querySelector('[data-ks-contact-card="EF-CHAR-ARDASHIR-001"]')?.textContent || '';
+    assert.ok(ardText.includes('耶尔什旅人'), `R3-A-P1-1: 终末地 Ch3 通讯录必须将阿达希尔脱敏为「耶尔什旅人」，实际：${ardText}`);
+    assert.equal(ardText.includes('阿达希尔'), false, `R3-A-P1-1: 终末地 Ch3 严禁泄露真名「阿达希尔」，实际：${ardText}`);
+    assert.equal(ardText.includes('｜耶尔什旅人'), false, `R3-A-P1-1: 终末地 Ch3 严禁重复拼接「｜耶尔什旅人」，实际：${ardText}`);
 
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {

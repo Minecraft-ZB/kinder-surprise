@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.3';
+  const KS_CONSOLE_VERSION = '0.3.4';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -50,7 +50,7 @@
   const STABLE_CHAR_ID_RE = /^[A-Z]{2,6}-CHAR-[A-Z0-9-]+$/;
   const SPOILER_ROLE_TAGS = new Set(['凶手', '幕后黑手', '详略配对', '单详条目', '多马甲', '前瞻席位', '5★限定', '5★', '4★', '教团', '暗影庭园盟主']);
   const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异|表里身份|隐藏身份|真实身份|前世身份|再旅者来源|幕后身份)/;
-  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷|菲兹真实身份|菲兹就是希露菲|实为希露菲|青梅竹马希露菲|白发希露菲|婚后正妻|老鲁迪|未来日记|人神使徒|人神阴谋|贝卡利特战死|再旅者前世|泰拉前世|源石本体真相|终盘反转|跨作真相|未揭晓秘密|严禁提前剧透|前期严禁剧透|严禁提前点破|严禁提前揭晓|严禁提前泄密)/;
+  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|活体实验|活体提银|砾区工厂|双子禁忌手术|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷|菲兹真实身份|菲兹就是希露菲|实为希露菲|青梅竹马希露菲|白发希露菲|婚后正妻|老鲁迪|未来日记|人神使徒|人神阴谋|贝卡利特战死|再旅者前世|泰拉前世|源石本体真相|终盘反转|跨作真相|未揭晓秘密|严禁提前剧透|前期严禁剧透|严禁提前点破|严禁提前揭晓|严禁提前泄密)/;
   const SYLPHY_CH4_SPOILER_RE = /(?:希露菲叶特|希露菲|青梅竹马|绿发|草绿色|幼年期|幼年鲁迪|童年鲁迪|布耶纳村|鲁迪的童年玩伴|童年救赎者|一生挚爱|旧识身份|菲兹伪装期|伪装期|居家期|绿扣短披肩|正妻|婚后|婚宴|成婚|夫人|妻子|女扮男装|实为女性|真实身份|亲祖母|血缘关系|女儿露西|与鲁迪相认|相认成婚|接纳进家门|同袍姐妹|大家庭秩序|阿斯拉王位战|卸任专职护卫|回归家庭|与鲁迪乌斯同岁|严禁提前点破|严禁提前揭晓)/;
   const NANAHOSHI_PRE5_SPOILER_RE = /(?:七星静香|日本高中生|日本穿越者|日本人身份|转移事件真相|召唤真相|日语|异界同乡|同乡互助|东亚少女|摘下面具时|杜莱病|干枯症|篠原秋人|黑木诚司|现代塑料水瓶|时间停滞沉睡|人神与轮回|希露菲叶特|希露菲)/;
   const MASKED_UNLOCK_LABEL = '随剧情推进解锁';
@@ -131,7 +131,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.3',
+        version: '0.3.4',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -148,7 +148,7 @@
         allowDecimal: true,
         maxDecimals: 4,
         crossBeaconCredits: 1000,
-        benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转，日常街头不直接支付）',
+        benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（仅作通用估值与汇率标尺，非独立余额账户）',
       },
       worlds: { 'silver-palace': defaultWorld },
       worldList: [defaultWorld],
@@ -351,10 +351,60 @@
     }
   }
 
-  function currentChatKey() {
+  let chatEpoch = 0;
+  let bridgeReleased = false;
+  let localMutationQueue = Promise.resolve();
+  let ephemeralChatState = { transPrompt: null, plotBackup: null, stickyQueue: {} };
+
+  function resolveChatId() {
     const ctx = liveContext();
-    const id = safeText(ctx?.chatId || ctx?.chat_id || ctx?.getCurrentChatId?.() || '').trim();
-    return id || 'default-chat';
+    if (!ctx || typeof ctx !== 'object') return '';
+    const meta = ctx.chatMetadata ?? ctx.chat_metadata;
+    const raw = meta?.chat_id
+      ?? meta?.chatId
+      ?? meta?.file_name
+      ?? meta?.fileName
+      ?? ctx.chatId
+      ?? ctx.chat_id
+      ?? (typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : '')
+      ?? '';
+    return safeText(raw).trim();
+  }
+
+  function currentChatKey() {
+    return resolveChatId();
+  }
+
+  function runSerializedMvuMutation(fn) {
+    if (typeof enqueueKsMvuMutation === 'function') {
+      return enqueueKsMvuMutation(fn, HOST);
+    }
+    if (typeof mvuBridge?.enqueueMutation === 'function') {
+      return mvuBridge.enqueueMutation(fn);
+    }
+    const run = localMutationQueue.then(() => fn());
+    localMutationQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  function withButtonLock(btn, asyncFn) {
+    return async ev => {
+      if (btn) {
+        if (btn.dataset?.ksBusy === '1' || btn.disabled) return;
+        if (btn.dataset) btn.dataset.ksBusy = '1';
+        btn.disabled = true;
+      }
+      try {
+        return await asyncFn(ev);
+      } finally {
+        if (btn) {
+          if (btn.dataset) delete btn.dataset.ksBusy;
+          const keepDisabled = btn.getAttribute?.('aria-disabled') === 'true'
+            && Boolean(findAncestor(btn, n => readDataAttr(n, 'data-ks-readonly', 'ksReadonly') === 'true'));
+          btn.disabled = keepDisabled;
+        }
+      }
+    };
   }
 
   function storageGet(key, fallback = null) {
@@ -806,27 +856,30 @@
   }
 
   async function commitMvuChanges(mutator, opts = {}) {
-    const env = cloneJson(readMvuEnvelope()) || { stat_data: createDefaultStatData() };
-    if (!env.stat_data || typeof env.stat_data !== 'object') {
-      env.stat_data = createDefaultStatData();
-    }
-    const changed = mutator(env.stat_data, env);
-    if (changed === false) return { ok: false, skipped: true, data: env };
-    env.stat_data.元数据 = env.stat_data.元数据 && typeof env.stat_data.元数据 === 'object'
-      ? env.stat_data.元数据
-      : {};
-    env.stat_data.元数据.最后更新 = stampNowIso();
-    const writeOpts = { type: 'message', message_id: 'latest', ...opts };
-    if (typeof mvuBridge?.replaceMvuDataSafe === 'function') {
-      await mvuBridge.replaceMvuDataSafe(env, writeOpts);
-    } else if (typeof replaceMvuDataSafe === 'function') {
-      await replaceMvuDataSafe(env, writeOpts);
-    } else if (HOST.Mvu?.replaceMvuData) {
-      await HOST.Mvu.replaceMvuData(env, writeOpts);
-    }
-    lastCommittedStatData = cloneJson(env.stat_data);
-    dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
-    return { ok: true, data: env };
+    return runSerializedMvuMutation(async () => {
+      if (destroyed) return { ok: false, skipped: true, reason: 'destroyed' };
+      const env = cloneJson(readMvuEnvelope()) || { stat_data: createDefaultStatData() };
+      if (!env.stat_data || typeof env.stat_data !== 'object') {
+        env.stat_data = createDefaultStatData();
+      }
+      const changed = mutator(env.stat_data, env);
+      if (changed === false) return { ok: false, skipped: true, data: env };
+      env.stat_data.元数据 = env.stat_data.元数据 && typeof env.stat_data.元数据 === 'object'
+        ? env.stat_data.元数据
+        : {};
+      env.stat_data.元数据.最后更新 = stampNowIso();
+      const writeOpts = { type: 'message', message_id: 'latest', ...opts };
+      if (typeof mvuBridge?.replaceMvuDataSafe === 'function') {
+        await mvuBridge.replaceMvuDataSafe(env, writeOpts);
+      } else if (typeof replaceMvuDataSafe === 'function') {
+        await replaceMvuDataSafe(env, writeOpts);
+      } else if (HOST.Mvu?.replaceMvuData) {
+        await HOST.Mvu.replaceMvuData(env, writeOpts);
+      }
+      lastCommittedStatData = cloneJson(env.stat_data);
+      dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
+      return { ok: true, data: env };
+    });
   }
 
   function isMainlineSpoilerGuarded(state) {
@@ -1115,6 +1168,31 @@
         }
         safeParts.push(part);
         return;
+      }
+      // Split multi-sentence text first (e.g. innerThought) so clean sentences stay intact when a spoiler sentence is dropped
+      const sentenceList = /[。！？!?]/.test(part)
+        ? part.split(/(?<=[。！？!?])\s*/).map(s => s.trim()).filter(Boolean)
+        : [part];
+      if (sentenceList.length > 1) {
+        const safeSentences = [];
+        let droppedLeadingSent = false;
+        sentenceList.forEach(sent => {
+          if (matchesSpoiler(sent)) {
+            if (safeSentences.length === 0) droppedLeadingSent = true;
+            return;
+          }
+          if (droppedLeadingSent && safeSentences.length === 0 && DANGLING_CONJUNCTION_RE.test(sent)) {
+            return;
+          }
+          safeSentences.push(sent);
+        });
+        if (safeSentences.length > 0 && safeSentences.length < sentenceList.length) {
+          const joinedSent = safeSentences.join('').trim();
+          if (joinedSent && !DANGLING_CONJUNCTION_RE.test(joinedSent)) {
+            safeParts.push(joinedSent);
+            return;
+          }
+        }
       }
       const clauses = part.split(/[，,]+/).map(c => c.trim()).filter(Boolean);
       const safeClauses = [];
@@ -1678,12 +1756,43 @@
   function isDesireProtected(charId, record, state) {
     const globalProtect = state?.控制?.特殊角色情欲保护 !== false;
     if (!globalProtect) return false;
-    if (record?.保护锁 === true) return true;
     const regChar = REG.characters?.[charId];
     if (regChar?.protectedDesire === true) return true;
     const parsed = parsedCharactersById.get(charId);
     if (parsed?.meta?.protectedDesire === true) return true;
+    const untilChapter = parsePositiveChapterNum(
+      regChar?.protectedDesireUntilChapter ?? parsed?.meta?.protectedDesireUntilChapter,
+    );
+    if (untilChapter > 0) {
+      const isFree = state?.控制?.自由模式 === true || safeText(state?.世界?.模式).trim() === '自由模式';
+      if (isFree) return false;
+      const activeCh = parsePositiveChapterNum(state?.世界?.章节号) || 1;
+      return activeCh <= untilChapter;
+    }
+    if (record?.保护锁 === true) return true;
     return false;
+  }
+
+  function syncDynamicDesireLocksInPlace(stat) {
+    if (!stat || typeof stat !== 'object' || !stat.角色状态 || typeof stat.角色状态 !== 'object') return false;
+    let changed = false;
+    Object.entries(stat.角色状态).forEach(([charId, rec]) => {
+      if (!isSafeKey(charId) || !rec || typeof rec !== 'object') return;
+      const regChar = REG.characters?.[charId];
+      const parsed = parsedCharactersById.get(charId);
+      if (regChar?.protectedDesire === true || parsed?.meta?.protectedDesire === true) return;
+      const untilChapter = parsePositiveChapterNum(
+        regChar?.protectedDesireUntilChapter ?? parsed?.meta?.protectedDesireUntilChapter,
+      );
+      if (untilChapter > 0) {
+        const nextLock = isDesireProtected(charId, rec, stat);
+        if (Boolean(rec.保护锁) !== nextLock) {
+          rec.保护锁 = nextLock;
+          changed = true;
+        }
+      }
+    });
+    return changed;
   }
 
   // =========================================================================
@@ -2292,19 +2401,40 @@
   }
 
   // =========================================================================
-  // 6. Worldbook Auto-Switcher (detail || brief + Sticky FIFO Queue)
+  // 6. Worldbook Auto-Switcher (detail || brief + Per-Chat Sticky FIFO Queue)
   // =========================================================================
   function loadWbCtrlState() {
     const raw = storageGet(WB_CTRL_KEY, null);
+    const chatId = resolveChatId();
+    const byChat = raw?.stickyQueueByChat && typeof raw.stickyQueueByChat === 'object' ? raw.stickyQueueByChat : {};
+    const stickyQueue = chatId
+      ? (byChat[chatId] && typeof byChat[chatId] === 'object' ? { ...byChat[chatId] } : {})
+      : { ...(ephemeralChatState.stickyQueue || {}) };
     return {
       autoEnabled: raw?.autoEnabled !== false,
       stickyTurns: clampNumber(raw?.stickyTurns, 0, 5, 2),
-      stickyQueue: raw?.stickyQueue && typeof raw.stickyQueue === 'object' ? raw.stickyQueue : {},
+      stickyQueue,
     };
   }
 
   function saveWbCtrlState(next) {
-    storageSet(WB_CTRL_KEY, next);
+    const chatId = resolveChatId();
+    const raw = storageGet(WB_CTRL_KEY, null) || {};
+    const byChat = raw?.stickyQueueByChat && typeof raw.stickyQueueByChat === 'object'
+      ? { ...raw.stickyQueueByChat }
+      : {};
+    const nextQueue = next?.stickyQueue && typeof next.stickyQueue === 'object' ? next.stickyQueue : {};
+    if (chatId) {
+      if (Object.keys(nextQueue).length > 0) byChat[chatId] = nextQueue;
+      else delete byChat[chatId];
+    } else {
+      ephemeralChatState.stickyQueue = { ...nextQueue };
+    }
+    storageSet(WB_CTRL_KEY, {
+      autoEnabled: next?.autoEnabled !== false,
+      stickyTurns: clampNumber(next?.stickyTurns, 0, 5, 2),
+      stickyQueueByChat: byChat,
+    });
     return next;
   }
 
@@ -2405,6 +2535,26 @@
       : '';
     const excludedSet = new Set(getExcludedCharacterIds(state));
     const recentText = getRecentChatText();
+    const scatteredMap = control.散落地点 && typeof control.散落地点 === 'object' && !Array.isArray(control.散落地点)
+      ? control.散落地点
+      : {};
+    const scatteredEntries = Object.entries(scatteredMap)
+      .filter(([k, v]) => isSafeKey(k) && safeText(v).trim().length > 0);
+    const scatteredKeysLower = new Set(scatteredEntries.map(([k]) => safeText(k).trim().toLowerCase()));
+    const scatteredHaystack = scatteredEntries.map(([k, v]) => `${safeText(k)} ${safeText(v)}`).join('\n');
+    const isMatchedInScattered = (charId, profile, regChar) => {
+      if (!scatteredEntries.length) return false;
+      if (scatteredKeysLower.has(safeText(charId).trim().toLowerCase())) return true;
+      const terms = [
+        profile?.displayName,
+        regChar?.name,
+        profile?.publicDisplayName,
+        regChar?.publicDisplayName,
+        ...(Array.isArray(profile?.aliases) ? profile.aliases : []),
+        ...(Array.isArray(regChar?.aliases) ? regChar.aliases : []),
+      ].filter(isSafeSpotlightKeyword);
+      return terms.some(t => scatteredKeysLower.has(t.toLowerCase()) || scatteredHaystack.includes(t));
+    };
 
     const desiredByUid = new Map();
     const pairedCandidates = [];
@@ -2453,11 +2603,36 @@
         return;
       }
 
-      // Multi-world isolation: inactive world characters stay OFF unless summoned into 角色状态 or explicitly forced ON
-      const visible = sameWork || isSummonedOrInState;
+      // WB-A#1: Mainline character chapter visibility & death gating (blocks unborn future roles like Ch4 Lucie!)
+      const charFirstVis = parsePositiveChapterNum(regChar?.firstVisibleChapter)
+        || parsePositiveChapterNum(profile?.firstVisibleChapter)
+        || extractFirstVisibleFromContent(pair.detailEntry?.content)
+        || extractFirstVisibleFromContent(pair.briefEntry?.content);
+      const charDeadFrom = parsePositiveChapterNum(
+        regChar?.deadFromChapter ?? regChar?.deadAtChapter ?? profile?.deadFromChapter ?? profile?.deadAtChapter,
+      );
+      if (!isFree && !isSummonedOrInState && override !== 'on' && override !== 'brief' && !isPinned) {
+        if ((charFirstVis > 0 && charFirstVis > activeChapter) || (charDeadFrom > 0 && activeChapter >= charDeadFrom)) {
+          if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
+          if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
+          return;
+        }
+      }
+
+      // Free Mode cross-world scattered-location clue activation (enables brief for scattered cross-world roles)
+      const isScatteredCrossWorld = Boolean(
+        isFree
+        && !sameWork
+        && !isSummonedOrInState
+        && control.跨作品启用 !== false
+        && isMatchedInScattered(charId, profile, regChar),
+      );
+
+      // Multi-world isolation: inactive world characters stay OFF unless summoned into 角色状态, scattered in Free Mode, or explicitly forced ON
+      const visible = sameWork || isSummonedOrInState || isScatteredCrossWorld;
 
       // Optional preview characters (defaultDisabled: true, e.g. 1.1 preview seat) stay disabled unless opted in
-      if (isDefaultDisabled && override !== 'on' && !isPinned && !isSummonedOrInState) {
+      if (isDefaultDisabled && override !== 'on' && !isPinned && !isSummonedOrInState && !isScatteredCrossWorld) {
         if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
         if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
         return;
@@ -2695,14 +2870,21 @@
   // 7. ROOT FIX FOR D-03 (syncTransPromptInjection — STRICT if / else if!)
   // =========================================================================
   function loadTransPromptState() {
+    const chatId = resolveChatId();
+    if (!chatId) return ephemeralChatState.transPrompt || null;
     const map = storageGet(TRANS_PROMPT_KEY, {});
-    return map?.[currentChatKey()] || null;
+    return map?.[chatId] || null;
   }
 
   function saveTransPromptState(nextState) {
+    const chatId = resolveChatId();
+    if (!chatId) {
+      ephemeralChatState.transPrompt = nextState || null;
+      return nextState;
+    }
     const map = storageGet(TRANS_PROMPT_KEY, {}) || {};
-    if (nextState) map[currentChatKey()] = nextState;
-    else delete map[currentChatKey()];
+    if (nextState) map[chatId] = nextState;
+    else delete map[chatId];
     storageSet(TRANS_PROMPT_KEY, map);
     return nextState;
   }
@@ -2800,14 +2982,21 @@
   // 8. Route A Plot Operations (Advance, Undo, Modes, Scattered Clues, Switch World)
   // =========================================================================
   function loadPlotBackup() {
+    const chatId = resolveChatId();
+    if (!chatId) return ephemeralChatState.plotBackup || null;
     const map = storageGet(PLOT_BACKUP_KEY, {});
-    return map?.[currentChatKey()] || null;
+    return map?.[chatId] || null;
   }
 
   function savePlotBackup(backup) {
+    const chatId = resolveChatId();
+    if (!chatId) {
+      ephemeralChatState.plotBackup = backup || null;
+      return backup;
+    }
     const map = storageGet(PLOT_BACKUP_KEY, {}) || {};
-    if (backup) map[currentChatKey()] = backup;
-    else delete map[currentChatKey()];
+    if (backup) map[chatId] = backup;
+    else delete map[chatId];
     storageSet(PLOT_BACKUP_KEY, map);
     return backup;
   }
@@ -2856,6 +3045,7 @@
       stat.身份.所在地点 = resolvedLoc.显示名;
       stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
       if (chObj?.summary) stat.剧情状态.长期目标 = chObj.summary;
+      syncDynamicDesireLocksInPlace(stat);
       return true;
     }, { source: 'plot-jump-chapter' });
 
@@ -2924,6 +3114,7 @@
       } else if (stat.世界.模式 === '自由模式') {
         stat.世界.模式 = '主线';
       }
+      syncDynamicDesireLocksInPlace(stat);
       return true;
     }, { source: 'toggle-free-mode' });
     await syncWorldbook(true);
@@ -3231,7 +3422,7 @@
   };
   let customVisualLocalIndex = { schemaVersion: 1, items: {} };
 
-  function getPlayerVisualScopeKey(stateOrWorldId = null, explicitName = '') {
+  function getPlayerVisualTwoPartKey(stateOrWorldId = null, explicitName = '') {
     if (typeof stateOrWorldId === 'string') {
       const wId = safeText(stateOrWorldId).trim();
       const pName = safeText(explicitName).trim();
@@ -3241,6 +3432,26 @@
     const wId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
     const pName = safeText(state?.身份?.姓名 || '').trim();
     return (wId || pName) ? `${wId}::${pName}` : '';
+  }
+
+  function getPlayerVisualScopeKey(stateOrWorldId = null, explicitName = '') {
+    const twoPart = getPlayerVisualTwoPartKey(stateOrWorldId, explicitName);
+    if (!twoPart) return '';
+    const chatId = resolveChatId();
+    return chatId ? `${chatId}::${twoPart}` : twoPart;
+  }
+
+  function isConsoleOwnedVisualIdbKey(rawKey) {
+    const key = safeText(rawKey).trim();
+    if (!key) return false;
+    if (/^(?:phone_wp_|persona_)/i.test(key)) return false;
+    if (customVisualLocalIndex?.items && Object.prototype.hasOwnProperty.call(customVisualLocalIndex.items, key)) {
+      return true;
+    }
+    if (key === customVisualConfig.backgroundLocalId) return true;
+    if (key.startsWith(`${PLAYER_VISUAL_KEY}::`)) return true;
+    if (key.startsWith('local_')) return true;
+    return false;
   }
 
   function extractExplicitScopeKey(options = null) {
@@ -3514,7 +3725,7 @@
         req.onsuccess = () => {
           const rows = Array.isArray(req.result) ? req.result : [];
           rows.forEach(row => {
-            if (row?.id && row.blob && !blobUrlMap.has(row.id)) {
+            if (row?.id && row.blob && isConsoleOwnedVisualIdbKey(row.id) && !blobUrlMap.has(row.id)) {
               try {
                 blobUrlMap.set(row.id, urlApi.createObjectURL(row.blob));
                 count += 1;
@@ -3753,12 +3964,23 @@
       worldCfg?.accentColor || '#f59e0b',
     );
 
-    // Priority 1: Current world + protagonist scope custom visual (playerByScope[scopeKey] / IDB __KS_PLAYER__::scopeKey)
-    const scopedEntry = readScopedPlayerEntry(scopeKey);
+    // Priority 1: Current chat + world + protagonist scope custom visual (with safe legacy 2-part fallback)
+    const twoPartScope = getPlayerVisualTwoPartKey(state);
+    const legacyOwnerScope = safeText(customVisualConfig.playerScope || '').trim();
+    const allowTwoPartFallback = Boolean(
+      twoPartScope
+      && twoPartScope !== scopeKey
+      && (!legacyOwnerScope || legacyOwnerScope === twoPartScope || legacyOwnerScope === scopeKey),
+    );
+    const scopedEntry = readScopedPlayerEntry(scopeKey)
+      || (allowTwoPartFallback ? readScopedPlayerEntry(twoPartScope) : null);
+    const matchedScopeKey = readScopedPlayerEntry(scopeKey) ? scopeKey : (allowTwoPartFallback ? twoPartScope : scopeKey);
     const scopedLocal = (scopedEntry?.portraitLocalId && blobUrlMap.get(scopedEntry.portraitLocalId))
       || (scopedEntry?.avatarLocalId && blobUrlMap.get(scopedEntry.avatarLocalId))
       || (scopeKey && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${scopeKey}`))
       || (scopeKey && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${scopeKey}::portrait`))
+      || (allowTwoPartFallback && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${twoPartScope}`))
+      || (allowTwoPartFallback && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${twoPartScope}::portrait`))
       || '';
     const scopedUrl = scopedLocal
       || (scopedEntry?.portraitUrl || '')
@@ -3775,7 +3997,7 @@
         fallbackSvg,
         displayName: playerName,
         charId: PLAYER_VISUAL_KEY,
-        scopeKey,
+        scopeKey: matchedScopeKey,
       };
     }
 
@@ -4124,28 +4346,64 @@
   }
 
   async function clearLocalVisualCache() {
-    let clearedBlobs = blobUrlMap.size;
+    let clearedBlobs = 0;
     const urlApi = HOST.URL || URL;
-    blobUrlMap.forEach(url => {
-      try { urlApi?.revokeObjectURL?.(url); } catch {}
+    const keysToRevoke = [];
+    blobUrlMap.forEach((url, key) => {
+      if (isConsoleOwnedVisualIdbKey(key)) {
+        try { urlApi?.revokeObjectURL?.(url); } catch {}
+        keysToRevoke.push(key);
+        clearedBlobs += 1;
+      }
     });
-    blobUrlMap.clear();
+    keysToRevoke.forEach(k => blobUrlMap.delete(k));
 
+    // Prefix-scoped IDB cleanup (#715 A#5): NEVER call store.clear() on shared ks_custom_visuals_db_v1!
+    // Preserves 04_ks_phone.js wallpapers (phone_wp_*) and persona avatars (persona_*).
     const db = await openVisualIdb();
     if (db) {
       await new Promise(resolve => {
         try {
           const tx = db.transaction(VISUAL_IDB_STORE, 'readwrite');
           const store = tx.objectStore(VISUAL_IDB_STORE);
-          const countReq = typeof store.count === 'function' ? store.count() : null;
-          if (countReq) {
-            countReq.onsuccess = () => {
-              const n = Number(countReq.result) || 0;
-              if (n > clearedBlobs) clearedBlobs = n;
+          let idbDeleted = 0;
+          const deleteMatchedKeys = keys => {
+            (Array.isArray(keys) ? keys : []).forEach(rawK => {
+              const k = safeText(rawK).trim();
+              if (!isConsoleOwnedVisualIdbKey(k)) return;
+              try {
+                store.delete(k);
+                idbDeleted += 1;
+              } catch {}
+            });
+          };
+          if (typeof store.getAllKeys === 'function') {
+            const req = store.getAllKeys();
+            req.onsuccess = () => deleteMatchedKeys(req.result);
+          } else if (typeof store.getAll === 'function') {
+            const req = store.getAll();
+            req.onsuccess = () => {
+              const rows = Array.isArray(req.result) ? req.result : [];
+              deleteMatchedKeys(rows.map(r => r?.id));
+            };
+          } else if (typeof store.openCursor === 'function') {
+            const req = store.openCursor();
+            req.onsuccess = () => {
+              const cursor = req.result;
+              if (!cursor) return;
+              if (isConsoleOwnedVisualIdbKey(cursor.key)) {
+                try {
+                  cursor.delete();
+                  idbDeleted += 1;
+                } catch {}
+              }
+              cursor.continue();
             };
           }
-          store.clear();
-          tx.oncomplete = () => resolve();
+          tx.oncomplete = () => {
+            if (idbDeleted > clearedBlobs) clearedBlobs = idbDeleted;
+            resolve();
+          };
           tx.onerror = () => resolve();
         } catch {
           resolve();
@@ -4506,6 +4764,30 @@
         headerCodename = '';
       } else if (roleRedundantInCode) {
         headerRoleTag = '';
+      } else {
+        // Segment-root overlap merge (A-P1-07: e.g. '七影第一席' + '暗影庭园 · 第一席' -> '暗影庭园 · 七影第一席',
+        // while keeping genuinely disjoint identities like '七影首席' + '四越商会会长' separate!)
+        const splitSegs = str => safeText(str).split(/[·/|、]+/).map(s => s.trim()).filter(Boolean);
+        const segCovers = (seg, target) => {
+          const ns = fullNorm(seg);
+          const nt = fullNorm(target);
+          if (!ns || !nt) return false;
+          const minLen = /[\u4e00-\u9fa5]/.test(ns) ? 2 : 3;
+          return ns.length >= minLen && (nt.includes(ns) || isRedundantHeaderText(seg, target));
+        };
+        const roleSegs = splitSegs(headerRoleTag);
+        const codeSegs = splitSegs(headerCodename);
+        const roleHasCoveredSeg = roleSegs.length > 1 && roleSegs.some(s => segCovers(s, headerCodename));
+        const codeHasCoveredSeg = codeSegs.length > 1 && codeSegs.some(s => segCovers(s, headerRoleTag));
+        if (roleHasCoveredSeg) {
+          const uniquePrefix = roleSegs.filter(s => !segCovers(s, headerCodename));
+          headerCodename = [...uniquePrefix, headerCodename].join(' · ');
+          headerRoleTag = '';
+        } else if (codeHasCoveredSeg) {
+          const uniquePrefix = codeSegs.filter(s => !segCovers(s, headerRoleTag));
+          headerRoleTag = [...uniquePrefix, headerRoleTag].join(' · ');
+          headerCodename = '';
+        }
       }
     }
 
@@ -5167,7 +5449,7 @@
     allowDecimal: true,
     maxDecimals: 4,
     crossBeaconCredits: 1000,
-    benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转，日常街头不直接支付）',
+    benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（仅作通用估值与汇率标尺，非独立余额账户）',
   });
 
   function createFallbackEconomyHelper() {
@@ -5186,9 +5468,32 @@
       const d = Math.max(0, Math.min(6, Math.trunc(Number(maxDec) || 4)));
       return d === 0 ? String(Math.round(n)) : n.toFixed(d).replace(/\.?0+$/, '');
     };
+    const MAX_BAL = 999999999;
+    const SCALE = 10000;
+    const SCALE_BIG = 10000n;
+    const gcdBig = (a, b) => {
+      let x = a < 0n ? -a : a;
+      let y = b < 0n ? -b : b;
+      while (y !== 0n) { const t = x % y; x = y; y = t; }
+      return x || 1n;
+    };
+    const scaledToCredit = u => (u <= 0n ? 0 : normDec(Number(u / SCALE_BIG) + Number(u % SCALE_BIG) / SCALE, 4));
     const fmtAmt = (amt, def = null, opts = {}) => {
       const isDec = Boolean(def?.allowDecimal === true || def?.id === 'standard_credit' || def?.isStandardCredit);
-      const s = isDec ? fmtDec(amt, def?.maxDecimals ?? 4) : String(Math.max(0, Math.round(Number(amt) || 0)));
+      let s;
+      if (isDec) {
+        const raw = fmtDec(amt, def?.maxDecimals ?? opts?.maxDecimals ?? 4);
+        if (opts?.useGrouping) {
+          const parts = raw.split('.');
+          const grp = Number(parts[0] || 0).toLocaleString('en-US');
+          s = parts[1] ? `${grp}.${parts[1]}` : grp;
+        } else {
+          s = raw;
+        }
+      } else {
+        const iv = Math.max(0, Math.round(Number(amt) || 0));
+        s = opts?.useGrouping ? iv.toLocaleString('en-US') : String(iv);
+      }
       if (opts?.withName && def?.name) return `${s} ${def.name}`;
       if (opts?.withSymbol && def?.symbol) return `${s} ${def.symbol}`;
       return s;
@@ -5300,11 +5605,21 @@
       const pRate = getRate('primary', w, registry) || 1;
       const pAmt = Math.max(0, Math.round(Number(h.金钱) || 0));
       const pCred = normDec(pAmt * pRate);
-      const stdCred = normDec(h.标准信用点 || 0);
-      let spCred = 0;
+      const legacyStdCred = normDec(h.标准信用点 || 0);
+      let spWithoutBeaconCred = 0;
+      let crossBeaconAmount = 0;
+      let crossBeaconCredits = 0;
       Object.entries(h.多币种 || {}).forEach(([k, v]) => {
+        if (!k || k === 'standard_credit') return;
         const a = Math.max(0, Math.round(Number(v) || 0));
-        if (a > 0) spCred = normDec(spCred + toCredits(a, k, w, registry));
+        if (a <= 0) return;
+        const c = toCredits(a, k, w, registry);
+        if (k === 'cross_beacon') {
+          crossBeaconAmount = a;
+          crossBeaconCredits = c;
+        } else {
+          spWithoutBeaconCred = normDec(spWithoutBeaconCred + c);
+        }
       });
       let aCred = 0;
       let aCnt = 0;
@@ -5315,75 +5630,163 @@
         const r = getRate(asset.估值币种 || 'primary', w, registry) || pRate;
         aCred = normDec(aCred + normDec(val * r));
       });
-      const liquidCredits = normDec(pCred + stdCred + spCred);
+      // Plan B: strictly exclude cross_beacon (gacha ticket) from cash & total net worth!
+      const cashCredits = normDec(pCred + spWithoutBeaconCred + legacyStdCred);
+      const totalCredits = normDec(cashCredits + aCred);
       return {
-        totalCredits: normDec(liquidCredits + aCred),
-        liquidCredits,
+        totalCredits,
+        cashCredits,
+        liquidCredits: cashCredits,
+        liquidWithoutBeaconCredits: cashCredits,
         primaryAmount: pAmt,
         primaryCredits: pCred,
-        standardCredits: stdCred,
-        specialCredits: spCred,
+        legacyStandardCredits: legacyStdCred,
+        standardCredits: legacyStdCred,
+        specialCredits: spWithoutBeaconCred,
+        specialWithoutBeaconCredits: spWithoutBeaconCred,
+        crossBeaconAmount,
+        crossBeaconCredits,
         assetsCount: aCnt,
         assetsCredits: aCred,
         items: [],
       };
     };
-    const previewExchange = ({ fromCurrencyId, toCurrencyId, inputAmount, worldCfg = null, registry = REG, availableBalance } = {}) => {
+    const buildPlanBRateText = (fromCur, toCur) => {
+      const fR = fromCur.creditRate;
+      const tR = toCur.creditRate;
+      if (fR >= tR) {
+        const outPerOne = fmtDec(fR / tR, 4);
+        return fromCur.isStandardCredit || toCur.isStandardCredit
+          ? `1 ${fromCur.name} = ${outPerOne} ${toCur.name}`
+          : `1 ${fromCur.name} = ${fmtDec(fR)} ◈ = ${outPerOne} ${toCur.name}`;
+      }
+      const inPerOne = fmtDec(tR / fR, 4);
+      return fromCur.isStandardCredit || toCur.isStandardCredit
+        ? `${inPerOne} ${fromCur.name} = 1 ${toCur.name}`
+        : `${inPerOne} ${fromCur.name} = ${fmtDec(tR)} ◈ = 1 ${toCur.name}`;
+    };
+    const previewExchange = ({
+      fromCurrencyId,
+      toCurrencyId,
+      inputAmount,
+      worldCfg = null,
+      registry = REG,
+      availableBalance,
+      targetBalance,
+      maxBalance = MAX_BAL,
+    } = {}) => {
       const fromCurrency = resolveDef(fromCurrencyId, worldCfg, registry);
       const toCurrency = resolveDef(toCurrencyId, worldCfg, registry);
       if (!fromCurrency || !toCurrency || fromCurrency.id === toCurrency.id) {
         return { ok: false, error: '币种选择无效', fromCurrency, toCurrency };
       }
-      const raw = Number(inputAmount);
+      const raw = Number(typeof inputAmount === 'string' ? inputAmount.trim() : inputAmount);
       if (!Number.isFinite(raw) || raw <= 0) return { ok: false, error: '请输入大于 0 的兑换数量', fromCurrency, toCurrency };
+      if (raw > MAX_BAL) return { ok: false, error: `单次兑换数量不能超过 ${MAX_BAL.toLocaleString('en-US')}`, fromCurrency, toCurrency };
+      const effMax = Number.isFinite(Number(maxBalance)) && Number(maxBalance) > 0
+        ? Math.min(MAX_BAL, Math.floor(Number(maxBalance)))
+        : MAX_BAL;
+      const effMaxBig = BigInt(effMax);
       const req = fromCurrency.allowDecimal ? normDec(raw) : Math.floor(raw);
-      if (req <= 0) return { ok: false, error: '兑换数量不足最小单位', fromCurrency, toCurrency };
+      if (req <= 0 || !Number.isFinite(req)) return { ok: false, error: '兑换数量不足最小单位', fromCurrency, toCurrency };
       if (availableBalance !== undefined && availableBalance !== null) {
-        const av = fromCurrency.allowDecimal ? normDec(availableBalance) : Math.floor(Number(availableBalance) || 0);
+        const avRaw = Number(availableBalance);
+        const av = Number.isFinite(avRaw) && avRaw > 0
+          ? (fromCurrency.allowDecimal ? normDec(Math.min(MAX_BAL, avRaw)) : Math.min(MAX_BAL, Math.floor(avRaw)))
+          : 0;
         if (req > av) return { ok: false, error: `可用 ${fromCurrency.name} 余额不足`, fromCurrency, toCurrency };
       }
+      const hasTarget = targetBalance !== undefined && targetBalance !== null;
+      const tRaw = hasTarget ? Number(targetBalance) : 0;
+      const tInt = Number.isFinite(tRaw) && tRaw > 0 ? Math.min(MAX_BAL, Math.floor(tRaw)) : 0;
+      const tDec = Number.isFinite(tRaw) && tRaw > 0 ? normDec(Math.min(MAX_BAL, tRaw)) : 0;
       const fR = fromCurrency.creditRate;
       const tR = toCurrency.creditRate;
+      const fRU = BigInt(Math.max(1, Math.round(fR * SCALE)));
+      const tRU = BigInt(Math.max(1, Math.round(tR * SCALE)));
       const isCrossWorld = !fromCurrency.isStandardCredit && !toCurrency.isStandardCredit && fromCurrency.worldId !== toCurrency.worldId;
-      let actualDebit = req;
+      let actualDebit = 0;
       let remainderInput = 0;
       let outputAmount = 0;
-      let changeCredits = 0;
+      const changeCredits = 0;
       let creditValue = 0;
       if (toCurrency.allowDecimal) {
-        creditValue = normDec(req * fR);
-        outputAmount = normDec(creditValue / tR);
-      } else {
-        const pool = normDec(req * fR);
-        outputAmount = Math.floor((pool + 1e-9) / tR);
-        if (outputAmount < 1) return { ok: false, error: `数额不足以兑换 1 ${toCurrency.name}`, fromCurrency, toCurrency };
-        creditValue = normDec(outputAmount * tR);
-        if (fromCurrency.allowDecimal) {
-          actualDebit = normDec(creditValue / fR);
-          remainderInput = normDec(req - actualDebit);
-        } else {
-          actualDebit = Math.ceil((creditValue - 1e-9) / fR);
-          remainderInput = Math.max(0, req - actualDebit);
-          changeCredits = normDec(Math.max(0, normDec(actualDebit * fR) - creditValue));
+        actualDebit = req;
+        const totU = fromCurrency.allowDecimal ? (BigInt(Math.round(req * SCALE)) * fRU) / SCALE_BIG : BigInt(req) * fRU;
+        const outS = (totU * SCALE_BIG + (tRU / 2n)) / tRU;
+        if (outS > effMaxBig * SCALE_BIG) return { ok: false, error: `兑换金额超过上限 ${effMax.toLocaleString('en-US')}`, fromCurrency, toCurrency };
+        outputAmount = scaledToCredit(outS);
+        if (hasTarget && normDec(tDec + outputAmount) > effMax) return { ok: false, error: `入账后将超过 ${toCurrency.name} 上限 ${effMax.toLocaleString('en-US')}`, fromCurrency, toCurrency };
+        creditValue = scaledToCredit(totU);
+      } else if (fromCurrency.allowDecimal) {
+        const totU = (BigInt(Math.round(req * SCALE)) * fRU) / SCALE_BIG;
+        const maxU = totU / tRU;
+        if (maxU < 1n) return { ok: false, error: `数额不足以兑换 1 ${toCurrency.name}`, fromCurrency, toCurrency };
+        if (maxU > effMaxBig || (hasTarget && BigInt(tInt) + maxU > effMaxBig)) {
+          return { ok: false, error: `入账后将超过 ${toCurrency.name} 上限 ${effMax.toLocaleString('en-US')}`, fromCurrency, toCurrency };
         }
+        outputAmount = Number(maxU);
+        const costU = maxU * tRU;
+        actualDebit = scaledToCredit((costU * SCALE_BIG + fRU - 1n) / fRU);
+        remainderInput = normDec(req - actualDebit);
+        creditValue = scaledToCredit(costU);
+      } else {
+        const reqBig = BigInt(req);
+        const g = gcdBig(fRU, tRU);
+        const stepFrom = tRU / g;
+        const stepTo = fRU / g;
+        const lots = reqBig / stepFrom;
+        if (lots < 1n) {
+          return { ok: false, error: `数量不足 1 笔整额兑换（至少需要 ${stepFrom.toString()} ${fromCurrency.name}，可兑 ${stepTo.toString()} ${toCurrency.name}）`, fromCurrency, toCurrency };
+        }
+        const outBig = lots * stepTo;
+        if (outBig > effMaxBig || (hasTarget && BigInt(tInt) + outBig > effMaxBig)) {
+          return { ok: false, error: `入账后将超过 ${toCurrency.name} 上限 ${effMax.toLocaleString('en-US')}`, fromCurrency, toCurrency };
+        }
+        const debBig = lots * stepFrom;
+        actualDebit = Number(debBig);
+        remainderInput = Number(reqBig - debBig);
+        outputAmount = Number(outBig);
+        creditValue = scaledToCredit(outBig * tRU);
       }
-      const chg = changeCredits > 0 ? `（零头 +${fmtDec(changeCredits)} ◈）` : '';
+      const remSuffix = remainderInput > 0 ? `（留存 ${fmtAmt(remainderInput, fromCurrency)} ${fromCurrency.name}）` : '';
       return {
         ok: true,
         error: '',
         fromCurrency,
         toCurrency,
+        fromCreditRate: fR,
+        toCreditRate: tR,
         requestedInput: req,
         actualDebit,
         remainderInput,
         outputAmount,
         changeCredits,
         creditValue,
-        rateText: `1 ${fromCurrency.name} = ${fmtDec(fR)} ◈`,
+        valueCredits: creditValue,
+        rateText: buildPlanBRateText(fromCurrency, toCurrency),
         isCrossWorld,
         isMultiHop: isCrossWorld,
-        ledgerLine: `[换汇] ${fmtAmt(actualDebit, fromCurrency)} ${fromCurrency.name} -> ${fmtAmt(outputAmount, toCurrency)} ${toCurrency.name}${chg}`,
+        ledgerLine: `[换汇] ${fmtAmt(actualDebit, fromCurrency)} ${fromCurrency.name} -> ${fmtAmt(outputAmount, toCurrency)} ${toCurrency.name}${remSuffix}`,
       };
+    };
+    const legacyCashout = (legacyCredits, primaryRate, opts = {}) => {
+      const rawC = Number(typeof legacyCredits === 'string' ? legacyCredits.trim() : legacyCredits);
+      const rate = Number(primaryRate);
+      if (!Number.isFinite(rawC) || rawC <= 0) return { ok: false, error: '当前没有可折现的旧版留存信用点', inputCredits: 0, debitCredits: 0, outputPrimary: 0, remainderCredits: 0, roundedUpBonusCredits: 0, creditValue: 0 };
+      if (rawC > MAX_BAL) return { ok: false, error: `旧版留存信用点超出上限 ${MAX_BAL.toLocaleString('en-US')}`, inputCredits: MAX_BAL, debitCredits: 0, outputPrimary: 0, remainderCredits: MAX_BAL, roundedUpBonusCredits: 0, creditValue: 0 };
+      if (!Number.isFinite(rate) || rate <= 0) return { ok: false, error: '主货币汇率配置无效', inputCredits: normDec(rawC), debitCredits: 0, outputPrimary: 0, remainderCredits: normDec(rawC), roundedUpBonusCredits: 0, creditValue: 0 };
+      const inputCredits = normDec(rawC);
+      const effMax = Number.isFinite(Number(opts?.maxBalance)) && Number(opts.maxBalance) > 0 ? Math.min(MAX_BAL, Math.floor(Number(opts.maxBalance))) : MAX_BAL;
+      const tInt = opts?.targetBalance !== undefined && opts?.targetBalance !== null && Number.isFinite(Number(opts.targetBalance)) && Number(opts.targetBalance) > 0 ? Math.min(MAX_BAL, Math.floor(Number(opts.targetBalance))) : 0;
+      const cU = BigInt(Math.round(inputCredits * SCALE));
+      const rU = BigInt(Math.max(1, Math.round(rate * SCALE)));
+      const outBig = (cU + rU - 1n) / rU;
+      if (outBig > BigInt(effMax) || BigInt(tInt) + outBig > BigInt(effMax)) {
+        return { ok: false, error: `折现后将超过主货币上限 ${effMax.toLocaleString('en-US')}`, inputCredits, debitCredits: 0, outputPrimary: 0, remainderCredits: inputCredits, roundedUpBonusCredits: 0, creditValue: 0 };
+      }
+      const bonusU = outBig * rU > cU ? outBig * rU - cU : 0n;
+      return { ok: true, error: '', inputCredits, debitCredits: inputCredits, outputPrimary: Number(outBig), remainderCredits: 0, roundedUpBonusCredits: scaledToCredit(bonusU), creditValue: inputCredits };
     };
     const ymdToDays = (y, m, d) => {
       let yy = Math.trunc(y);
@@ -5472,6 +5875,7 @@
     };
     return {
       KS_ECONOMY_BENCHMARK: FALLBACK_ECON_BENCHMARK,
+      KS_ECONOMY_MAX_BALANCE: MAX_BAL,
       normalizeDecimalCredit: normDec,
       formatCreditDisplay: fmtDec,
       formatCurrencyAmount: fmtAmt,
@@ -5480,6 +5884,8 @@
       convertToCredits: toCredits,
       computePortfolioCredits: computePortfolio,
       previewCurrencyExchange: previewExchange,
+      computeExchangeQuote: previewExchange,
+      computeLegacyCreditCashout: legacyCashout,
       parseGameTimeDays: parseTime,
       computeDueAssetIncome: computeDue,
     };
@@ -5493,22 +5899,44 @@
       && typeof previewCurrencyExchange === 'function'
       && typeof computeDueAssetIncome === 'function'
     ) {
+      const fb = () => {
+        if (!fallbackEconomyHelperInstance) fallbackEconomyHelperInstance = createFallbackEconomyHelper();
+        return fallbackEconomyHelperInstance;
+      };
       return {
         KS_ECONOMY_BENCHMARK: typeof KS_ECONOMY_BENCHMARK !== 'undefined' ? KS_ECONOMY_BENCHMARK : FALLBACK_ECON_BENCHMARK,
+        KS_ECONOMY_MAX_BALANCE: typeof KS_ECONOMY_MAX_BALANCE !== 'undefined' ? KS_ECONOMY_MAX_BALANCE : 999999999,
         normalizeDecimalCredit,
         formatCreditDisplay,
-        formatCurrencyAmount: typeof formatCurrencyAmount === 'function' ? formatCurrencyAmount : createFallbackEconomyHelper().formatCurrencyAmount,
-        listAllCurrencies: typeof listAllCurrencies === 'function' ? listAllCurrencies : createFallbackEconomyHelper().listAllCurrencies,
-        getCurrencyRate: typeof getCurrencyRate === 'function' ? getCurrencyRate : createFallbackEconomyHelper().getCurrencyRate,
-        convertToCredits: typeof convertToCredits === 'function' ? convertToCredits : createFallbackEconomyHelper().convertToCredits,
-        computePortfolioCredits: typeof computePortfolioCredits === 'function' ? computePortfolioCredits : createFallbackEconomyHelper().computePortfolioCredits,
+        formatCurrencyAmount: typeof formatCurrencyAmount === 'function' ? formatCurrencyAmount : fb().formatCurrencyAmount,
+        listAllCurrencies: typeof listAllCurrencies === 'function' ? listAllCurrencies : fb().listAllCurrencies,
+        getCurrencyRate: typeof getCurrencyRate === 'function' ? getCurrencyRate : fb().getCurrencyRate,
+        convertToCredits: typeof convertToCredits === 'function' ? convertToCredits : fb().convertToCredits,
+        computePortfolioCredits: typeof computePortfolioCredits === 'function' ? computePortfolioCredits : fb().computePortfolioCredits,
         previewCurrencyExchange,
-        parseGameTimeDays: typeof parseGameTimeDays === 'function' ? parseGameTimeDays : createFallbackEconomyHelper().parseGameTimeDays,
+        computeExchangeQuote: typeof computeExchangeQuote === 'function' ? computeExchangeQuote : previewCurrencyExchange,
+        computeLegacyCreditCashout: typeof computeLegacyCreditCashout === 'function' ? computeLegacyCreditCashout : fb().computeLegacyCreditCashout,
+        parseGameTimeDays: typeof parseGameTimeDays === 'function' ? parseGameTimeDays : fb().parseGameTimeDays,
         computeDueAssetIncome,
       };
     }
     if (!fallbackEconomyHelperInstance) fallbackEconomyHelperInstance = createFallbackEconomyHelper();
     return fallbackEconomyHelperInstance;
+  }
+
+  function formatGroupedInt(val) {
+    const n = Number(val);
+    const iv = Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+    return iv.toLocaleString('en-US');
+  }
+
+  function formatGroupedCredit(val, econ = null) {
+    const helper = econ || resolveEconomyHelper();
+    return helper.formatCurrencyAmount(
+      val,
+      { id: 'standard_credit', allowDecimal: true, maxDecimals: 4 },
+      { useGrouping: true },
+    );
   }
 
   function appendLedgerEntry(stat, line) {
@@ -5695,22 +6123,34 @@
     source = 'currency-exchange',
   } = {}) {
     const econ = resolveEconomyHelper();
+    const maxBal = Number(econ.KS_ECONOMY_MAX_BALANCE) || 999999999;
     let preview = null;
+    let ledgerLine = '';
     let failReason = '';
     const res = await commitMvuChanges(stat => {
       stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
       stat.持有.多币种 = stat.持有.多币种 && typeof stat.持有.多币种 === 'object' ? stat.持有.多币种 : {};
       const worldCfg = getWorldEntry(stat.世界?.作品ID);
       const fromMeta = resolveCurrencyDisplayMeta(fromCurrencyId, worldCfg);
+      const toMeta = resolveCurrencyDisplayMeta(toCurrencyId, worldCfg);
       const fromId = fromMeta?.id || safeText(fromCurrencyId).trim();
-      let availableBalance = 0;
-      if (fromMeta?.isStandardCredit || fromId === 'standard_credit') {
-        availableBalance = econ.normalizeDecimalCredit(stat.持有.标准信用点 || 0);
-      } else if (fromId === 'primary' || fromId === '金钱') {
-        availableBalance = Math.max(0, Math.round(Number(stat.持有.金钱) || 0));
-      } else if (isSafeKey(fromId)) {
-        availableBalance = Math.max(0, Math.round(Number(stat.持有.多币种[fromId]) || 0));
-      }
+      const toId = toMeta?.id || safeText(toCurrencyId).trim();
+
+      const readBalance = (meta, id) => {
+        if (meta?.isStandardCredit || id === 'standard_credit') {
+          return econ.normalizeDecimalCredit(stat.持有.标准信用点 || 0);
+        }
+        if (id === 'primary' || id === '金钱') {
+          return Math.max(0, Math.round(Number(stat.持有.金钱) || 0));
+        }
+        if (isSafeKey(id)) {
+          return Math.max(0, Math.round(Number(stat.持有.多币种[id]) || 0));
+        }
+        return 0;
+      };
+
+      const availableBalance = readBalance(fromMeta, fromId);
+      const targetBalance = readBalance(toMeta, toId);
 
       preview = econ.previewCurrencyExchange({
         fromCurrencyId,
@@ -5719,13 +6159,15 @@
         worldCfg,
         registry: REG,
         availableBalance,
+        targetBalance,
+        maxBalance: maxBal,
       });
       if (!preview || !preview.ok) {
         failReason = preview?.error || '换汇失败';
         return false;
       }
 
-      // 1. Atomic debit from source currency
+      // 1. Atomic debit from source currency (Plan B GCD keeps remainder in source; zero changeCredits resurrection!)
       const srcDef = preview.fromCurrency;
       if (srcDef.isStandardCredit || srcDef.id === 'standard_credit') {
         stat.持有.标准信用点 = econ.normalizeDecimalCredit(Math.max(0, availableBalance - preview.actualDebit));
@@ -5735,32 +6177,70 @@
         stat.持有.多币种[srcDef.id] = Math.max(0, Math.round(availableBalance - preview.actualDebit));
       }
 
-      // 2. Atomic credit to target currency
+      // 2. Atomic credit to target currency (already ceiling-guarded by targetBalance + maxBalance)
       const dstDef = preview.toCurrency;
       if (dstDef.isStandardCredit || dstDef.id === 'standard_credit') {
-        stat.持有.标准信用点 = econ.normalizeDecimalCredit((Number(stat.持有.标准信用点) || 0) + preview.outputAmount);
+        stat.持有.标准信用点 = econ.normalizeDecimalCredit(Math.min(maxBal, (Number(stat.持有.标准信用点) || 0) + preview.outputAmount));
       } else if (dstDef.id === 'primary') {
-        stat.持有.金钱 = Math.min(999999999, Math.max(0, Math.round((Number(stat.持有.金钱) || 0) + preview.outputAmount)));
+        stat.持有.金钱 = Math.min(maxBal, Math.max(0, Math.round((Number(stat.持有.金钱) || 0) + preview.outputAmount)));
       } else if (isSafeKey(dstDef.id)) {
-        stat.持有.多币种[dstDef.id] = Math.min(999999999, Math.max(0, Math.round((Number(stat.持有.多币种[dstDef.id]) || 0) + preview.outputAmount)));
+        stat.持有.多币种[dstDef.id] = Math.min(maxBal, Math.max(0, Math.round((Number(stat.持有.多币种[dstDef.id]) || 0) + preview.outputAmount)));
       }
 
-      // 3. Zero-swallowing-remainder change returned into Standard Credit (◈)
-      if (preview.changeCredits > 0) {
-        stat.持有.标准信用点 = econ.normalizeDecimalCredit((Number(stat.持有.标准信用点) || 0) + preview.changeCredits);
-      }
-
-      // 4. Ledger record (cap 60)
-      appendLedgerEntry(stat, preview.ledgerLine || `[换汇] ${preview.actualDebit} ${srcDef.name} -> ${preview.outputAmount} ${dstDef.name}`);
+      // 3. Ledger record (cap 60)
+      ledgerLine = preview.ledgerLine || `[换汇] ${preview.actualDebit} ${srcDef.name} -> ${preview.outputAmount} ${dstDef.name}`;
+      appendLedgerEntry(stat, ledgerLine);
       return true;
     }, { source });
 
     if (failReason || !preview?.ok) {
-      return { ok: false, error: failReason || '换汇失败', preview };
+      return { ok: false, error: failReason || '换汇失败', preview, ledgerLine: '' };
     }
     const finalStat = res?.data?.stat_data || currentState();
     refreshStatusBars(finalStat);
-    return { ok: true, preview, statData: finalStat };
+    return { ok: true, preview, ledgerLine, statData: finalStat };
+  }
+
+  async function cashoutLegacyCredits({ source = 'legacy-credit-cashout' } = {}) {
+    const econ = resolveEconomyHelper();
+    const maxBal = Number(econ.KS_ECONOMY_MAX_BALANCE) || 999999999;
+    let quote = null;
+    let ledgerLine = '';
+    let failReason = '';
+    let primaryName = '';
+
+    const res = await commitMvuChanges(stat => {
+      stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
+      const worldCfg = getWorldEntry(stat.世界?.作品ID);
+      const primaryMeta = resolveCurrencyDisplayMeta('primary', worldCfg);
+      primaryName = primaryMeta?.name || getPrimaryCurrencyName(stat);
+      const primaryRate = econ.getCurrencyRate('primary', worldCfg, REG);
+      const legacyCredits = econ.normalizeDecimalCredit(stat.持有.标准信用点 || 0);
+      const currentPrimary = Math.max(0, Math.round(Number(stat.持有.金钱) || 0));
+
+      quote = econ.computeLegacyCreditCashout(legacyCredits, primaryRate, {
+        targetBalance: currentPrimary,
+        maxBalance: maxBal,
+      });
+      if (!quote || !quote.ok) {
+        failReason = quote?.error || '折现失败';
+        return false;
+      }
+
+      stat.持有.标准信用点 = 0;
+      stat.持有.金钱 = Math.min(maxBal, Math.max(0, Math.round(currentPrimary + quote.outputPrimary)));
+      const bonusNote = quote.roundedUpBonusCredits > 0 ? '（尾数已向上取整清零）' : '';
+      ledgerLine = `[折现] 旧版留存信用点 ${econ.formatCreditDisplay(quote.inputCredits)} ◈ -> +${formatGroupedInt(quote.outputPrimary)} ${primaryName}${bonusNote}`;
+      appendLedgerEntry(stat, ledgerLine);
+      return true;
+    }, { source });
+
+    if (failReason || !quote?.ok) {
+      return { ok: false, error: failReason || '折现失败', quote, ledgerLine: '' };
+    }
+    const finalStat = res?.data?.stat_data || currentState();
+    refreshStatusBars(finalStat);
+    return { ok: true, quote, primaryName, ledgerLine, statData: finalStat };
   }
 
   function buildGiftCandidateRoles(statData = null) {
@@ -5986,7 +6466,12 @@
     return { ok: true, ...resultInfo, statData: finalStat };
   }
 
-  function openGiftItemModal({ bucket = '背包', itemKey = '' } = {}) {
+  function openGiftItemModal({ bucket = '背包', itemKey = '', sourceRoot = null } = {}) {
+    if (destroyed) return null;
+    if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+      showToast('info', '历史楼层只读，请前往最新楼层赠予物品。');
+      return null;
+    }
     const key = safeText(itemKey).trim();
     if (!key) return null;
     const state = currentState();
@@ -6032,8 +6517,19 @@
       });
 
       const errEl = el('div', { className: 'ks-error-text', hidden: true });
+      const confirmBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-sm ks-btn-primary',
+        text: '确认赠予',
+        dataset: { ksGiftConfirm: '1' },
+      });
 
-      const submit = async () => {
+      const submit = withButtonLock(confirmBtn, async () => {
+        if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+          errEl.textContent = '历史楼层只读，请前往最新楼层操作。';
+          errEl.hidden = false;
+          return;
+        }
         errEl.hidden = true;
         const res = await giftInventoryItemToRole({
           itemKey: key,
@@ -6049,7 +6545,8 @@
         }
         closeOverlay();
         showToast('success', `已将 ${res.itemName}×${res.quantity} 赠予 ${res.targetDisplayName}`);
-      };
+      });
+      confirmBtn.addEventListener('click', submit);
 
       body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksGiftDialog: '1' } }, [
         el('h4', { text: '赠予对象' }),
@@ -6062,13 +6559,7 @@
         errEl,
         el('div', { className: 'ks-btn-row' }, [
           el('button', { type: 'button', className: 'ks-btn ks-btn-sm', text: '取消', on: { click: closeOverlay } }),
-          el('button', {
-            type: 'button',
-            className: 'ks-btn ks-btn-sm ks-btn-primary',
-            text: '确认赠予',
-            dataset: { ksGiftConfirm: '1' },
-            on: { click: submit },
-          }),
+          confirmBtn,
         ]),
       ]));
     });
@@ -6080,18 +6571,27 @@
     const econ = resolveEconomyHelper();
     const worldCfg = getWorldEntry(state?.世界?.作品ID);
     const portfolio = econ.computePortfolioCredits(state, worldCfg, REG);
-    const liquid = portfolio.liquidCredits ?? portfolio.cashCredits ?? 0;
+    // Stage v0.3.4 Plan B: strictly exclude cross_beacon (gacha tickets) from cash & total net worth!
+    const cashCredits = portfolio.cashCredits !== undefined
+      ? portfolio.cashCredits
+      : (portfolio.liquidWithoutBeaconCredits !== undefined
+        ? portfolio.liquidWithoutBeaconCredits
+        : econ.normalizeDecimalCredit(
+          (portfolio.primaryCredits ?? 0)
+          + (portfolio.legacyStandardCredits ?? portfolio.standardCredits ?? 0)
+          + (portfolio.specialWithoutBeaconCredits ?? Math.max(0, (portfolio.specialCredits ?? 0) - (portfolio.crossBeaconCredits ?? 0))),
+        ));
     const assetsVal = portfolio.assetsCredits ?? 0;
-    const total = portfolio.totalCredits ?? econ.normalizeDecimalCredit(liquid + assetsVal);
+    const total = econ.normalizeDecimalCredit(cashCredits + assetsVal);
 
     boxes.forEach(box => {
       clearNode(box);
       appendChildren(box, [
-        el('span', { text: '总身家折合' }),
-        el('strong', { text: `${econ.formatCreditDisplay(total)} ◈` }),
-        el('span', { text: `现金 ${econ.formatCreditDisplay(liquid)} ◈` }),
-        el('span', { text: `资产 ${econ.formatCreditDisplay(assetsVal)} ◈` }),
-        el('span', { className: 'ks-muted', text: '1 ◈ ≈ 1 元购买力' }),
+        el('span', { text: '总身家估值' }),
+        el('strong', { text: `≈ ${formatGroupedCredit(total, econ)} ◈` }),
+        el('span', { text: `可用资金 ${formatGroupedCredit(cashCredits, econ)} ◈` }),
+        el('span', { text: `固定资产 ${formatGroupedCredit(assetsVal, econ)} ◈` }),
+        el('span', { className: 'ks-muted', text: '不含抽卡券 · 1 ◈ ≈ 1 元标尺' }),
       ]);
     });
   }
@@ -6160,8 +6660,10 @@
 
     groupContainers.forEach(box => {
       clearNode(box);
+      const secNode = findAncestor(box, n => readDataAttr(n, 'data-ks-assets-section', 'ksAssetsSection') === '1');
+      if (secNode) writeDataAttr(secNode, 'data-ks-empty', 'ksEmpty', entries.length ? 'false' : 'true');
       if (!entries.length) {
-        box.appendChild(el('div', { className: 'ks-empty', text: '尚未购置或配置名下资产' }));
+        box.appendChild(el('div', { className: 'ks-empty-compact', text: '尚未购置或配置名下资产' }));
         return;
       }
       grouped.forEach((items, catName) => {
@@ -6187,47 +6689,46 @@
 
           const metaParts = [];
           if (location) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `位置：${location}` }));
-          if (val > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `估值：${val} ${curCfg.primaryName}（≈ ${econ.formatCreditDisplay(valCredits)} ◈）` }));
+          if (val > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `估值：${formatGroupedInt(val)} ${curCfg.primaryName}（≈ ${formatGroupedCredit(valCredits, econ)} ◈）` }));
           if (periodIncome > 0) {
-            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `周期收益：每 ${periodDays} 天 +${econ.formatCurrencyAmount(periodIncome, incMeta)} ${incUnit}` }));
+            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `周期收益：每 ${periodDays} 天 +${econ.formatCurrencyAmount(periodIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
           }
           if (cumIncome > 0 || periodIncome > 0) {
-            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `累计收益：${econ.formatCurrencyAmount(cumIncome, incMeta)} ${incUnit}` }));
+            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `累计收益：${econ.formatCurrencyAmount(cumIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
           }
 
           // P1-UX-31-01: Only show operating toggle (暂停营业/恢复营业) for income-bearing or explicitly operating/closed business assets!
           const showOperatingToggle = periodIncome > 0 || status === '正常营业' || status === '停业修缮';
-          const toggleBtn = showOperatingToggle
-            ? el('button', {
-                type: 'button',
-                className: 'ks-asset-toggle-btn',
-                text: isOperating ? '暂停营业' : '恢复营业',
-                title: readOnly ? '历史楼层只读' : (isOperating ? '切换为停业修缮' : '切换为正常营业'),
-                disabled: readOnly,
-                dataset: { ksAssetAction: 'toggle-status', ksAssetKey: key },
-                attrs: {
-                  'aria-pressed': isOperating ? 'true' : 'false',
-                  'aria-disabled': readOnly ? 'true' : 'false',
-                },
-                on: {
-                  click: async ev => {
-                    ev.stopPropagation?.();
-                    if (readOnly) {
-                      showToast('info', '历史楼层只读，无法变更资产状态。');
-                      return;
-                    }
-                    const nextStatus = isOperating ? '停业修缮' : '正常营业';
-                    const r = await toggleAssetStatus(key, nextStatus);
-                    if (r.ok) showToast('success', `${displayName} 已切换为「${r.status}」`);
-                  },
-                },
-              })
-            : null;
+          let toggleBtn = null;
+          if (showOperatingToggle) {
+            toggleBtn = el('button', {
+              type: 'button',
+              className: 'ks-asset-toggle-btn',
+              text: isOperating ? '暂停营业' : '恢复营业',
+              title: readOnly ? '历史楼层只读' : (isOperating ? '切换为停业修缮' : '切换为正常营业'),
+              disabled: readOnly,
+              dataset: { ksAssetAction: 'toggle-status', ksAssetKey: key },
+              attrs: {
+                'aria-pressed': isOperating ? 'true' : 'false',
+                'aria-disabled': readOnly ? 'true' : 'false',
+              },
+            });
+            toggleBtn.addEventListener('click', withButtonLock(toggleBtn, async ev => {
+              ev.stopPropagation?.();
+              if (isHistoricalFloor(root)) {
+                showToast('info', '历史楼层只读，无法变更资产状态。');
+                return;
+              }
+              const nextStatus = isOperating ? '停业修缮' : '正常营业';
+              const r = await toggleAssetStatus(key, nextStatus);
+              if (r.ok) showToast('success', `${displayName} 已切换为「${r.status}」`);
+            }));
+          }
 
           const headChildren = [
             el('strong', { text: quality ? `[${quality}]${displayName}` : displayName }),
             el('span', { className: `ks-tag${isOperating ? ' ks-tag-accent' : ''}`, text: status }),
-            due ? el('span', { className: 'ks-tag ks-tag-star', text: `可领 +${econ.formatCurrencyAmount(due.totalIncome, incMeta)}` }) : null,
+            due ? el('span', { className: 'ks-tag ks-tag-star', text: `可领 +${econ.formatCurrencyAmount(due.totalIncome, incMeta, { useGrouping: true })}` }) : null,
           ];
 
           groupEl.appendChild(el('div', {
@@ -6247,20 +6748,27 @@
     });
   }
 
-  function renderCurrenciesInto(container, state, readOnly = false) {
+  function renderCurrenciesInto(container, state, readOnly = false, opts = {}) {
     if (!container) return;
     clearNode(container);
+    const sourceRoot = opts?.sourceRoot || findAncestor(container, n => readDataAttr(n, 'data-ks-status', 'ksStatus') === '1');
     const workId = state?.世界?.作品ID || getWorldEntry().id;
     const worldCfg = getWorldEntry(workId);
     const curCfg = getWorldCurrencyConfig(workId);
     const holdings = state?.持有 || {};
     const econ = resolveEconomyHelper();
-    const money = Number.isFinite(Number(holdings.金钱)) ? Math.round(Number(holdings.金钱)) : getDefaultMoney();
+    // #715 A#12: Missing 金钱 or cross_beacon keys MUST default to 0 (matching economy-helper.js), NEVER ghost 1500/10!
+    const money = Number.isFinite(Number(holdings.金钱)) && Number(holdings.金钱) > 0
+      ? Math.round(Number(holdings.金钱))
+      : 0;
+    const primaryCredits = econ.convertToCredits(money, 'primary', worldCfg, REG);
     const stdCredit = econ.normalizeDecimalCredit(holdings.标准信用点 ?? 0);
 
-    container.appendChild(el('div', { className: 'ks-currency-pill ks-currency-primary' }, [
+    // Stage v0.3.4 Plan B + A-P1-03 + P2-R2-02: Primary currency pill (label already shows currency name; value renders grouped number cleanly!)
+    container.appendChild(el('div', { className: 'ks-currency-pill ks-currency-primary', dataset: { ksCurrencyId: 'primary' } }, [
       el('span', { className: 'ks-currency-label', text: curCfg.primaryName }),
-      el('strong', { className: 'ks-currency-value', text: curCfg.primarySymbol ? `${money} ${curCfg.primarySymbol}` : String(money) }),
+      el('strong', { className: 'ks-currency-value', text: formatGroupedInt(money) }),
+      el('span', { className: 'ks-currency-ref', text: `≈ ${formatGroupedCredit(primaryCredits, econ)} ◈` }),
       el('button', {
         type: 'button',
         className: 'ks-micro-edit-btn',
@@ -6272,79 +6780,109 @@
         on: {
           click: ev => {
             ev.stopPropagation();
-            if (readOnly) {
+            if (isHistoricalFloor(sourceRoot)) {
               showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
               return;
             }
-            openMicroEditPopover('money', ev.currentTarget, { currencyId: '金钱', label: curCfg.primaryName });
+            openMicroEditPopover('money', ev.currentTarget, { currencyId: '金钱', label: curCfg.primaryName, sourceRoot });
           },
         },
       }),
     ]));
 
-    // Stage 3.1: Standard Credit (◈) exact decimal display pill
-    container.appendChild(el('div', {
-      className: 'ks-currency-pill ks-currency-credit',
-      dataset: { ksCurrencyId: 'standard_credit' },
-    }, [
-      el('span', { className: 'ks-currency-label', text: '标准信用点' }),
-      el('strong', { className: 'ks-currency-value', text: `${econ.formatCreditDisplay(stdCredit)} ◈` }),
-      el('button', {
-        type: 'button',
-        className: 'ks-micro-edit-btn',
-        text: '✎',
-        title: readOnly ? '历史楼层只读' : '编辑标准信用点（◈）',
-        disabled: readOnly,
-        dataset: { ksMicroEdit: 'money', ksCurrencyId: 'standard_credit' },
-        attrs: { 'aria-disabled': readOnly ? 'true' : 'false' },
-        on: {
-          click: ev => {
-            ev.stopPropagation();
-            if (readOnly) {
-              showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
-              return;
-            }
-            openMicroEditPopover('money', ev.currentTarget, { currencyId: 'standard_credit', label: '标准信用点 (◈)' });
+    // Stage v0.3.4 Plan B: Hide 标准信用点 completely when === 0; ONLY show gentle legacy-balance pill for legacy saves (> 0)!
+    if (stdCredit > 0) {
+      container.appendChild(el('div', {
+        className: 'ks-currency-pill ks-currency-credit ks-currency-legacy',
+        dataset: { ksCurrencyId: 'standard_credit', ksLegacyCredit: '1' },
+        title: '旧版留存信用点，可在小手机钱包一键折现为主货币',
+      }, [
+        el('span', { className: 'ks-currency-label', text: '旧版留存信用点' }),
+        el('strong', { className: 'ks-currency-value', text: `${formatGroupedCredit(stdCredit, econ)} ◈` }),
+        el('button', {
+          type: 'button',
+          className: 'ks-micro-edit-btn',
+          text: '✎',
+          title: readOnly ? '历史楼层只读' : '编辑旧版留存信用点（◈）',
+          disabled: readOnly,
+          dataset: { ksMicroEdit: 'money', ksCurrencyId: 'standard_credit' },
+          attrs: { 'aria-disabled': readOnly ? 'true' : 'false' },
+          on: {
+            click: ev => {
+              ev.stopPropagation();
+              if (isHistoricalFloor(sourceRoot)) {
+                showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+                return;
+              }
+              openMicroEditPopover('money', ev.currentTarget, { currencyId: 'standard_credit', label: '旧版留存信用点 (◈)', sourceRoot });
+            },
           },
-        },
-      }),
-    ]));
+        }),
+      ]));
+    }
 
     const multi = holdings.多币种 && typeof holdings.多币种 === 'object' ? holdings.多币种 : {};
-    const activeSpecialSet = new Set(curCfg.specialCurrencies.map(c => c.id));
-    activeSpecialSet.add('cross_beacon');
-    const orderedIds = [];
-    const seenIds = new Set();
+    const nonBeaconIds = [];
+    const seenIds = new Set(['standard_credit', 'cross_beacon']);
     curCfg.specialCurrencies.forEach(c => {
       if (c?.id && !seenIds.has(c.id)) {
         seenIds.add(c.id);
-        orderedIds.push(c.id);
+        nonBeaconIds.push(c.id);
       }
     });
-    if (!seenIds.has('cross_beacon')) {
-      seenIds.add('cross_beacon');
-      orderedIds.push('cross_beacon');
-    }
     Object.keys(multi).forEach(curId => {
-      if (!isSafeKey(curId) || seenIds.has(curId) || curId === 'standard_credit') return;
+      if (!isSafeKey(curId) || seenIds.has(curId)) return;
       const amt = Math.round(Number(multi[curId] ?? 0));
       if (amt > 0) {
         seenIds.add(curId);
-        orderedIds.push(curId);
+        nonBeaconIds.push(curId);
       }
     });
 
-    orderedIds.forEach(curId => {
+    // Only render non-beacon special/foreign currencies with positive balance (> 0) to eliminate 0-balance noise pills
+    nonBeaconIds.forEach(curId => {
       if (!isSafeKey(curId)) return;
       const meta = curCfg.specialMap[curId] || resolveCurrencyDisplayMeta(curId, worldCfg);
       const label = meta?.name || curId;
-      const amt = Math.round(Number(multi[curId] ?? meta?.defaultAmount ?? 0));
-      if (!activeSpecialSet.has(curId) && amt <= 0) return;
-      container.appendChild(el('div', { className: 'ks-currency-pill', dataset: { ksCurrencyId: curId } }, [
+      const amt = Math.round(Number(multi[curId] ?? 0));
+      if (amt <= 0) return;
+      const refCredits = econ.convertToCredits(amt, curId, worldCfg, REG);
+      const pillKids = [
         el('span', { className: 'ks-currency-label', text: label }),
-        el('strong', { className: 'ks-currency-value', text: String(amt) }),
-      ]));
+        el('strong', { className: 'ks-currency-value', text: formatGroupedInt(amt) }),
+      ];
+      if (refCredits > 0) {
+        pillKids.push(el('span', { className: 'ks-currency-ref', text: `≈ ${formatGroupedCredit(refCredits, econ)} ◈` }));
+      }
+      container.appendChild(el('div', { className: 'ks-currency-pill', dataset: { ksCurrencyId: curId } }, pillKids));
     });
+
+    // Stage v0.3.4 Plan B: Distinct Gacha Ticket (跨界信标 · 抽卡券) pill clearly separated from cash!
+    const beaconMeta = curCfg.specialMap.cross_beacon || resolveCurrencyDisplayMeta('cross_beacon', worldCfg);
+    const beaconLabel = beaconMeta?.name || REG?.meta?.defaultGachaTokenName || '跨界信标';
+    const beaconAmt = Number.isFinite(Number(multi.cross_beacon)) && Number(multi.cross_beacon) > 0
+      ? Math.round(Number(multi.cross_beacon))
+      : 0;
+    container.appendChild(el('div', {
+      className: 'ks-currency-pill ks-currency-gacha',
+      dataset: { ksCurrencyId: 'cross_beacon', ksCurrencyKind: 'gacha-ticket' },
+      title: '用于「跨界结缘」抽卡，不计入现金与总身家',
+    }, [
+      el('span', { className: 'ks-currency-label', text: `✦ ${beaconLabel}` }),
+      el('span', { className: 'ks-currency-kind-tag', text: '抽卡券' }),
+      el('strong', { className: 'ks-currency-value', text: `${formatGroupedInt(beaconAmt)} 枚` }),
+    ]));
+
+    // A-P1-03 fallback for older rendered Overview sections lacking [data-field="portfolioSummary"] sibling
+    const parentSec = container.parentElement || container.parentNode;
+    const isInOverview = Boolean(findAncestor(container, n => readDataAttr(n, 'data-ks-pane', 'ksPane') === 'overview'));
+    if (isInOverview && parentSec && !queryOne(parentSec, '[data-field="portfolioSummary"]')) {
+      const portfolio = econ.computePortfolioCredits(state, worldCfg, REG);
+      const total = portfolio.totalCredits ?? 0;
+      container.appendChild(el('div', { className: 'ks-overview-econ-note' }, [
+        el('span', { text: `总身家估值 ≈ ${formatGroupedCredit(total, econ)} ◈ · 1 ◈ ≈ 1 元 · 抽卡券不计入` }),
+      ]));
+    }
   }
 
   // =========================================================================
@@ -6390,10 +6928,32 @@
     return latest;
   }
 
+  function resolveLatestAiFloorIndexForReadOnly() {
+    let latest = -1;
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+      if (chat[i] && !chat[i].is_user && !chat[i].is_system) {
+        latest = i;
+        break;
+      }
+    }
+    if (DOC) {
+      queryAll(DOC, '.mes[mesid]').forEach(node => {
+        if (node.getAttribute?.('is_user') === 'true' || node.getAttribute?.('is_system') === 'true') return;
+        const n = Number(node.getAttribute?.('mesid'));
+        if (!Number.isInteger(n) || n < 0) return;
+        if (chat[n] && (chat[n].is_user === true || chat[n].is_system === true)) return;
+        if (n > latest) latest = n;
+      });
+    }
+    return latest >= 0 ? latest : getLatestChatFloorIndex();
+  }
+
   function isHistoricalFloor(root) {
     const floorIdx = getStatusRootFloorIndex(root);
     if (floorIdx < 0) return false;
-    const latestIdx = getLatestChatFloorIndex();
+    const latestIdx = resolveLatestAiFloorIndexForReadOnly();
     if (latestIdx < 0) return false;
     return floorIdx < latestIdx;
   }
@@ -6520,9 +7080,20 @@
     资产: 'assets',
   });
 
+  const WEARABLE_ITEM_RE = /服饰|服装|衣装|上装|下装|外套|风衣|制服|长袍|礼服|裙|裤|鞋|靴|帽|披风|斗篷|披肩|护甲|铠|盔|甲|手套|袜|围巾|饰品|项链|戒指|耳环|耳坠|发饰|眼镜|手镯|领带|腰带/;
+  const CONSUMABLE_ITEM_RE = /消耗|药水|药剂|药膏|食物|饮品|卷轴|弹药|符箓|口粮|茶点/;
+
+  function resolveEquipActionLabel(row) {
+    const hay = `${safeText(row.typeStr)} ${safeText(row.name)} ${safeText(row.tagsStr)}`;
+    if (WEARABLE_ITEM_RE.test(hay)) return '穿戴';
+    if (CONSUMABLE_ITEM_RE.test(hay)) return '使用';
+    return '装备';
+  }
+
   function renderItemBucketList(container, bucketsObj, emptyText = '暂无记录', renderOpts = {}) {
     if (!container) return;
     clearNode(container);
+    const sourceRoot = renderOpts.sourceRoot || findAncestor(container, n => readDataAttr(n, 'data-ks-status', 'ksStatus') === '1');
     const interactive = renderOpts.interactive === true;
     const readOnly = renderOpts.readOnly === true;
     const ownerType = renderOpts.ownerType === 'role' ? 'role' : 'player';
@@ -6589,17 +7160,17 @@
       const msg = rows.length > 0 && (queryNeedle || (activeFilter && activeFilter !== 'all'))
         ? '没有符合当前搜索或筛选条件的物品'
         : emptyText;
-      container.appendChild(el('div', { className: 'ks-empty', text: msg }));
+      container.appendChild(el('div', { className: 'ks-empty-compact', text: msg }));
       return;
     }
 
     filtered.forEach(row => {
+      const showEquippedPill = row.equipped && (!interactive || !row.canMutate || readOnly);
       const headChildren = [
         el('span', { className: 'ks-tag', text: row.bucketLabel }),
-        row.starred ? el('span', { className: 'ks-tag ks-tag-star', text: '★' }) : null,
         el('strong', { text: `${row.qual}${row.name}` }),
         row.qty ? el('span', { className: 'ks-muted', text: row.qty }) : null,
-        row.equipped ? el('span', { className: 'ks-tag ks-tag-accent', text: '已装备' }) : null,
+        showEquippedPill ? el('span', { className: 'ks-tag ks-tag-accent', text: '已装备' }) : null,
       ];
 
       const mainCol = el('div', { className: 'ks-inv-item-main' }, [
@@ -6609,11 +7180,12 @@
 
       let actionsCol = null;
       if (interactive && row.canMutate) {
+        const actionVerb = resolveEquipActionLabel(row);
         const equipBtn = el('button', {
           type: 'button',
           className: `ks-inv-btn ks-inv-equip-btn${row.equipped ? ' is-active' : ''}`,
-          text: row.equipped ? '卸下' : '穿戴',
-          title: readOnly ? '历史楼层只读' : (row.equipped ? '点击卸下装备' : '点击穿戴装备'),
+          text: row.equipped ? '卸下' : actionVerb,
+          title: readOnly ? '历史楼层只读' : (row.equipped ? '点击卸下' : `点击${actionVerb}`),
           disabled: readOnly,
           dataset: {
             ksItemAction: 'toggle-equip',
@@ -6626,17 +7198,15 @@
             'aria-pressed': row.equipped ? 'true' : 'false',
             'aria-disabled': readOnly ? 'true' : 'false',
           },
-          on: {
-            click: async ev => {
-              ev.stopPropagation?.();
-              if (readOnly) {
-                showToast('info', '历史楼层只读，无法变更装备状态。');
-                return;
-              }
-              await toggleItemEquip(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
-            },
-          },
         });
+        equipBtn.addEventListener('click', withButtonLock(equipBtn, async ev => {
+          ev.stopPropagation?.();
+          if (isHistoricalFloor(sourceRoot)) {
+            showToast('info', '历史楼层只读，无法变更装备状态。');
+            return;
+          }
+          await toggleItemEquip(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
+        }));
 
         const starBtn = el('button', {
           type: 'button',
@@ -6656,21 +7226,19 @@
             'aria-disabled': readOnly ? 'true' : 'false',
             'aria-label': row.starred ? `取消标星 ${row.name}` : `标星 ${row.name}`,
           },
-          on: {
-            click: async ev => {
-              ev.stopPropagation?.();
-              if (readOnly) {
-                showToast('info', '历史楼层只读，无法修改标星状态。');
-                return;
-              }
-              await toggleItemStar(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
-            },
-          },
         });
+        starBtn.addEventListener('click', withButtonLock(starBtn, async ev => {
+          ev.stopPropagation?.();
+          if (isHistoricalFloor(sourceRoot)) {
+            showToast('info', '历史楼层只读，无法修改标星状态。');
+            return;
+          }
+          await toggleItemStar(row.key, { ownerType, ownerId, bucket: row.bucketLabel });
+        }));
 
-        actionsCol = el('div', { className: 'ks-inv-item-actions' }, [equipBtn, starBtn]);
+        let giftBtn = null;
         if (ownerType === 'player' && (row.bucketLabel === '背包' || row.bucketLabel === '素材')) {
-          const giftBtn = el('button', {
+          giftBtn = el('button', {
             type: 'button',
             className: 'ks-inv-btn ks-inv-gift-btn',
             text: '赠予',
@@ -6690,16 +7258,17 @@
             on: {
               click: ev => {
                 ev.stopPropagation?.();
-                if (readOnly) {
+                if (isHistoricalFloor(sourceRoot)) {
                   showToast('info', '历史楼层只读，请前往最新楼层赠予物品。');
                   return;
                 }
-                openGiftItemModal({ bucket: row.bucketLabel, itemKey: row.key });
+                openGiftItemModal({ bucket: row.bucketLabel, itemKey: row.key, sourceRoot });
               },
             },
           });
-          actionsCol.appendChild(giftBtn);
         }
+        // A-P1-06: Star button pinned to rightmost slot consistently across equipment/backpack/materials rows!
+        actionsCol = el('div', { className: 'ks-inv-item-actions' }, [giftBtn, equipBtn, starBtn]);
       }
 
       const rowNode = el('div', {
@@ -6820,7 +7389,7 @@
   }
 
   function openLightbox(options = {}) {
-    if (!DOC || !DOC.body) return null;
+    if (destroyed || !DOC || !DOC.body) return null;
     ensureStyles();
     closeLightbox();
 
@@ -7120,7 +7689,9 @@
                 ev?.stopPropagation?.();
                 selectedRoleByRoot.set(root, role.id);
                 writeDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole', role.id);
-                lastClickedRoleId = role.id;
+                if (!isHistoricalFloor(root)) {
+                  lastClickedRoleId = role.id;
+                }
                 const latestCtx = roleContextByRoot.get(root);
                 const floorIdx = getStatusRootFloorIndex(root);
                 const floorState = Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null;
@@ -7203,13 +7774,17 @@
       node.hidden = headerMeta.subtitleHidden;
     });
     setFieldText(root, 'presence', activeRole.presence ? '当前在场' : '暂不在场');
-    setFieldText(root, 'intimacy', activeRole.intimacy);
+    // A-P1-07: Hide default '非性爱状态' badge on normal scenes; show only when intimacy scene is active!
+    const showIntimacyBadge = Boolean(activeRole.intimacy && activeRole.intimacy !== '非性爱状态');
+    queryAll(root, '[data-field="intimacy"]').forEach(node => {
+      node.textContent = activeRole.intimacy;
+      node.hidden = !showIntimacyBadge;
+    });
     setFieldText(root, 'characterAffection', String(activeRole.affection));
     setFieldText(root, 'characterRelationshipStage', activeRole.affectionStage);
     setFieldText(root, 'characterTrust', `${activeRole.trust} (${activeRole.trustStage})`);
     setFieldText(root, 'characterDesire', activeRole.desireProtected ? '受保护锁' : `${activeRole.desire} (${activeRole.desireStage})`);
-    setFieldText(root, 'characterAttitude', activeRole.attitudeDisplay || activeRole.attitude);
-    // V022-UI-01 + Stage 3 (Mushoku Ch4 Fitz / Nanahoshi / Endfield): Pure UI-layer presentation masking (ZERO statData/WB mutation!)
+    // V022-UI-01 + Stage 3 + V032-AI-01: Pure UI-layer presentation masking (ZERO statData/WB mutation!)
     const spoilerMasked = isCharacterSpoilerMasked(activeRole.id, state);
     const roleExtraSpoilerRe = isSylphyFitzGuarded(activeRole.id, state)
       ? SYLPHY_CH4_SPOILER_RE
@@ -7228,17 +7803,29 @@
       ]));
     };
 
+    const rawAttitudeDisplay = activeRole.attitudeDisplay || activeRole.attitude;
+    const maskedAttitudeDisplay = rawAttitudeDisplay ? maskFieldText(rawAttitudeDisplay) : '未记录';
+    setFieldText(root, 'characterAttitude', maskedAttitudeDisplay || '未记录');
+
     // Stage 2.9 Task 3: World-adaptive detail boxes (hide bondAffinity unless world enables it; hide blank gear/mark!)
     const roleWorldCfg = getWorldEntry(state?.世界?.作品ID);
     const showBondAffinity = roleWorldCfg?.statusBarConfig?.showBondAffinity === true;
     const gearDisplay = activeRole.exclusiveGear ? maskFieldText(activeRole.exclusiveGear) : '';
     const markDisplay = activeRole.specialMark ? maskFieldText(activeRole.specialMark) : '';
+    const rawInnerThought = safeText(activeRole.innerThought || '').trim();
+    const maskedInnerThought = rawInnerThought ? maskFieldText(rawInnerThought) : '本轮心里话尚未更新';
 
     setFieldText(root, 'combatPower', activeRole.power);
     setFieldText(root, 'affinity', activeRole.bondAffinity || '');
     setFieldText(root, 'exclusiveGear', gearDisplay || '无');
     setFieldText(root, 'specialMark', markDisplay || '无');
-    setFieldText(root, 'innerThought', activeRole.innerThought || '本轮心里话尚未更新');
+    const isEmptyThought = !rawInnerThought;
+    queryAll(root, '[data-field="innerThought"]').forEach(node => {
+      node.textContent = maskedInnerThought || '本轮心里话尚未更新';
+      node.classList?.toggle?.('ks-empty-compact', isEmptyThought);
+      const sec = findAncestor(node, n => n.tagName === 'SECTION');
+      if (sec) writeDataAttr(sec, 'data-ks-empty', 'ksEmpty', isEmptyThought ? 'true' : 'false');
+    });
 
     queryAll(root, '[data-ks-detail="bondAffinity"]').forEach(box => {
       box.hidden = !showBondAffinity || isBlankDisplayValue(activeRole.bondAffinity);
@@ -7259,7 +7846,7 @@
         bar.appendChild(el('span', { className: 'ks-form-label', text: '形态：' }));
         activeRole.forms.forEach(formName => {
           const isCurrent = formName === activeRole.currentForm;
-          bar.appendChild(el('button', {
+          const formBtn = el('button', {
             type: 'button',
             className: `ks-form-btn${isCurrent ? ' is-active' : ''}`,
             text: formName,
@@ -7269,17 +7856,16 @@
               'aria-pressed': isCurrent ? 'true' : 'false',
               'aria-disabled': roleReadOnly ? 'true' : 'false',
             },
-            on: {
-              click: async ev => {
-                ev.stopPropagation();
-                if (isHistoricalFloor(root)) {
-                  showToast('info', '历史楼层为只读快照，无法切换形态。');
-                  return;
-                }
-                await switchCharacterForm(activeRole.id, formName);
-              },
-            },
+          });
+          formBtn.addEventListener('click', withButtonLock(formBtn, async ev => {
+            ev.stopPropagation();
+            if (isHistoricalFloor(root)) {
+              showToast('info', '历史楼层为只读快照，无法切换形态。');
+              return;
+            }
+            await switchCharacterForm(activeRole.id, formName);
           }));
+          bar.appendChild(formBtn);
         });
       } else {
         bar.hidden = true;
@@ -7438,6 +8024,7 @@
           readOnly: roleReadOnly,
           ownerType: 'role',
           ownerId: activeRole.id,
+          sourceRoot: root,
         });
         return;
       }
@@ -7488,6 +8075,7 @@
         readOnly: roleReadOnly,
         ownerType: 'role',
         ownerId: activeRole.id,
+        sourceRoot: root,
       });
       if (maskedGearCount > 0) appendSpoilerLockedRow(box);
     });
@@ -7529,6 +8117,7 @@
         ownerType: 'player',
         ownerId: '',
         filterState,
+        sourceRoot: root,
       });
     });
     queryAll(root, '[data-field="playerHoldings"]').forEach(box => {
@@ -7537,6 +8126,7 @@
         readOnly,
         ownerType: 'player',
         ownerId: '',
+        sourceRoot: root,
       });
     });
   }
@@ -7586,7 +8176,7 @@
         const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
           || readDataAttr(btn, 'data-micro-edit', 'microEdit');
         const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
-        openMicroEditPopover(kind, btn, { roleId });
+        openMicroEditPopover(kind, btn, { roleId, sourceRoot: root });
       });
     });
 
@@ -7621,6 +8211,50 @@
     });
   }
 
+  let assetSettleInFlight = false;
+
+  function resolvePlotEventDisplay(rawEvent, state, worldCfg, fallbackText = '暂无进行中事件', isLastEvent = false) {
+    const raw = safeText(rawEvent).trim();
+    if (!raw) return fallbackText;
+    const world = state?.世界 || {};
+    const chapters = Array.isArray(worldCfg?.chapters) ? worldCfg.chapters : [];
+    const activeChapterLabel = formatChapterDisplay(world.章节号, world.章节名);
+    const genericChapterStageRe = /^第\s*\d+\s*章\s*(?:开局|主线|起始|推进|阶段)/;
+
+    // A-P1-05 & P2-R2-01: Never display raw internal event codes (SP-C02-E01) or mismatched internal chapter-index labels ('第 2 章开局阶段')!
+    const codeMatch = raw.match(/^[A-Z]{2,6}-(?:C0*(\d+)-)?E\d+$/i);
+    if (codeMatch) {
+      for (const ch of chapters) {
+        const evList = Array.isArray(ch?.events) ? ch.events : [];
+        const hit = evList.find(ev => safeText(ev?.id).trim().toUpperCase() === raw.toUpperCase());
+        if (hit && safeText(hit.title || hit.name).trim()) {
+          return safeText(hit.title || hit.name).trim();
+        }
+      }
+      const codeChNum = codeMatch[1] ? Number(codeMatch[1]) : 0;
+      const matchedCh = codeChNum > 0 ? chapters.find(c => Number(c?.num) === codeChNum) : null;
+      const resolvedChLabel = matchedCh
+        ? formatChapterDisplay(matchedCh.num, matchedCh.title)
+        : activeChapterLabel;
+      if (isLastEvent) {
+        return resolvedChLabel || '上一章节主线';
+      }
+      const nodeHint = safeText(state?.剧情状态?.当前节点 || '').trim();
+      if (
+        nodeHint
+        && !/^[A-Z]{2,6}-(?:C\d+-)?E\d+$/i.test(nodeHint)
+        && !genericChapterStageRe.test(nodeHint)
+      ) {
+        return nodeHint;
+      }
+      return resolvedChLabel ? `${resolvedChLabel} · 开局阶段` : '主线推进中';
+    }
+    if (!isLastEvent && genericChapterStageRe.test(raw) && activeChapterLabel) {
+      return `${activeChapterLabel} · 开局阶段`;
+    }
+    return raw;
+  }
+
   function handleStatusBarAction(action, root, btn = null) {
     if (action === 'open-plot' || action === 'open-plot-console') return openPlotConsole();
     if (action === 'open-worldbook' || action === 'open-worldbook-console') return openWorldbookConsole();
@@ -7632,13 +8266,19 @@
         showToast('info', '历史楼层为只读快照，请前往最新楼层领取收益。');
         return;
       }
+      if (assetSettleInFlight) return;
+      assetSettleInFlight = true;
+      if (btn) btn.disabled = true;
       settleDueAssetIncomes({ source: 'status-bar-claim' }).then(res => {
         if (res.settledCount > 0) {
           showToast('success', `已领取 ${res.settledCount} 项资产到期收益`);
         } else {
           showToast('info', '当前暂无已到期的资产收益');
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        assetSettleInFlight = false;
+        if (btn && !isHistoricalFloor(root)) btn.disabled = false;
+      });
       return;
     }
     if (action === 'open-lightbox') {
@@ -7650,6 +8290,13 @@
         : '';
       const floorIdx = getStatusRootFloorIndex(root);
       const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
+      // A-P1-04: Clicking player portrait placeholder when no portrait is set opens Visuals Console directly!
+      if (explicitTarget === 'player') {
+        const pVis = resolvePlayerVisual(state);
+        if (!pVis.hasPortrait || !pVis.portraitUrl) {
+          return openVisualsConsole();
+        }
+      }
       const selectedRoleId = getSelectedRoleForRoot(root);
       let source = explicitTarget || rawSource;
       if (!explicitTarget && (!rawSource || rawSource === 'portrait')) {
@@ -7681,7 +8328,7 @@
       const cur = readDataAttr(root, 'data-ui-visible', 'uiVisible') !== 'false';
       const next = !cur;
       writeDataAttr(root, 'data-ui-visible', 'uiVisible', next ? 'true' : 'false');
-      setFieldText(root, 'uiToggleLabel', next ? '隐藏界面' : '显示界面');
+      setFieldText(root, 'uiToggleLabel', next ? '隐藏面板' : '显示面板');
       queryAll(root, '[data-ks-action="toggle-ui"], [data-ks-status-action="toggle-ui"]').forEach(b => {
         b.setAttribute?.('aria-pressed', next ? 'false' : 'true');
       });
@@ -7747,12 +8394,21 @@
     const roles = collectMergedRoles(state);
     roleContextByRoot.set(root, { state, roles });
 
-    // World-adaptive terminal tooltip (never wipes inner unread badge span!)
+    // World-adaptive terminal tooltip & Phase 3 newcomer-friendly topbar copy sync (works on old & new shells!)
     const terminalName = safeText(worldCfg?.terminalTitle || REG?.meta?.terminalTitleFallback || '通讯终端');
     queryAll(root, '[data-ks-action="open-phone"], [data-ks-status-action="open-phone"]').forEach(btn => {
       btn.title = `打开${terminalName}`;
       btn.setAttribute?.('aria-label', `打开${terminalName}`);
+      const firstSpan = queryOne(btn, 'span:not([data-field="phoneUnreadBadge"])');
+      if (firstSpan && safeText(firstSpan.textContent).trim() === '终端') {
+        firstSpan.textContent = '通讯终端';
+      }
     });
+    queryAll(root, '[data-ks-action="open-plot"], [data-ks-status-action="open-plot"]').forEach(btn => {
+      if (safeText(btn.textContent).trim() === '剧情') btn.textContent = '剧情台';
+    });
+    const isUiVisible = readDataAttr(root, 'data-ui-visible', 'uiVisible') !== 'false';
+    setFieldText(root, 'uiToggleLabel', isUiVisible ? '隐藏面板' : '显示面板');
 
     // Ensure default tab is active (backdrop sync runs once after hydrateRoleSection resolves activeRole)
     const curTab = readDataAttr(root, 'data-tab', 'tab') || 'overview';
@@ -7774,18 +8430,64 @@
     setFieldText(root, 'version', safeText(world.小版本 || worldCfg.version));
     setFieldText(root, 'chapter', chapterStr);
     setFieldText(root, 'goal', safeText(plot.长期目标 || identity.当前目标 || '未设置'));
-    setFieldText(root, 'event', safeText(plot.当前事件 || '暂无进行中事件'));
-    setFieldText(root, 'lastEvent', safeText(plot.上一事件 || '无'));
+    setFieldText(root, 'event', resolvePlotEventDisplay(plot.当前事件, state, worldCfg, '暂无进行中事件', false));
+    setFieldText(root, 'lastEvent', resolvePlotEventDisplay(plot.上一事件, state, worldCfg, '暂无', true));
 
-    // Player overview + Clear Player Avatar / Portrait Showcase (Stage 2.9 Task 2)
+    // A-P1-05: Hide redundant Plot rows (already shown in topbar) & upgrade legacy Plot labels cleanly
+    ['storyLocation', 'storyTime', 'storyMode'].forEach(fieldKey => {
+      queryAll(root, `[data-field="${fieldKey}"]`).forEach(node => {
+        const kvRow = findAncestor(node, n => (
+          n.classList?.contains?.('ks-status-kv')
+          || n.classList?.contains?.('custom-ks-status-kv')
+          || Boolean(readDataAttr(n, 'data-ks-kv', 'ksKv'))
+        ));
+        if (kvRow) kvRow.hidden = true;
+      });
+    });
+    queryAll(root, '[data-ks-pane="plot"] h4').forEach(h => {
+      if (safeText(h.textContent).trim() === '剧情触发器') h.textContent = '已激活暗线 / 关键节点';
+    });
+    queryAll(root, '[data-ks-pane="plot"] .ks-status-kv > span, [data-ks-pane="plot"] .custom-ks-status-kv > span').forEach(sp => {
+      const t = safeText(sp.textContent).trim();
+      if (t === '作品版本') sp.textContent = '原著设定基准';
+      else if (t === '长期目标') sp.textContent = '当前目标';
+    });
+
+    // Player overview + Clear Player Avatar / Portrait Showcase (Stage 2.9 Task 2 + A-P1-04 cleanup)
+    const hideDetailBoxIf = (fieldKey, shouldHide) => {
+      queryAll(root, `[data-field="${fieldKey}"]`).forEach(node => {
+        const detailBox = findAncestor(node, n => (
+          n.classList?.contains?.('ks-status-detail')
+          || n.classList?.contains?.('custom-ks-status-detail')
+          || Boolean(readDataAttr(n, 'data-ks-detail', 'ksDetail'))
+        ));
+        if (detailBox) detailBox.hidden = Boolean(shouldHide);
+      });
+    };
+    const isUnsetPlayerField = v => {
+      const s = safeText(v).trim();
+      return !s || /^(?:未设定|未指定|未记录|未填写|无|暂无|-+|—+)$/.test(s);
+    };
+
+    const pGender = safeText(identity.性别与代词 || '').trim();
+    const pAge = safeText(identity.年龄或外观年龄 ?? '').trim();
+    const pRace = safeText(identity.种族或出身 || '').trim();
+    const pSummary = safeText(identity.开局设定摘要 || '').trim();
+
     setFieldText(root, 'playerName', safeText(identity.姓名 || '旅人'));
-    setFieldText(root, 'playerGender', safeText(identity.性别与代词 || '未设定'));
-    setFieldText(root, 'playerAge', safeText(identity.年龄或外观年龄 || '未设定'));
-    setFieldText(root, 'playerRaceOrigin', safeText(identity.种族或出身 || '未设定'));
+    setFieldText(root, 'playerGender', pGender || '未设定');
+    setFieldText(root, 'playerAge', pAge || '未设定');
+    setFieldText(root, 'playerRaceOrigin', pRace || '未设定');
     setFieldText(root, 'playerIdentityOrigin', safeText(identity.身份来历 || '原作世界本地人'));
     setFieldText(root, 'playerGoal', safeText(identity.当前目标 || '未设置'));
     setFieldText(root, 'playerLocation', safeText(identity.所在地点 || locName));
-    setFieldText(root, 'playerSummary', safeText(identity.开局设定摘要 || '未记录'));
+    setFieldText(root, 'playerSummary', pSummary || '未记录');
+
+    hideDetailBoxIf('playerLocation', true);
+    hideDetailBoxIf('playerGender', isUnsetPlayerField(pGender));
+    hideDetailBoxIf('playerAge', isUnsetPlayerField(pAge));
+    hideDetailBoxIf('playerRaceOrigin', isUnsetPlayerField(pRace));
+    hideDetailBoxIf('playerSummary', isUnsetPlayerField(pSummary));
 
     const playerVis = resolvePlayerVisual(state);
     const playerMedia = resolveMediaHelper();
@@ -7822,11 +8524,16 @@
       }
     });
     queryAll(root, '[data-field="playerPortraitTag"]').forEach(tag => {
-      tag.textContent = playerVis.hasPortrait ? '点击放大' : '点击预览';
+      tag.textContent = playerVis.hasPortrait ? '点击放大' : '上传立绘';
+    });
+    queryAll(root, '[data-ks-player-portrait-box="1"]').forEach(box => {
+      const tip = playerVis.hasPortrait ? '点击放大查看主角立绘' : '点击上传或设置主角立绘';
+      box.title = tip;
+      box.setAttribute?.('aria-label', tip);
     });
 
     // Currencies (Overview & Inventory)
-    queryAll(root, '[data-field="currencies"]').forEach(box => renderCurrenciesInto(box, state, readOnly));
+    queryAll(root, '[data-field="currencies"]').forEach(box => renderCurrenciesInto(box, state, readOnly, { sourceRoot: root }));
 
     // Inventory tab buckets (interactive search/filter + in-place equip/star + read-only guard!)
     renderRootPlayerInventory(root, state, readOnly);
@@ -7835,8 +8542,10 @@
     queryAll(root, '[data-field="storyTriggers"]').forEach(box => {
       clearNode(box);
       const entries = Object.entries(plot.剧情触发器 || {});
+      const sec = findAncestor(box, n => n.tagName === 'SECTION');
+      if (sec) writeDataAttr(sec, 'data-ks-empty', 'ksEmpty', entries.length ? 'false' : 'true');
       if (!entries.length) {
-        box.appendChild(el('div', { className: 'ks-empty', text: '暂无已激活剧情触发器' }));
+        box.appendChild(el('div', { className: 'ks-empty-compact', text: '暂无已激活暗线' }));
       } else {
         entries.forEach(([k, v]) => {
           box.appendChild(el('div', { className: 'ks-list-row' }, [
@@ -7851,8 +8560,10 @@
       clearNode(box);
       const wlMap = state.世界线?.已发生世界线变化 || state.世界线?.世界线变化 || {};
       const entries = Object.entries(wlMap);
+      const sec = findAncestor(box, n => n.tagName === 'SECTION');
+      if (sec) writeDataAttr(sec, 'data-ks-empty', 'ksEmpty', entries.length ? 'false' : 'true');
       if (!entries.length) {
-        box.appendChild(el('div', { className: 'ks-empty', text: '世界线尚未产生显著偏移' }));
+        box.appendChild(el('div', { className: 'ks-empty-compact', text: '世界线尚未产生显著偏移' }));
       } else {
         entries.forEach(([k, v]) => {
           box.appendChild(el('div', { className: 'ks-list-row' }, [
@@ -7866,10 +8577,13 @@
     // Roles section
     hydrateRoleSection(root, state, roles);
 
-    // Phone unread badge & Quick Options count
+    // Phone unread badge & Quick Options count (hide 0 badge cleanly!)
     syncPhoneUnreadBadges(phoneUnreadCount);
     const optCount = getLatestQuickOptions().length;
-    setFieldText(root, 'actionOptionsCount', String(optCount));
+    queryAll(root, '[data-field="actionOptionsCount"]').forEach(badge => {
+      badge.textContent = String(optCount);
+      badge.hidden = optCount <= 0;
+    });
 
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
     return true;
@@ -8044,7 +8758,13 @@
   }
 
   function openMicroEditPopover(kind, anchorEl, contextInfo = {}) {
-    if (!DOC || !DOC.body) return null;
+    if (destroyed || !DOC || !DOC.body) return null;
+    const sourceRoot = contextInfo.sourceRoot
+      || (anchorEl ? findAncestor(anchorEl, n => readDataAttr(n, 'data-ks-status', 'ksStatus') === '1') : null);
+    if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+      showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+      return null;
+    }
     ensureStyles();
     closeMicroEditPopover();
 
@@ -8070,9 +8790,10 @@
       const isStdCredit = contextInfo.currencyId === 'standard_credit' || contextInfo.currencyId === '标准信用点';
       const econ = resolveEconomyHelper();
       title = `编辑${contextInfo.label || (isStdCredit ? '标准信用点 (◈)' : '持有资金')}`;
+      const rawMoney = Number(state.持有?.金钱);
       initialVal = isStdCredit
         ? econ.formatCreditDisplay(state.持有?.标准信用点 ?? 0)
-        : String(Number(state.持有?.金钱 ?? getDefaultMoney()));
+        : String(Number.isFinite(rawMoney) && rawMoney >= 0 ? Math.round(rawMoney) : 0);
       inputType = 'number';
       if (isStdCredit) hintText = '支持最多 4 位小数（1 ◈ ≈ 1 元购买力）';
     } else if (kind === 'affection') {
@@ -8104,8 +8825,14 @@
           : {}),
     });
     const errorEl = el('div', { className: 'ks-error-text', hidden: true });
+    const saveBtn = el('button', { type: 'button', className: 'ks-btn ks-btn-sm ks-btn-primary', text: '保存' });
 
-    const submit = async () => {
+    const submit = withButtonLock(saveBtn, async () => {
+      if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+        errorEl.textContent = '历史楼层只读，请前往最新楼层编辑。';
+        errorEl.hidden = false;
+        return;
+      }
       let res = null;
       if (kind === 'location' || kind === 'time' || kind === 'goal') {
         res = await microEditWorldField(kind, input.value);
@@ -8121,7 +8848,8 @@
       }
       closeMicroEditPopover();
       showToast('success', '已保存修改');
-    };
+    });
+    saveBtn.addEventListener('click', submit);
 
     const pop = el('div', {
       id: POPOVER_ID,
@@ -8134,7 +8862,7 @@
       errorEl,
       el('div', { className: 'ks-popover-actions' }, [
         el('button', { type: 'button', className: 'ks-btn ks-btn-sm', text: '取消', on: { click: closeMicroEditPopover } }),
-        el('button', { type: 'button', className: 'ks-btn ks-btn-sm ks-btn-primary', text: '保存', on: { click: submit } }),
+        saveBtn,
       ]),
     ]);
 
@@ -8153,7 +8881,7 @@
   }
 
   function openOverlay(title, subtitle, renderBody) {
-    if (!DOC || !DOC.body) return null;
+    if (destroyed || !DOC || !DOC.body) return null;
     ensureStyles();
     closeOverlay();
     closeMicroEditPopover();
@@ -8258,26 +8986,37 @@
         el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前模式' }), el('strong', { text: safeText(world.模式 || '主线') })]),
       ]));
 
-      // Undo banner if backup exists
+      // Undo banner (A-P1-08: always visible — active when backup exists, muted disabled state when none)
       if (backup) {
+        const undoBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: '撤销上次推进',
+          dataset: { ksPlotAction: 'undo' },
+        });
+        undoBtn.addEventListener('click', withButtonLock(undoBtn, async () => {
+          const res = await undoLastPlotJump();
+          if (res.ok) {
+            showToast('success', `已撤销并恢复至 ${res.restoredTitle}`);
+            openPlotConsole();
+          } else {
+            showToast('warning', res.reason);
+          }
+        }));
         body.appendChild(el('div', { className: 'ks-banner ks-banner-warn' }, [
           el('span', { text: `已保存回退点：${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle)}` }),
+          undoBtn,
+        ]));
+      } else {
+        body.appendChild(el('div', { className: 'ks-banner ks-banner-muted' }, [
+          el('span', { className: 'ks-muted', text: '每次章节推进或跨世界跳转前会自动创建回退点，随时可一键撤销。' }),
           el('button', {
             type: 'button',
-            className: 'ks-btn ks-btn-sm ks-btn-primary',
-            text: '撤销上次推进',
+            className: 'ks-btn ks-btn-sm',
+            text: '撤销上次推进（推进后自动生成回退点）',
+            disabled: true,
             dataset: { ksPlotAction: 'undo' },
-            on: {
-              click: async () => {
-                const res = await undoLastPlotJump();
-                if (res.ok) {
-                  showToast('success', `已撤销并恢复至 ${res.restoredTitle}`);
-                  openPlotConsole();
-                } else {
-                  showToast('warning', res.reason);
-                }
-              },
-            },
+            attrs: { 'aria-disabled': 'true' },
           }),
         ]));
       }
@@ -8321,108 +9060,101 @@
       fillChapters(activeWorld.id);
       worldSelect.addEventListener('change', () => fillChapters(worldSelect.value));
 
+      const advanceBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-primary',
+        text: '推进至下一章',
+        dataset: { ksPlotAction: 'advance' },
+      });
+      advanceBtn.addEventListener('click', withButtonLock(advanceBtn, async () => {
+        await advancePlotChapter({ workId: activeWorld.id });
+        showToast('success', '已推进章节');
+        openPlotConsole();
+      }));
+
+      const jumpBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn',
+        text: '跳转到所选世界/章节',
+        dataset: { ksPlotAction: 'jump' },
+      });
+      jumpBtn.addEventListener('click', withButtonLock(jumpBtn, async () => {
+        await jumpToChapter({ workId: worldSelect.value, chapter: Number(chapterSelect.value) || 1 });
+        showToast('success', '已切换章节并注入过渡提示');
+        openPlotConsole();
+      }));
+
       body.appendChild(el('div', { className: 'ks-section-box' }, [
         el('h4', { text: '世界切换与章节推进' }),
         el('div', { className: 'ks-form-row' }, [worldSelect, chapterSelect]),
-        el('div', { className: 'ks-btn-row' }, [
-          el('button', {
-            type: 'button',
-            className: 'ks-btn ks-btn-primary',
-            text: '跳转到所选世界/章节',
-            dataset: { ksPlotAction: 'jump' },
-            on: {
-              click: async () => {
-                await jumpToChapter({ workId: worldSelect.value, chapter: Number(chapterSelect.value) || 1 });
-                showToast('success', '已切换章节并注入过渡提示');
-                openPlotConsole();
-              },
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: 'ks-btn',
-            text: '推进至下一章',
-            dataset: { ksPlotAction: 'advance' },
-            on: {
-              click: async () => {
-                await advancePlotChapter({ workId: activeWorld.id });
-                showToast('success', '已推进章节');
-                openPlotConsole();
-              },
-            },
-          }),
-        ]),
+        el('div', { className: 'ks-btn-row' }, [advanceBtn, jumpBtn]),
       ]));
 
-      // Mode toggles
+      // Mode toggles with 1-line explanations distinguishing Free / Free Explore / Epilogue (A-P1-08)
+      const makeModeCard = (actionKey, label, enabled, desc, onToggle) => {
+        const btn = el('button', {
+          type: 'button',
+          className: `ks-btn ks-btn-sm${enabled ? ' ks-btn-primary' : ''}`,
+          text: `${label}：${enabled ? '开' : '关'}`,
+          dataset: { ksPlotAction: actionKey },
+          attrs: { 'aria-pressed': enabled ? 'true' : 'false' },
+        });
+        btn.addEventListener('click', withButtonLock(btn, async () => {
+          await onToggle();
+          openPlotConsole();
+        }));
+        return el('div', { className: `ks-mode-card${enabled ? ' is-active' : ''}` }, [
+          el('div', { className: 'ks-mode-card-main' }, [
+            el('strong', { text: label }),
+            el('div', { className: 'ks-hint-text', text: desc }),
+          ]),
+          btn,
+        ]);
+      };
+
       body.appendChild(el('div', { className: 'ks-section-box' }, [
         el('h4', { text: '运行模式切换' }),
-        el('div', { className: 'ks-btn-row' }, [
-          el('button', {
-            type: 'button',
-            className: `ks-btn${control.自由模式 ? ' ks-btn-primary' : ''}`,
-            text: `自由模式：${control.自由模式 ? '开' : '关'}`,
-            dataset: { ksPlotAction: 'toggle-free' },
-            on: { click: async () => { await toggleFreeMode(); openPlotConsole(); } },
-          }),
-          el('button', {
-            type: 'button',
-            className: `ks-btn${control.自由探索模式 ? ' ks-btn-primary' : ''}`,
-            text: `自由探索模式：${control.自由探索模式 ? '开' : '关'}`,
-            dataset: { ksPlotAction: 'toggle-explore' },
-            on: { click: async () => { await toggleFreeExploreMode(); openPlotConsole(); } },
-          }),
-          el('button', {
-            type: 'button',
-            className: `ks-btn${control.后日谈模式 ? ' ks-btn-primary' : ''}`,
-            text: `后日谈模式：${control.后日谈模式 ? '开' : '关'}`,
-            dataset: { ksPlotAction: 'toggle-epilogue' },
-            on: { click: async () => { await toggleEpilogueMode(); openPlotConsole(); } },
-          }),
+        el('div', { className: 'ks-mode-list' }, [
+          makeModeCard('toggle-free', '自由模式', Boolean(control.自由模式), '解除主线章节限制与防剧透锁，全角色与跨界互动自由开放。', () => toggleFreeMode()),
+          makeModeCard('toggle-explore', '自由探索模式', Boolean(control.自由探索模式), '保留当前主线进度，暂停自动推章，自由探索当前城市与支线。', () => toggleFreeExploreMode()),
+          makeModeCard('toggle-epilogue', '后日谈模式', Boolean(control.后日谈模式), '主线完结后的日常续篇，保留既有关系继续推进日常故事。', () => toggleEpilogueMode()),
         ]),
       ]));
 
       // Scattered locations manager
-      const clueKeyInput = el('input', { className: 'ks-input', placeholder: '角色ID或名称' });
-      const clueSiteInput = el('input', { className: 'ks-input', placeholder: '散落地点线索描述' });
+      const clueKeyInput = el('input', { className: 'ks-input', placeholder: '输入角色名字（如：雾宁）' });
+      const clueSiteInput = el('input', { className: 'ks-input', placeholder: '可能出现的地点或碰面线索' });
       const clueList = el('div', { className: 'ks-list' });
       const scattered = control.散落地点 && typeof control.散落地点 === 'object' ? control.散落地点 : {};
       const clueEntries = Object.entries(scattered);
       if (!clueEntries.length) {
-        clueList.appendChild(el('div', { className: 'ks-empty', text: '暂无散落地点线索' }));
+        clueList.appendChild(el('div', { className: 'ks-empty-compact', text: '暂无散落地点线索' }));
       } else {
         clueEntries.forEach(([k, v]) => {
+          const rmBtn = el('button', { type: 'button', className: 'ks-btn ks-btn-sm', text: '移除' });
+          rmBtn.addEventListener('click', withButtonLock(rmBtn, async () => {
+            await setScatteredLocation(k, '');
+            openPlotConsole();
+          }));
           clueList.appendChild(el('div', { className: 'ks-list-row ks-row-between' }, [
             el('span', { text: `${k} → ${safeText(v)}` }),
-            el('button', {
-              type: 'button',
-              className: 'ks-btn ks-btn-sm',
-              text: '移除',
-              on: { click: async () => { await setScatteredLocation(k, ''); openPlotConsole(); } },
-            }),
+            rmBtn,
           ]));
         });
       }
 
+      const addClueBtn = el('button', { type: 'button', className: 'ks-btn ks-btn-sm', text: '添加线索' });
+      addClueBtn.addEventListener('click', withButtonLock(addClueBtn, async () => {
+        if (!clueKeyInput.value.trim() || !clueSiteInput.value.trim()) return;
+        await setScatteredLocation(clueKeyInput.value.trim(), clueSiteInput.value.trim());
+        openPlotConsole();
+      }));
+
       body.appendChild(el('div', { className: 'ks-section-box' }, [
         el('h4', { text: '散落地点线索' }),
+        el('div', { className: 'ks-hint-text', text: '为尚未登场的角色预设可能出现的地点线索；开启自由模式后，跨界角色的线索会自动激活其简略档案供剧情自然引入。' }),
         clueList,
-        el('div', { className: 'ks-form-row' }, [
-          clueKeyInput,
-          clueSiteInput,
-          el('button', {
-            type: 'button',
-            className: 'ks-btn ks-btn-sm ks-btn-primary',
-            text: '添加线索',
-            on: {
-              click: async () => {
-                if (!clueKeyInput.value.trim() || !clueSiteInput.value.trim()) return;
-                await setScatteredLocation(clueKeyInput.value.trim(), clueSiteInput.value.trim());
-                openPlotConsole();
-              },
-            },
-          }),
-        ]),
+        el('div', { className: 'ks-form-row' }, [clueKeyInput, clueSiteInput, addClueBtn]),
       ]));
     });
   }
@@ -8714,12 +9446,12 @@
 
   // --- Modal 3: Quick Options Drawer (/ks-quick-options) ---
   function openQuickOptions() {
-    return openOverlay('快捷行动选项', '自动提取最新 AI 回复中的 <ks_options> / <selection> 行动建议，点击填入或直接发送。', body => {
+    return openOverlay('快捷行动选项', '自动提取本轮剧情给出的行动建议，点击即可填入输入框或直接发送。', body => {
       const options = getLatestQuickOptions();
       if (!options.length) {
         body.appendChild(el('div', {
-          className: 'ks-empty',
-          text: '最新回复中暂未检测到可提取的快捷选项（<ks_options> 或编号选项）。',
+          className: 'ks-empty-compact',
+          text: '本轮回复暂未附带快捷行动建议。',
         }));
         return;
       }
@@ -8859,14 +9591,14 @@
           }),
           el('button', {
             type: 'button',
-            className: 'ks-btn ks-btn-sm',
+            className: 'ks-btn ks-btn-sm ks-btn-danger ks-btn-danger-split',
             text: '清空本机图片缓存',
             dataset: { ksVisualsAction: 'clear-local' },
             on: {
               click: () => {
                 openInModalConfirm(body, {
                   title: '清空本机图片缓存确认',
-                  message: '将清空当前浏览器中保存的所有本地上传图片，自定义外链与内置立绘不受影响。确认继续吗？',
+                  message: '将清空当前浏览器中保存的所有状态栏本地上传图片，小手机壁纸、自定义外链与内置立绘不受影响。确认继续吗？',
                   confirmText: '确认清空缓存',
                   cancelText: '取消',
                   confirmActionKey: 'visuals-clear-local',
@@ -8881,7 +9613,7 @@
           }),
           el('button', {
             type: 'button',
-            className: 'ks-btn ks-btn-sm',
+            className: 'ks-btn ks-btn-sm ks-btn-danger',
             text: '清空所有自定义外链',
             dataset: { ksVisualsAction: 'clear-urls' },
             on: {
@@ -9068,34 +9800,101 @@
         bgFile,
       ]));
 
-      // Character portrait/avatar customization (V023-UI-02 masked display names + active-world-first sorting + Stage 2.8 exclusion filter!)
+      // Character portrait/avatar customization (V023-UI-02 masked names + A-P1-09 search/filter/thumb/source-badge/reset!)
       const visualsState = currentState();
       const visualsWorkId = safeText(visualsState.世界?.作品ID || getWorldEntry().id).trim();
       const visualsExcludedSet = new Set(getExcludedCharacterIds(visualsState));
-      const charList = Array.from(parsedCharactersById.values())
+      const charItems = Array.from(parsedCharactersById.values())
         .filter(profile => !visualsExcludedSet.has(profile.id))
         .map((profile, orderIdx) => {
           const regChar = REG.characters?.[profile.id];
           const charWorkId = safeText(profile?.workId || regChar?.worldId || regChar?.workId || '').trim();
           const isSameWork = !charWorkId || charWorkId === visualsWorkId;
           const isInState = Boolean(visualsState.角色状态?.[profile.id]);
-          return { profile, isSameWork, isInState, orderIdx };
+          const displayName = resolveConsoleMaskedDisplayName(profile.id, profile, visualsState);
+          return { profile, isSameWork, isInState, displayName, orderIdx };
         })
         .sort((a, b) => (
           Number(b.isSameWork) - Number(a.isSameWork)
           || Number(b.isInState) - Number(a.isInState)
           || (a.orderIdx - b.orderIdx)
-        ))
-        .map(item => item.profile);
-      const charBox = el('div', { className: 'ks-section-box' }, [
-        el('h4', { text: '角色自定义头像 / 立绘' }),
-      ]);
-      if (!charList.length) {
-        charBox.appendChild(el('div', { className: 'ks-empty', text: '暂无可配置的角色' }));
-      } else {
-        charList.forEach(profile => {
+        ));
+
+      let visualSearchQuery = '';
+      let visualOnlyActiveWorld = false;
+      const charListContainer = el('div', { className: 'ks-visual-char-list' });
+      const visualSearchInput = el('input', {
+        type: 'search',
+        className: 'ks-input',
+        placeholder: '搜索角色姓名…',
+        dataset: { ksVisualSearch: '1' },
+        attrs: { 'aria-label': '搜索角色' },
+      });
+      const activeOnlyBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-sm',
+        text: '仅看本世界 / 在场',
+        dataset: { ksVisualFilter: 'active' },
+        attrs: { 'aria-pressed': 'false' },
+      });
+      const visualMedia = resolveMediaHelper();
+
+      const renderCharVisualRows = () => {
+        clearNode(charListContainer);
+        const needle = safeText(visualSearchQuery).trim().toLowerCase();
+        const visibleItems = charItems.filter(item => {
+          if (visualOnlyActiveWorld && !item.isSameWork && !item.isInState) return false;
+          if (needle && !item.displayName.toLowerCase().includes(needle)) return false;
+          return true;
+        });
+        if (!visibleItems.length) {
+          charListContainer.appendChild(el('div', {
+            className: 'ks-empty-compact',
+            text: charItems.length ? '没有匹配当前筛选条件的角色' : '暂无可配置的角色',
+          }));
+          return;
+        }
+        visibleItems.forEach(({ profile, displayName }) => {
           const curCfg = customVisualConfig.characters?.[profile.id] || {};
-          const displayName = resolveConsoleMaskedDisplayName(profile.id, profile, visualsState);
+          const roleRec = visualsState.角色状态?.[profile.id];
+          const vis = resolveCharacterVisual(profile.id, profile, roleRec?.当前形态 || '');
+          const hasLocalBlob = Boolean(
+            (curCfg.portraitLocalId && blobUrlMap.has(curCfg.portraitLocalId))
+            || (curCfg.avatarLocalId && blobUrlMap.has(curCfg.avatarLocalId)),
+          );
+          const hasCustomUrl = Boolean(curCfg.portraitUrl || curCfg.avatarUrl);
+          const hasAnyCustom = Boolean(hasLocalBlob || hasCustomUrl || vis.hasCustomPortrait || vis.hasCustomAvatar);
+          const sourceLabel = hasLocalBlob
+            ? '本机缓存'
+            : (hasCustomUrl ? '自定义外链' : (vis.registryPortraitUrl ? '内置立绘' : '默认徽章'));
+
+          const thumbBox = el('div', {
+            className: 'ks-visual-thumb',
+            style: { backgroundColor: vis.avatarBg },
+          });
+          if (vis.avatarIsDualDomain || vis.hasCustomAvatar || vis.hasPortrait) {
+            const thumbCrop = visualMedia.getCharacterAvatarCrop(profile.id, REG);
+            const thumbImg = el('img', {
+              className: 'ks-visual-thumb-img',
+              dataset: { ksCrop: thumbCrop },
+              attrs: { alt: displayName, decoding: 'async', referrerpolicy: 'no-referrer' },
+            });
+            thumbBox.appendChild(thumbImg);
+            if (vis.avatarIsDualDomain) {
+              visualMedia.attachDualDomainImage(thumbImg, vis.avatarUrl, {
+                hostRef: HOST,
+                onAllFailed: () => {
+                  removeNode(thumbImg);
+                  thumbBox.textContent = vis.monogram;
+                },
+              });
+            } else {
+              thumbImg.src = vis.portraitUrl || vis.avatarUrl;
+            }
+          } else {
+            thumbBox.textContent = vis.monogram;
+          }
+
           const pInput = el('input', {
             type: 'url',
             className: 'ks-input',
@@ -9125,40 +9924,81 @@
               },
             },
           });
-          charBox.appendChild(el('div', { className: 'ks-list-row', dataset: { ksVisualChar: profile.id } }, [
-            el('strong', { text: displayName }),
-            el('div', { className: 'ks-form-row' }, [
-              pInput,
-              el('button', {
-                type: 'button',
-                className: 'ks-btn ks-btn-sm ks-btn-primary',
-                text: '保存立绘',
-                on: {
-                  click: () => {
-                    const res = setCustomVisualUrl('portrait', pInput.value, profile.id);
-                    if (!res.ok) {
-                      errLine.textContent = res.error || '无效链接';
-                      errLine.hidden = false;
-                    } else {
-                      errLine.hidden = true;
-                      showToast('success', `已更新 ${displayName} 立绘`);
-                    }
-                  },
+
+          const rowActionBtns = [
+            el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-btn-primary',
+              text: '保存立绘',
+              on: {
+                click: () => {
+                  const res = setCustomVisualUrl('portrait', pInput.value, profile.id);
+                  if (!res.ok) {
+                    errLine.textContent = res.error || '无效链接';
+                    errLine.hidden = false;
+                  } else {
+                    errLine.hidden = true;
+                    showToast('success', `已更新 ${displayName} 立绘`);
+                    openVisualsConsole();
+                  }
                 },
-              }),
-              el('button', {
-                type: 'button',
-                className: 'ks-btn ks-btn-sm',
-                text: '选择本地立绘',
-                dataset: { ksVisualRoleUploadBtn: profile.id },
-                on: { click: () => { try { pFile.click?.(); } catch {} } },
-              }),
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '选择本地立绘',
+              dataset: { ksVisualRoleUploadBtn: profile.id },
+              on: { click: () => { try { pFile.click?.(); } catch {} } },
+            }),
+          ];
+          if (hasAnyCustom) {
+            rowActionBtns.push(el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '恢复默认',
+              dataset: { ksVisualRoleReset: profile.id },
+              on: {
+                click: () => {
+                  setCustomVisualUrl('portrait', '', profile.id);
+                  setCustomVisualUrl('avatar', '', profile.id);
+                  showToast('success', `已恢复 ${displayName} 默认立绘`);
+                  openVisualsConsole();
+                },
+              },
+            }));
+          }
+
+          charListContainer.appendChild(el('div', { className: 'ks-list-row', dataset: { ksVisualChar: profile.id } }, [
+            el('div', { className: 'ks-visual-char-head' }, [
+              thumbBox,
+              el('strong', { text: displayName }),
+              el('span', { className: `ks-tag${hasAnyCustom ? ' ks-tag-accent' : ''}`, text: sourceLabel, dataset: { ksVisualSource: sourceLabel } }),
             ]),
+            el('div', { className: 'ks-form-row' }, [pInput, ...rowActionBtns]),
             pFile,
             errLine,
           ]));
         });
-      }
+      };
+
+      visualSearchInput.addEventListener('input', () => {
+        visualSearchQuery = visualSearchInput.value;
+        renderCharVisualRows();
+      });
+      activeOnlyBtn.addEventListener('click', () => {
+        visualOnlyActiveWorld = !visualOnlyActiveWorld;
+        activeOnlyBtn.classList?.toggle?.('ks-btn-primary', visualOnlyActiveWorld);
+        activeOnlyBtn.setAttribute?.('aria-pressed', visualOnlyActiveWorld ? 'true' : 'false');
+        renderCharVisualRows();
+      });
+
+      renderCharVisualRows();
+      const charBox = el('div', { className: 'ks-section-box' }, [
+        el('h4', { text: '角色自定义头像 / 立绘' }),
+        el('div', { className: 'ks-form-row' }, [visualSearchInput, activeOnlyBtn]),
+        charListContainer,
+      ]);
       body.appendChild(charBox);
     });
   }
@@ -9189,15 +10029,32 @@
 .ks-section-box h4{margin:0;font-size:13px;color:#38bdf8;font-weight:600}
 .ks-form-row,.ks-btn-row,.ks-row-between,.ks-limit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ks-row-between{justify-content:space-between}
-.ks-input{flex:1 1 160px;min-width:0;background:#0f172a;color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:7px 10px;font-size:13px;box-sizing:border-box}
-.ks-section-box>.ks-input,.ks-popover>.ks-input{flex:0 0 auto;width:100%;min-height:36px;height:auto;box-sizing:border-box}
+.ks-input,.ks-select{flex:1 1 160px;min-width:0;background:#0f172a;color:#f1f5f9;border:1px solid rgba(148,163,184,.28);border-radius:8px;padding:7px 10px;font-size:13px;box-sizing:border-box}
+select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M2.2 4.2L6 8l3.8-3.8-.9-.9L6 6.2 3.1 3.3z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:12px 12px;cursor:pointer}
+.ks-section-box>.ks-input,.ks-section-box>.ks-select,.ks-popover>.ks-input{flex:0 0 auto;width:100%;min-height:36px;height:auto;box-sizing:border-box}
 .ks-btn{appearance:none;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.88);color:#e2e8f0;border-radius:8px;padding:7px 12px;font-size:12px;white-space:nowrap;flex-shrink:0;cursor:pointer;transition:background .15s ease,border-color .15s ease}
-.ks-btn:hover{border-color:#38bdf8;background:rgba(56,189,248,.16)}
+.ks-btn:hover:not(:disabled){border-color:#38bdf8;background:rgba(56,189,248,.16)}
+.ks-btn:disabled{opacity:.52;cursor:not-allowed}
 .ks-btn-primary{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#38bdf8;color:#fff;font-weight:600}
+.ks-btn-danger{border-color:rgba(248,113,113,.48);background:rgba(127,29,29,.42);color:#fecaca}
+.ks-btn-danger:hover:not(:disabled){border-color:#f87171;background:rgba(153,27,27,.62);color:#fff}
+.ks-btn-danger-split{margin-left:auto}
 .ks-btn-sm{padding:4px 9px;font-size:12px}
 .ks-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;font-size:12px}
 .ks-banner-warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);color:#fde68a}
 .ks-banner-info{background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.38);color:#bae6fd}
+.ks-banner-muted{background:rgba(30,41,59,.52);border:1px dashed rgba(148,163,184,.26);color:#94a3b8}
+.ks-mode-list{display:flex;flex-direction:column;gap:8px}
+.ks-mode-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(30,41,59,.5);border:1px solid rgba(148,163,184,.16)}
+.ks-mode-card.is-active{border-color:rgba(56,189,248,.48);background:rgba(12,45,72,.42)}
+.ks-mode-card-main{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ks-mode-card-main strong{font-size:12.5px;color:#f1f5f9}
+.ks-visual-char-list{display:flex;flex-direction:column;gap:8px}
+.ks-visual-char-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ks-visual-thumb{width:36px;height:36px;border-radius:8px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;border:1px solid rgba(148,163,184,.3);font-size:14px;font-weight:700;color:#fff}
+.ks-visual-thumb-img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.ks-visual-thumb-img[data-ks-crop="fullbody"]{transform:scale(1.9);transform-origin:50% 14%}
+.ks-visual-thumb-img[data-ks-crop="splash"]{object-position:center 28%;transform:scale(1.5);transform-origin:50% 28%}
 .ks-wb-row,.ks-option-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(30,41,59,.55);border:1px solid rgba(148,163,184,.14)}
 .ks-wb-row-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
 .ks-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(148,163,184,.18);color:#cbd5e1}
@@ -9219,6 +10076,9 @@
 .ks-lightbox-img{max-width:92vw;max-height:80vh;max-height:80dvh;border-radius:12px;object-fit:contain;box-shadow:0 20px 54px rgba(0,0,0,.6);transition:transform .14s ease;transform-origin:center center}
 .ks-muted{font-size:11px;color:#94a3b8}
 .ks-empty{font-size:12px;color:#94a3b8;padding:6px 0}
+.ks-empty-compact,.custom-ks-empty-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border:1px dashed rgba(148,163,184,.22);border-radius:8px;background:rgba(15,23,42,.48);color:#cbd5e1;font-size:11.5px;line-height:1.35}
+.ks-status-section[data-ks-empty="true"],.custom-ks-status-section[data-ks-empty="true"]{padding:6px 10px;margin:5px 0}
+.ks-status-section[data-ks-empty="true"] h4,.custom-ks-status-section[data-ks-empty="true"] h4{margin-bottom:3px}
 .ks-error-text{font-size:12px;color:#fca5a5}
 .ks-hint-text{font-size:11px;color:#94a3b8}
 .ks-popover{position:fixed;top:50vh;top:50dvh;left:50vw;right:auto;bottom:auto;transform:translate(-50%,-50%);z-index:99992;width:min(400px,calc(100vw - 24px));background:#0f172a;color:#f1f5f9;border:1px solid rgba(56,189,248,.4);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 16px 40px rgba(0,0,0,.6);box-sizing:border-box}
@@ -9227,7 +10087,8 @@
 .ks-regex-toast{position:fixed;right:16px;top:calc(100vh - 16px);top:calc(100dvh - 16px);bottom:auto;transform:translateY(-100%);z-index:9980;width:min(360px,calc(100vw - 32px));background:#1e293b;color:#f8fafc;border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box}
 .ks-regex-toast-title{font-size:13px;font-weight:700;color:#fcd34d}
 .ks-regex-toast-body{font-size:12px;line-height:1.5;color:#cbd5e1}
-.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent}
+.ks-status-relation-rail,.custom-ks-status-relation-rail{position:relative;max-width:100%}
+.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;padding:0 18px 4px 0;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
 .ks-status-rail-items::-webkit-scrollbar,.custom-ks-status-rail-items::-webkit-scrollbar{height:4px}
 .ks-status-rail-items::-webkit-scrollbar-track,.custom-ks-status-rail-items::-webkit-scrollbar-track{background:transparent}
 .ks-status-rail-items::-webkit-scrollbar-thumb,.custom-ks-status-rail-items::-webkit-scrollbar-thumb{background:rgba(148,163,184,.32);border-radius:999px}
@@ -9242,49 +10103,64 @@
 .ks-form-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.7);color:#cbd5e1;font-size:11px;cursor:pointer}
 .ks-form-btn.is-active{border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fde68a;font-weight:600}
 .ks-ext-chip{display:inline-flex;align-items:center;gap:2px;padding:3px 8px;border-radius:8px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.24);font-size:11px;color:#e0f2fe}
-.ks-currency-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;background:rgba(30,41,59,.72);border:1px solid rgba(148,163,184,.2);font-size:12px}
-.ks-currency-credit{border-color:rgba(250,204,21,.38);background:rgba(54,42,16,.56);color:#fef08a}
+.ks-currency-pill,.custom-ks-currency-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;background:rgba(30,41,59,.72);border:1px solid rgba(148,163,184,.2);font-size:12px}
+.ks-currency-ref,.custom-ks-currency-ref{font-size:11px;color:#94a3b8;font-weight:400}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-currency-ref,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-currency-ref,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-currency-ref,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-currency-ref{color:#cbd5e1}
+.ks-currency-credit,.custom-ks-currency-credit,.ks-currency-legacy,.custom-ks-currency-legacy{border-color:rgba(245,158,11,.38);background:rgba(54,42,16,.52);color:#fef08a}
+.ks-currency-gacha,.custom-ks-currency-gacha{border-color:rgba(167,139,250,.46);background:rgba(46,26,82,.58);color:#ede9fe}
+.ks-currency-kind-tag,.custom-ks-currency-kind-tag{display:inline-flex;align-items:center;padding:0 5px;border-radius:999px;font-size:10px;font-weight:600;background:rgba(167,139,250,.22);border:1px solid rgba(196,181,253,.38);color:#ddd6fe;line-height:1.45}
+.ks-overview-econ-note{flex:1 0 100%;margin-top:4px;font-size:11.5px;color:#cbd5e1}
 .ks-list-row{padding:6px 8px;border-radius:8px;background:rgba(15,23,42,.5);border:1px solid rgba(148,163,184,.12);display:flex;flex-direction:column;gap:3px;font-size:12px}
 .ks-list-row-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .ks-list-row-desc{font-size:11px;color:#94a3b8;line-height:1.45}
-.ks-list-row.ks-inv-item,.ks-inv-item{display:flex;flex-wrap:wrap;flex-direction:row;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}
-.ks-list-row.ks-inv-item[data-ks-starred="true"],.ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.44);background:rgba(45,35,16,.44)}
-.ks-inv-item-main{flex:1 1 140px;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere;word-break:break-word}
-.ks-inv-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}
-.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.36);border-radius:7px;background:rgba(15,23,42,.86);color:#e2e8f0;font:inherit;font-size:11.5px;line-height:1.25;cursor:pointer;white-space:nowrap}
-.ks-inv-gift-btn{border-color:rgba(192,132,252,.56);background:rgba(59,28,92,.64);color:#f3e8ff;font-weight:600}
-.ks-inv-gift-btn:hover:not(:disabled){border-color:#d8b4fe;background:rgba(88,28,135,.78);color:#fff}
-.ks-inv-star-btn[aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
-.ks-inv-equip-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
-.ks-portfolio-summary,.custom-ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.72);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%;box-sizing:border-box}
-.ks-portfolio-summary:empty,.custom-ks-portfolio-summary:empty{display:none}
-.ks-portfolio-summary strong,.custom-ks-portfolio-summary strong{color:#fde68a;font-weight:700}
-.ks-assets-section,.custom-ks-assets-section{border-color:rgba(245,158,11,.26)}
+.ks-list-row.ks-inv-item,.ks-inv-item,.custom-ks-inv-item{display:flex;flex-wrap:wrap;flex-direction:row;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}
+.ks-list-row.ks-inv-item[data-ks-starred="true"],.ks-inv-item[data-ks-starred="true"],.custom-ks-inv-item[data-ks-starred="true"]{border-color:rgba(251,191,36,.44);background:rgba(45,35,16,.44)}
+.ks-inv-item-main,.custom-ks-inv-item-main{flex:1 1 140px;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere;word-break:break-word}
+.ks-inv-item-actions,.custom-ks-inv-item-actions{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:100%}
+.ks-inv-btn,.custom-ks-inv-btn,.ks-inv-star-btn,.custom-ks-inv-star-btn,.ks-inv-equip-btn,.custom-ks-inv-equip-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.36);border-radius:7px;background:rgba(15,23,42,.86);color:#e2e8f0;font:inherit;font-size:11.5px;line-height:1.25;cursor:pointer;white-space:nowrap}
+.ks-inv-star-btn,.custom-ks-inv-star-btn{order:99;min-width:28px}
+.ks-inv-gift-btn,.custom-ks-inv-gift-btn{border-color:rgba(192,132,252,.56);background:rgba(59,28,92,.64);color:#f3e8ff;font-weight:600}
+.ks-inv-gift-btn:hover:not(:disabled),.custom-ks-inv-gift-btn:hover:not(:disabled){border-color:#d8b4fe;background:rgba(88,28,135,.78);color:#fff}
+.ks-inv-star-btn[aria-pressed="true"],.custom-ks-inv-star-btn[aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
+.ks-inv-equip-btn[aria-pressed="true"],.custom-ks-inv-equip-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
+.ks-portfolio-summary,.custom-ks-portfolio-summary,[data-field="portfolioSummary"]{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%;box-sizing:border-box}
+.ks-portfolio-summary:empty,.custom-ks-portfolio-summary:empty,[data-field="portfolioSummary"]:empty{display:none}
+.ks-portfolio-summary strong,.custom-ks-portfolio-summary strong,[data-field="portfolioSummary"] strong{color:#fde68a;font-weight:700}
+.ks-portfolio-summary .ks-muted,.custom-ks-portfolio-summary .ks-muted,[data-field="portfolioSummary"] .ks-muted{color:#cbd5e1}
+.ks-assets-section,.custom-ks-assets-section,[data-ks-assets-section="1"]{border-color:rgba(245,158,11,.26)}
 .ks-assets-subtitle,.custom-ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}
 .ks-assets-due-banner,.custom-ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%;box-sizing:border-box}
 .ks-asset-settle-btn,.custom-ks-asset-settle-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(52,211,153,.68);border-radius:999px;background:rgba(16,185,129,.24);color:#6ee7b7;font:inherit;font-size:11.5px;font-weight:700;line-height:1.25;padding:3px 10px;white-space:nowrap;cursor:pointer}
 .ks-asset-settle-btn:hover:not(:disabled),.custom-ks-asset-settle-btn:hover:not(:disabled){border-color:#6ee7b7;background:rgba(16,185,129,.34);color:#ecfdf5}
 .ks-asset-groups,.custom-ks-asset-groups{display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%}
-.ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}
-.ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:3px;border-bottom:1px dashed rgba(245,158,11,.28)}
-.ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:9px 11px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(15,23,42,.74);color:#e2e8f0;min-width:0;max-width:100%;box-sizing:border-box}
-.ks-asset-card-main{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere;word-break:break-word}
-.ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;color:#f8fafc;font-size:12.5px}
-.ks-asset-card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;font-size:11.5px;line-height:1.45;color:#cbd5e1;min-width:0}
-.ks-asset-meta-item{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;background:rgba(30,41,59,.84);border:1px solid rgba(148,163,184,.18);color:#cbd5e1;white-space:normal;overflow-wrap:anywhere}
-.ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:0 0 auto;max-width:100%}
-.ks-asset-toggle-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 11px;border:1px solid rgba(148,163,184,.48);border-radius:999px;background:rgba(30,41,59,.94);color:#e2e8f0;font:inherit;font-size:11.5px;font-weight:600;line-height:1.25;cursor:pointer;white-space:nowrap}
-.ks-asset-toggle-btn:hover:not(:disabled){border-color:#7dd3fc;background:rgba(51,65,85,.96);color:#f8fafc}
-.ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.68);background:rgba(16,185,129,.22);color:#6ee7b7}
-[data-ks-readonly="true"] .ks-inv-gift-btn,[data-ks-readonly="true"] .ks-asset-toggle-btn,[data-ks-readonly="true"] .ks-asset-settle-btn,[data-ks-readonly="true"] .custom-ks-asset-settle-btn{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
-.ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
-.ks-micro-edit-btn:hover{color:#38bdf8}
-/* Stage v0.3.2 Option A + Round 2 (V032-UI-01..04): DOMPurify-immune stage-body portrait, dual-layer crossfade, translucent glass & pure-art mode */
+.ks-asset-group,.custom-ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}
+.ks-asset-group-title,.custom-ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:3px;border-bottom:1px dashed rgba(245,158,11,.28)}
+.ks-asset-card,.custom-ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:9px 11px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(15,23,42,.74);color:#e2e8f0;min-width:0;max-width:100%;box-sizing:border-box}
+.ks-asset-card-main,.custom-ks-asset-card-main{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere;word-break:break-word}
+.ks-asset-card-head,.custom-ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;color:#f8fafc;font-size:12.5px}
+.custom-ks-asset-card-meta,.ks-asset-card-meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;font-size:11.5px;line-height:1.45;color:#cbd5e1;min-width:0}
+.ks-asset-meta-item,.custom-ks-asset-meta-item{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;background:rgba(30,41,59,.84);border:1px solid rgba(148,163,184,.18);color:#cbd5e1;white-space:normal;overflow-wrap:anywhere}
+.ks-asset-card-actions,.custom-ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:0 0 auto;max-width:100%}
+.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 11px;border:1px solid rgba(148,163,184,.48);border-radius:999px;background:rgba(30,41,59,.94);color:#e2e8f0;font:inherit;font-size:11.5px;font-weight:600;line-height:1.25;cursor:pointer;white-space:nowrap}
+.ks-asset-toggle-btn:hover:not(:disabled),.custom-ks-asset-toggle-btn:hover:not(:disabled){border-color:#7dd3fc;background:rgba(51,65,85,.96);color:#f8fafc}
+.ks-asset-toggle-btn[aria-pressed="true"],.custom-ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.68);background:rgba(16,185,129,.22);color:#6ee7b7}
+[data-ks-readonly="true"] .ks-inv-gift-btn,[data-ks-readonly="true"] .custom-ks-inv-gift-btn,[data-ks-readonly="true"] .ks-asset-toggle-btn,[data-ks-readonly="true"] .custom-ks-asset-toggle-btn,[data-ks-readonly="true"] .ks-asset-settle-btn,[data-ks-readonly="true"] .custom-ks-asset-settle-btn{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
+.ks-micro-edit-btn,.custom-ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
+.ks-micro-edit-btn:hover,.custom-ks-micro-edit-btn:hover{color:#38bdf8}
+.ks-status-affection,.custom-ks-status-affection{display:flex;flex-direction:column;gap:4px}
+.ks-status-meter-row,.custom-ks-status-meter-row{display:grid;grid-template-columns:46px minmax(0,1fr) 26px;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}
+.ks-status-meter-label,.custom-ks-status-meter-label{color:#cbd5e1;white-space:nowrap}
+.ks-status-meter-val,.custom-ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0;white-space:normal}
+.ks-status-meter-val strong,.custom-ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}
+.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
+.ks-status-meter-spacer,.custom-ks-status-meter-spacer{display:inline-block;width:24px;height:1px}
+/* Stage v0.3.4 Phase 3 (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
 @keyframes ks-portrait-fade-in{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
 @keyframes ks-portrait-fade-out{from{opacity:1}to{opacity:0}}
 [data-ks-status="1"]{display:flex;flex-direction:column}
 [data-ks-status="1"] [hidden]{display:none!important}
-.ks-status-codename:empty,.custom-ks-status-codename:empty,.ks-status-role:empty,.custom-ks-status-role:empty,.ks-status-subtitle:empty,.custom-ks-status-subtitle:empty{display:none}
+.ks-status-codename:empty,.custom-ks-status-codename:empty,.ks-status-role:empty,.custom-ks-status-role:empty,.ks-status-subtitle:empty,.custom-ks-status-subtitle:empty,.ks-status-opt-badge:empty,.custom-ks-status-opt-badge:empty{display:none}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-avatar-frame,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-avatar-frame,[data-ks-status="1"][data-ks-has-portrait="true"] [data-field="avatarFrame"]{display:none}
 [data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0}
 [data-ks-status="1"][data-collapsed="true"] [data-ks-stage-body="1"],[data-ks-status="1"][data-collapsed="true"] .ks-status-stage-body,[data-ks-status="1"][data-collapsed="true"] .custom-ks-status-stage-body{display:none!important}
 [data-ks-status="1"] [data-field="portraitStage"]{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:0;background-size:cover;background-position:center;background-repeat:no-repeat}
@@ -9294,34 +10170,35 @@
 [data-ks-status="1"] [data-field="portraitPrev"].is-fading-out,.ks-portrait-layer-prev.is-fading-out,.custom-ks-portrait-layer-prev.is-fading-out{opacity:0;animation:ks-portrait-fade-out .26s ease forwards}
 [data-ks-status="1"][data-ks-has-portrait="true"] [data-field="portrait"],.ks-status-root.has-portrait [data-field="portrait"],.custom-ks-status-root.has-portrait [data-field="portrait"],.custom-ks-status-root.custom-has-portrait [data-field="portrait"]{opacity:1;z-index:2;filter:saturate(1.03) contrast(1.03)}
 [data-ks-status="1"] [data-field="portrait"].is-crossfade-in,.ks-portrait-layer-curr.is-crossfade-in,.custom-ks-portrait-layer-curr.is-crossfade-in{animation:ks-portrait-fade-in .26s ease}
-[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="headshot"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%}
-[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="fullbody"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 3%}
+[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="headshot"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%;padding-top:14px}
+[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="fullbody"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 0%;padding-top:24px}
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="splash"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
 [data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;transition:opacity .22s ease}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.36) 0%,rgba(8,12,24,.10) 36%,rgba(8,12,24,.16) 72%,rgba(8,12,24,.48) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.24)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}
 [data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar,[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll,[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{position:relative;z-index:4}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar{background:rgba(11,17,32,.66);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer{background:rgba(9,14,26,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:rgba(13,20,36,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{background:rgba(13,20,36,.46);border-color:rgba(148,163,184,.22);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(15,23,42,.48);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-[data-ks-status="1"] .ks-status-attitude,[data-ks-status="1"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude{padding:6px 9px;border-radius:8px;background:rgba(15,23,42,.46);border:1px solid rgba(148,163,184,.14);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc{color:#cbd5e1}
-[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.64)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar{background:rgba(11,17,32,.80);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer{background:rgba(9,14,26,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{background:rgba(11,17,32,.76);border-color:rgba(148,163,184,.24);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"] .ks-status-attitude,[data-ks-status="1"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude{padding:6px 9px;border-radius:8px;background:rgba(11,17,32,.76);border:1px solid rgba(148,163,184,.18);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary .ks-muted{color:#cbd5e1}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.72)}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.custom-is-active{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
-[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:360px;background:#080b14}
+[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:360px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portraitStage"]{pointer-events:auto;cursor:zoom-in}
-[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;opacity:1}
-[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop]{object-fit:contain;object-position:center center}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;padding:12px 0;opacity:1}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;padding:12px 0}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-scrim{opacity:0}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .ks-status-footer,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-footer{display:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-art-controls,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-controls{display:flex;position:relative;z-index:5}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
-@media (max-width:720px){[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current{background:rgba(13,20,36,.60)}}
-@media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}}
-@media (max-width:480px){[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:300px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
-@media (max-width:400px){.ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
+@media (max-width:720px){[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}}
+@media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
+@media (max-width:480px){[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:300px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{max-height:min(520px,calc(100vh - 340px));max-height:min(520px,calc(100dvh - 340px));min-height:180px;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
+@media (max-width:400px){.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
 @media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
@@ -9335,14 +10212,25 @@
     const ctx = liveContext();
     if (!ctx || typeof ctx.registerSlashCommand !== 'function') return;
     const existing = ctx.SlashCommandParser?.commands || {};
+    // #715 A#7: Dynamic forwarding via HOST.__KS_CONSOLE__ so hot-reloaded instances never stay bound to dead closures!
+    const makeForwarder = methodName => {
+      const fn = () => {
+        HOST.__KS_CONSOLE__?.[methodName]?.();
+        return '';
+      };
+      fn.__ksForwarder = true;
+      return fn;
+    };
     const defs = [
-      ['ks-plot-console', () => { openPlotConsole(); return ''; }, '打开多世界剧情控制台'],
-      ['ks-worldbook-console', () => { openWorldbookConsole(); return ''; }, '打开多世界世界书控制'],
-      ['ks-quick-options', () => { openQuickOptions(); return ''; }, '打开快捷行动选项抽屉'],
-      ['ks-visuals', () => { openVisualsConsole(); return ''; }, '打开自定义立绘与背景管理'],
+      ['ks-plot-console', makeForwarder('openPlotConsole'), '打开多世界剧情控制台'],
+      ['ks-worldbook-console', makeForwarder('openWorldbookConsole'), '打开多世界世界书控制'],
+      ['ks-quick-options', makeForwarder('openQuickOptions'), '打开快捷行动选项抽屉'],
+      ['ks-visuals', makeForwarder('openVisualsConsole'), '打开自定义立绘与背景管理'],
     ];
     defs.forEach(([cmd, handler, desc]) => {
-      if (!existing[cmd]) {
+      const prev = existing[cmd];
+      const alreadyForwarding = Boolean(prev && (prev.__ksForwarder === true || prev.callback?.__ksForwarder === true));
+      if (!prev || !alreadyForwarding) {
         try { ctx.registerSlashCommand(cmd, handler, [], desc); } catch {}
       }
     });
@@ -9454,7 +10342,8 @@
         return { ok: true, skipped: true, reason: 'same-floor' };
       }
     }
-    const dedupKey = aiFloorId >= 0 ? `${currentChatKey()}::${aiFloorId}` : '';
+    const dedupChatKey = resolveChatId() || '__ephemeral__';
+    const dedupKey = aiFloorId >= 0 ? `${dedupChatKey}::${aiFloorId}` : '';
     if (dedupKey && settledMessageIds.has(dedupKey)) {
       return { ok: true, skipped: true, reason: 'already-settled', floorId: aiFloorId };
     }
@@ -9643,7 +10532,8 @@
           ? vars.stat_data
           : null;
         const aiFloorId = resolveLatestAiFloorIndex();
-        const dedupKey = aiFloorId >= 0 ? `${currentChatKey()}::${aiFloorId}` : '';
+        const dedupChatKey = resolveChatId() || '__ephemeral__';
+        const dedupKey = aiFloorId >= 0 ? `${dedupChatKey}::${aiFloorId}` : '';
 
         const legacyPrev = (secondArg && typeof secondArg === 'object' && secondArg.stat_data && typeof secondArg.stat_data === 'object')
           ? secondArg.stat_data
@@ -9807,9 +10697,13 @@
       }, 120);
     });
 
-    // Page teardown listeners
+    // Page teardown listeners (#715 A#1: bind BOTH iframe window AND HOST so card switches tear down cleanly!)
     onTarget(HOST, 'pagehide', destroy);
     onTarget(HOST, 'unload', destroy);
+    if (typeof window !== 'undefined' && window && window !== HOST) {
+      onTarget(window, 'pagehide', destroy);
+      onTarget(window, 'unload', destroy);
+    }
 
     // MVU lifecycle events (async-safe for remote ESM 00_mvu_loader.js!)
     subscribeMvuEventsWhenReady(30000);
@@ -9825,6 +10719,7 @@
       MESSAGE_UPDATED: teRaw.MESSAGE_UPDATED || 'message_updated',
       MESSAGE_SWIPED: teRaw.MESSAGE_SWIPED || 'message_swiped',
       MESSAGE_EDITED: teRaw.MESSAGE_EDITED || 'message_edited',
+      MESSAGE_DELETED: teRaw.MESSAGE_DELETED || 'message_deleted',
       GENERATION_ENDED: teRaw.GENERATION_ENDED || 'generation_ended',
     };
     if (te) {
@@ -9835,18 +10730,26 @@
       }, 60);
       const onPreGenAlign = async (_type, _options, dryRun) => {
         if (dryRun) return;
+        const epoch = chatEpoch;
         try {
           const rep = await reconcileAndCommitLiveState({ settleReceipts: false, source: 'pregen-align' });
+          if (destroyed || epoch !== chatEpoch) return;
           capturePreTurnSnapshot(rep?.statData || currentState());
         } catch {
+          if (destroyed || epoch !== chatEpoch) return;
           capturePreTurnSnapshot();
         }
       };
       if (te.CHAT_CHANGED) {
         onTavernEvent(te.CHAT_CHANGED, async () => {
+          chatEpoch += 1;
+          const epoch = chatEpoch;
+          ephemeralChatState = { transPrompt: null, plotBackup: null, stickyQueue: {} };
+          closeOverlay();
+          closeMicroEditPopover();
+          closeLightbox();
           invalidateWorldbookCache();
           loadCustomVisualConfig();
-          await preloadVisualBlobs();
           lastCommittedStatData = null;
           preTurnStatSnapshot = null;
           preTurnFloorId = -1;
@@ -9854,10 +10757,13 @@
           settledMessageIds.clear();
           lastClickedRoleId = '';
           regexToastDismissed = false;
-          closeLightbox();
+          await preloadVisualBlobs();
+          if (destroyed || epoch !== chatEpoch) return;
           syncTransPromptInjection();
           await refreshParsedCharacters(true);
+          if (destroyed || epoch !== chatEpoch) return;
           const bf = await backfillCharacterLoadouts(false);
+          if (destroyed || epoch !== chatEpoch) return;
           const chatStat = bf?.statData || currentState();
           if (chatStat) {
             lastCommittedStatData = cloneJson(chatStat);
@@ -9871,12 +10777,16 @@
       if (te.GENERATION_STARTED) onTavernEvent(te.GENERATION_STARTED, onPreGenAlign);
       if (te.MESSAGE_SENT) {
         onTavernEvent(te.MESSAGE_SENT, async () => {
+          const epoch = chatEpoch;
           const curAiFloor = resolveLatestAiFloorIndex();
-          if (curAiFloor >= 0) settledMessageIds.delete(`${currentChatKey()}::${curAiFloor}`);
+          const dedupChatKey = resolveChatId() || '__ephemeral__';
+          if (curAiFloor >= 0) settledMessageIds.delete(`${dedupChatKey}::${curAiFloor}`);
           try {
             const rep = await reconcileAndCommitLiveState({ settleReceipts: false, source: 'message-sent-align' });
+            if (destroyed || epoch !== chatEpoch) return;
             capturePreTurnSnapshot(rep?.statData || currentState());
           } catch {
+            if (destroyed || epoch !== chatEpoch) return;
             capturePreTurnSnapshot();
           }
           onRender();
@@ -9888,27 +10798,54 @@
       if (te.MESSAGE_SWIPED) {
         onTavernEvent(te.MESSAGE_SWIPED, () => {
           const floorId = resolveLatestAiFloorIndex();
-          if (floorId >= 0) settledMessageIds.delete(`${currentChatKey()}::${floorId}`);
+          const dedupChatKey = resolveChatId() || '__ephemeral__';
+          if (floorId >= 0) settledMessageIds.delete(`${dedupChatKey}::${floorId}`);
+          onRender();
+        });
+      }
+      if (te.MESSAGE_DELETED) {
+        onTavernEvent(te.MESSAGE_DELETED, deletedIdx => {
+          const dedupChatKey = resolveChatId() || '__ephemeral__';
+          const prefix = `${dedupChatKey}::`;
+          const delFloor = Number(deletedIdx);
+          const hasFloorNum = Number.isInteger(delFloor) && delFloor >= 0;
+          Array.from(settledMessageIds).forEach(entry => {
+            if (!entry.startsWith(prefix)) return;
+            if (!hasFloorNum) {
+              settledMessageIds.delete(entry);
+              return;
+            }
+            const floorNum = Number(entry.slice(prefix.length));
+            if (!Number.isFinite(floorNum) || floorNum >= delFloor) {
+              settledMessageIds.delete(entry);
+            }
+          });
+          pendingMirrorSettlement = null;
+          preTurnFloorId = -1;
           onRender();
         });
       }
       if (te.MESSAGE_EDITED) onTavernEvent(te.MESSAGE_EDITED, onRender);
       if (te.GENERATION_ENDED) {
         onTavernEvent(te.GENERATION_ENDED, () => {
+          const scheduledEpoch = chatEpoch;
           tickTransPromptTurn();
           // Defer fallback settlement so MagVarUpdate's async VARIABLE_UPDATE_ENDED settles first without race;
           // if VARIABLE_UPDATE_ENDED already settled this floor, applyPendingMirrorIfNeeded ensures detached clones
           // are persisted without ever double-incrementing, and dedupKey skips redundant settleTurnPostMvu!
           scheduleTimeout(async () => {
-            if (destroyed) return;
+            if (destroyed || scheduledEpoch !== chatEpoch) return;
             await applyPendingMirrorIfNeeded();
+            if (destroyed || scheduledEpoch !== chatEpoch) return;
             const res = await settleTurnPostMvu({
               source: 'generation-ended-settlement-fallback',
               requireNewFloor: true,
               markFloorSettledOnNoop: false,
             });
+            if (destroyed || scheduledEpoch !== chatEpoch) return;
             if (res?.skipped || !res?.settledSomething) {
               await backfillCharacterLoadouts(false);
+              if (destroyed || scheduledEpoch !== chatEpoch) return;
               refreshStatusBars();
               await syncWorldbook(false);
             }
@@ -9921,10 +10858,12 @@
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    chatEpoch += 1;
     mvuHooksBound = false;
     preTurnStatSnapshot = null;
     preTurnFloorId = -1;
     pendingMirrorSettlement = null;
+    ephemeralChatState = { transPrompt: null, plotBackup: null, stickyQueue: {} };
     settledMessageIds.clear();
     clearAllTrackedTimers();
     while (disposers.length) {
@@ -9952,6 +10891,16 @@
       });
       removeNode(DOC.getElementById ? DOC.getElementById(REGEX_TOAST_ID) : queryOne(DOC, `#${REGEX_TOAST_ID}`));
       removeNode(DOC.getElementById ? DOC.getElementById(STYLE_ID) : queryOne(DOC, `#${STYLE_ID}`));
+    }
+    if (!bridgeReleased) {
+      bridgeReleased = true;
+      try {
+        if (typeof releaseKsMvuHostBridge === 'function') {
+          releaseKsMvuHostBridge(HOST);
+        } else if (typeof mvuBridge?.release === 'function') {
+          mvuBridge.release();
+        }
+      } catch {}
     }
     if (HOST.__KS_CONSOLE__ === publicApi) {
       try { delete HOST.__KS_CONSOLE__; } catch { HOST.__KS_CONSOLE__ = null; }
@@ -10041,15 +10990,33 @@
     toggleItemEquip,
     toggleItemStar,
     isHistoricalFloor,
-    // Stage 3.1 Economy, World-Adaptive Assets, Passive Income & Role Gifting
+    // Stage 3.1 / v0.3.4 Economy, World-Adaptive Assets, Passive Income, Legacy Cashout & Role Gifting
     settleDueAssetIncomes,
     toggleAssetStatus,
     giftInventoryItemToRole,
     openGiftItemModal,
     exchangeCurrencies,
+    cashoutLegacyCredits,
+    computeLegacyCreditCashout: (legacyCredits, primaryRate = null, opts = {}) => {
+      const st = currentState();
+      const econ = resolveEconomyHelper();
+      const worldCfg = getWorldEntry(st?.世界?.作品ID);
+      const effRate = primaryRate ?? econ.getCurrencyRate('primary', worldCfg, REG);
+      return econ.computeLegacyCreditCashout(legacyCredits, effRate, opts);
+    },
     previewCurrencyExchange: (params = {}) => {
       const st = currentState();
       return resolveEconomyHelper().previewCurrencyExchange({
+        worldCfg: getWorldEntry(st?.世界?.作品ID),
+        registry: REG,
+        ...(params || {}),
+      });
+    },
+    computeExchangeQuote: (params = {}) => {
+      const st = currentState();
+      const econ = resolveEconomyHelper();
+      const fn = econ.computeExchangeQuote || econ.previewCurrencyExchange;
+      return fn({
         worldCfg: getWorldEntry(st?.世界?.作品ID),
         registry: REG,
         ...(params || {}),
@@ -10072,6 +11039,7 @@
     resolveCharacterVisual,
     resolvePlayerVisual,
     getPlayerVisualScopeKey,
+    resolveChatId,
     getPrimaryCurrencyName,
     openLightbox,
     closeLightbox,

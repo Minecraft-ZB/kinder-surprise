@@ -8,11 +8,31 @@ export const KS_ECONOMY_BENCHMARK = Object.freeze({
   allowDecimal: true,
   maxDecimals: 4,
   crossBeaconCredits: 1000,
-  benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转，日常街头不直接支付）',
+  benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（仅作通用估值与汇率标尺，非独立余额账户）',
 });
+
+export const KS_ECONOMY_MAX_BALANCE = 999999999;
 
 const _ksEconScale = 10000;
 const _ksEconScaleBig = 10000n;
+
+function _ksEconGcdBigInt(a, b) {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1n;
+}
+
+function _ksEconScaledBigIntToCredit(unitsBig) {
+  if (unitsBig <= 0n) return 0;
+  const whole = unitsBig / _ksEconScaleBig;
+  const frac = unitsBig % _ksEconScaleBig;
+  return normalizeDecimalCredit(Number(whole) + Number(frac) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
+}
 
 const _ksEconFallbackWorldRates = Object.freeze({
   'silver-palace': Object.freeze({
@@ -488,7 +508,8 @@ export function computePortfolioCredits(statData = {}, worldCfg = null, registry
     : 0;
   const primaryCredits = normalizeDecimalCredit(primaryAmount * primaryRate);
 
-  const standardCredits = normalizeDecimalCredit(holding.标准信用点);
+  const legacyStandardCredits = normalizeDecimalCredit(holding.标准信用点);
+  const standardCredits = legacyStandardCredits;
 
   const items = [];
   items.push({
@@ -502,20 +523,19 @@ export function computePortfolioCredits(statData = {}, worldCfg = null, registry
     allowDecimal: false,
   });
 
-  if (standardCredits > 0) {
+  if (legacyStandardCredits > 0) {
     items.push({
       kind: 'standard_credit',
       id: KS_ECONOMY_BENCHMARK.id,
       name: KS_ECONOMY_BENCHMARK.name,
       symbol: KS_ECONOMY_BENCHMARK.symbol,
-      amount: standardCredits,
+      amount: legacyStandardCredits,
       creditRate: 1,
-      credits: standardCredits,
+      credits: legacyStandardCredits,
       allowDecimal: true,
     });
   }
 
-  let specialCredits = 0;
   let specialWithoutBeaconCredits = 0;
   let crossBeaconAmount = 0;
   let crossBeaconCredits = 0;
@@ -527,7 +547,6 @@ export function computePortfolioCredits(statData = {}, worldCfg = null, registry
     const def = _ksEconResolveCurrencyDef(curId, activeWorld, registry);
     const rate = def?.creditRate || 0;
     const credits = rate > 0 ? normalizeDecimalCredit(amt * rate) : 0;
-    specialCredits = normalizeDecimalCredit(specialCredits + credits);
     if (curId === 'cross_beacon') {
       crossBeaconAmount = amt;
       crossBeaconCredits = credits;
@@ -571,20 +590,26 @@ export function computePortfolioCredits(statData = {}, worldCfg = null, registry
     });
   }
 
-  const liquidCredits = normalizeDecimalCredit(primaryCredits + standardCredits + specialCredits);
-  const liquidWithoutBeaconCredits = normalizeDecimalCredit(
-    primaryCredits + standardCredits + specialWithoutBeaconCredits,
+  // 方案 B 纯标尺口径：cross_beacon 属于抽卡券，严格不计入现金与总身家。
+  const specialCredits = specialWithoutBeaconCredits;
+  const cashCredits = normalizeDecimalCredit(
+    primaryCredits + specialWithoutBeaconCredits + legacyStandardCredits,
   );
-  const totalCredits = normalizeDecimalCredit(liquidCredits + assetsCredits);
+  const liquidCredits = cashCredits;
+  const liquidWithoutBeaconCredits = cashCredits;
+  const totalCredits = normalizeDecimalCredit(cashCredits + assetsCredits);
 
   return {
     totalCredits,
+    cashCredits,
     liquidCredits,
     liquidWithoutBeaconCredits,
     primaryAmount,
     primaryCredits,
+    legacyStandardCredits,
     standardCredits,
     specialCredits,
+    specialWithoutBeaconCredits,
     crossBeaconAmount,
     crossBeaconCredits,
     assetsCount,
@@ -602,16 +627,16 @@ function _ksEconRateToScaledBigInt(rate) {
 function _ksEconBuildRateText(fromCur, toCur, isMultiHop) {
   const fRate = fromCur.creditRate;
   const tRate = toCur.creditRate;
-  let core;
-  if (fRate >= tRate) {
-    core = `1 ${fromCur.name} = ${formatCreditDisplay(fRate / tRate, 4)} ${toCur.name}`;
-  } else {
-    core = `${formatCreditDisplay(tRate / fRate, 4)} ${fromCur.name} = 1 ${toCur.name}`;
-  }
   if (isMultiHop) {
-    return `${core}（经标准信用点换算：1 ${fromCur.name} = ${formatCreditDisplay(fRate)} ◈，1 ${toCur.name} = ${formatCreditDisplay(tRate)} ◈）`;
+    if (fRate >= tRate) {
+      return `1 ${fromCur.name} = ${formatCreditDisplay(fRate)} ◈ = ${formatCreditDisplay(fRate / tRate, 4)} ${toCur.name}`;
+    }
+    return `${formatCreditDisplay(tRate / fRate, 4)} ${fromCur.name} = ${formatCreditDisplay(tRate)} ◈ = 1 ${toCur.name}`;
   }
-  return core;
+  if (fRate >= tRate) {
+    return `1 ${fromCur.name} = ${formatCreditDisplay(fRate / tRate, 4)} ${toCur.name}`;
+  }
+  return `${formatCreditDisplay(tRate / fRate, 4)} ${fromCur.name} = 1 ${toCur.name}`;
 }
 
 export function previewCurrencyExchange({
@@ -621,21 +646,28 @@ export function previewCurrencyExchange({
   worldCfg = null,
   registry = null,
   availableBalance,
+  targetBalance,
+  maxBalance = KS_ECONOMY_MAX_BALANCE,
 } = {}) {
   const fromCurrency = _ksEconResolveCurrencyDef(fromCurrencyId, worldCfg, registry);
   const toCurrency = _ksEconResolveCurrencyDef(toCurrencyId, worldCfg, registry);
+  const fromCreditRate = fromCurrency ? _ksEconPositiveNumber(fromCurrency.creditRate, 0) : 0;
+  const toCreditRate = toCurrency ? _ksEconPositiveNumber(toCurrency.creditRate, 0) : 0;
 
   const fail = error => ({
     ok: false,
     error,
     fromCurrency,
     toCurrency,
+    fromCreditRate,
+    toCreditRate,
     requestedInput: 0,
     actualDebit: 0,
     remainderInput: 0,
     outputAmount: 0,
     changeCredits: 0,
     creditValue: 0,
+    valueCredits: 0,
     rateText: fromCurrency && toCurrency
       ? _ksEconBuildRateText(
         fromCurrency,
@@ -664,28 +696,48 @@ export function previewCurrencyExchange({
   const toRateU = _ksEconRateToScaledBigInt(toCurrency.creditRate);
   if (fromRateU <= 0n || toRateU <= 0n) return fail('币种汇率配置无效');
 
+  const rawMax = Number(maxBalance);
+  const effectiveMaxBalance = Number.isFinite(rawMax) && rawMax > 0
+    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawMax))
+    : KS_ECONOMY_MAX_BALANCE;
+  const effectiveMaxBig = BigInt(effectiveMaxBalance);
+
   const rawNum = Number(typeof inputAmount === 'string' ? inputAmount.trim() : inputAmount);
   if (!Number.isFinite(rawNum) || rawNum <= 0) {
     return fail('请输入大于 0 的兑换数量');
+  }
+  if (rawNum > KS_ECONOMY_MAX_BALANCE) {
+    return fail(`单次兑换数量不能超过 ${KS_ECONOMY_MAX_BALANCE.toLocaleString('en-US')}`);
   }
 
   const requestedInput = fromCurrency.allowDecimal
     ? normalizeDecimalCredit(rawNum, KS_ECONOMY_BENCHMARK.maxDecimals)
     : Math.floor(rawNum);
 
-  if (requestedInput <= 0) {
+  if (requestedInput <= 0 || !Number.isFinite(requestedInput)) {
     return fail(fromCurrency.allowDecimal ? '请输入大于 0 的有效信用点数额' : '整数币种至少需要输入 1 单位');
   }
 
   if (availableBalance !== undefined && availableBalance !== null) {
     const availNum = Number(availableBalance);
     const avail = Number.isFinite(availNum) && availNum > 0
-      ? (fromCurrency.allowDecimal ? normalizeDecimalCredit(availNum, KS_ECONOMY_BENCHMARK.maxDecimals) : Math.floor(availNum))
+      ? (fromCurrency.allowDecimal
+        ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, availNum), KS_ECONOMY_BENCHMARK.maxDecimals)
+        : Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(availNum)))
       : 0;
     if (requestedInput > avail) {
       return fail(`可用 ${fromCurrency.name} 余额不足（当前 ${formatCurrencyAmount(avail, fromCurrency)}）`);
     }
   }
+
+  const hasTargetBalance = targetBalance !== undefined && targetBalance !== null;
+  const rawTargetNum = hasTargetBalance ? Number(targetBalance) : 0;
+  const safeTargetInt = Number.isFinite(rawTargetNum) && rawTargetNum > 0
+    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawTargetNum))
+    : 0;
+  const safeTargetDec = Number.isFinite(rawTargetNum) && rawTargetNum > 0
+    ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawTargetNum), KS_ECONOMY_BENCHMARK.maxDecimals)
+    : 0;
 
   const isCrossWorld = Boolean(
     !fromCurrency.isStandardCredit
@@ -698,7 +750,7 @@ export function previewCurrencyExchange({
   let actualDebit = 0;
   let remainderInput = 0;
   let outputAmount = 0;
-  let changeCredits = 0;
+  const changeCredits = 0;
   let creditValue = 0;
 
   if (toCurrency.allowDecimal) {
@@ -708,11 +760,16 @@ export function previewCurrencyExchange({
     const totalCreditsU = fromCurrency.allowDecimal
       ? (BigInt(Math.round(actualDebit * _ksEconScale)) * fromRateU) / _ksEconScaleBig
       : BigInt(actualDebit) * fromRateU;
-    // outputAmount in toCurrency units (for standard_credit, toRateU === 10000n)
     const outScaled = (totalCreditsU * _ksEconScaleBig + (toRateU / 2n)) / toRateU;
-    outputAmount = normalizeDecimalCredit(Number(outScaled) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
-    changeCredits = 0;
-    creditValue = normalizeDecimalCredit(Number(totalCreditsU) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
+    const maxOutScaled = effectiveMaxBig * _ksEconScaleBig;
+    if (outScaled > maxOutScaled) {
+      return fail(`兑换金额超过上限 ${effectiveMaxBalance.toLocaleString('en-US')} ${toCurrency.name}，请减少兑换数量`);
+    }
+    outputAmount = _ksEconScaledBigIntToCredit(outScaled);
+    if (hasTargetBalance && normalizeDecimalCredit(safeTargetDec + outputAmount, KS_ECONOMY_BENCHMARK.maxDecimals) > effectiveMaxBalance) {
+      return fail(`入账后将超过 ${toCurrency.name} 上限 ${effectiveMaxBalance.toLocaleString('en-US')}，请减少兑换数量`);
+    }
+    creditValue = _ksEconScaledBigIntToCredit(totalCreditsU);
   } else if (fromCurrency.allowDecimal) {
     // Standard Credit (decimal) -> Integer currency
     const inputScaled = BigInt(Math.round(requestedInput * _ksEconScale));
@@ -722,54 +779,130 @@ export function previewCurrencyExchange({
       const minNeeded = normalizeDecimalCredit(Number(toRateU) / Number(fromRateU), KS_ECONOMY_BENCHMARK.maxDecimals);
       return fail(`数额不足以兑换 1 ${toCurrency.name}（至少需要 ${formatCreditDisplay(minNeeded)} ${fromCurrency.name}）`);
     }
-    outputAmount = Number(maxUnitsBig);
-    const costU = maxUnitsBig * toRateU;
-    const debitScaled = (costU * _ksEconScaleBig + fromRateU - 1n) / fromRateU;
-    actualDebit = normalizeDecimalCredit(Number(debitScaled) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
-    remainderInput = normalizeDecimalCredit(requestedInput - actualDebit, KS_ECONOMY_BENCHMARK.maxDecimals);
-    changeCredits = 0;
-    creditValue = normalizeDecimalCredit(Number(costU) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
-  } else {
-    // Integer currency -> Integer currency (zero-swallowing-remainder exact math!)
-    const reqBig = BigInt(requestedInput);
-    const totalCreditsU = reqBig * fromRateU;
-    const maxUnitsBig = totalCreditsU / toRateU;
-    if (maxUnitsBig < 1n) {
-      const minUnitsBig = (toRateU + fromRateU - 1n) / fromRateU;
-      return fail(`数量不足以兑换 1 ${toCurrency.name}（至少需要 ${minUnitsBig.toString()} ${fromCurrency.name}）`);
+    if (maxUnitsBig > effectiveMaxBig || (hasTargetBalance && BigInt(safeTargetInt) + maxUnitsBig > effectiveMaxBig)) {
+      const room = Math.max(0, effectiveMaxBalance - (hasTargetBalance ? safeTargetInt : 0));
+      return fail(`入账后将超过 ${toCurrency.name} 上限 ${effectiveMaxBalance.toLocaleString('en-US')}（当前最多还可兑入 ${room.toLocaleString('en-US')} ${toCurrency.name}）`);
     }
     outputAmount = Number(maxUnitsBig);
     const costU = maxUnitsBig * toRateU;
-    const actualDebitBig = (costU + fromRateU - 1n) / fromRateU;
+    const debitScaled = (costU * _ksEconScaleBig + fromRateU - 1n) / fromRateU;
+    actualDebit = _ksEconScaledBigIntToCredit(debitScaled);
+    remainderInput = normalizeDecimalCredit(requestedInput - actualDebit, KS_ECONOMY_BENCHMARK.maxDecimals);
+    creditValue = _ksEconScaledBigIntToCredit(costU);
+  } else {
+    // Plan B pure-ruler Integer -> Integer exact divisible lot exchange (GCD, zero changeCredits resurrection!)
+    const reqBig = BigInt(requestedInput);
+    const g = _ksEconGcdBigInt(fromRateU, toRateU);
+    const stepFromBig = toRateU / g;
+    const stepToBig = fromRateU / g;
+    const lotsBig = reqBig / stepFromBig;
+    if (lotsBig < 1n) {
+      return fail(
+        `数量不足 1 笔整额兑换（至少需要 ${stepFromBig.toString()} ${fromCurrency.name}，可兑 ${stepToBig.toString()} ${toCurrency.name}）`,
+      );
+    }
+    const outputAmountBig = lotsBig * stepToBig;
+    if (outputAmountBig > effectiveMaxBig || (hasTargetBalance && BigInt(safeTargetInt) + outputAmountBig > effectiveMaxBig)) {
+      const room = Math.max(0, effectiveMaxBalance - (hasTargetBalance ? safeTargetInt : 0));
+      return fail(`入账后将超过 ${toCurrency.name} 上限 ${effectiveMaxBalance.toLocaleString('en-US')}（当前最多还可兑入 ${room.toLocaleString('en-US')} ${toCurrency.name}）`);
+    }
+    const actualDebitBig = lotsBig * stepFromBig;
+    const costU = outputAmountBig * toRateU;
     actualDebit = Number(actualDebitBig);
     remainderInput = Number(reqBig - actualDebitBig);
-    const overpaidU = actualDebitBig * fromRateU - costU;
-    changeCredits = overpaidU > 0n
-      ? normalizeDecimalCredit(Number(overpaidU) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals)
-      : 0;
-    creditValue = normalizeDecimalCredit(Number(costU) / _ksEconScale, KS_ECONOMY_BENCHMARK.maxDecimals);
+    outputAmount = Number(outputAmountBig);
+    creditValue = _ksEconScaledBigIntToCredit(costU);
   }
 
-  const changeSuffix = changeCredits > 0
-    ? `（零头 +${formatCreditDisplay(changeCredits)} ${KS_ECONOMY_BENCHMARK.symbol}）`
+  const remainderSuffix = remainderInput > 0
+    ? `（留存 ${formatCurrencyAmount(remainderInput, fromCurrency)} ${fromCurrency.name}）`
     : '';
-  const ledgerLine = `[换汇] ${formatCurrencyAmount(actualDebit, fromCurrency)} ${fromCurrency.name} -> ${formatCurrencyAmount(outputAmount, toCurrency)} ${toCurrency.name}${changeSuffix}`;
+  const ledgerLine = `[换汇] ${formatCurrencyAmount(actualDebit, fromCurrency)} ${fromCurrency.name} -> ${formatCurrencyAmount(outputAmount, toCurrency)} ${toCurrency.name}${remainderSuffix}`;
 
   return {
     ok: true,
     error: '',
     fromCurrency,
     toCurrency,
+    fromCreditRate,
+    toCreditRate,
     requestedInput,
     actualDebit,
     remainderInput,
     outputAmount,
     changeCredits,
     creditValue,
+    valueCredits: creditValue,
     rateText,
     isCrossWorld,
     isMultiHop,
     ledgerLine,
+  };
+}
+
+export const computeExchangeQuote = previewCurrencyExchange;
+
+export function computeLegacyCreditCashout(legacyCredits, primaryRate, opts = {}) {
+  const rawCredits = Number(typeof legacyCredits === 'string' ? legacyCredits.trim() : legacyCredits);
+  const rate = _ksEconPositiveNumber(primaryRate, 0);
+  const fail = error => ({
+    ok: false,
+    error,
+    inputCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
+    debitCredits: 0,
+    outputPrimary: 0,
+    remainderCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
+    roundedUpBonusCredits: 0,
+    creditValue: 0,
+  });
+
+  if (!Number.isFinite(rawCredits) || rawCredits <= 0) {
+    return fail('当前没有可折现的旧版留存信用点');
+  }
+  if (rawCredits > KS_ECONOMY_MAX_BALANCE) {
+    return fail(`旧版留存信用点超出上限 ${KS_ECONOMY_MAX_BALANCE.toLocaleString('en-US')}`);
+  }
+  const inputCredits = normalizeDecimalCredit(rawCredits, KS_ECONOMY_BENCHMARK.maxDecimals);
+  if (inputCredits <= 0) {
+    return fail('当前没有可折现的旧版留存信用点');
+  }
+  if (rate <= 0) {
+    return fail('主货币汇率配置无效');
+  }
+
+  const rawMax = Number(opts?.maxBalance);
+  const effectiveMaxBalance = Number.isFinite(rawMax) && rawMax > 0
+    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawMax))
+    : KS_ECONOMY_MAX_BALANCE;
+  const effectiveMaxBig = BigInt(effectiveMaxBalance);
+  const hasTarget = opts?.targetBalance !== undefined && opts?.targetBalance !== null;
+  const targetInt = hasTarget && Number.isFinite(Number(opts.targetBalance)) && Number(opts.targetBalance) > 0
+    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(Number(opts.targetBalance)))
+    : 0;
+
+  const creditsU = BigInt(Math.round(inputCredits * _ksEconScale));
+  const rateU = _ksEconRateToScaledBigInt(rate);
+  if (rateU <= 0n) return fail('主货币汇率配置无效');
+
+  const outputPrimaryBig = (creditsU + rateU - 1n) / rateU;
+  if (outputPrimaryBig > effectiveMaxBig || (hasTarget && BigInt(targetInt) + outputPrimaryBig > effectiveMaxBig)) {
+    return fail(`折现后将超过主货币上限 ${effectiveMaxBalance.toLocaleString('en-US')}`);
+  }
+
+  const exactOutCreditsU = outputPrimaryBig * rateU;
+  const bonusU = exactOutCreditsU > creditsU ? exactOutCreditsU - creditsU : 0n;
+  const outputPrimary = Number(outputPrimaryBig);
+  const roundedUpBonusCredits = _ksEconScaledBigIntToCredit(bonusU);
+
+  return {
+    ok: true,
+    error: '',
+    inputCredits,
+    debitCredits: inputCredits,
+    outputPrimary,
+    remainderCredits: 0,
+    roundedUpBonusCredits,
+    creditValue: inputCredits,
   };
 }
 

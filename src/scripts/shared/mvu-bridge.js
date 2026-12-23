@@ -1,7 +1,7 @@
 // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-export const KS_MVU_BRIDGE_VERSION = '1.1.0';
+export const KS_MVU_BRIDGE_VERSION = '1.2.0';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -555,16 +555,37 @@ export function installKsMvuHostBridge(hostRef, options = {}) {
     getMvuDataSafe: getMvuDataImpl,
     replaceMvuDataSafe: replaceMvuDataImpl,
     flushChatSave: flushChatSaveImpl,
+    enqueueMutation(fn) {
+      return enqueueKsMvuMutation(fn, host);
+    },
+    release() {
+      if (!installed) return false;
+      const next = Math.max(0, (Number(bridge._refCount) || 1) - 1);
+      bridge._refCount = next;
+      if (next <= 0) {
+        bridge.uninstall();
+        return true;
+      }
+      return false;
+    },
     uninstall() {
       clearPendingTimer();
       pendingMetadataDirty = false;
       detachMvu();
       installed = false;
+      bridge._refCount = 0;
       if (host.__KS_MVU_BRIDGE__ === bridge) {
         try {
           delete host.__KS_MVU_BRIDGE__;
         } catch {
           host.__KS_MVU_BRIDGE__ = undefined;
+        }
+      }
+      if (host && typeof host === 'object' && '__KS_MVU_MUTATION_QUEUE__' in host) {
+        try {
+          delete host.__KS_MVU_MUTATION_QUEUE__;
+        } catch {
+          host.__KS_MVU_MUTATION_QUEUE__ = undefined;
         }
       }
     },
@@ -587,6 +608,45 @@ export function installKsMvuHostBridge(hostRef, options = {}) {
   }
 
   return bridge;
+}
+
+export function releaseKsMvuHostBridge(hostRef) {
+  const host = _ksBridgeResolveHost(hostRef);
+  const bridge = host?.__KS_MVU_BRIDGE__;
+  if (!bridge) return false;
+  if (typeof bridge.release === 'function') {
+    return bridge.release();
+  }
+  if (typeof bridge.uninstall === 'function') {
+    bridge.uninstall();
+    return true;
+  }
+  return false;
+}
+
+export function enqueueKsMvuMutation(fn, hostRef) {
+  if (typeof fn !== 'function') {
+    return Promise.reject(new TypeError('enqueueKsMvuMutation requires a function'));
+  }
+  const host = _ksBridgeResolveHost(hostRef);
+  const prev = (host && host.__KS_MVU_MUTATION_QUEUE__ && typeof host.__KS_MVU_MUTATION_QUEUE__.then === 'function')
+    ? host.__KS_MVU_MUTATION_QUEUE__
+    : Promise.resolve();
+  const run = prev.then(() => fn());
+  const tail = run.then(() => undefined, () => undefined);
+  if (host && typeof host === 'object') {
+    try {
+      Object.defineProperty(host, '__KS_MVU_MUTATION_QUEUE__', {
+        value: tail,
+        enumerable: false,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      host.__KS_MVU_MUTATION_QUEUE__ = tail;
+    }
+  }
+  return run;
 }
 
 export function uninstallKsMvuHostBridge(hostRef) {

@@ -1,6 +1,6 @@
 import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
 
-const KS_SCHEMA_VERSION = '0.3.3';
+const KS_SCHEMA_VERSION = '0.3.4';
 
 const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
@@ -249,14 +249,23 @@ const getRegistryCharacter = id => {
   return null;
 };
 
-const isProtectedDesireCharacter = (id, entry) => {
-  if (entry?.保护锁 === true) return true;
+const isProtectedDesireCharacter = (id, entry, currentChapter = null, isFreeMode = false) => {
   const regChar = getRegistryCharacter(id);
-  return regChar?.protectedDesire === true;
+  if (regChar && typeof regChar === 'object') {
+    if (regChar.protectedDesire === true) return true;
+    const untilChapter = Number(regChar.protectedDesireUntilChapter);
+    if (Number.isFinite(untilChapter) && untilChapter > 0) {
+      if (isFreeMode === true) return false;
+      const ch = Number(currentChapter);
+      const effectiveChapter = Number.isFinite(ch) && ch > 0 ? Math.trunc(ch) : 1;
+      return effectiveChapter <= Math.trunc(untilChapter);
+    }
+  }
+  return entry?.保护锁 === true;
 };
 
-const isDesireLockedEntry = (id, entry, protectSpecialRoles = true) => (
-  protectSpecialRoles === true && isProtectedDesireCharacter(id, entry)
+const isDesireLockedEntry = (id, entry, protectSpecialRoles = true, currentChapter = null, isFreeMode = false) => (
+  protectSpecialRoles === true && isProtectedDesireCharacter(id, entry, currentChapter, isFreeMode)
 );
 
 const normalizePlayerAttitude = (value, fallback = '') => {
@@ -415,6 +424,7 @@ const 不动产资产条目 = z.object({
   状态: z.string().prefault('正常'),
   描述: z.string().prefault(''),
   估值: 资金值.prefault(0),
+  估值币种: z.string().optional(),
   收益币种: z.string().prefault(''),
   周期收益: 资金值.prefault(0),
   收益周期天数: z.coerce.number().transform(v => clampNumber(Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.round(Number(v)) : 7, 1, 365)).prefault(7),
@@ -596,7 +606,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.3.3'),
+      卡版本: z.string().prefault('0.3.4'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -706,6 +716,11 @@ const finalizeState = state => {
   if (roles && typeof roles === 'object' && !Array.isArray(roles)) {
     delete roles.__player__;
     const protectSpecialRoles = state?.控制?.特殊角色情欲保护 !== false;
+    const isFreeMode = state?.控制?.自由模式 === true || state?.世界?.模式 === '自由模式';
+    const rawChapter = state?.世界?.章节号 ?? state?.世界?.当前章节;
+    const currentChapter = Number.isFinite(Number(rawChapter)) && Number(rawChapter) > 0
+      ? Math.trunc(Number(rawChapter))
+      : 1;
     const pendingEvents = state?.剧情状态?.待处理事件;
     const canParticipate = rec => !isUnavailableRole(rec) && rec.当前在场 === true && !rec.即时状态?.据点待命;
     Object.entries(roles).forEach(([id, record]) => {
@@ -715,7 +730,12 @@ const finalizeState = state => {
       if (canParticipate(record) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
         history.接触进展 = '已会合';
       }
-      if (isDesireLockedEntry(id, record, protectSpecialRoles)) {
+      const regChar = getRegistryCharacter(id);
+      const untilChapter = Number(regChar?.protectedDesireUntilChapter);
+      if (regChar && regChar.protectedDesire !== true && Number.isFinite(untilChapter) && untilChapter > 0) {
+        record.保护锁 = !isFreeMode && currentChapter <= Math.trunc(untilChapter);
+      }
+      if (isDesireLockedEntry(id, record, protectSpecialRoles, currentChapter, isFreeMode)) {
         record.情欲度 = 0;
         record._情欲阶段 = '不适用';
         if (record.即时状态 && typeof record.即时状态 === 'object' && record.即时状态.性爱进行中 === true) {
@@ -731,7 +751,7 @@ const finalizeState = state => {
         if (key.startsWith('高潮事件::')) {
           const targetId = key.slice('高潮事件::'.length);
           const target = roles[targetId];
-          if (!targetId || !canParticipate(target) || isDesireLockedEntry(targetId, target, protectSpecialRoles)) {
+          if (!targetId || !canParticipate(target) || isDesireLockedEntry(targetId, target, protectSpecialRoles, currentChapter, isFreeMode)) {
             delete pendingEvents[key];
           }
           return;
@@ -748,7 +768,7 @@ const finalizeState = state => {
             || !target
             || typeof target !== 'object'
             || !canParticipate(target)
-            || (eventKey.startsWith('des_') && isDesireLockedEntry(targetId, target, protectSpecialRoles))
+            || (eventKey.startsWith('des_') && isDesireLockedEntry(targetId, target, protectSpecialRoles, currentChapter, isFreeMode))
           ) {
             delete pendingEvents[key];
           }
@@ -796,9 +816,15 @@ const refreshSchemaOnRegistryReady = incomingReg => {
   }
 };
 
+refreshSchemaOnRegistryReady.__ksZodListener = true;
+
 if (!initialHadAuthoritative && HOST && typeof HOST === 'object') {
   if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
     HOST.__KS_REGISTRY_LISTENERS__ = [];
+  } else {
+    HOST.__KS_REGISTRY_LISTENERS__ = HOST.__KS_REGISTRY_LISTENERS__.filter(
+      fn => !(fn && fn.__ksZodListener === true),
+    );
   }
   HOST.__KS_REGISTRY_LISTENERS__.push(refreshSchemaOnRegistryReady);
 }

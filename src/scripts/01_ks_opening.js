@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.3';
+  const KS_OPENING_VERSION = '0.3.4';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -542,15 +542,51 @@
     return Math.round((clamped + Number.EPSILON) * factor) / factor;
   }
 
+  function fmtGroupedInt(value, fallback = 0) {
+    const n = Number(value);
+    const safe = Number.isFinite(n) ? Math.trunc(n) : Math.trunc(Number(fallback) || 0);
+    const sign = safe < 0 ? '-' : '';
+    const digits = String(Math.abs(safe));
+    return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  function formatNumberWithCommas(rawStr) {
+    const str = safeText(rawStr).trim();
+    if (!str) return '0';
+    const match = str.match(/^(-?)(\d+)(?:\.(\d+))?$/);
+    if (!match) return str;
+    const [, sign, intPart, fracPart] = match;
+    const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return fracPart ? `${sign}${grouped}.${fracPart}` : `${sign}${grouped}`;
+  }
+
   function ecoFormatCredit(value, maxDecimals = 4) {
     if (typeof formatCreditDisplay === 'function') {
       try {
-        return formatCreditDisplay(value, maxDecimals);
+        return formatNumberWithCommas(formatCreditDisplay(value, maxDecimals));
       } catch {}
     }
     const dec = clampInt(maxDecimals, 0, 6, 4);
     const norm = ecoNormalizeCredit(value, dec);
-    return norm.toFixed(dec).replace(/\.?0+$/, '') || '0';
+    const plain = norm.toFixed(dec).replace(/\.?0+$/, '') || '0';
+    return formatNumberWithCommas(plain);
+  }
+
+  function resolveUnifiedMonogram(displayName, fallback = '?') {
+    const clean = safeText(displayName).trim();
+    if (!clean) return fallback;
+    const stripped = clean.replace(/^[\s"'「『【\[（(·・\-_]+/, '');
+    const ch = (stripped || clean).slice(0, 1);
+    return /[a-z]/i.test(ch) ? ch.toUpperCase() : (ch || fallback);
+  }
+
+  function formatCompanionTierLabel(rawTier) {
+    const t = safeText(rawTier).trim();
+    if (!t) return '';
+    if (/^T[67]\b/i.test(t) || /无战力级/.test(t)) {
+      return '平民 / 非战斗人员';
+    }
+    return t;
   }
 
   function ecoGetCurrencyRate(currencyId, world) {
@@ -612,11 +648,44 @@
     return Boolean(k) && k.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(k);
   }
 
-  function getPlayerVisualScopeKey(worldId, playerName) {
+  function getPlayerVisualScopeKey(worldId, playerName, explicitChatId = undefined) {
     const wid = safeText(worldId).trim();
     const pname = safeText(playerName).trim();
     if (!wid && !pname) return '';
-    return `${wid}::${pname}`;
+    const cid = explicitChatId !== undefined ? safeText(explicitChatId).trim() : resolveChatId();
+    return cid ? `${cid}::${wid}::${pname}` : `${wid}::${pname}`;
+  }
+
+  const DRAFT_VISUAL_ID_PREFIX = `local_${PLAYER_VISUAL_KEY}::draft_`;
+  const uploadedDraftVisualIds = new Set();
+
+  async function cleanupTemporaryDraftVisualIds(keepLocalId = '') {
+    const keep = safeText(keepLocalId).trim();
+    const toRemove = new Set();
+    uploadedDraftVisualIds.forEach(id => {
+      if (id && id !== keep) toRemove.add(id);
+    });
+    const localIdx = readConsoleVisualLocalIndex();
+    let idxDirty = false;
+    const urlApi = HOST?.URL || (typeof URL !== 'undefined' ? URL : null);
+    for (const id of toRemove) {
+      uploadedDraftVisualIds.delete(id);
+      const oldUrl = openingBlobUrlMap.get(id);
+      if (oldUrl) {
+        try {
+          urlApi?.revokeObjectURL?.(oldUrl);
+        } catch {}
+        openingBlobUrlMap.delete(id);
+      }
+      await deleteIdbVisualBlob(id);
+      if (localIdx.items && Object.prototype.hasOwnProperty.call(localIdx.items, id)) {
+        delete localIdx.items[id];
+        idxDirty = true;
+      }
+    }
+    if (idxDirty) {
+      writeStorageJson(VISUAL_LOCAL_INDEX_KEY, localIdx);
+    }
   }
 
   let openingVisualIdbPromise = null;
@@ -789,11 +858,17 @@
     if (!file) return { ok: false, error: '未选择图片文件' };
     const d = sourceDraft || draft;
     const scopeKey = getPlayerVisualScopeKey(d?.worldId, d?.playerName || getHostUserName());
-    const draftId = `local_${PLAYER_VISUAL_KEY}::draft_${Date.now()}`;
+    const prevDraftId = safeText(d?.playerVisualLocalId).trim();
+    const draftId = `${DRAFT_VISUAL_ID_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     // Store in IDB under a draft-only ID first so pre-lock editing never leaks into other chats or canon protagonists.
     const savedIdb = await putIdbVisualBlob(draftId, file);
     if (savedIdb) {
+      uploadedDraftVisualIds.add(draftId);
+      if (prevDraftId && prevDraftId.startsWith(DRAFT_VISUAL_ID_PREFIX) && prevDraftId !== draftId) {
+        uploadedDraftVisualIds.add(prevDraftId);
+        await cleanupTemporaryDraftVisualIds(draftId);
+      }
       const localIdx = readConsoleVisualLocalIndex();
       localIdx.items[draftId] = { id: draftId, slotKey: `${PLAYER_VISUAL_KEY}::draft`, scopeKey, updatedAt: Date.now() };
       writeStorageJson(VISUAL_LOCAL_INDEX_KEY, localIdx);
@@ -882,6 +957,7 @@
     const cfg = readConsoleVisualConfigRecord();
     if (forceClear) {
       await clearCurrentScopeResidual(cfg);
+      await cleanupTemporaryDraftVisualIds('');
       return { ok: true, cleared: true, scopeKey };
     }
 
@@ -892,6 +968,7 @@
     // S31-P1-CUSTOM-PLAYER-VISUAL-LEAK: Canon protagonist or custom OC without custom visual must NEVER inherit another chat's visual.
     if (isCanonPlay || (!localId && !cleanUrl)) {
       const clearedResidual = await clearCurrentScopeResidual(cfg);
+      await cleanupTemporaryDraftVisualIds('');
       return { ok: true, skipped: true, scopeKey, clearedResidual };
     }
 
@@ -925,6 +1002,14 @@
           } catch {}
         }
       }
+      // #715 A#4: Delete temporary local___KS_PLAYER__::draft_* IDB keys after committing scoped key!
+      if (localId.startsWith(DRAFT_VISUAL_ID_PREFIX) && boundLocalId !== localId) {
+        uploadedDraftVisualIds.add(localId);
+      }
+      await cleanupTemporaryDraftVisualIds(boundLocalId);
+      if (d && typeof d === 'object' && boundLocalId !== localId) {
+        d.playerVisualLocalId = boundLocalId;
+      }
       cfg.playerScope = scopeKey;
       delete cfg.playerByScope[scopeKey];
       cfg.playerLocalByScope[scopeKey] = boundLocalId;
@@ -937,6 +1022,7 @@
       delete cfg.characters[PLAYER_VISUAL_KEY].avatarUrl;
       writeStorageJson(VISUAL_CONFIG_KEY, cfg);
     } else if (cleanUrl) {
+      await cleanupTemporaryDraftVisualIds('');
       cfg.playerScope = scopeKey;
       cfg.playerByScope[scopeKey] = cleanUrl;
       delete cfg.playerLocalByScope[scopeKey];
@@ -1370,18 +1456,42 @@
     const identityTag = !isFreeMode
       ? safeText(ch?.publicIdentityTag || ch?.openingTagline || ch?.faction || '同行伙伴').trim()
       : safeText(ch?.publicIdentityTag || ch?.roleLabel || ch?.faction || '同行伙伴').trim();
+    const normDedup = str => safeText(str).replace(/[\s·・\-_()（）【】\[\]「」『』]/g, '').toLowerCase();
+    const openingNameNorm = normDedup(openingName);
+    const codenameNorm = normDedup(codename);
+    const isCodenameRedundant = !codenameNorm
+      || openingNameNorm.includes(codenameNorm)
+      || codenameNorm.includes(openingNameNorm);
     const titleText = hasExplicitMask
       ? openingName
-      : (codename && codename !== openingName ? `${openingName} · ${codename}` : openingName);
-    const subLabel = !isFreeMode
+      : (!isCodenameRedundant ? `${openingName} · ${codename}` : openingName);
+    const rawSubLabel = !isFreeMode
       ? safeText(ch?.openingTagline || ch?.publicIdentityTag || ch?.faction || '自由身').trim()
       : safeText(ch?.publicIdentityTag || ch?.faction || '自由身').trim();
-    const summaryText = hasExplicitMask
+    const subParts = rawSubLabel
+      .split(/\s*[·・\/｜|]\s*/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const dedupedSubParts = [];
+    const seenSubNorms = new Set([openingNameNorm, codenameNorm].filter(Boolean));
+    subParts.forEach(part => {
+      const pn = normDedup(part);
+      if (!pn) return;
+      if ([...seenSubNorms].some(prev => prev === pn || (prev.length >= 2 && pn.length >= 2 && (prev.includes(pn) || pn.includes(prev))))) {
+        return;
+      }
+      seenSubNorms.add(pn);
+      dedupedSubParts.push(part);
+    });
+    const subLabel = dedupedSubParts.length ? dedupedSubParts.join(' · ') : rawSubLabel;
+    const rawSummaryText = hasExplicitMask
       ? safeText(ch?.openingSummary || '').trim()
       : safeText(ch?.summary || '').trim();
-    const monogram = hasExplicitMask
-      ? (openingName.slice(0, 1) || ch?.monogram || '?')
-      : (ch?.monogram || openingName.slice(0, 1) || '?');
+    const summaryText = (rawSummaryText && subLabel && normDedup(rawSummaryText) === normDedup(subLabel))
+      ? ''
+      : rawSummaryText;
+    // #725 A-4: Unified avatar monogram rule (always first meaningful char of displayed openingName).
+    const monogram = resolveUnifiedMonogram(openingName, ch?.monogram || '?');
     const showFormSelector = unlockedForms.length > 1;
     return {
       hasSpoilerMask,
@@ -1605,17 +1715,25 @@
     return '旅人';
   }
 
-  function getCurrentChatKey() {
+  // #715 A#3 + #731/#732: Unified chatId resolution; returns '' when unavailable (NEVER falls back to shared 'default'!).
+  function resolveChatId() {
     const ctx = liveContext();
     const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
     return safeText(
       meta?.chat_id
       || meta?.chatId
       || meta?.file_name
+      || meta?.fileName
       || ctx?.chatId
-      || ctx?.getCurrentChatId?.()
-      || 'default',
-    ).trim() || 'default';
+      || ctx?.chat_id
+      || (typeof ctx?.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : '')
+      || '',
+    ).trim();
+  }
+
+  function getDraftStorageKey() {
+    const cid = resolveChatId();
+    return cid ? `${STORAGE_DRAFT_PREFIX}${cid}` : '';
   }
 
   function getStorage() {
@@ -1758,8 +1876,18 @@
   }
 
   let activeBridge = null;
+  let bridgeRefAcquired = false;
 
   function ensureMvuBridge() {
+    if (
+      bridgeRefAcquired
+      && activeBridge
+      && !activeBridge.__ksFallback
+      && activeBridge.installed !== false
+      && (!HOST || HOST.__KS_MVU_BRIDGE__ === activeBridge)
+    ) {
+      return activeBridge;
+    }
     const installer = typeof installKsMvuHostBridge === 'function'
       ? installKsMvuHostBridge
       : (typeof HOST?.installKsMvuHostBridge === 'function'
@@ -1775,6 +1903,7 @@
         });
         if (installed && typeof installed.getMvuDataSafe === 'function') {
           activeBridge = installed;
+          bridgeRefAcquired = true;
           return activeBridge;
         }
       } catch (error) {
@@ -1789,6 +1918,24 @@
       activeBridge = createMinimalFallbackBridge();
     }
     return activeBridge;
+  }
+
+  function releaseOpeningMvuBridgeRef() {
+    if (!bridgeRefAcquired) {
+      activeBridge = null;
+      return;
+    }
+    bridgeRefAcquired = false;
+    try {
+      if (typeof releaseKsMvuHostBridge === 'function') {
+        releaseKsMvuHostBridge(HOST);
+      } else if (typeof activeBridge?.release === 'function') {
+        activeBridge.release();
+      } else if (typeof HOST?.__KS_MVU_BRIDGE__?.release === 'function') {
+        HOST.__KS_MVU_BRIDGE__.release();
+      }
+    } catch {}
+    activeBridge = null;
   }
 
   function createBlankStatData() {
@@ -1898,7 +2045,9 @@
   let previewExpanded = false;
   let lockedPreviewExpanded = false;
   let depsPanelExpanded = null; // null = auto (collapsed when all ok, expanded if warnings)
+  let presetBarExpanded = null; // null = auto (collapsed when 0 saved presets, expanded when user has presets or toggles)
   let presetDrawerOpen = false;
+  let mvuEventsBound = false;
   let compFilterMode = 'selected'; // 'selected' | 'all'
   let compSearchQuery = '';
   let compWorldFilter = 'all';
@@ -2006,7 +2155,61 @@
   // ---------------------------------------------------------------------------
   // 5. Draft & Runtime State Management
   // ---------------------------------------------------------------------------
-  function buildDefaultCompanionsState(worldId, isFreeMode, chapterNum = 1) {
+  const SELF_MODE_MAX_DEFAULT_AFFECTION = 25;
+  const SELF_MODE_MAX_DEFAULT_TRUST = 30;
+
+  function resolveEffectiveDefaultAffinity(ch, identityMode = 'self') {
+    const baseAff = clampInt(ch?.initialAffection, -100, 100, 20);
+    const baseTrust = clampInt(ch?.initialTrust, 0, 100, 30);
+    if (identityMode === 'canon') {
+      return { affection: baseAff, trust: baseTrust };
+    }
+    return {
+      affection: Math.min(baseAff, SELF_MODE_MAX_DEFAULT_AFFECTION),
+      trust: Math.min(baseTrust, SELF_MODE_MAX_DEFAULT_TRUST),
+    };
+  }
+
+  function enforceExclusiveGenderCounterparts(companionsMap, charsList = null, preferredId = '') {
+    if (!companionsMap || typeof companionsMap !== 'object') return companionsMap;
+    const chars = Array.isArray(charsList) ? charsList : getAllCharacters();
+    const seenPairs = new Set();
+    chars.forEach(ch => {
+      if (!isExclusiveGenderCounterpart(ch)) return;
+      const twinId = safeText(ch.exclusiveTwinId).trim();
+      if (!twinId || twinId === ch.id) return;
+      const pairKey = [ch.id, twinId].sort().join('|');
+      if (seenPairs.has(pairKey)) return;
+      seenPairs.add(pairKey);
+      const a = companionsMap[ch.id];
+      const b = companionsMap[twinId];
+      if (a?.present && b?.present) {
+        if (preferredId && preferredId === twinId) {
+          companionsMap[ch.id] = { ...a, present: false };
+        } else {
+          companionsMap[twinId] = { ...b, present: false };
+        }
+      }
+    });
+    return companionsMap;
+  }
+
+  function syncCompanionDefaultsForIdentityMode(nextIdentityMode = 'self') {
+    const mode = nextIdentityMode === 'canon' ? 'canon' : 'self';
+    const chars = getAllCharacters();
+    chars.forEach(ch => {
+      const prev = draft.companions?.[ch.id];
+      if (!prev || typeof prev !== 'object') return;
+      const eff = resolveEffectiveDefaultAffinity(ch, mode);
+      draft.companions[ch.id] = {
+        ...prev,
+        affection: prev.affectionCustomized ? prev.affection : eff.affection,
+        trust: prev.trustCustomized ? prev.trust : eff.trust,
+      };
+    });
+  }
+
+  function buildDefaultCompanionsState(worldId, isFreeMode, chapterNum = 1, identityMode = 'self') {
     const chars = getAllCharacters();
     const map = {};
     let pickedCount = 0;
@@ -2025,25 +2228,33 @@
       if (defaultPres) pickedCount += 1;
       const unlockedForms = getUnlockedFormsForChapter(ch, effectiveChNum, isFreeMode);
       const initForm = resolveDefaultFormForChapter(ch, effectiveChNum, isFreeMode);
+      const effAff = resolveEffectiveDefaultAffinity(ch, identityMode);
       map[ch.id] = {
         present: defaultPres,
         form: unlockedForms.length && !unlockedForms.includes(initForm) ? unlockedForms[0] : initForm,
-        affection: ch.initialAffection,
-        trust: ch.initialTrust,
+        affection: effAff.affection,
+        trust: effAff.trust,
+        affectionCustomized: false,
+        trustCustomized: false,
       };
     });
+    enforceExclusiveGenderCounterparts(map, chars);
     return map;
   }
 
   function syncCompanionsForChapter(worldId, chapterNum, isFreeMode) {
     const chars = getAllCharacters().filter(c => c.worldId === worldId);
+    const idMode = draft?.identityMode === 'canon' ? 'canon' : 'self';
     chars.forEach(ch => {
       const chapterDefaultForm = resolveDefaultFormForChapter(ch, chapterNum, isFreeMode);
+      const effAff = resolveEffectiveDefaultAffinity(ch, idMode);
       const prev = draft.companions[ch.id] || {
         present: false,
         form: chapterDefaultForm,
-        affection: ch.initialAffection,
-        trust: ch.initialTrust,
+        affection: effAff.affection,
+        trust: effAff.trust,
+        affectionCustomized: false,
+        trustCustomized: false,
       };
       const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
       const preferredForm = prev.formCustomized && prev.form ? prev.form : chapterDefaultForm;
@@ -2062,6 +2273,7 @@
         form: nextForm,
       };
     });
+    enforceExclusiveGenderCounterparts(draft.companions, chars);
   }
 
   function isSiblingTwinProtagonist(protag) {
@@ -2407,33 +2619,38 @@
     const hasSelectedInWorld = nextWorldChars.some(c => draft.companions[c.id]?.present);
     if (!hasSelectedInWorld && nextWorldChars.length > 0) {
       let anyMarked = false;
+      const idMode = draft.identityMode === 'canon' ? 'canon' : 'self';
       nextWorldChars.forEach(ch => {
         if (resolveDefaultPresenceForChapter(ch, nextChapterNum, isFreeMode) === true) {
+          const eff = resolveEffectiveDefaultAffinity(ch, idMode);
           draft.companions[ch.id] = {
             ...(draft.companions[ch.id] || {}),
             present: true,
             form: resolveCanonicalFormName(ch, draft.companions[ch.id]?.form || ch.defaultForm),
-            affection: clampInt(draft.companions[ch.id]?.affection, -100, 100, ch.initialAffection),
-            trust: clampInt(draft.companions[ch.id]?.trust, 0, 100, ch.initialTrust),
+            affection: clampInt(draft.companions[ch.id]?.affection, -100, 100, eff.affection),
+            trust: clampInt(draft.companions[ch.id]?.trust, 0, 100, eff.trust),
           };
           anyMarked = true;
         }
       });
       if (!anyMarked) {
         const first = nextWorldChars[0];
+        const effFirst = resolveEffectiveDefaultAffinity(first, idMode);
         draft.companions[first.id] = {
           ...(draft.companions[first.id] || {}),
           present: true,
           form: resolveCanonicalFormName(first, draft.companions[first.id]?.form || first.defaultForm),
-          affection: clampInt(draft.companions[first.id]?.affection, -100, 100, first.initialAffection),
-          trust: clampInt(draft.companions[first.id]?.trust, 0, 100, first.initialTrust),
+          affection: clampInt(draft.companions[first.id]?.affection, -100, 100, effFirst.affection),
+          trust: clampInt(draft.companions[first.id]?.trust, 0, 100, effFirst.trust),
         };
       }
+      enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars);
     }
 
     if (draft.identityMode === 'canon' && nextCanon) {
       applyTwinSelectionRules(nextWorld, nextCanon);
     }
+    enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars);
     draft.protagonistMode = deriveLegacyProtagonistMode(draft, nextWorld);
   }
 
@@ -2656,7 +2873,8 @@
     const rawCompanions = raw.companions && typeof raw.companions === 'object' ? raw.companions : {};
     const isFreeMode = playMode === 'free';
     const companions = {};
-    getAllCharacters().forEach((ch, idx) => {
+    const allCharsNorm = getAllCharacters();
+    allCharsNorm.forEach((ch, idx) => {
       const saved = rawCompanions[ch.id];
       const deadNow = isCharDeadAtChapter(ch, chapterNum, isFreeMode);
       const excludedNow = excludedSet.has(ch.id);
@@ -2672,13 +2890,40 @@
       const safeForm = unlockedForms.length && !unlockedForms.includes(candidateForm)
         ? unlockedForms[0]
         : candidateForm;
+      const effDefaults = resolveEffectiveDefaultAffinity(ch, identityMode);
+      const savedHasAff = saved && typeof saved === 'object' && saved.affection !== undefined && saved.affection !== null && saved.affection !== '';
+      const savedHasTrust = saved && typeof saved === 'object' && saved.trust !== undefined && saved.trust !== null && saved.trust !== '';
+      const rawSavedAff = savedHasAff ? clampInt(saved.affection, -100, 100, effDefaults.affection) : effDefaults.affection;
+      const rawSavedTrust = savedHasTrust ? clampInt(saved.trust, 0, 100, effDefaults.trust) : effDefaults.trust;
+      const isLegacyUncustomizedSelfAff = identityMode !== 'canon'
+        && !saved?.affectionCustomized
+        && rawSavedAff === ch.initialAffection
+        && ch.initialAffection > SELF_MODE_MAX_DEFAULT_AFFECTION;
+      const isLegacyUncustomizedSelfTrust = identityMode !== 'canon'
+        && !saved?.trustCustomized
+        && rawSavedTrust === ch.initialTrust
+        && ch.initialTrust > SELF_MODE_MAX_DEFAULT_TRUST;
+      const finalAff = isLegacyUncustomizedSelfAff ? effDefaults.affection : rawSavedAff;
+      const finalTrust = isLegacyUncustomizedSelfTrust ? effDefaults.trust : rawSavedTrust;
+      const affCustomized = Boolean(
+        saved?.affectionCustomized
+        || (savedHasAff && !isLegacyUncustomizedSelfAff && finalAff !== effDefaults.affection && finalAff !== ch.initialAffection),
+      );
+      const trustCustomized = Boolean(
+        saved?.trustCustomized
+        || (savedHasTrust && !isLegacyUncustomizedSelfTrust && finalTrust !== effDefaults.trust && finalTrust !== ch.initialTrust),
+      );
       companions[ch.id] = {
         present: (deadNow || excludedNow) ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
         form: safeForm,
-        affection: clampInt(saved?.affection, -100, 100, ch.initialAffection),
-        trust: clampInt(saved?.trust, 0, 100, ch.initialTrust),
+        affection: finalAff,
+        trust: finalTrust,
+        affectionCustomized: affCustomized,
+        trustCustomized: trustCustomized,
+        ...(saved?.formCustomized ? { formCustomized: true } : {}),
       };
     });
+    enforceExclusiveGenderCounterparts(companions, allCharsNorm);
 
     const initialMoney = clampInt(
       raw.initialMoney !== undefined ? raw.initialMoney : resolveWorldDefaultMoney(world),
@@ -2743,11 +2988,18 @@
     return normalized;
   }
 
-  let draft = normalizeDraft(readStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, null));
+  function loadInitialDraftForCurrentChat() {
+    const draftKey = getDraftStorageKey();
+    return normalizeDraft(draftKey ? readStorageJson(draftKey, null) : null);
+  }
+
+  let draft = loadInitialDraftForCurrentChat();
   let lastLockedSummary = null;
 
   function persistDraft() {
-    writeStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, draft);
+    const draftKey = getDraftStorageKey();
+    if (!draftKey) return;
+    writeStorageJson(draftKey, draft);
   }
 
   // ---------------------------------------------------------------------------
@@ -3382,19 +3634,9 @@
     const resolvedMoney = stat?.持有?.金钱 !== undefined
       ? clampInt(stat.持有.金钱, 0, 999999999, resolveWorldDefaultMoney(world))
       : clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
-    const resolvedCredits = stat?.持有?.标准信用点 !== undefined
-      ? ecoNormalizeCredit(stat.持有.标准信用点, 4)
-      : ecoNormalizeCredit(d.initialCredits, 4);
     const defaultMoney = resolveWorldDefaultMoney(world);
-    if (resolvedMoney !== defaultMoney || resolvedCredits > 0) {
-      const moneyBits = [];
-      if (resolvedMoney !== defaultMoney) {
-        moneyBits.push(resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${resolvedMoney} ${currency.primaryName}`);
-      }
-      if (resolvedCredits > 0) {
-        moneyBits.push(`标准信用点 ${ecoFormatCredit(resolvedCredits)} ◈`);
-      }
-      lines.push(`- 初始资金：${moneyBits.join('，')}。`);
+    if (resolvedMoney !== defaultMoney) {
+      lines.push(`- 初始资金：${resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${fmtGroupedInt(resolvedMoney)} ${currency.primaryName}`}。`);
     }
 
     // Two-step protagonist positioning & per-protagonist dispositions
@@ -3414,7 +3656,7 @@
       } else if (disp === 'keep') {
         dispNotes.push(`${label}照常存在并独立行动，与我自然交汇`);
       } else {
-        dispNotes.push(`${label}照常存在，但核心主角戏份由我承接`);
+        dispNotes.push(`${label}的核心主角位由我顶替，本存档不安排其出场`);
       }
     });
     if (dispNotes.length) {
@@ -3487,7 +3729,7 @@
     checks.push({
       id: 'tavern-helper',
       index: 1,
-      label: '酒馆助手脚本运行中',
+      label: '酒馆助手已运行',
       ok: true,
       detail: '开局引导与界面脚本已正常加载。',
       hint: '',
@@ -3498,9 +3740,9 @@
     checks.push({
       id: 'mvu',
       index: 2,
-      label: 'MVU 变量插件就绪',
+      label: '变量存档引擎就绪',
       ok: mvuReady,
-      detail: mvuReady ? '已检测到 MVU 变量引擎。' : '尚未检测到 MVU 变量引擎。',
+      detail: mvuReady ? '已检测到角色卡变量引擎（MVU），可正常记录剧情进度。' : '尚未检测到变量存档引擎（MVU）。',
       hint: mvuReady ? '' : '请确认已安装并启用 MagVarUpdate（MVU）扩展，或稍等几秒加载完成后再锁定开局。',
     });
 
@@ -3542,17 +3784,19 @@
 
     let wbDetail = wbNameFound
       ? `已绑定世界书「${wbNameFound}」`
-      : (wbBound ? `已就绪（${worlds.length} 个世界卡带）` : `未检测到角色主世界书「${expectedWb}」绑定`);
+      : (wbBound ? `世界书已就绪（含 ${worlds.length} 个故事世界）` : `未检测到角色主世界书「${expectedWb}」绑定`);
     if (templatePresent) {
-      wbDetail += ' · 提示词模板已就绪';
+      wbDetail += '，设定模板已就绪。';
     } else if (templateRequiredFailed) {
-      wbDetail += ' · 未检测到提示词模板扩展';
+      wbDetail += '，尚未检测到提示词模板扩展。';
+    } else {
+      wbDetail += '。';
     }
 
     checks.push({
       id: 'worldbook-and-template',
       index: 3,
-      label: '提示词模板 / 角色卡世界书绑定',
+      label: '世界书与设定模板就绪',
       ok: wbAndTemplateOk,
       detail: wbDetail,
       hint: wbAndTemplateOk
@@ -3562,7 +3806,7 @@
 
     // 4. Local character regex read-only status (NEVER mutates host settings!)
     let regexOk = true;
-    let regexDetail = '未发现状态栏占位符泄漏。';
+    let regexDetail = '状态栏与界面渲染规则运行正常。';
     const getRegexesFn = typeof HOST?.TavernHelper?.getTavernRegexes === 'function'
       ? HOST.TavernHelper.getTavernRegexes
       : (typeof getTavernRegexes === 'function' ? getTavernRegexes : null);
@@ -3576,8 +3820,8 @@
           const enabledCount = list.filter(item => item && item.disabled !== true).length;
           regexOk = enabledCount > 0;
           regexDetail = regexOk
-            ? `已启用 ${enabledCount}/${list.length} 条角色局部正则。`
-            : `检测到 ${list.length} 条角色局部正则均未启用。`;
+            ? `已启用 ${enabledCount}/${list.length} 条界面渲染规则。`
+            : `检测到 ${list.length} 条界面渲染规则均未启用。`;
         }
       } catch {}
     }
@@ -3590,17 +3834,17 @@
       const rawFloor0Text = safeText(floor0?.textContent || '');
       if (rawFloor0Text.includes('<StatusPlaceHolderImpl/>') && !hasRenderedStatus) {
         regexOk = false;
-        regexDetail = '检测到未渲染的 <StatusPlaceHolderImpl/> 占位符。';
+        regexDetail = '检测到未渲染的状态栏占位符，界面规则可能未生效。';
       } else if (hasRenderedStatus) {
         regexOk = true;
-        regexDetail = '状态栏正则渲染正常。';
+        regexDetail = '状态栏界面渲染正常。';
       }
     }
 
     checks.push({
       id: 'local-regex',
       index: 4,
-      label: '角色局部正则启用状态',
+      label: '界面渲染规则就绪',
       ok: regexOk,
       detail: regexDetail,
       hint: regexOk
@@ -3946,12 +4190,15 @@
     // D-05: Structured cross-world guest/companion config in 元数据.跨界嘉宾配置.
     const guestConfig = {};
     const scatteredSpots = {};
-    const presentNames = [];
     const wbOverrides = { ...(existingStat?.控制?.世界书条目覆盖 || {}) };
+    const effectiveIdentityMode = isCanonPlay ? 'canon' : 'self';
+    const normalizedCompMap = { ...(d.companions || {}) };
+    enforceExclusiveGenderCounterparts(normalizedCompMap, visibleChars);
 
     visibleChars.forEach(ch => {
       const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
       const unlockedForms = getUnlockedFormsForChapter(ch, chapter.num, isFreeMode);
+      const effDefaults = resolveEffectiveDefaultAffinity(ch, effectiveIdentityMode);
 
       if (excludedSet.has(ch.id)) {
         guestConfig[ch.id] = {
@@ -3961,8 +4208,8 @@
           present: false,
           excluded: true,
           form: unlockedForms[0] || resolveCanonicalFormName(ch, ch.defaultForm),
-          affection: ch.initialAffection,
-          trust: ch.initialTrust,
+          affection: effDefaults.affection,
+          trust: effDefaults.trust,
         };
         wbOverrides[ch.id] = 'off';
         delete nextRoles[ch.id];
@@ -3970,18 +4217,18 @@
       }
 
       const resolvedDefPres = resolveDefaultPresenceForChapter(ch, chapter.num, isFreeMode);
-      const sel = d.companions[ch.id] || {
+      const sel = normalizedCompMap[ch.id] || {
         present: (twinPartnerId && ch.id === twinPartnerId) ? twinAutoPair : Boolean(resolvedDefPres),
         form: resolveCanonicalFormName(ch, ch.defaultForm),
-        affection: ch.initialAffection,
-        trust: ch.initialTrust,
+        affection: effDefaults.affection,
+        trust: effDefaults.trust,
       };
       const rawCanonicalForm = resolveCanonicalFormName(ch, sel.form);
       const canonicalForm = unlockedForms.length && !unlockedForms.includes(rawCanonicalForm)
         ? unlockedForms[0]
         : rawCanonicalForm;
-      const clampedAff = clampInt(sel.affection, -100, 100, ch.initialAffection);
-      const clampedTrust = clampInt(sel.trust, 0, 100, ch.initialTrust);
+      const clampedAff = clampInt(sel.affection, -100, 100, effDefaults.affection);
+      const clampedTrust = clampInt(sel.trust, 0, 100, effDefaults.trust);
       guestConfig[ch.id] = {
         worldId: ch.worldId,
         displayName: ch.name,
@@ -3993,12 +4240,11 @@
         trust: clampedTrust,
       };
       const defaultFormCanon = resolveCanonicalFormName(ch, ch.defaultForm);
-      const hasCustomStats = clampedAff !== ch.initialAffection
-        || clampedTrust !== ch.initialTrust
+      const hasCustomStats = clampedAff !== effDefaults.affection
+        || clampedTrust !== effDefaults.trust
         || (canonicalForm && defaultFormCanon && canonicalForm !== defaultFormCanon);
 
       if (sel.present) {
-        presentNames.push(pres.openingName);
         const roleEntry = buildCompanionStatEntry(ch, { ...sel, form: canonicalForm, affection: clampedAff, trust: clampedTrust, present: true }, {
           worldId: world.id,
           chapterNum: chapter.num,
@@ -4029,6 +4275,21 @@
           const homeWorld = getWorldById(ch.worldId);
           scatteredSpots[ch.id] = homeWorld?.defaultLocation?.name || `${homeWorld?.name || ch.worldId}-未知区域`;
         }
+      }
+    });
+
+    // Final safety guard: never allow exclusive gender counterparts (e.g. EF-CHAR-ENDMIN-F/M) to both be present in nextRoles.
+    const seenExclusiveFinal = new Set();
+    getAllCharacters().forEach(ch => {
+      if (!isExclusiveGenderCounterpart(ch)) return;
+      const twinId = safeText(ch.exclusiveTwinId).trim();
+      if (!twinId || twinId === ch.id) return;
+      const pairKey = [ch.id, twinId].sort().join('|');
+      if (seenExclusiveFinal.has(pairKey)) return;
+      seenExclusiveFinal.add(pairKey);
+      if (nextRoles[ch.id]?.当前在场 && nextRoles[twinId]?.当前在场) {
+        nextRoles[twinId] = { ...nextRoles[twinId], 当前在场: false, 所在地点: '' };
+        if (guestConfig[twinId]) guestConfig[twinId].present = false;
       }
     });
 
@@ -4073,7 +4334,7 @@
         const label = p.defaultName || p.name;
         if (disp === 'exclude') return `${label}（彻底剔除）`;
         if (disp === 'keep') return `${label}（照常存在）`;
-        return `${label}（照常存在、玩家顶替戏份）`;
+        return `${label}（核心主角位由玩家顶替，本存档不出场）`;
       });
       worldlineChanges['原著主角去留'] = dispSummaryParts.join('；');
     }
@@ -4086,16 +4347,23 @@
     const resolvedGoal = safeText(d.goal).trim()
       || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `在${resolvedLocationName}展开调查与历练`);
 
-    // UI-07 / AI-03: Natural in-world bio instead of raw config dump.
+    // UI-07 / AI-03 / #728 A-P1-04: Read FINAL present roles from nextRoles & deduplicate repeated location strings!
+    const finalPresentNames = Object.entries(nextRoles)
+      .filter(([roleId, r]) => r && r.当前在场 && !excludedSet.has(roleId))
+      .map(([roleId, r]) => formatLockedRoleLabel(roleId, r, isFreeMode, false, chapter.num))
+      .filter(Boolean);
     const roleIntro = d.raceOrigin ? `${d.raceOrigin}出身的${resolvedPlayerName}` : resolvedPlayerName;
-    const compPhrase = presentNames.length ? `与${presentNames.join('、')}同行` : '独自启程';
+    const compPhrase = finalPresentNames.length ? `与${finalPresentNames.join('、')}同行` : '独自启程';
     const scenePhrase = isFreeMode
       ? `自${resolvedLocationName}展开跨界游历`
       : `身处${resolvedLocationName}`;
+    const goalForSummary = (!isFreeMode && resolvedLocationName && resolvedGoal.startsWith(`在${resolvedLocationName}`))
+      ? `在此${resolvedGoal.slice(`在${resolvedLocationName}`.length)}`
+      : resolvedGoal;
     const customScenarioNote = safeText(d.customOpeningScenario).trim();
     const autoNaturalSummary = customScenarioNote
       ? `${roleIntro}${scenePhrase}，${compPhrase}。开场情景：${customScenarioNote}`
-      : `${roleIntro}${scenePhrase}，${compPhrase}，正准备${resolvedGoal}。`;
+      : `${roleIntro}${scenePhrase}，${compPhrase}，正准备${goalForSummary}。`;
     const baseSummary = safeText(d.summary).trim();
     const resolvedSummary = baseSummary
       ? (customScenarioNote && !baseSummary.includes(customScenarioNote) ? `${baseSummary} 开场情景：${customScenarioNote}` : baseSummary)
@@ -4223,9 +4491,10 @@
       }
     });
 
-    // Stage 2.8 Pillar A: WYSIWYG initialMoney (0..999999999, explicitly allows 0!) + Stage 3.1 initialCredits (up to 4 decimals).
+    // Stage 2.8 Pillar A: WYSIWYG initialMoney (0..999999999, explicitly allows 0!);
+    // Stage v0.3.4 Plan B (pure valuation ruler): Floor 0 always writes 持有.标准信用点 = 0 for Zod & legacy save compatibility.
     const resolvedMoney = clampInt(d.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world));
-    const resolvedCredits = ecoNormalizeCredit(d.initialCredits ?? existingStat?.持有?.标准信用点 ?? 0, 4);
+    const resolvedCredits = 0;
 
     // D-10: Free mode preserves '性爱场景' if already active; on fresh opening uses '自由模式' or '主线'.
     const existingWorldMode = safeText(existingStat?.世界?.模式).trim();
@@ -4471,6 +4740,29 @@
     }
   }
 
+  function dismissOpeningToast() {
+    activeToastMessage = '';
+    activeToastError = false;
+    if (toastTimerEntry) {
+      try {
+        toastTimerEntry.clear();
+      } catch {}
+      activeTimers.delete(toastTimerEntry);
+      toastTimerEntry = null;
+    }
+    const toastNode = byId(activeRoot, 'ks-opening-toast');
+    if (toastNode) {
+      toastNode.hidden = true;
+      if (toastNode.style) toastNode.style.display = 'none';
+      if (toastNode.classList && typeof toastNode.classList.remove === 'function') {
+        toastNode.classList.remove('is-visible');
+      }
+      const msgSpan = byId(toastNode, 'ks-opening-toast-msg') || toastNode.querySelector?.('.ks-opening-toast-msg');
+      if (msgSpan) msgSpan.textContent = '';
+    }
+    setStatusMessage('', false);
+  }
+
   function showOpeningToast(message, isError = false, durationMs = 3600) {
     activeToastMessage = safeText(message).trim();
     activeToastError = Boolean(isError);
@@ -4483,8 +4775,11 @@
     }
     const toastNode = byId(activeRoot, 'ks-opening-toast');
     if (toastNode) {
-      toastNode.textContent = activeToastMessage;
+      const msgSpan = byId(toastNode, 'ks-opening-toast-msg') || toastNode.querySelector?.('.ks-opening-toast-msg');
+      if (msgSpan) msgSpan.textContent = activeToastMessage;
+      else toastNode.textContent = activeToastMessage;
       toastNode.hidden = !activeToastMessage;
+      if (toastNode.style) toastNode.style.display = activeToastMessage ? '' : 'none';
       if (toastNode.classList && typeof toastNode.classList.toggle === 'function') {
         toastNode.classList.toggle('is-error', activeToastError);
         toastNode.classList.toggle('is-visible', Boolean(activeToastMessage));
@@ -4493,16 +4788,7 @@
     setStatusMessage(activeToastMessage, activeToastError);
     if (activeToastMessage && durationMs > 0) {
       toastTimerEntry = scheduleTimer(() => {
-        toastTimerEntry = null;
-        activeToastMessage = '';
-        const liveToast = byId(activeRoot, 'ks-opening-toast');
-        if (liveToast) {
-          liveToast.hidden = true;
-          if (liveToast.classList && typeof liveToast.classList.remove === 'function') {
-            liveToast.classList.remove('is-visible');
-          }
-        }
-        setStatusMessage('', false);
+        dismissOpeningToast();
       }, durationMs);
     }
   }
@@ -4879,7 +5165,8 @@
         ...configSnapshot,
         draft: cloneJson(draft),
       });
-      removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
+      const draftStorageKey = getDraftStorageKey();
+      if (draftStorageKey) removeStorageItem(draftStorageKey);
 
       // Trigger initial worldbook sync, Character Format v1 loadout backfill, and status bar refresh.
       try {
@@ -5139,6 +5426,35 @@
   color: var(--ks-muted);
   white-space: nowrap;
 }
+#ks-opening-root .ks-opening-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#ks-opening-root .ks-opening-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+#ks-opening-root .ks-opening-preset-pill:hover,
+#ks-opening-root .ks-opening-preset-pill[aria-expanded="true"] {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.92));
+  color: #f8fafc;
+}
 #ks-opening-root .ks-opening-dep-pill {
   display: inline-flex;
   align-items: center;
@@ -5191,7 +5507,7 @@
   outline: none;
 }
 #ks-opening-root .ks-opening-chip.is-money-chip {
-  border-color: color-mix(in srgb, var(--ks-accent) 42%, var(--ks-border));
+  border-color: color-mix(in srgb, var(--ks-theme) 34%, var(--ks-border));
 }
 #ks-opening-root .ks-opening-chip-label {
   color: var(--ks-muted);
@@ -5289,23 +5605,30 @@
   font-size: 12px;
 }
 #ks-opening-root .ks-opening-tip-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.36);
-  background: rgba(30, 41, 59, 0.72);
-  color: #94a3b8;
-  font-size: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: rgba(30, 41, 59, 0.78);
+  color: #cbd5e1;
+  font-size: 11.5px;
   font-weight: 700;
   font-family: inherit;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+#ks-opening-root .ks-opening-tip-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 999px;
 }
 #ks-opening-root .ks-opening-tip-btn:hover,
 #ks-opening-root .ks-opening-tip-btn.is-open {
@@ -5527,48 +5850,149 @@
 #ks-opening-root .ks-opening-money-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.66);
+}
+#ks-opening-root .ks-opening-money-primary-left {
+  display: inline-flex;
+  align-items: center;
   gap: 7px;
   flex-wrap: wrap;
+  min-width: 0;
 }
-#ks-opening-root .ks-opening-money-input {
-  width: 116px;
-  text-align: right;
+#ks-opening-root .ks-opening-money-primary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 #ks-opening-root .ks-opening-money-unit {
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-rate-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(14, 116, 144, 0.18);
+  color: #bae6fd;
+  font-size: 11px;
   font-weight: 600;
-  color: #cbd5e1;
   white-space: nowrap;
 }
 #ks-opening-root .ks-opening-quick-pills {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .ks-opening-money-chip.is-active {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 22%, rgba(15, 23, 42, 0.94));
+  color: #f8fafc;
+}
 #ks-opening-root .ks-opening-curr-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 8px;
 }
 #ks-opening-root .ks-opening-curr-item {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.18);
   background: rgba(15, 23, 42, 0.68);
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-curr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 #ks-opening-root .ks-opening-curr-label {
-  font-size: 12px;
-  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
   white-space: nowrap;
 }
-#ks-opening-root .ks-opening-curr-input {
-  width: 78px;
-  padding: 5px 7px;
-  text-align: right;
+#ks-opening-root .ks-opening-curr-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-gacha-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(167, 139, 250, 0.36);
+  background: linear-gradient(135deg, rgba(109, 40, 217, 0.16), rgba(15, 23, 42, 0.8));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-gacha-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 210px;
+}
+#ks-opening-root .ks-opening-gacha-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-gacha-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ede9fe;
+}
+#ks-opening-root .ks-opening-gacha-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 181, 253, 0.42);
+  background: rgba(139, 92, 246, 0.22);
+  color: #ddd6fe;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#ks-opening-root .ks-opening-gacha-sub {
+  font-size: 11.5px;
+  color: #c4b5fd;
+  line-height: 1.4;
+}
+#ks-opening-root .ks-opening-gacha-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-ruler-note {
+  font-size: 11px;
+  color: #93c5fd;
+  opacity: 0.92;
 }
 #ks-opening-root .ks-opening-persona-bar {
   display: flex;
@@ -5782,6 +6206,92 @@
 #ks-opening-root .ks-opening-input-narrow {
   width: 72px;
   text-align: center;
+}
+#ks-opening-root .ks-opening-input.ks-opening-money-input {
+  width: 132px;
+  flex: 0 0 132px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#ks-opening-root .ks-opening-input.ks-opening-curr-input {
+  width: 92px;
+  flex: 0 0 92px;
+  padding: 5px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#ks-opening-root input[type="checkbox"] {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  position: relative;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  border: 1.5px solid rgba(148, 163, 184, 0.52);
+  background: rgba(15, 23, 42, 0.94) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+#ks-opening-root input[type="checkbox"]::before,
+#ks-opening-root input[type="checkbox"]:checked::before {
+  content: none !important;
+  display: none !important;
+}
+#ks-opening-root input[type="checkbox"]:checked {
+  border-color: var(--ks-theme) !important;
+  background: var(--ks-theme) !important;
+  background-image: none !important;
+}
+#ks-opening-root input[type="checkbox"]::after {
+  content: none;
+  display: none;
+}
+#ks-opening-root input[type="checkbox"]:checked::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 4px;
+  height: 8px;
+  border: solid #082f49;
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+#ks-opening-root input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--ks-theme);
+  outline-offset: 1px;
+}
+#ks-opening-root input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+#ks-opening-root .ks-opening-persona-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-persona-footer-hint {
+  font-size: 11.5px;
+  color: var(--ks-muted);
 }
 #ks-opening-root .ks-opening-accordion {
   margin-top: 10px;
@@ -6188,11 +6698,22 @@
   font-size: 12px;
   color: #cbd5e1;
   margin: 0;
+  line-height: 1.5;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+}
+#ks-opening-root .ks-opening-comp-neg-hint {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fde68a;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-comp-range-hint {
+  font-size: 11px;
+  color: var(--ks-muted);
 }
 #ks-opening-root .ks-opening-comp-stats {
   display: flex;
@@ -6305,15 +6826,25 @@
   z-index: 30;
   padding: 10px 18px;
   border-radius: 0 0 15px 15px;
-  border-top: 1px solid rgba(148, 163, 184, 0.32);
+  border-top: 1px solid rgba(148, 163, 184, 0.34);
   background: #0b1120 !important;
   background-color: #0b1120 !important;
   opacity: 1 !important;
   isolation: isolate;
-  box-shadow: 0 -10px 26px rgba(2, 6, 23, 0.72);
+  box-shadow: 0 -14px 32px rgba(2, 6, 23, 0.85);
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+#ks-opening-root .ks-opening-footer::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -18px;
+  height: 18px;
+  background: linear-gradient(to top, rgba(11, 17, 32, 0.94), rgba(11, 17, 32, 0));
+  pointer-events: none;
 }
 #ks-opening-root .ks-opening-footer .ks-opening-btn {
   background: #1e293b;
@@ -6321,6 +6852,17 @@
 #ks-opening-root .ks-opening-footer .ks-opening-btn-ghost {
   background: #141e33;
   border-color: rgba(148, 163, 184, 0.28);
+}
+#ks-opening-root .ks-opening-footer .ks-opening-btn-danger-ghost {
+  background: #23141c;
+  border-color: rgba(248, 113, 113, 0.38);
+  color: #fca5a5;
+}
+#ks-opening-root #ks-opening-reset {
+  margin-right: 10px;
+}
+#ks-opening-root .ks-opening-autosend-short {
+  display: none;
 }
 #ks-opening-root .ks-opening-footer .ks-opening-btn-primary {
   border-color: var(--ks-theme);
@@ -6465,19 +7007,48 @@
 }
 #ks-opening-root .ks-opening-toast {
   margin: 10px 16px 0;
-  padding: 8px 12px;
+  padding: 8px 10px 8px 12px;
   border-radius: 9px;
   border: 1px solid rgba(56, 189, 248, 0.42);
   background: rgba(14, 116, 144, 0.22);
   color: #e0f2fe;
   font-size: 12.5px;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-toast-msg {
+  flex: 1;
+  min-width: 0;
+}
+#ks-opening-root .ks-opening-toast-close {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(224, 242, 254, 0.28);
+  background: rgba(15, 23, 42, 0.45);
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 #ks-opening-root .ks-opening-toast.is-error {
   border-color: rgba(248, 113, 113, 0.5);
   background: rgba(185, 28, 28, 0.22);
   color: #fecaca;
+}
+#ks-opening-root .ks-opening-dep-bar[hidden],
+#ks-opening-root .ks-opening-preset-bar[hidden],
+#ks-opening-root .ks-opening-toast[hidden] {
+  display: none !important;
 }
 #ks-opening-root .ks-opening-preset-bar {
   background: rgba(17, 24, 39, 0.78);
@@ -6888,6 +7459,13 @@
     min-height: 30px;
     padding: 4px 9px;
     font-size: 12px;
+    margin-right: 0;
+  }
+  #ks-opening-root .ks-opening-autosend-full {
+    display: none;
+  }
+  #ks-opening-root .ks-opening-autosend-short {
+    display: inline;
   }
   #ks-opening-root #ks-opening-lock {
     grid-column: 1 / -1;
@@ -6900,22 +7478,93 @@
     padding: 8px 14px;
   }
 }
+@media (max-width: 520px) {
+  #ks-opening-root .ks-opening-header-top {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 6px;
+    column-gap: 8px;
+  }
+  #ks-opening-root .ks-opening-title-group {
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow: visible;
+  }
+  #ks-opening-root .ks-opening-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
 @media (max-width: 400px) {
-  #ks-opening-root .ks-opening-header-top { gap: 6px; }
-  #ks-opening-root .ks-opening-title-group { min-width: 0; overflow: hidden; }
+  #ks-opening-root .ks-opening-header { padding: 8px 9px 8px; }
+  #ks-opening-root .ks-opening-section { padding: 10px 9px; }
+  #ks-opening-root .ks-opening-preset-bar { padding: 7px 9px; }
+  #ks-opening-root .ks-opening-money-block,
+  #ks-opening-root .ks-opening-gacha-card { padding: 8px 9px; }
+  #ks-opening-root .ks-opening-footer { padding: 7px 9px; }
+  #ks-opening-root .ks-opening-header-top { flex-wrap: wrap; row-gap: 5px; column-gap: 6px; }
+  #ks-opening-root .ks-opening-title-group { flex: 1 0 100%; min-width: 0; overflow: visible; }
   #ks-opening-root .ks-opening-ver-tag { display: none; }
   #ks-opening-root .ks-opening-title { font-size: 14.5px; white-space: nowrap; }
+  #ks-opening-root .ks-opening-header-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 5px; }
+  #ks-opening-root .ks-opening-preset-pill,
   #ks-opening-root .ks-opening-dep-pill {
-    padding: 1px 7px;
+    padding: 1px 6px;
     font-size: 10.5px;
     flex-shrink: 0;
     white-space: nowrap;
+  }
+  #ks-opening-root .ks-opening-comp-card { padding: 8px 9px; gap: 7px; }
+  #ks-opening-root .ks-opening-comp-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 4px;
+    align-items: center;
+  }
+  #ks-opening-root .ks-opening-comp-info { display: contents; }
+  #ks-opening-root .ks-opening-comp-name {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #ks-opening-root .ks-opening-comp-head > .ks-opening-comp-pill-toggle,
+  #ks-opening-root .ks-opening-comp-head > button {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 2px 7px;
+    min-height: 26px;
+    font-size: 11px;
+  }
+  #ks-opening-root .ks-opening-comp-sub {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  #ks-opening-root #ks-rules-accordion .ks-opening-acc-trigger {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+  }
+  #ks-opening-root #ks-rules-accordion .ks-opening-acc-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #ks-opening-root #ks-rules-accordion .ks-opening-acc-badge {
+    white-space: normal;
+    text-align: left;
+    line-height: 1.35;
   }
   #ks-opening-root .ks-opening-footer-main { gap: 4px; }
   #ks-opening-root .ks-opening-footer-left { gap: 3px; }
   #ks-opening-root .ks-opening-autosend-label {
     font-size: 11px;
-    gap: 3px;
+    gap: 4px;
     min-width: 0;
   }
   #ks-opening-root .ks-opening-footer .ks-opening-tip-btn {
@@ -7234,8 +7883,51 @@
       else if (disp === 'replace') replacedN += 1;
     });
     if (excludedN > 0) return `自建 · 剔除 ${excludedN} 主角`;
-    if (replacedN > 0) return '自建 · 顶替主角';
+    if (replacedN > 0) return '自建 · 承接主角位';
     return '自建 · 独立身份';
+  }
+
+  function hasEditablePersonaContent(d) {
+    if (!d || typeof d !== 'object') return false;
+    const hostName = getHostUserName();
+    const name = safeText(d.playerName).trim();
+    const hasCustomName = Boolean(name && name !== hostName && name !== '旅人');
+    const gender = safeText(d.gender).trim();
+    const hasGender = Boolean(gender && gender !== '未指定' && gender !== '未设定' && gender !== '未知');
+    const hasAge = Number.isFinite(Number(d.age)) && Math.trunc(Number(d.age)) !== 18;
+    const hasText = [
+      d.raceOrigin,
+      d.personality,
+      d.appearance,
+      d.outfitTop,
+      d.outfitBottom,
+      d.outfitAccessory,
+      d.outfitOther,
+      d.speechStyle,
+      d.playerVisualUrl,
+      d.playerVisualLocalId,
+    ].some(v => Boolean(safeText(v).trim()));
+    return hasCustomName || hasGender || hasAge || hasText;
+  }
+
+  function buildOpeningToastNode() {
+    const toast = el('div', `ks-opening-toast${activeToastError ? ' is-error' : ''}${activeToastMessage ? ' is-visible' : ''}`);
+    toast.id = 'ks-opening-toast';
+    toast.setAttribute('role', 'status');
+    toast.hidden = !activeToastMessage;
+    if (toast.style) toast.style.display = activeToastMessage ? '' : 'none';
+    const msgSpan = el('span', 'ks-opening-toast-msg', activeToastMessage);
+    msgSpan.id = 'ks-opening-toast-msg';
+    const closeBtn = el('button', 'ks-opening-toast-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.id = 'ks-opening-toast-close';
+    closeBtn.setAttribute('aria-label', '关闭提示');
+    onUi(closeBtn, 'click', () => dismissOpeningToast());
+    appendAll(toast, [msgSpan, closeBtn]);
+    if (activeToastMessage && !toastTimerEntry) {
+      toastTimerEntry = scheduleTimer(() => dismissOpeningToast(), 3600);
+    }
+    return toast;
   }
 
   function formatHumanLockedIdentity(stat) {
@@ -7274,7 +7966,7 @@
     setChip('ks-chip-world', world.name || world.id);
     setChip('ks-chip-mode', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`);
     setChip('ks-chip-identity', summarizeIdentityChip(world, playedProtag));
-    setChip('ks-chip-money', `${clampInt(draft.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world))} ${currency.primaryName}`);
+    setChip('ks-chip-money', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, 999999999, resolveWorldDefaultMoney(world)))} ${currency.primaryName}`);
     setChip('ks-chip-companions', `${selectedCompCount} 位`);
   }
 
@@ -7415,16 +8107,20 @@
       grid.appendChild(item);
     };
     const primaryMoneyVal = clampInt(stat?.持有?.金钱, 0, 999999999, resolveWorldDefaultMoney(world));
-    const moneyParts = [`${primaryMoneyVal} ${currency.primaryName}`];
+    const moneyParts = [`${fmtGroupedInt(primaryMoneyVal)} ${currency.primaryName}`];
+    let lockedCashCr = ecoConvertToCredits(primaryMoneyVal, 'primary', world);
     const multiCurr = (stat?.持有?.多币种 && typeof stat.持有.多币种 === 'object') ? stat.持有.多币种 : {};
     const currNameMap = { cross_beacon: meta.defaultGachaTokenName || '跨界信标' };
     (currency.specialCurrencies || []).forEach(sc => {
       if (sc?.id) currNameMap[sc.id] = sc.name || sc.id;
     });
+    const beaconVal = clampInt(multiCurr.cross_beacon, 0, 999999999, 10);
     Object.entries(multiCurr).forEach(([cid, amt]) => {
+      if (cid === 'cross_beacon') return;
       const n = clampInt(amt, 0, 999999999, 0);
-      if (cid === 'cross_beacon' || n > 0) {
-        moneyParts.push(`${currNameMap[cid] || cid} ${n}`);
+      if (n > 0) {
+        moneyParts.push(`${currNameMap[cid] || cid} ${fmtGroupedInt(n)}`);
+        lockedCashCr = ecoNormalizeCredit(lockedCashCr + ecoConvertToCredits(n, cid, world), 4);
       }
     });
 
@@ -7433,7 +8129,8 @@
     addCell('起始地点', safeText(stat?.世界?.地点?.显示名 || stat?.身份?.所在地点 || '初始地点'));
     addCell('起始时间', safeText(stat?.世界?.时间点 || '0001-01-01 08:00'));
     addCell('初始同行者', presentRoles.length ? presentRoles.join('、') : '独自启程');
-    addCell('初始资金', moneyParts.join(' · '));
+    addCell('初始资金', `${moneyParts.join(' · ')}（≈ ${ecoFormatCredit(lockedCashCr)} ◈）`);
+    addCell('初始抽卡券', `${currNameMap.cross_beacon || '跨界信标'} ${fmtGroupedInt(beaconVal)} 枚（仅用于结缘，不计入身家）`);
     const excludedIds = Array.isArray(stat?.世界线?.排除角色ID列表) ? stat.世界线.排除角色ID列表 : [];
     if (excludedIds.length > 0) {
       const guestMeta = stat?.元数据?.跨界嘉宾配置 || {};
@@ -7484,14 +8181,7 @@
     }
     card.appendChild(actions);
 
-    const lockedToast = el(
-      'div',
-      `ks-opening-toast${activeToastError ? ' is-error' : ''}`,
-      activeToastMessage,
-    );
-    lockedToast.id = 'ks-opening-toast';
-    lockedToast.setAttribute('role', 'status');
-    lockedToast.hidden = !activeToastMessage;
+    const lockedToast = buildOpeningToastNode();
     card.appendChild(lockedToast);
 
     if (lockedPreviewExpanded) {
@@ -7615,9 +8305,13 @@
     const getRootRef = () => root;
     const shell = el('div', 'ks-opening-shell');
 
-    // --- Compact 2-Row Header + Header-Right Env Pill + 5 Interactive Summary Chips ---
+    // --- Compact 2-Row Header + Header-Right Preset/Env Pills + 5 Interactive Summary Chips ---
     const depReport = checkHostDependencies();
     const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
+    const presetStore = readPresetStore();
+    const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
+    const hasLastOpening = hasLastConfigSnapshot();
+    const isPresetBarOpen = presetBarExpanded !== null ? Boolean(presetBarExpanded) : (presetStore.presets.length > 0);
 
     const header = el('header', 'ks-opening-header');
     const headerTop = el('div', 'ks-opening-header-top');
@@ -7625,17 +8319,32 @@
     titleGroup.appendChild(el('h2', 'ks-opening-title', '多世界开局大厅'));
     titleGroup.appendChild(el('span', 'ks-opening-ver-tag', `v${meta.version}`));
 
+    const headerActions = el('div', 'ks-opening-header-actions');
+    const formatPresetPillLabel = open => (
+      presetStore.presets.length > 0
+        ? `预设库 (${presetStore.presets.length}) ${open ? '▴' : '▾'}`
+        : `预设库 ${open ? '▴' : '▾'}`
+    );
+    const presetPill = el('button', 'ks-opening-preset-pill', formatPresetPillLabel(isPresetBarOpen));
+    presetPill.type = 'button';
+    presetPill.id = 'ks-opening-preset-toggle';
+    presetPill.setAttribute('aria-expanded', isPresetBarOpen ? 'true' : 'false');
+
+    const formatDepPillLabel = open => (
+      depReport.allOk
+        ? `✓ 环境就绪 ${depReport.passedCount}/${depReport.totalCount} ${open ? '▴' : '▾'}`
+        : `⚠ 环境检查 ${depReport.passedCount}/${depReport.totalCount} ${open ? '▴' : '▾'}`
+    );
     const depPill = el(
       'button',
       `ks-opening-dep-pill${depReport.allOk ? '' : ' is-warn'}`,
-      depReport.allOk
-        ? `✓ 环境就绪 ${depReport.passedCount}/${depReport.totalCount}`
-        : `⚠ 环境自检 ${depReport.passedCount}/${depReport.totalCount}`,
+      formatDepPillLabel(isDepsOpen),
     );
     depPill.type = 'button';
     depPill.id = 'ks-opening-dep-toggle';
     depPill.setAttribute('aria-expanded', isDepsOpen ? 'true' : 'false');
-    appendAll(headerTop, [titleGroup, depPill]);
+    appendAll(headerActions, [presetPill, depPill]);
+    appendAll(headerTop, [titleGroup, headerActions]);
     header.appendChild(headerTop);
 
     const ribbon = el('div', 'ks-opening-ribbon');
@@ -7657,7 +8366,7 @@
       makeInteractiveChip(
         'ks-chip-money',
         '资金',
-        `${clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney)} ${currency.primaryName}`,
+        `${fmtGroupedInt(clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney))} ${currency.primaryName}`,
         () => scrollAndFlashSection('ks-opening-money-block', '', 'ks-money-primary'),
         { key: 'money', money: true, cue: '✎' },
       ),
@@ -7671,13 +8380,14 @@
     depBar.id = 'ks-opening-dep-bar';
     depBar.setAttribute('data-ks-deps-ok', depReport.allOk ? '1' : '0');
     depBar.hidden = !isDepsOpen;
+    if (depBar.style) depBar.style.display = isDepsOpen ? '' : 'none';
     const depHead = el('div', 'ks-opening-dep-head');
     depHead.appendChild(el(
       'span',
       'ks-opening-dep-summary',
       depReport.allOk
-        ? `✓ 环境依赖自检通过（${depReport.passedCount}/${depReport.totalCount}）· 酒馆助手 / 变量引擎 / 世界书与模板 / 局部正则`
-        : `⚠ 环境依赖自检：${depReport.passedCount}/${depReport.totalCount} 项就绪，请检查下方提示`,
+        ? `✓ 环境检查通过（${depReport.passedCount}/${depReport.totalCount}）· 核心运行组件均已就绪。`
+        : `⚠ 环境检查：${depReport.passedCount}/${depReport.totalCount} 项就绪，请查看下方提示。`,
     ));
     depBar.appendChild(depHead);
     const depList = el('div', 'ks-opening-dep-list');
@@ -7696,15 +8406,14 @@
       const nextOpen = depBar.hidden;
       depsPanelExpanded = nextOpen;
       depBar.hidden = !nextOpen;
+      if (depBar.style) depBar.style.display = nextOpen ? '' : 'none';
+      depPill.textContent = formatDepPillLabel(nextOpen);
       depPill.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
     });
     shell.appendChild(depBar);
 
-    // --- In-Panel Toast Banner ---
-    const lobbyToast = el('div', `ks-opening-toast${activeToastError ? ' is-error' : ''}`, activeToastMessage);
-    lobbyToast.id = 'ks-opening-toast';
-    lobbyToast.setAttribute('role', 'status');
-    lobbyToast.hidden = !activeToastMessage;
+    // --- In-Panel Dismissible Toast Banner ---
+    const lobbyToast = buildOpeningToastNode();
     shell.appendChild(lobbyToast);
 
     // --- Non-Intrusive Regex Notice Banner (read-only hint, ZERO auto-tampering!) ---
@@ -7729,13 +8438,19 @@
 
     const body = el('div', 'ks-opening-body');
 
-    // --- Compact Single-Row Preset Utility Strip + Collapsible Management Drawer ---
-    const presetStore = readPresetStore();
-    const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
-    const hasLastOpening = hasLastConfigSnapshot();
-
+    // --- Compact Single-Row Preset Utility Strip (collapsed into header 预设库 ▾ when 0 presets!) ---
     const presetBar = el('section', 'ks-opening-preset-bar');
     presetBar.id = 'ks-opening-preset-bar';
+    presetBar.hidden = !isPresetBarOpen;
+    if (presetBar.style) presetBar.style.display = isPresetBarOpen ? '' : 'none';
+    onUi(presetPill, 'click', () => {
+      const nextOpen = presetBar.hidden;
+      presetBarExpanded = nextOpen;
+      presetBar.hidden = !nextOpen;
+      if (presetBar.style) presetBar.style.display = nextOpen ? '' : 'none';
+      presetPill.textContent = formatPresetPillLabel(nextOpen);
+      presetPill.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
     const presetTop = el('div', 'ks-opening-preset-top');
 
     const applyLastBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '套用上次');
@@ -7908,15 +8623,15 @@
         return;
       }
     });
-    const exportOneBtn = makePresetBtn('ks-preset-export-one', 'export-current', '导出当前', false, () => {
+    const exportOneBtn = makePresetBtn('ks-preset-export-one', 'export-current', '导出当前配置', false, () => {
       const exp = exportPresets('current', selectedPreset?.id || '');
       const downloaded = triggerJsonDownload(exp.filename, exp.json);
       showOpeningToast(
-        downloaded ? `已导出当前预设文件：${exp.filename}` : '已生成预设 JSON（当前环境不支持自动下载）。',
+        downloaded ? `已导出当前开局配置：${exp.filename}` : '已生成当前配置 JSON（当前环境不支持自动下载）。',
         false,
       );
     });
-    const exportAllBtn = makePresetBtn('ks-preset-export-all', 'export-all', '全部备份', false, () => {
+    const exportAllBtn = makePresetBtn('ks-preset-export-all', 'export-all', presetStore.presets.length > 0 ? `全部备份 (${presetStore.presets.length})` : '全部备份', presetStore.presets.length === 0, () => {
       const exp = exportPresets('all');
       const downloaded = triggerJsonDownload(exp.filename, exp.json);
       showOpeningToast(
@@ -7924,6 +8639,9 @@
         false,
       );
     });
+    if (presetStore.presets.length === 0) {
+      exportAllBtn.title = '暂无已保存预设可备份';
+    }
     const importFileInput = el('input');
     importFileInput.type = 'file';
     importFileInput.accept = '.json';
@@ -8174,7 +8892,7 @@
       modeSec.appendChild(el('div', 'ks-opening-quote', chapter.summary));
     }
 
-    // Pillar A: Inline Initial Money & Dynamic Active-World Special Currencies
+    // Pillar A / #725 A-2: Plan B Aligned Primary Money Bar + Equal-Width Special Currencies + Standalone Gacha Card
     const moneyBlock = el('div', 'ks-opening-money-block');
     moneyBlock.id = 'ks-opening-money-block';
     const moneyHead = el('div', 'ks-opening-money-head');
@@ -8182,7 +8900,7 @@
     moneyTitle.appendChild(el('span', '', '初始资金与随身币种'));
     const moneyTip = makeTooltipPair(
       'money-help',
-      '可自由调整开局持有金额，设为 0 可体验身无分文开局；切换世界会自动切至该世界专属货币，跨界信标用于终端跨界结缘。',
+      '可自由调整开局持有资金，设为 0 可体验赤贫开局；1 ◈ ≈ 现实 1 元购买力，仅作跨世界通用估值与换汇标尺，不单独存余额。下方「初始抽卡券（跨界信标）」独立存放，不计入现金与总身家。',
       getRootRef,
     );
     moneyTitle.appendChild(moneyTip.btn);
@@ -8194,7 +8912,13 @@
     moneyBlock.appendChild(moneyHead);
     moneyBlock.appendChild(moneyTip.callout);
 
+    const primaryRate = ecoGetCurrencyRate('primary', world);
     const moneyRow = el('div', 'ks-opening-money-row');
+    const primaryLeft = el('div', 'ks-opening-money-primary-left');
+    primaryLeft.appendChild(el('span', 'ks-opening-money-unit', `${currency.primaryName} (${currency.primarySymbol})`));
+    primaryLeft.appendChild(el('span', 'ks-opening-rate-pill', `1 ${currency.primaryName} = ${ecoFormatCredit(primaryRate)} ◈`));
+
+    const primaryRight = el('div', 'ks-opening-money-primary-right');
     const moneyInput = el('input', 'ks-opening-input ks-opening-money-input');
     moneyInput.id = 'ks-money-primary';
     moneyInput.type = 'number';
@@ -8205,14 +8929,42 @@
     moneyInput.setAttribute('aria-label', `初始${currency.primaryName}`);
     const moneyCreditEst = el('span', 'ks-opening-credit-est');
     moneyCreditEst.setAttribute('data-ks-money-credit-est', '1');
+    appendAll(primaryRight, [moneyInput, moneyCreditEst]);
+    appendAll(moneyRow, [primaryLeft, primaryRight]);
+    moneyBlock.appendChild(moneyRow);
+
+    const quickPills = el('div', 'ks-opening-quick-pills');
+    const quickVals = [
+      { val: 0, label: '0（赤贫）' },
+      { val: 1500, label: defaultWorldMoney === 1500 ? '1,500（默认）' : '1,500' },
+      { val: 5000, label: defaultWorldMoney === 5000 ? '5,000（默认）' : '5,000' },
+      { val: 20000, label: defaultWorldMoney === 20000 ? '20,000（默认）' : '20,000' },
+    ];
+    if (defaultWorldMoney > 0 && !quickVals.some(q => q.val === defaultWorldMoney)) {
+      quickVals.splice(1, 0, { val: defaultWorldMoney, label: `${fmtGroupedInt(defaultWorldMoney)}（默认）` });
+    }
+    const quickChipRefs = [];
+    const syncQuickMoneyChipState = () => {
+      const curAmt = clampInt(draft.initialMoney, 0, 999999999, defaultWorldMoney);
+      quickChipRefs.forEach(({ btn, val }) => {
+        const matched = curAmt === val;
+        if (btn.classList) btn.classList.toggle('is-active', matched);
+        btn.setAttribute('aria-pressed', matched ? 'true' : 'false');
+      });
+    };
+
     const walletCreditTotalEl = el('div', 'ks-opening-wallet-total');
     walletCreditTotalEl.setAttribute('data-ks-wallet-credit-total', '1');
+    const walletTotalMainEl = el('span', 'ks-opening-wallet-total-main');
+    const walletRulerNoteEl = el('span', 'ks-opening-ruler-note', '1 ◈ ≈ 现实 1 元购买力标尺');
+    appendAll(walletCreditTotalEl, [walletTotalMainEl, walletRulerNoteEl]);
 
     const currInputs = [];
     const refreshWalletCreditReadouts = () => {
       const primaryCr = ecoConvertToCredits(draft.initialMoney, 'primary', world);
-      moneyCreditEst.textContent = `≈ ${ecoFormatCredit(primaryCr)} ◈`;
-      let totalCr = primaryCr + ecoNormalizeCredit(draft.initialCredits, 4);
+      moneyCreditEst.textContent = `估值参考 ≈ ${ecoFormatCredit(primaryCr)} ◈`;
+      syncQuickMoneyChipState();
+      let cashCr = primaryCr;
       currInputs.forEach(({ def, estEl }) => {
         const amt = clampInt(
           draft.initialCurrencies?.[def.id] !== undefined ? draft.initialCurrencies[def.id] : def.defaultAmount,
@@ -8220,11 +8972,24 @@
           999999999,
           def.defaultAmount,
         );
+        if (def.id === 'cross_beacon') {
+          if (estEl) estEl.textContent = `可抽 ${fmtGroupedInt(amt)} 次 · 不计入身家`;
+          return;
+        }
         const cr = ecoConvertToCredits(amt, def.id, world);
-        totalCr += cr;
-        if (estEl) estEl.textContent = `≈ ${ecoFormatCredit(cr)} ◈`;
+        cashCr = ecoNormalizeCredit(cashCr + cr, 4);
+        if (estEl) estEl.textContent = `估值参考 ≈ ${ecoFormatCredit(cr)} ◈`;
       });
-      walletCreditTotalEl.textContent = `初始货币折合估值：≈ ${ecoFormatCredit(totalCr)} ◈（1 ◈ ≈ 通用基准购买力）`;
+      let assetsCr = 0;
+      normalizeCustomAssets(draft.customAssets, false).forEach(asset => {
+        if (asset && Number(asset.value) > 0) {
+          assetsCr = ecoNormalizeCredit(assetsCr + ecoConvertToCredits(asset.value, 'primary', world), 4);
+        }
+      });
+      const totalCr = ecoNormalizeCredit(cashCr + assetsCr, 4);
+      walletTotalMainEl.textContent = assetsCr > 0
+        ? `初始总身家估值 ≈ ${ecoFormatCredit(totalCr)} ◈（可用资金 ${ecoFormatCredit(cashCr)} ◈ ＋ 固定资产 ${ecoFormatCredit(assetsCr)} ◈；抽卡券不计入身家）`
+        : `初始可用资金估值 ≈ ${ecoFormatCredit(cashCr)} ◈（抽卡券不计入现金与总身家）`;
     };
 
     bindNumericDraftInput(moneyInput, {
@@ -8239,22 +9004,9 @@
         updateLivePreviewPanel();
       },
     });
-    moneyRow.appendChild(moneyInput);
-    moneyRow.appendChild(el('span', 'ks-opening-money-unit', `${currency.primaryName}（${currency.primarySymbol}）`));
-    moneyRow.appendChild(moneyCreditEst);
 
-    const quickPills = el('div', 'ks-opening-quick-pills');
-    const quickVals = [
-      { val: 0, label: '0（赤贫）' },
-      { val: 1500, label: '1500' },
-      { val: 5000, label: '5000' },
-      { val: 20000, label: '20000' },
-    ];
-    if (defaultWorldMoney > 0 && !quickVals.some(q => q.val === defaultWorldMoney)) {
-      quickVals.splice(1, 0, { val: defaultWorldMoney, label: `${defaultWorldMoney}（默认）` });
-    }
     quickVals.forEach(preset => {
-      const pBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', preset.label);
+      const pBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost ks-opening-money-chip', preset.label);
       pBtn.type = 'button';
       pBtn.setAttribute('data-ks-money-preset', String(preset.val));
       onUi(pBtn, 'click', () => {
@@ -8265,116 +9017,133 @@
         updateTopSummaryChips();
         updateLivePreviewPanel();
       });
+      quickChipRefs.push({ btn: pBtn, val: preset.val });
       quickPills.appendChild(pBtn);
     });
-    moneyRow.appendChild(quickPills);
-    moneyBlock.appendChild(moneyRow);
+    moneyBlock.appendChild(quickPills);
 
-    // Dynamic special currencies (active world only + cross_beacon) + editable 标准信用点（◈）
-    const currDefs = [];
+    // Dynamic active-world cash special currencies (equal-width grid with unit rates; cross_beacon split to standalone card!)
+    const cashCurrDefs = [];
+    let beaconDef = null;
     const seenCurrIds = new Set();
     (currency.specialCurrencies || []).forEach(sc => {
       const cid = safeText(sc?.id).trim();
       if (!cid || seenCurrIds.has(cid)) return;
       seenCurrIds.add(cid);
-      currDefs.push({
+      const entry = {
         id: cid,
         name: safeText(sc.name || cid),
         defaultAmount: clampInt(sc.defaultAmount ?? sc.initialAmount ?? sc.default, 0, 999999999, 0),
-      });
+      };
+      if (cid === 'cross_beacon') beaconDef = entry;
+      else cashCurrDefs.push(entry);
     });
-    if (!seenCurrIds.has('cross_beacon')) {
-      currDefs.unshift({
+    if (!beaconDef) {
+      beaconDef = {
         id: 'cross_beacon',
         name: meta.defaultGachaTokenName || '跨界信标',
         defaultAmount: 10,
-      });
+      };
     }
-    const currGrid = el('div', 'ks-opening-curr-grid');
-    currDefs.forEach(sc => {
-      const item = el('label', 'ks-opening-curr-item');
-      const lblRow = el('span', 'ks-opening-curr-label');
-      lblRow.textContent = sc.name;
-      item.appendChild(lblRow);
-      const curVal = clampInt(
-        draft.initialCurrencies?.[sc.id] !== undefined ? draft.initialCurrencies[sc.id] : sc.defaultAmount,
-        0,
-        999999999,
-        sc.defaultAmount,
-      );
-      const cIn = el('input', 'ks-opening-input ks-opening-curr-input');
-      cIn.type = 'number';
-      cIn.min = '0';
-      cIn.max = '999999999';
-      cIn.value = String(curVal);
-      cIn.setAttribute('data-ks-currency-id', sc.id);
-      cIn.setAttribute('aria-label', `初始${sc.name}`);
-      const estEl = el('span', 'ks-opening-credit-est');
-      estEl.setAttribute('data-ks-curr-credit-est', sc.id);
-      bindNumericDraftInput(cIn, {
-        min: 0,
-        max: 999999999,
-        fallback: sc.defaultAmount,
-        onValid: val => {
-          if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
-            draft.initialCurrencies = {};
-          }
-          draft.initialCurrencies[sc.id] = val;
-          persistDraft();
-          refreshWalletCreditReadouts();
-          updateLivePreviewPanel();
-        },
+
+    if (cashCurrDefs.length > 0) {
+      const currGrid = el('div', 'ks-opening-curr-grid');
+      cashCurrDefs.forEach(sc => {
+        const unitRate = ecoGetCurrencyRate(sc.id, world);
+        const item = el('label', 'ks-opening-curr-item');
+        const headRow = el('div', 'ks-opening-curr-head');
+        headRow.appendChild(el('span', 'ks-opening-curr-label', sc.name));
+        headRow.appendChild(el('span', 'ks-opening-rate-pill', `1 枚 = ${ecoFormatCredit(unitRate)} ◈`));
+        const bodyRow = el('div', 'ks-opening-curr-body');
+        const curVal = clampInt(
+          draft.initialCurrencies?.[sc.id] !== undefined ? draft.initialCurrencies[sc.id] : sc.defaultAmount,
+          0,
+          999999999,
+          sc.defaultAmount,
+        );
+        const cIn = el('input', 'ks-opening-input ks-opening-curr-input');
+        cIn.type = 'number';
+        cIn.min = '0';
+        cIn.max = '999999999';
+        cIn.value = String(curVal);
+        cIn.setAttribute('data-ks-currency-id', sc.id);
+        cIn.setAttribute('aria-label', `初始${sc.name}`);
+        const estEl = el('span', 'ks-opening-credit-est');
+        estEl.setAttribute('data-ks-curr-credit-est', sc.id);
+        bindNumericDraftInput(cIn, {
+          min: 0,
+          max: 999999999,
+          fallback: sc.defaultAmount,
+          onValid: val => {
+            if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
+              draft.initialCurrencies = {};
+            }
+            draft.initialCurrencies[sc.id] = val;
+            persistDraft();
+            refreshWalletCreditReadouts();
+            updateLivePreviewPanel();
+          },
+        });
+        currInputs.push({ input: cIn, def: sc, estEl });
+        appendAll(bodyRow, [cIn, estEl]);
+        appendAll(item, [headRow, bodyRow]);
+        currGrid.appendChild(item);
       });
-      currInputs.push({ input: cIn, def: sc, estEl });
-      item.appendChild(cIn);
-      item.appendChild(estEl);
-      currGrid.appendChild(item);
-    });
+      moneyBlock.appendChild(currGrid);
+    }
 
-    // Editable initial 标准信用点（◈）, up to 4 decimal places
-    const creditItem = el('label', 'ks-opening-curr-item');
-    creditItem.appendChild(el('span', 'ks-opening-curr-label', '标准信用点（◈）'));
-    const creditIn = el('input', 'ks-opening-input ks-opening-curr-input');
-    creditIn.id = 'ks-initial-credits';
-    creditIn.type = 'number';
-    creditIn.min = '0';
-    creditIn.max = '999999999';
-    creditIn.step = 'any';
-    creditIn.value = ecoFormatCredit(draft.initialCredits ?? 0, 4);
-    creditIn.setAttribute('data-ks-field', 'initialCredits');
-    creditIn.setAttribute('aria-label', '初始标准信用点');
-    onUi(creditIn, 'input', () => {
-      const raw = safeText(creditIn.value).trim();
-      if (raw === '' || raw === '.') return;
-      const n = Number(raw);
-      if (!Number.isFinite(n) || n < 0) return;
-      draft.initialCredits = ecoNormalizeCredit(n, 4);
-      persistDraft();
-      refreshWalletCreditReadouts();
-      updateLivePreviewPanel();
-    });
-    onUi(creditIn, 'blur', () => {
-      const raw = safeText(creditIn.value).trim();
-      const n = raw === '' ? 0 : Number(raw);
-      draft.initialCredits = ecoNormalizeCredit(Number.isFinite(n) && n >= 0 ? n : 0, 4);
-      creditIn.value = ecoFormatCredit(draft.initialCredits, 4);
-      persistDraft();
-      refreshWalletCreditReadouts();
-      updateLivePreviewPanel();
-    });
-    creditItem.appendChild(creditIn);
-    creditItem.appendChild(el('span', 'ks-opening-credit-est', '支持最多 4 位小数'));
-    currGrid.appendChild(creditItem);
-
-    moneyBlock.appendChild(currGrid);
     moneyBlock.appendChild(walletCreditTotalEl);
+
+    // Standalone Tinted Gacha Ticket Card (cross_beacon strictly outside cash box!)
+    const gachaCard = el('div', 'ks-opening-gacha-card');
+    gachaCard.id = 'ks-opening-gacha-card';
+    gachaCard.setAttribute('data-ks-gacha-card', '1');
+    const gachaInfo = el('div', 'ks-opening-gacha-info');
+    const gachaHead = el('div', 'ks-opening-gacha-head');
+    gachaHead.appendChild(el('span', 'ks-opening-gacha-title', `初始抽卡券（${beaconDef.name}）`));
+    gachaHead.appendChild(el('span', 'ks-opening-gacha-badge', '不计入现金与总身家'));
+    gachaInfo.appendChild(gachaHead);
+    gachaInfo.appendChild(el('div', 'ks-opening-gacha-sub', '1 枚 = 1 抽 · 仅用于小手机「跨界结缘」抽取伙伴与奇物'));
+    const gachaCtrl = el('div', 'ks-opening-gacha-ctrl');
+    const beaconCurVal = clampInt(
+      draft.initialCurrencies?.cross_beacon !== undefined ? draft.initialCurrencies.cross_beacon : beaconDef.defaultAmount,
+      0,
+      999999999,
+      beaconDef.defaultAmount,
+    );
+    const beaconIn = el('input', 'ks-opening-input ks-opening-curr-input');
+    beaconIn.type = 'number';
+    beaconIn.min = '0';
+    beaconIn.max = '999999999';
+    beaconIn.value = String(beaconCurVal);
+    beaconIn.setAttribute('data-ks-currency-id', 'cross_beacon');
+    beaconIn.setAttribute('aria-label', `初始抽卡券（${beaconDef.name}）`);
+    const beaconEstEl = el('span', 'ks-opening-credit-est');
+    beaconEstEl.setAttribute('data-ks-curr-credit-est', 'cross_beacon');
+    bindNumericDraftInput(beaconIn, {
+      min: 0,
+      max: 999999999,
+      fallback: beaconDef.defaultAmount,
+      onValid: val => {
+        if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
+          draft.initialCurrencies = {};
+        }
+        draft.initialCurrencies.cross_beacon = val;
+        persistDraft();
+        refreshWalletCreditReadouts();
+        updateLivePreviewPanel();
+      },
+    });
+    currInputs.push({ input: beaconIn, def: beaconDef, estEl: beaconEstEl });
+    appendAll(gachaCtrl, [beaconIn, el('span', 'ks-opening-curr-label', '枚'), beaconEstEl]);
+    appendAll(gachaCard, [gachaInfo, gachaCtrl]);
+
     refreshWalletCreditReadouts();
 
     onUi(moneyResetBtn, 'click', () => {
       draft.initialMoney = defaultWorldMoney;
       draft.initialCredits = 0;
       moneyInput.value = String(defaultWorldMoney);
-      creditIn.value = '0';
       draft.initialCurrencies = seedInitialCurrenciesForWorld(world, null);
       currInputs.forEach(({ input, def }) => {
         const v = draft.initialCurrencies[def.id] ?? def.defaultAmount;
@@ -8388,9 +9157,22 @@
     });
 
     modeSec.appendChild(moneyBlock);
+    modeSec.appendChild(gachaCard);
     body.appendChild(modeSec);
 
     // --- Section 03: Two-Step Identity Mode ("扮演我自己" vs "扮演原著主角") & Worldline Exclusion ---
+    let savePersonaBtnRef = null;
+    let savePersonaHintRef = null;
+    const refreshPersonaSaveState = () => {
+      if (!savePersonaBtnRef) return;
+      const canSave = hasEditablePersonaContent(draft);
+      savePersonaBtnRef.disabled = !canSave;
+      if (savePersonaHintRef) {
+        savePersonaHintRef.textContent = canSave
+          ? '已填写个人设定，可存为跨世界常驻人设，下次开局一键复用。'
+          : '填写任意个人设定（如自定义姓名、出身、性格或外貌）后即可存为常驻人设。';
+      }
+    };
     const protagSec = makeSection(
       '03',
       '扮演身份与原著主角去留',
@@ -8410,6 +9192,7 @@
       } else if (prevPlayed && draft.playerName === (prevPlayed.defaultName || prevPlayed.name)) {
         draft.playerName = getHostUserName();
       }
+      syncCompanionDefaultsForIdentityMode('self');
       syncDraftWithExclusions(draft, world);
       draft.protagonistMode = deriveLegacyProtagonistMode(draft, world);
       persistDraft();
@@ -8431,6 +9214,7 @@
         applyProtagonistPreset(chosen, true);
         applyTwinSelectionRules(world, chosen);
       }
+      syncCompanionDefaultsForIdentityMode('canon');
       syncDraftWithExclusions(draft, world);
       draft.protagonistMode = '扮演原著主角';
       persistDraft();
@@ -8487,20 +9271,7 @@
         else showOpeningToast(res.reason || '尚未保存常驻人设。', true);
       });
 
-      const savePersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '存为我的常驻人设');
-      savePersonaBtn.type = 'button';
-      savePersonaBtn.id = 'ks-persona-save';
-      onUi(savePersonaBtn, 'click', () => {
-        const res = saveMyPersona(draft);
-        if (res.ok) {
-          renderLobby();
-          showOpeningToast(`已保存常驻人设「${res.persona?.playerName || '旅人'}」，切换世界也可一键复用。`, false);
-        } else {
-          showOpeningToast(res.reason || '保存常驻人设失败。', true);
-        }
-      });
-
-      appendAll(personaActions, [applyPersonaBtn, savePersonaBtn]);
+      personaActions.appendChild(applyPersonaBtn);
 
       if (savedPersona) {
         const clearPersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-danger-ghost', '清除');
@@ -8551,7 +9322,7 @@
 
       const pvControls = el('div', 'ks-opening-pv-controls');
       const pvHead = el('div', 'ks-opening-pv-head');
-      pvHead.appendChild(el('span', 'ks-opening-pv-title', '主角头像 / 立绘（锁局后同步至总览页与灯箱）'));
+      pvHead.appendChild(el('span', 'ks-opening-pv-title', '主角头像 / 立绘（确认启程后同步至角色卡与大图预览）'));
       const pvStatus = el('span', 'ks-opening-pv-status');
       pvHead.appendChild(pvStatus);
 
@@ -8636,7 +9407,8 @@
         pvUrlIn.value = '';
         persistDraft();
         renderPlayerVisualPreview();
-        showOpeningToast('已保存原创主角本地头像/立绘，锁局后自动同步至状态栏。', false);
+        refreshPersonaSaveState();
+        showOpeningToast('已保存原创主角本地头像/立绘，确认启程后自动同步至角色卡与大图预览。', false);
       });
 
       const applyPvUrlValue = (showToastOnErr = false) => {
@@ -8660,6 +9432,7 @@
         draft.playerVisualLocalId = '';
         persistDraft();
         renderPlayerVisualPreview();
+        refreshPersonaSaveState();
       };
       onUi(pvUrlIn, 'change', () => applyPvUrlValue(false));
       onUi(pvUrlIn, 'blur', () => applyPvUrlValue(false));
@@ -8672,6 +9445,7 @@
         await syncPlayerVisualToConsoleStorage(draft, true);
         persistDraft();
         renderPlayerVisualPreview();
+        refreshPersonaSaveState();
         showOpeningToast('已清除自定义主角头像/立绘。', false);
       });
 
@@ -8759,7 +9533,7 @@
       stepLbl.appendChild(el('span', '', '本作原著主角去留'));
       const dispTip = makeTooltipPair(
         'disp-help',
-        '可对每位原著主角单独选择：照常存在、由你顶替其主线戏份，或彻底剔除出本存档世界线（剔除后其世界书、通讯录、主动来信与出场均自动静默）。',
+        '可对每位原著主角单独选择：照常存在（与你并存交汇）、由我顶替其戏份（核心主角位由你顶替，该主角在本存档不安排出场），或彻底剔除出本存档世界线（剔除后其世界书、通讯录、主动来信与出场均自动静默）。',
         getRootRef,
       );
       stepLbl.appendChild(dispTip.btn);
@@ -8948,6 +9722,7 @@
       onUi(node, 'input', () => {
         draft[key] = node.value;
         persistDraft();
+        refreshPersonaSaveState();
         onExtra?.();
         updateLivePreviewPanel();
       });
@@ -8967,6 +9742,7 @@
       onValid: val => {
         draft.age = val;
         persistDraft();
+        refreshPersonaSaveState();
         updateLivePreviewPanel();
       },
     });
@@ -9393,7 +10169,7 @@
               const cid = safeText(item?.id).trim();
               if (!cid) return;
               const incTag = Number(item.periodicIncome) > 0
-                ? ` · 每${clampInt(item.periodDays, 1, 365, 7)}天+${item.periodicIncome}${currency.primaryName}`
+                ? ` · 每${clampInt(item.periodDays, 1, 365, 7)}天+${fmtGroupedInt(item.periodicIncome)}${currency.primaryName}`
                 : '';
               const opt = el('option', '', `${safeText(item.name)}（${safeText(item.category || item.type || '资产')}${incTag}）`);
               opt.value = cid;
@@ -9412,6 +10188,7 @@
               draft.customAssets.splice(idx, 1);
               persistDraft();
               renderAssetsList();
+              refreshWalletCreditReadouts();
               updateLivePreviewPanel();
             });
             appendAll(topRow, [catSel, delBtn]);
@@ -9482,6 +10259,7 @@
                 draft.customAssets[idx] = { ...draft.customAssets[idx], value: v };
                 valCrSpan.textContent = `≈ ${ecoFormatCredit(ecoConvertToCredits(v, 'primary', world))} ◈`;
                 persistDraft();
+                refreshWalletCreditReadouts();
                 updateLivePreviewPanel();
               },
             }, assetScope.on);
@@ -9590,6 +10368,7 @@
               }
               persistDraft();
               renderAssetsList();
+              refreshWalletCreditReadouts();
               updateLivePreviewPanel();
             });
 
@@ -9937,6 +10716,29 @@
     );
     relAcc.wrap.setAttribute('data-ks-custom-block', 'relations');
     charSec.appendChild(relAcc.wrap);
+
+    if (!isCanonPlay) {
+      const personaFooter = el('div', 'ks-opening-persona-footer');
+      const personaFooterHint = el('span', 'ks-opening-persona-footer-hint', '');
+      const savePersonaBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '存为我的常驻人设');
+      savePersonaBtn.type = 'button';
+      savePersonaBtn.id = 'ks-persona-save';
+      onUi(savePersonaBtn, 'click', () => {
+        const res = saveMyPersona(draft);
+        if (res.ok) {
+          renderLobby();
+          showOpeningToast(`已保存常驻人设「${res.persona?.playerName || '旅人'}」，切换世界也可一键复用。`, false);
+        } else {
+          showOpeningToast(res.reason || '保存常驻人设失败。', true);
+        }
+      });
+      savePersonaBtnRef = savePersonaBtn;
+      savePersonaHintRef = personaFooterHint;
+      refreshPersonaSaveState();
+      appendAll(personaFooter, [personaFooterHint, savePersonaBtn]);
+      charSec.appendChild(personaFooter);
+    }
+
     body.appendChild(charSec);
 
     // --- Section 05: Starting Companions (Pillar B: Search, Compact Filter & Inline Affinity/Trust/Form) ---
@@ -9993,6 +10795,13 @@
     appendAll(compBulkGroup, [restoreDefaultBtn, clearAllCompBtn]);
     appendAll(tbRow2, [worldFilterGroup, compBulkGroup]);
     compToolbar.appendChild(tbRow2);
+    compToolbar.appendChild(el(
+      'div',
+      'ks-opening-comp-range-hint',
+      isCanonPlay
+        ? '可微调初始关系数值（好感 -100~100 · 信任 0~100）'
+        : '自建主角模式下非亲友角色默认采用初识关系上限（好感 ≤25 · 信任 ≤30），可按需手动调高（好感 -100~100 · 信任 0~100）',
+    ));
     compSec.appendChild(compToolbar);
 
     const compGrid = el('div', 'ks-opening-comp-grid');
@@ -10066,11 +10875,12 @@
           const defaultUnlockedForm = pres.unlockedForms.length && !pres.unlockedForms.includes(resolveCanonicalFormName(ch, ch.defaultForm))
             ? pres.unlockedForms[0]
             : resolveCanonicalFormName(ch, ch.defaultForm);
+          const effDefaults = resolveEffectiveDefaultAffinity(ch, draft.identityMode);
           const sel = draft.companions[ch.id] || {
             present: false,
             form: defaultUnlockedForm,
-            affection: ch.initialAffection,
-            trust: ch.initialTrust,
+            affection: effDefaults.affection,
+            trust: effDefaults.trust,
           };
           const rawForm = resolveCanonicalFormName(ch, sel.form);
           const currentForm = pres.unlockedForms.length && !pres.unlockedForms.includes(rawForm)
@@ -10091,7 +10901,9 @@
 
           const info = el('div', 'ks-opening-comp-info');
           info.appendChild(el('div', 'ks-opening-comp-name', pres.titleText));
-          info.appendChild(el('div', 'ks-opening-comp-sub', `${pres.subLabel} · ${ch.tier}`));
+          const displayTier = formatCompanionTierLabel(ch.tier);
+          const subLineText = [pres.subLabel, displayTier].filter(Boolean).join(' · ');
+          info.appendChild(el('div', 'ks-opening-comp-sub', subLineText));
           appendAll(head, [avatarWrap, info]);
 
           if (isExcluded) {
@@ -10119,6 +10931,20 @@
             return;
           }
 
+          const negAffHint = el('div', 'ks-opening-comp-neg-hint', '');
+          negAffHint.setAttribute('data-ks-neg-aff-hint', ch.id);
+          const syncNegAffHint = () => {
+            const cur = draft.companions[ch.id] || sel;
+            const curAff = clampInt(cur.affection, -100, 100, effDefaults.affection);
+            const showHint = Boolean(cur.present) && curAff < 0;
+            negAffHint.hidden = !showHint;
+            if (negAffHint.style) negAffHint.style.display = showHint ? '' : 'none';
+            if (showHint) {
+              const stageName = affectionStageFor(curAff)?.name || '冷淡';
+              negAffHint.textContent = `提示：该角色初始好感为负（${curAff} · ${stageName}），勾选同行将按「怀戒心暂且同行」开场；你也可直接调高上方好感/信任值。`;
+            }
+          };
+
           const pillToggle = el('label', `ks-opening-comp-pill-toggle${sel.present ? ' is-checked' : ''}`);
           const checkbox = el('input');
           checkbox.type = 'checkbox';
@@ -10132,10 +10958,26 @@
               ...(draft.companions[ch.id] || sel),
               present: checked,
             };
+            let switchedExclusiveCounterpart = false;
+            if (checked && isExclusiveGenderCounterpart(ch)) {
+              const twinId = safeText(ch.exclusiveTwinId).trim();
+              if (twinId && draft.companions[twinId]?.present) {
+                draft.companions[twinId] = { ...draft.companions[twinId], present: false };
+                switchedExclusiveCounterpart = true;
+              }
+            }
             persistDraft();
+            if (switchedExclusiveCounterpart) {
+              updateTopSummaryChips();
+              updateLivePreviewPanel();
+              renderCompanionGrid();
+              showOpeningToast(`已选择「${pres.openingName}」同行，并自动取消互斥同位版本。`, false);
+              return;
+            }
             if (card.classList) card.classList.toggle('is-present', checked);
             if (pillToggle.classList) pillToggle.classList.toggle('is-checked', checked);
             pillText.textContent = checked ? '同行 ✓' : '+ 同行';
+            syncNegAffHint();
             updateTopSummaryChips();
             updateLivePreviewPanel();
             syncCompanionFilterUi();
@@ -10164,14 +11006,15 @@
 
           const syncCardResetState = () => {
             const cur = draft.companions[ch.id] || sel;
-            const changed = cur.affection !== ch.initialAffection
-              || cur.trust !== ch.initialTrust
+            const changed = cur.affection !== effDefaults.affection
+              || cur.trust !== effDefaults.trust
               || (pres.showFormSelector && resolveCanonicalFormName(ch, cur.form) !== defaultUnlockedForm);
             resetCardBtn.hidden = !changed;
           };
 
           const makeStatStepper = (label, attrName, min, max, fallbackVal, initialVal, stageResolver, onChangeVal) => {
             const wrap = el('div', 'ks-opening-stepper');
+            wrap.title = `${label}范围：${min} ~ ${max}`;
             wrap.appendChild(el('span', 'ks-opening-stepper-lbl', label));
             const minusBtn = el('button', 'ks-opening-stepper-btn', '−');
             minusBtn.type = 'button';
@@ -10182,7 +11025,7 @@
             numIn.max = String(max);
             numIn.value = String(initialVal);
             numIn.setAttribute(attrName, ch.id);
-            numIn.setAttribute('aria-label', `${pres.openingName}初始${label}`);
+            numIn.setAttribute('aria-label', `${pres.openingName}初始${label}（范围 ${min} 到 ${max}）`);
             const plusBtn = el('button', 'ks-opening-stepper-btn', '+');
             plusBtn.type = 'button';
             plusBtn.setAttribute('aria-label', `${label}增加 5`);
@@ -10194,6 +11037,7 @@
               stageTag.textContent = stageResolver(clamped)?.name || '';
               onChangeVal(clamped);
               syncCardResetState();
+              syncNegAffHint();
               persistDraft();
               updateLivePreviewPanel();
             };
@@ -10208,6 +11052,7 @@
                 stageTag.textContent = stageResolver(val)?.name || '';
                 onChangeVal(val);
                 syncCardResetState();
+                syncNegAffHint();
                 persistDraft();
                 updateLivePreviewPanel();
               },
@@ -10222,11 +11067,11 @@
             'data-ks-companion-affection',
             -100,
             100,
-            ch.initialAffection,
-            clampInt(sel.affection, -100, 100, ch.initialAffection),
+            effDefaults.affection,
+            clampInt(sel.affection, -100, 100, effDefaults.affection),
             affectionStageFor,
             val => {
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), affection: val };
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), affection: val, affectionCustomized: true };
             },
           );
           const trustCtrl = makeStatStepper(
@@ -10234,15 +11079,17 @@
             'data-ks-companion-trust',
             0,
             100,
-            ch.initialTrust,
-            clampInt(sel.trust, 0, 100, ch.initialTrust),
+            effDefaults.trust,
+            clampInt(sel.trust, 0, 100, effDefaults.trust),
             trustStageFor,
             val => {
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), trust: val };
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), trust: val, trustCustomized: true };
             },
           );
           appendAll(statsRow, [affCtrl.wrap, trustCtrl.wrap]);
           card.appendChild(statsRow);
+          syncNegAffHint();
+          card.appendChild(negAffHint);
 
           let formSelectRef = null;
           if (pres.showFormSelector) {
@@ -10283,14 +11130,17 @@
           compScope.on(resetCardBtn, 'click', () => {
             draft.companions[ch.id] = {
               ...(draft.companions[ch.id] || sel),
-              affection: ch.initialAffection,
-              trust: ch.initialTrust,
+              affection: effDefaults.affection,
+              trust: effDefaults.trust,
               form: defaultUnlockedForm,
+              affectionCustomized: false,
+              trustCustomized: false,
+              formCustomized: false,
             };
-            affCtrl.numIn.value = String(ch.initialAffection);
-            affCtrl.stageTag.textContent = affectionStageFor(ch.initialAffection)?.name || '';
-            trustCtrl.numIn.value = String(ch.initialTrust);
-            trustCtrl.stageTag.textContent = trustStageFor(ch.initialTrust)?.name || '';
+            affCtrl.numIn.value = String(effDefaults.affection);
+            affCtrl.stageTag.textContent = affectionStageFor(effDefaults.affection)?.name || '';
+            trustCtrl.numIn.value = String(effDefaults.trust);
+            trustCtrl.stageTag.textContent = trustStageFor(effDefaults.trust)?.name || '';
             if (formSelectRef) {
               formSelectRef.value = defaultUnlockedForm;
               clearNode(avatarWrap);
@@ -10303,6 +11153,7 @@
               ));
             }
             syncCardResetState();
+            syncNegAffHint();
             persistDraft();
             updateLivePreviewPanel();
           });
@@ -10388,7 +11239,7 @@
     const summarizeRulesBadge = () => {
       const cwEff = isFreeMode ? true : (draft.crossWorldEnabled !== false);
       const prot = draft.specialDesireProtection !== false;
-      return `跨界${cwEff ? '开' : '关'} · 保护${prot ? '开' : '关'} · 上限 ${draft.detailLimit}`;
+      return `${cwEff ? '允许跨界' : '仅限本世界'} · ${prot ? '情欲保护开' : '情欲保护关'} · 精描档案上限 ${draft.detailLimit} 人`;
     };
     const rulesAcc = makeAccordion(
       'rules',
@@ -10553,11 +11404,12 @@
       persistDraft();
     });
     autoSendLabel.appendChild(autoSendCheck);
-    autoSendLabel.appendChild(el('span', '', '自动发送'));
+    autoSendLabel.appendChild(el('span', 'ks-opening-autosend-full', '锁定后自动触发首轮剧情'));
+    autoSendLabel.appendChild(el('span', 'ks-opening-autosend-short', '开局发首轮'));
     appendAll(footerLeft, [autoSendLabel, autoSendTip.btn]);
 
     const actions = el('div', 'ks-opening-actions');
-    const resetBtn = el('button', 'ks-opening-btn ks-opening-btn-ghost', '重置');
+    const resetBtn = el('button', 'ks-opening-btn ks-opening-btn-danger-ghost', '重置配置');
     resetBtn.type = 'button';
     resetBtn.id = 'ks-opening-reset';
     resetBtn.setAttribute('data-ks-action', 'reset');
@@ -10570,8 +11422,10 @@
       });
       if (!ok) return;
       customIdentityStash = null;
+      await cleanupTemporaryDraftVisualIds('');
       draft = createDefaultDraft();
-      removeStorageItem(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`);
+      const draftKey = getDraftStorageKey();
+      if (draftKey) removeStorageItem(draftKey);
       renderLobby();
       showOpeningToast('已重置为默认开局配置。', false);
     });
@@ -10688,6 +11542,7 @@
     activeMount = null;
     revokeOpeningBlobUrls();
     removeStyles();
+    releaseOpeningMvuBridgeRef();
     try {
       if (HOST && HOST.__KS_OPENING__ === publicApi) {
         delete HOST.__KS_OPENING__;
@@ -10723,11 +11578,29 @@
     loadMyPersona,
     getExcludedCharIds,
     getPlayerVisualScopeKey,
+    resolveChatId,
   };
 
   // ---------------------------------------------------------------------------
   // 13. Bootstrap & Lifecycle Wiring
   // ---------------------------------------------------------------------------
+  function bindMvuLifecycleEvents(mvuInst) {
+    if (mvuEventsBound || !mvuInst?.events) return;
+    mvuEventsBound = true;
+    if (mvuInst.events.VARIABLE_INITIALIZED) {
+      bindHostEvent(mvuInst.events.VARIABLE_INITIALIZED, () => {
+        if (!destroyed && activeMount) refresh();
+      });
+    }
+    if (mvuInst.events.VARIABLE_UPDATE_ENDED) {
+      bindHostEvent(mvuInst.events.VARIABLE_UPDATE_ENDED, () => {
+        if (!destroyed && activeMount && isOpeningLocked()) {
+          renderLockedView(readCurrentMvuStatData());
+        }
+      });
+    }
+  }
+
   function installLifecycleWatchers() {
     if (typeof window !== 'undefined') {
       onGlobal(window, 'pagehide', destroy);
@@ -10738,39 +11611,42 @@
       onGlobal(HOST, 'unload', destroy);
     }
 
-    const events = HOST?.tavern_events || globalThis.tavern_events;
-    if (events) {
-      bindHostEvent(events.CHARACTER_MESSAGE_RENDERED, () => {
-        if (destroyed) return;
-        scheduleTimer(() => {
-          if (!destroyed && (!activeRoot || !activeRoot.isConnected)) {
-            mount();
-          }
-        }, 0);
-      });
-      bindHostEvent(events.CHAT_CHANGED, () => {
-        if (destroyed) return;
-        regexNoticeDismissed = false;
-        draft = normalizeDraft(readStorageJson(`${STORAGE_DRAFT_PREFIX}${getCurrentChatKey()}`, null));
-        activeRoot = null;
-        activeMount = null;
-        scheduleTimer(() => {
-          if (!destroyed) mount();
-        }, 80);
-      });
-    }
+    const ctxEvents = liveContext()?.event_types;
+    const events = HOST?.tavern_events || globalThis.tavern_events || ctxEvents || {};
+    const charRenderedEvt = events.CHARACTER_MESSAGE_RENDERED || 'character_message_rendered';
+    const chatChangedEvt = events.CHAT_CHANGED || 'chat_id_changed';
+    bindHostEvent(charRenderedEvt, () => {
+      if (destroyed) return;
+      scheduleTimer(() => {
+        if (!destroyed && (!activeRoot || !activeRoot.isConnected)) {
+          mount();
+        }
+      }, 0);
+    });
+    bindHostEvent(chatChangedEvt, () => {
+      if (destroyed) return;
+      closeActiveModal();
+      customIdentityStash = null;
+      dismissOpeningToast();
+      regexNoticeDismissed = false;
+      previewExpanded = false;
+      lockedPreviewExpanded = false;
+      depsPanelExpanded = null;
+      presetBarExpanded = null;
+      presetDrawerOpen = false;
+      compSearchQuery = '';
+      excludeNpcSearch = '';
+      activeTipId = '';
+      draft = loadInitialDraftForCurrentChat();
+      activeRoot = null;
+      activeMount = null;
+      scheduleTimer(() => {
+        if (!destroyed) mount();
+      }, 80);
+    });
 
     const mvuInst = HOST?.Mvu || globalThis.Mvu;
-    if (mvuInst?.events) {
-      bindHostEvent(mvuInst.events.VARIABLE_INITIALIZED, () => {
-        if (!destroyed && activeMount) refresh();
-      });
-      bindHostEvent(mvuInst.events.VARIABLE_UPDATE_ENDED, () => {
-        if (!destroyed && activeMount && isOpeningLocked()) {
-          renderLockedView(readCurrentMvuStatData());
-        }
-      });
-    }
+    bindMvuLifecycleEvents(mvuInst);
 
     const MutObs = HOST?.MutationObserver || globalThis.MutationObserver;
     const observeRoot = DOC?.getElementById?.('chat') || DOC?.body;
@@ -10818,12 +11694,7 @@
         .then(() => {
           if (destroyed) return;
           ensureMvuBridge();
-          const mvuInst = HOST?.Mvu || globalThis.Mvu;
-          if (mvuInst?.events) {
-            bindHostEvent(mvuInst.events.VARIABLE_INITIALIZED, () => {
-              if (!destroyed && activeMount) refresh();
-            });
-          }
+          bindMvuLifecycleEvents(HOST?.Mvu || globalThis.Mvu);
           if (activeMount) {
             if (isOpeningLocked()) {
               renderLockedView(readCurrentMvuStatData());

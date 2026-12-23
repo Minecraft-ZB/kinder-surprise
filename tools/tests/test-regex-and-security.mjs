@@ -118,7 +118,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.3 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.4 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -130,7 +130,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.3');
+  assert.equal(card?.data?.character_version, '0.3.4');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -192,7 +192,7 @@ test('正则 #0~#4 与 UI-06/UI-11/UI-12：状态栏模板、流式/闭合变量
     /@media\s*\(max-width\s*:\s*480px\)[^{]*\{[\s\S]*?\.ks-status-detail-grid\s*\{[^}]*grid-template-columns\s*:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/i.test(renderedStatus),
     'UI-11: <=480px 移动端概览详情必须采用 2 列紧凑网格',
   );
-  assert.ok(renderedStatus.includes('◫'), 'UI-12: 持有页签底部图标应采用单色 ◫');
+  assert.ok(renderedStatus.includes('▣') && renderedStatus.includes('◎'), 'UI-12 / v0.3.4 Phase 3: 持有页签底部图标应采用单色 ▣、概览页签采用 ◎（与货币标尺 ◈ 零撞车）');
   assert.equal(renderedStatus.includes('🎒'), false, 'UI-12: 持有页签不应残留彩色 🎒 emoji');
   assert.ok(renderedStatus.includes('>立绘<') || renderedStatus.includes('立绘</button>'), 'UI-12: 顶栏灯箱按钮应清晰标注为「立绘」');
   assert.equal(

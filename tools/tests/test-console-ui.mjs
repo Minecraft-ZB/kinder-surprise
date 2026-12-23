@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.3',
+      卡版本: '0.3.4',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2015,7 +2015,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2254,7 +2254,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -3019,7 +3019,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3078,17 +3078,17 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     assert.equal(draftVars.stat_data.持有.金钱, 2540, 'VARIABLE_UPDATE_ENDED 应同步自动结算第 2 期 +520 盎司（2020 -> 2540）');
     assert.equal(draftVars.stat_data.持有.资产['四冠街临街茶点铺'].累计收益, 1040);
 
-    // 5. Zero-swallowing-remainder cross-world exchange (4 盎司 -> 1 阿斯拉铜币, debit 3 盎司, +1 ◈ change!)
+    // 5. v0.3.4 Phase 3 Plan B exact GCD cross-world exchange (7 盎司 -> 2 阿斯拉铜币, debit 5 盎司, remainder 2 盎司, ZERO legacy credit resurrection!)
     const exRes = await api.exchangeCurrencies({
       fromCurrencyId: 'primary',
       toCurrencyId: 'primary_mushoku_tensei',
-      inputAmount: 4,
+      inputAmount: 7,
     });
     assert.equal(exRes.ok, true);
     const afterEx = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 1 }).stat_data);
-    assert.equal(afterEx.持有.金钱, 2017, '4 盎司换 1 铜币应实扣 3 盎司（2020 - 3 = 2017）');
-    assert.equal(afterEx.持有.标准信用点, 13.75, '多扣的 1 ◈ 差额必须折返至标准信用点（12.75 + 1 = 13.75）');
-    assert.equal(afterEx.持有.多币种.primary_mushoku_tensei, 1, '换得的 1 枚阿斯拉铜币应记入多币种');
+    assert.equal(afterEx.持有.金钱, 2015, '7 盎司按 GCD 整手换 2 铜币应实扣 5 盎司（2020 - 5 = 2015，余留 2 盎司）');
+    assert.equal(afterEx.持有.标准信用点, 12.75, 'Plan B 整转整严禁改变或复活标准信用点（保持 12.75）');
+    assert.equal(afterEx.持有.多币种.primary_mushoku_tensei, 2, '换得的 2 枚阿斯拉铜币应记入多币种');
     assert.ok(afterEx.持有._收支账本.some(l => l.includes('[换汇]')), '换汇必须记入 [换汇] 账本');
 
     // 6. Atomic backpack gift: player 银纹怀表链 (2 -> 1 -> 0 removed) -> target role bag + [赠礼] ledger + 终端同步::gift_*!
@@ -3652,7 +3652,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.3');
+    assert.equal(api.version, '0.3.4');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3813,8 +3813,8 @@ test('02_ks_console.js (Stage v0.3.2 Round 2 V032-UI-01..04): topbar-before-stag
         `V032-UI-01 (${label}): 必须声明 [data-ks-stage-body="1"] 与 .ks-status-stage-body 样式`,
       );
       assert.ok(
-        /\[data-ks-portrait-crop="fullbody"\][^{]*\{[^}]*object-position\s*:\s*50%\s+3%/i.test(cssText),
-        `V032-UI-01 (${label}): fullbody 构图必须设为 object-position: 50% 3%`,
+        /\[data-ks-portrait-crop="fullbody"\][^{]*\{[^}]*object-position\s*:\s*50%\s+0%/i.test(cssText),
+        `V032-UI-01 / Phase 3 (${label}): fullbody 构图必须设为 object-position: 50% 0% 防顶部切头`,
       );
       assert.ok(
         /\[data-ks-portrait-crop="splash"\][^{]*\{[^}]*object-position\s*:\s*50%\s+10%/i.test(cssText),
@@ -3835,13 +3835,14 @@ test('02_ks_console.js (Stage v0.3.2 Round 2 V032-UI-01..04): topbar-before-stag
         `V032-UI-02 (${label}): .ks-rail-item.is-active 必须使用深青玻璃实底 rgba(12,45,72,.86)`,
       );
       assert.ok(
-        /\.ks-status-attitude[^{]*\{[^}]*padding\s*:\s*6px\s+9px[^}]*background\s*:\s*rgba\(15,\s*23,\s*42,\s*\.46\)/i.test(cssText),
-        `V032-UI-02 (${label}): .ks-status-attitude 必须具备 padding:6px 9px 与 rgba(15,23,42,.46) 内衬底`,
+        /\.ks-status-attitude[^{]*\{[^}]*padding\s*:\s*6px\s+9px[^}]*background\s*:\s*rgba\((?:11,\s*17,\s*32,\s*\.76|15,\s*23,\s*42,\s*\.46)\)/i.test(cssText)
+          && /\.ks-status-attitude[^{]*\{[^}]*background\s*:\s*rgba\(11,\s*17,\s*32,\s*\.76\)/i.test(cssText),
+        `V032-UI-02 / Phase 3 (${label}): .ks-status-attitude 必须具备 padding:6px 9px 与高可读 rgba(11,17,32,.76) 内衬底`,
       );
       const media720 = cssText.match(/@media\s*\(max-width\s*:\s*720px\)\s*\{([^\n]+)\}/i);
       assert.ok(
-        media720 && /rgba\(13,\s*20,\s*36,\s*\.60\)/i.test(media720[1]),
-        `V032-UI-02 (${label}): @media (max-width:720px) 关闭 backdrop-filter 时必须将卡片不透明度提升至 rgba(13,20,36,.60)`,
+        media720 && /rgba\(11,\s*17,\s*32,\s*\.82\)/i.test(media720[1]),
+        `V032-UI-02 / Phase 3 (${label}): @media (max-width:720px) 关闭 backdrop-filter 时必须将卡片不透明度提升至 rgba(11,17,32,.82)`,
       );
 
       // V032-UI-03: pure-art mode MUST force-hide .ks-status-portrait-zoom-hint & [data-field="portraitZoomHint"]
@@ -3862,5 +3863,417 @@ test('02_ks_console.js (Stage v0.3.2 Round 2 V032-UI-01..04): topbar-before-stag
   } finally {
     env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 态度/心里话纯 UI 遮罩): 0信用点隐身/旧存档留存/抽卡券分栏/身家剔除抽卡券 + 零篡改 MVU 剧透词过滤', async () => {
+  // --------------------------------------------------------------------------
+  // Sub-case A: Plan B pure-ruler status bar (0 credit hidden vs legacy >0 shown, cross_beacon gacha pill, cash/total excluding gacha!)
+  // --------------------------------------------------------------------------
+  const freshStat = buildInitialStatData();
+  freshStat.世界.作品ID = 'silver-palace';
+  freshStat.世界.大版本 = '白银之城';
+  freshStat.世界.章节号 = 1;
+  freshStat.控制.自由模式 = false;
+  freshStat.持有.金钱 = 1500;
+  freshStat.持有.标准信用点 = 0;
+  freshStat.持有.多币种 = { stocks: 0, antique_coin: 0, cross_beacon: 10 };
+  freshStat.持有.资产 = {};
+  freshStat.角色状态 = {
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({
+      显示名: '灰姑娘',
+      当前在场: true,
+      初始装备已载入: true,
+      当前态度: '表面客气疏离。她暗中盯着活体提银与砾区工厂的去向。',
+      心里话: '绝不能让人发现双子禁忌手术和活体实验的真相！',
+    }),
+  };
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([224]),
+    initialMvuData: { stat_data: structuredClone(freshStat) },
+  });
+
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.4');
+    assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
+
+    const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+
+    // 1. Plan B fresh save (标准信用点 === 0)
+    root.querySelector('[data-ks-tab="inventory"]').click();
+    const curBox = root.querySelector('[data-field="currencies"]');
+    const curText = curBox?.textContent || '';
+    assert.equal(curBox.querySelector('[data-ks-legacy-credit="1"]'), null, '方案 B: 标准信用点===0 时严禁渲染标准信用点胶囊');
+    assert.equal(curBox.querySelector('[data-ks-currency-id="standard_credit"]'), null);
+    assert.ok(/1,?500/.test(curText) && /3,?000\s*◈/.test(curText), `主货币旁必须显示 ≈ 3,000 ◈ 参考估值，实际：${curText}`);
+    assert.equal(curText.includes('古董币'), false, '方案 B: 余额为 0 的特殊货币不得噪音展示');
+    const gachaPill = curBox.querySelector('.ks-currency-gacha');
+    assert.ok(gachaPill && gachaPill.textContent.includes('抽卡券') && gachaPill.textContent.includes('10'), '方案 B: 跨界信标必须使用 .ks-currency-gacha 独立抽卡券样式');
+
+    const portText = root.querySelector('[data-field="portfolioSummary"]')?.textContent || '';
+    assert.ok(/3,?000\s*◈/.test(portText) && portText.includes('不含抽卡券'), `总身家估值必须严格剔除 10 枚抽卡券（3,000 ◈ 而非 13,000 ◈），实际：${portText}`);
+    assert.equal(/13,?000/.test(portText), false, '总身家严禁混入抽卡券 10,000 ◈');
+
+    // 2. Plan B legacy save (标准信用点 === 12.75 & stocks === 2)
+    const legacyStat = structuredClone(freshStat);
+    legacyStat.持有.标准信用点 = 12.75;
+    legacyStat.持有.多币种 = { stocks: 2, antique_coin: 0, cross_beacon: 10 };
+    await env.HOST.Mvu.replaceMvuData({ stat_data: legacyStat }, { type: 'message', message_id: 0 });
+    api.hydrateStatusBar(root);
+    const legacyPill = curBox.querySelector('[data-ks-legacy-credit="1"]');
+    assert.ok(legacyPill && legacyPill.textContent.includes('旧版留存') && legacyPill.textContent.includes('12.75'), '旧存档标准信用点>0 时应显示柔和留存胶囊');
+    assert.ok(curBox.textContent.includes('证券') || curBox.textContent.includes('2'), '余额>0 的特殊货币应正常显示');
+    const legacyPortText = root.querySelector('[data-field="portfolioSummary"]')?.textContent || '';
+    assert.ok(/7,?012\.75\s*◈/.test(legacyPortText), `含 12.75 旧信用点 + 2 证券(4000◈) + 1500盎司(3000◈) 总身家必须为 7,012.75 ◈（仍不含抽卡券），实际：${legacyPortText}`);
+
+    // 3. V032-AI-01: Pure-UI spoiler mask on characterAttitude & innerThought (ZERO MVU source mutation!)
+    root.querySelector('[data-ks-tab="roles"]').click();
+    const attText = root.querySelector('[data-field="characterAttitude"]')?.textContent || '';
+    const thoughtText = root.querySelector('[data-field="innerThought"]')?.textContent || '';
+    for (const forbidden of ['活体实验', '活体提银', '砾区工厂', '双子禁忌手术']) {
+      assert.equal(attText.includes(forbidden), false, `V032-AI-01: 剧透遮罩态下 characterAttitude 严禁泄露「${forbidden}」，实际：${attText}`);
+      assert.equal(thoughtText.includes(forbidden), false, `V032-AI-01: 剧透遮罩态下 innerThought 严禁泄露「${forbidden}」，实际：${thoughtText}`);
+    }
+    assert.ok(attText.includes('表面客气疏离'), `V032-AI-01: 非剧透干净句应予以保留，实际：${attText}`);
+    assert.ok(thoughtText.includes('随剧情推进解锁'), `V032-AI-01: 全句含剧透词的心里话应优雅遮罩为「随剧情推进解锁」，实际：${thoughtText}`);
+
+    // Verify MVU source data was NEVER mutated!
+    const liveMvuRole = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'];
+    assert.ok(liveMvuRole.当前态度.includes('活体提银'), 'V032-AI-01: 遮罩必须为纯 UI 层，绝不篡改 MVU 源数据 当前态度');
+    assert.ok(liveMvuRole.心里话.includes('双子禁忌手术'), 'V032-AI-01: 遮罩必须为纯 UI 层，绝不篡改 MVU 源数据 心里话');
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.4 Phase 3 对抗永久回归): syncWorldbook 主线拦截未出生露西与退场角色、clearLocalVisualCache 保留 phone_wp_*、多楼层防串选与用户发话后最新AI仍可编辑、阿尔法段词根去重与 .custom-ks-* 三保险', async () => {
+  // 1. syncWorldbook Mainline gating: Mushoku Ch4 disables unborn Lucie (582/583), Endfield Ch4 disables deceased Ruanyi (488/489)
+  const mtCh4 = buildInitialStatData();
+  mtCh4.世界.作品ID = 'mushoku-tensei';
+  mtCh4.世界.大版本 = '无职转生';
+  mtCh4.世界.章节号 = 4;
+  mtCh4.控制.自由模式 = false;
+  mtCh4.角色状态 = {};
+  const wbMt = loadManifestWorldbookEntries([503, 542, 543, 582, 583]);
+  const envWb = createMockHost({
+    worldbookEntries: wbMt,
+    initialMvuData: { stat_data: mtCh4 },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-p3-wb-gate' },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envWb);
+    await flushMicrotasks(8);
+    await envWb.HOST.__KS_CONSOLE__.syncWorldbook();
+    const afterMt = envWb.worldbooks.get('KinderSurprise') || [];
+    for (const uid of [582, 583]) {
+      const e = afterMt.find(x => Number(x.uid) === uid);
+      assert.ok(e, `应存在世界书条目 ${uid}`);
+      assert.equal(e.enabled, false, `WB-A#1: 无职 Ch4 主线未入队角色露西 (${uid}) 必须被 syncWorldbook 强关`);
+    }
+  } finally {
+    envWb.HOST.__KS_CONSOLE__?.destroy?.();
+    envWb.cleanupAllTimers();
+  }
+
+  const efCh4 = buildInitialStatData();
+  efCh4.世界.作品ID = 'arknights-endfield';
+  efCh4.世界.大版本 = '明日方舟：终末地';
+  efCh4.世界.章节号 = 4;
+  efCh4.控制.自由模式 = false;
+  efCh4.角色状态 = {};
+  const wbEf = loadManifestWorldbookEntries([400, 488, 489]);
+  const envEf = createMockHost({
+    worldbookEntries: wbEf,
+    initialMvuData: { stat_data: efCh4 },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-p3-wb-ef' },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envEf);
+    await flushMicrotasks(8);
+    await envEf.HOST.__KS_CONSOLE__.syncWorldbook();
+    const afterEf = envEf.worldbooks.get('KinderSurprise') || [];
+    for (const uid of [488, 489]) {
+      const e = afterEf.find(x => Number(x.uid) === uid);
+      assert.ok(e, `应存在世界书条目 ${uid}`);
+      assert.equal(e.enabled, false, `WB-A#1: 终末地 Ch4 已退场角色 (${uid}, deadFromChapter:4) 必须被 syncWorldbook 强关`);
+    }
+  } finally {
+    envEf.HOST.__KS_CONSOLE__?.destroy?.();
+    envEf.cleanupAllTimers();
+  }
+
+  // 2. clearLocalVisualCache preserves phone_wp_* & persona_* keys in shared IDB + multi-floor read-only + Alpha segment dedupe + .custom-ks-* triple insurance + cashoutLegacyCredits!
+  const idbStore = new Map([
+    ['local_background_1', 'data:image/png;base64,AAA'],
+    ['local___KS_PLAYER__::chat1', 'data:image/png;base64,BBB'],
+    ['local_SP-CHAR-MUNIN-001', 'data:image/png;base64,CCC'],
+    ['phone_wp_custom_1', 'data:image/png;base64,KEEP_PHONE'],
+    ['persona_avatar_1', 'data:image/png;base64,KEEP_PERSONA'],
+  ]);
+  const makeReq = resultFn => {
+    const req = { result: undefined, onsuccess: null, onerror: null };
+    queueMicrotask(() => {
+      try {
+        req.result = resultFn();
+        req.onsuccess?.({ target: req });
+      } catch (err) {
+        req.error = err;
+        req.onerror?.({ target: req });
+      }
+    });
+    return req;
+  };
+  const fakeIdb = {
+    open: () => makeReq(() => ({
+      objectStoreNames: { contains: () => true },
+      createObjectStore: () => {},
+      transaction: () => {
+        const tx = {
+          oncomplete: null,
+          onerror: null,
+          objectStore: () => ({
+            getAllKeys: () => makeReq(() => [...idbStore.keys()]),
+            delete: key => makeReq(() => { idbStore.delete(key); return undefined; }),
+            clear: () => { throw new Error('clearLocalVisualCache 严禁调用 store.clear() 误删小手机壁纸'); },
+          }),
+        };
+        setTimeout(() => tx.oncomplete?.(), 5);
+        return tx;
+      },
+    })),
+  };
+
+  const statMulti = buildInitialStatData();
+  statMulti.持有.金钱 = 1500;
+  statMulti.持有.标准信用点 = 12.75;
+  statMulti.角色状态 = {
+    'SP-CHAR-MUNIN-001': makeRoleStub({ 显示名: '雾宁', 当前在场: true, 初始装备已载入: true }),
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({ 显示名: '灰姑娘', 当前在场: true, 初始装备已载入: true }),
+  };
+  const env2 = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([220, 224]),
+    initialMvuData: { stat_data: structuredClone(statMulti) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-p3-multi-idb' },
+  });
+  env2.HOST.indexedDB = fakeIdb;
+  // Floor 0 = old AI, Floor 1 = latest AI, Floor 2 = trailing User message (must NOT lock Floor 1 AI!)
+  env2.chat.push({ is_user: false, is_system: false, mes: 'AI floor 1', swipe_id: 0, variables: [{ stat_data: structuredClone(statMulti) }] });
+  env2.chat.push({ is_user: true, is_system: false, mes: 'User message floor 2' });
+
+  try {
+    for (const mid of ['0', '1']) {
+      const m = env2.document.createElement('div');
+      m.className = 'mes';
+      m.setAttribute('mesid', mid);
+      mountHtml(m, STATUS_SHELL_HTML);
+      env2.document.body.appendChild(m);
+    }
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env2);
+    await flushMicrotasks(8);
+    const api = env2.HOST.__KS_CONSOLE__;
+
+    // A. clearLocalVisualCache deletes ONLY Console keys & keeps phone_wp_* / persona_* intact!
+    await api.clearLocalVisualCache();
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(idbStore.has('local_background_1'), false, '应清理 Console 背景键');
+    assert.equal(idbStore.has('local___KS_PLAYER__::chat1'), false, '应清理 Console 主角立绘键');
+    assert.equal(idbStore.has('local_SP-CHAR-MUNIN-001'), false, '应清理 Console 角色立绘键');
+    assert.equal(idbStore.get('phone_wp_custom_1'), 'data:image/png;base64,KEEP_PHONE', 'A#4: clearLocalVisualCache 严禁误删小手机壁纸 phone_wp_*');
+    assert.equal(idbStore.get('persona_avatar_1'), 'data:image/png;base64,KEEP_PERSONA', 'A#4: clearLocalVisualCache 严禁误删常驻人设 persona_*');
+
+    // B. Multi-floor read-only (trailing User floor 2 MUST NOT lock latest AI floor 1; old AI floor 0 stays read-only!)
+    const roots = env2.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(roots[0]);
+    api.hydrateStatusBar(roots[1]);
+    assert.equal(roots[0].getAttribute('data-ks-readonly'), 'true', '历史 AI 楼层 0 必须锁定只读');
+    assert.equal(roots[1].getAttribute('data-ks-readonly'), 'false', 'A#9: 用户发话后最新 AI 楼层 1 仍必须保持可编辑');
+
+    // Clicking role on historical floor 0 MUST NOT hijack latest floor 1's selected role!
+    roots[1].querySelector('[data-ks-tab="roles"]').click();
+    roots[1].querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
+    roots[0].querySelector('[data-ks-tab="roles"]').click();
+    roots[0].querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    api.hydrateStatusBar(roots[1]);
+    assert.ok((roots[1].querySelector('[data-field="name"]')?.textContent || '').includes('雾宁'), '历史楼层点选角色严禁串改最新楼层选中角色');
+
+    // C. Segment-root deduplication on Alpha ('七影第一席' + '暗影庭园 · 第一席' -> '暗影庭园 · 七影第一席', no duplicate 第一席!)
+    const alphaMerged = api.dedupeRoleHeaderMeta({
+      displayName: '阿尔法',
+      codename: '七影第一席',
+      identityTag: '暗影庭园 · 第一席',
+      faction: '暗影庭园',
+    });
+    const alphaJoined = [alphaMerged.headerCodename, alphaMerged.headerRoleTag].filter(Boolean).join(' / ');
+    assert.equal((alphaJoined.match(/第一席/g) || []).length, 1, `阿尔法词根段去重后「第一席」仅可出现 1 次，实际：${alphaJoined}`);
+    assert.ok(alphaJoined.includes('暗影庭园') && alphaJoined.includes('七影第一席'), `应保留合并后的「暗影庭园 · 七影第一席」，实际：${alphaJoined}`);
+
+    // D. #ks-console-style DOMPurify triple-insurance rules
+    const css = env2.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(/\[data-ks-has-portrait="true"\][^{]*\.ks-status-avatar-frame[^{]*\{[^}]*display\s*:\s*none/i.test(css), '有背景立绘时必须隐藏冗余方头像');
+    assert.ok(/rgba\(11,\s*17,\s*32,\s*\.76\)/i.test(css), '玻璃卡片不透明度必须提至 .76');
+    assert.ok(css.includes('.custom-ks-status-section') && css.includes('.ks-btn-danger'), '#ks-console-style 必须包含 .custom-ks-* 与 .ks-btn-danger');
+
+    // E. cashoutLegacyCredits zeroes fractional 12.75 ◈ -> +7 Oz!
+    const cashRes = await api.cashoutLegacyCredits();
+    assert.equal(cashRes.ok, true);
+    const afterCash = env2.HOST.Mvu.getMvuData({ type: 'message', message_id: 'latest' }).stat_data;
+    assert.equal(afterCash.持有.金钱, 1507, '12.75 ◈ 一键折现应得 +7 盎司 (1500 -> 1507)');
+    assert.equal(afterCash.持有.标准信用点, 0, '折现后旧版标准信用点必须彻底清零');
+    assert.equal(env2.document._innerHtmlWriteCount, 0);
+  } finally {
+    env2.HOST.__KS_CONSOLE__?.destroy?.();
+    env2.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.4 Round 3 Shift-Left 回归): 剧情页 SP-C02-E01/泛化章号对齐章节展示名、主币胶囊去叠字（盎司 1,500）与动态 protectedDesireUntilChapter 推章/自由模式同步重算保护锁', async () => {
+  // Part A: Silver Palace Ch2 plot event display alignment (A2 / P2-R2-01) + primary currency pill no duplicate unit (P2-R2-02)
+  const spStat = buildInitialStatData();
+  spStat.世界 = {
+    作品ID: 'silver-palace',
+    大版本: '白银之城',
+    小版本: '白银之城',
+    章节号: 2,
+    章节名: '第一章 · 焚尽灰姑娘',
+    地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街-数探事务所' },
+    时间点: '菲莉亚娜3年 · 秋 09:00',
+    模式: '主线',
+  };
+  spStat.剧情状态 = {
+    ...(spStat.剧情状态 || {}),
+    当前事件: 'SP-C02-E01',
+    当前节点: '第 2 章开局阶段',
+    上一事件: 'SP-C01-E01',
+    长期目标: '追查灰姑娘焚烧迷案',
+  };
+  spStat.持有 = {
+    金钱: 1500,
+    标准信用点: 0,
+    多币种: { stocks: 0, antique_coin: 0, cross_beacon: 10 },
+    装备: {},
+    背包: {},
+    材料: {},
+    资产: {},
+  };
+
+  const envSp = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([200, 201, 220]),
+    initialMvuData: { stat_data: structuredClone(spStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-r3-sp-console' },
+  });
+  try {
+    mountHtml(envSp.document.body, STATUS_SHELL_HTML);
+    envSp.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envSp);
+    await flushMicrotasks(8);
+    const apiSp = envSp.HOST.__KS_CONSOLE__;
+    const root = envSp.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    apiSp.hydrateStatusBar(root);
+
+    // 1. P2-R2-02: Primary currency pill renders '盎司' + '1,500' + '≈ 3,000 ◈' (ZERO duplicate '盎司 1,500 盎司'!)
+    const primaryPill = root.querySelector('[data-field="currencies"] .ks-currency-primary');
+    assert.ok(primaryPill, '概览/持有货币栏必须渲染主币胶囊 .ks-currency-primary');
+    const lblText = (primaryPill.querySelector('.ks-currency-label')?.textContent || '').trim();
+    const valText = (primaryPill.querySelector('.ks-currency-value')?.textContent || '').trim();
+    const refText = (primaryPill.querySelector('.ks-currency-ref')?.textContent || '').trim();
+    assert.equal(lblText, '盎司', '主币标签应为「盎司」');
+    assert.equal(valText, '1,500', `P2-R2-02: 主币数值区应仅展示千分位数字「1,500」不得叠字，实际：${valText}`);
+    assert.ok(/3,000\s*◈/.test(refText), `主币折算标尺应展示 ≈ 3,000 ◈，实际：${refText}`);
+    assert.equal(((primaryPill.textContent || '').match(/盎司/g) || []).length, 1, `P2-R2-02: 主币胶囊全文仅可出现 1 次「盎司」，实际：${primaryPill.textContent}`);
+
+    // 2. A2 / P2-R2-01: Plot tab maps SP-C02-E01 (with generic '第 2 章开局阶段' 当前节点) -> '第一章 · 焚尽灰姑娘 · 开局阶段' and SP-C01-E01 -> '序章'!
+    root.querySelector('[data-ks-tab="plot"]').click();
+    const evText = (root.querySelector('[data-field="event"]')?.textContent || '').trim();
+    const lastEvText = (root.querySelector('[data-field="lastEvent"]')?.textContent || '').trim();
+    assert.ok(evText.includes('第一章 · 焚尽灰姑娘') && evText.includes('开局阶段'), `A2 / P2-R2-01: SP-C02-E01 应映射为当前章节展示名「第一章 · 焚尽灰姑娘 · 开局阶段」，实际：${evText}`);
+    assert.equal(evText.includes('SP-C02-E01'), false, '剧情页严禁裸露机器编号 SP-C02-E01');
+    assert.equal(evText.includes('第 2 章'), false, `A2 / P2-R2-01: 剧情页当前事件不得与「第一章 · 焚尽灰姑娘」产生「第 2 章」序号错位，实际：${evText}`);
+    assert.ok(lastEvText.includes('序章') && !lastEvText.includes('SP-C01-E01'), `上一事件 SP-C01-E01 应映射为「序章」，实际：${lastEvText}`);
+
+    // Direct generic '第 2 章开局阶段' as 当前事件 also aligns to chapter display name
+    const genericStat = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    genericStat.剧情状态.当前事件 = '第 2 章开局阶段';
+    await envSp.HOST.Mvu.replaceMvuData({ stat_data: genericStat }, { type: 'message', message_id: 0 });
+    apiSp.hydrateStatusBar(root);
+    const evGeneric = (root.querySelector('[data-field="event"]')?.textContent || '').trim();
+    assert.ok(evGeneric.includes('第一章 · 焚尽灰姑娘') && !evGeneric.includes('第 2 章'), `泛化章号「第 2 章开局阶段」应自动对齐为「第一章 · 焚尽灰姑娘 · 开局阶段」，实际：${evGeneric}`);
+    assert.equal(envSp.document._innerHtmlWriteCount, 0);
+  } finally {
+    envSp.HOST.__KS_CONSOLE__?.destroy?.();
+    envSp.cleanupAllTimers();
+  }
+
+  // Part B: R2-A1 dynamic protectedDesireUntilChapter in Console (jumpToChapter Ch4 -> Ch5 -> Ch4 & toggleFreeMode!)
+  const mtStat = buildInitialStatData();
+  mtStat.世界 = {
+    作品ID: 'mushoku-tensei',
+    大版本: '无职转生',
+    小版本: '无职转生 / LN V01–V26',
+    章节号: 4,
+    章节名: '第四章 拉诺亚魔法大学篇',
+    地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+    时间点: '甲龙历422年 · 冬 11:00',
+    模式: '主线',
+  };
+  mtStat.控制.自由模式 = false;
+  mtStat.控制.特殊角色情欲保护 = true;
+  mtStat.角色状态 = {
+    'MT-CHAR-SYLPHY-001': makeRoleStub({ 显示名: '希露菲叶特', 当前在场: true, 保护锁: true, 情欲度: 0, 初始装备已载入: true }),
+    'MT-CHAR-LUCIE-001': makeRoleStub({ 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 0, 初始装备已载入: true }),
+    'EF-CHAR-MARTIN-001': makeRoleStub({ 显示名: '马丁', 当前在场: true, 保护锁: true, 情欲度: 0, 初始装备已载入: true }),
+  };
+
+  const envMt = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([503, 542, 543, 582, 583]),
+    initialMvuData: { stat_data: structuredClone(mtStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-r3-mt-desire' },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envMt);
+    await flushMicrotasks(8);
+    const apiMt = envMt.HOST.__KS_CONSOLE__;
+
+    // 1. Ch4 Mainline: Sylphy locked (protectedDesireUntilChapter: 4)
+    const editCh4 = await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 40);
+    assert.equal(editCh4.ok, false, 'R2-A1: 无职 Ch4 主线希露菲情欲编辑必须被保护锁拦截');
+
+    // 2. Jump to Ch5: Sylphy dynamically unlocks (record.保护锁 -> false) even though save had stale 保护锁:true; Lucie & Martin stay locked!
+    await apiMt.jumpToChapter({ chapter: 5 });
+    const afterCh5 = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(afterCh5.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false, 'R2-A1: jumpToChapter(5) 必须将希露菲 record.保护锁 同步重算为 false');
+    assert.equal(afterCh5.角色状态['MT-CHAR-LUCIE-001'].保护锁, true, 'R2-A1: 永久未成年露西在 Ch5 保护锁必须维持 true');
+    assert.equal(afterCh5.角色状态['EF-CHAR-MARTIN-001'].保护锁, true, 'R2-A1: 终末地马丁在 Ch5 保护锁必须维持 true');
+
+    const editSylCh5 = await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 40);
+    assert.equal(editSylCh5.ok, true, 'R2-A1: 推进至 Ch5 后希露菲情欲编辑必须放行');
+    assert.equal(envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 40);
+
+    const editLucieCh5 = await apiMt.microEditCharacterMetric('MT-CHAR-LUCIE-001', 'desire', 30);
+    assert.equal(editLucieCh5.ok, false, 'R2-A1: 露西在 Ch5 仍必须严格拦截情欲编辑');
+    const editMartinCh5 = await apiMt.microEditCharacterMetric('EF-CHAR-MARTIN-001', 'desire', 30);
+    assert.equal(editMartinCh5.ok, false, 'R2-A1: 马丁在 Ch5 仍必须严格拦截情欲编辑');
+
+    // 3. Jump back to Ch4 -> re-locks Sylphy; then toggleFreeMode(true) -> unlocks Sylphy while Lucie & Martin stay locked!
+    await apiMt.jumpToChapter({ chapter: 4 });
+    assert.equal(envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['MT-CHAR-SYLPHY-001'].保护锁, true, '回退至 Ch4 主线应重新锁定希露菲');
+
+    await apiMt.toggleFreeMode(true);
+    const afterFree = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(afterFree.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false, 'R2-A1: toggleFreeMode(true) 必须同步解锁阶段保护角色希露菲');
+    assert.equal((await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 45)).ok, true, 'R2-A1: 自由模式下希露菲情欲编辑应放行');
+    assert.equal((await apiMt.microEditCharacterMetric('MT-CHAR-LUCIE-001', 'desire', 30)).ok, false, 'R2-A1: 自由模式下永久未成年露西仍严禁解锁');
+    assert.equal((await apiMt.microEditCharacterMetric('EF-CHAR-MARTIN-001', 'desire', 30)).ok, false, 'R2-A1: 自由模式下终末地马丁仍严禁解锁');
+  } finally {
+    envMt.HOST.__KS_CONSOLE__?.destroy?.();
+    envMt.cleanupAllTimers();
   }
 });

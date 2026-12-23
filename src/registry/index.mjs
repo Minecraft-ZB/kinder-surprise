@@ -131,7 +131,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.3',
+  version: '0.3.4',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -149,7 +149,7 @@ export const KS_ECONOMY_BENCHMARK = deepFreeze({
   allowDecimal: true,
   maxDecimals: 4,
   crossBeaconCredits: 1000,
-  benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（通用估值标尺与跨界换汇中转，日常街头不直接支付）',
+  benchmarkNote: '1 ◈ ≈ 现实 1 元购买力（仅作通用估值与汇率标尺，非独立余额账户）',
 });
 
 const worldsMap = {};
