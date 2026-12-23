@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.1',
+      卡版本: '0.3.2',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2015,7 +2015,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2254,7 +2254,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2358,14 +2358,18 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 2): 清晰角色/主角立绘展�
     assert.equal(playerImg.src, canonVis.portraitUrl, '概览主角立绘 src 必须与雾宁官图一致');
 
     statusRoot.querySelector('[data-ks-tab="roles"]').click();
-    const roleImg = statusRoot.querySelector('[data-field="roleShowcasePortrait"]');
-    assert.ok(roleImg && roleImg.hidden === false, '角色页签独立清晰立绘展框 [data-field="roleShowcasePortrait"] 必须可见');
-    const firstRoleSrc = roleImg.src;
-    assert.ok(firstRoleSrc.startsWith('https://pic.91qubaobao.com/i/'), '角色展框应加载当前角色真实双域名立绘');
+    assert.equal(statusRoot.querySelector('[data-field="roleShowcasePortrait"]'), null, 'Stage v0.3.2 方案 A: 角色页不得再包含冗余 [data-field="roleShowcasePortrait"]');
+    assert.equal(statusRoot.querySelector('.ks-status-role-portrait-box'), null, 'Stage v0.3.2 方案 A: 角色页不得再包含 .ks-status-role-portrait-box');
+    const roleAvatarImg = statusRoot.querySelector('.ks-status-avatar-frame [data-field="avatar"]');
+    assert.ok(roleAvatarImg && roleAvatarImg.hidden === false, 'Stage v0.3.2 方案 A: 姓名旁 48×48 头像 [data-field="avatar"] 必须保留并显示');
+    const backdropImg = statusRoot.querySelector('[data-field="portrait"]');
+    assert.ok(backdropImg && backdropImg.hidden === false, 'Stage v0.3.2 方案 A: 角色页通透大背景立绘 [data-field="portrait"] 必须可见');
+    const firstRoleSrc = backdropImg.src;
+    assert.ok(firstRoleSrc.startsWith('https://pic.91qubaobao.com/i/'), '角色大背景立绘应加载当前角色真实双域名立绘');
 
-    // Switch role -> roleShowcasePortrait swaps immediately
+    // Switch role -> full-backdrop portrait & 48x48 avatar swap immediately
     statusRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
-    assert.notEqual(roleImg.src, firstRoleSrc, '切换角色后 [data-field="roleShowcasePortrait"] 必须即时切换为对应角色立绘');
+    assert.notEqual(backdropImg.src, firstRoleSrc, '切换角色后大背景立绘 [data-field="portrait"] 必须即时切换为对应角色立绘');
 
     // 3. Lightbox opens real Player portrait (「雾宁 · 主角立绘」) instead of blank SVG 「身份徽章」!
     const lbPlayer = api.openLightbox({ source: 'player' });
@@ -2491,9 +2495,14 @@ test('02_ks_console.js (Stage 2.9 Round 2 Shift-Left 回归): V025-UI-01 本地�
     /\.ks-status-meter\s*\{[^}]*white-space\s*:\s*nowrap/i.test(STATUS_SHELL_HTML),
     'V025-UI-02: .ks-status-meter 必须声明 white-space:nowrap 防止信任度与编辑铅笔 [✎] 孤立换行',
   );
+  assert.equal(
+    STATUS_SHELL_HTML.includes('ks-status-role-portrait-box') || STATUS_SHELL_HTML.includes('roleShowcasePortrait'),
+    false,
+    'Stage v0.3.2 方案 A: status-bar-shell.html 必须彻底移除冗余 .ks-status-role-portrait-box 与 roleShowcasePortrait',
+  );
   assert.ok(
-    /\.ks-status-role-portrait-box\s*\{[^}]*width\s*:\s*196px[^}]*height\s*:\s*212px/i.test(STATUS_SHELL_HTML),
-    'V025-UI-03: 桌面端 .ks-status-role-portrait-box 展柜尺寸必须为 196px × 212px 贴近 1:1 比例消除黑带',
+    STATUS_SHELL_HTML.includes('ks-status-avatar-frame') && STATUS_SHELL_HTML.includes('data-ks-player-portrait-box="1"'),
+    'Stage v0.3.2 方案 A: status-bar-shell.html 必须保留 48×48 .ks-status-avatar-frame 与概览页 [data-ks-player-portrait-box="1"]',
   );
 
   // 2. V025-UI-01 / P1-UX-29-01 / P2-UX-29-01 runtime Visuals Console verification
@@ -3010,7 +3019,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3574,5 +3583,284 @@ test('02_ks_console.js (Stage 3.1 Round 2 V031-UI-01 & P1-UX-31-01): 动态资�
   } finally {
     envMtGate.HOST.__KS_CONSOLE__?.destroy?.();
     envMtGate.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 方案A大背景立绘 DOMPurify 免疫样式/页签切换/双层过渡/多楼层零回弹 + 雾宁/佩丽卡/互异身份去重', async () => {
+  // --------------------------------------------------------------------------
+  // 1. Option A HTML shell contract
+  // --------------------------------------------------------------------------
+  assert.equal(STATUS_SHELL_HTML.includes('.ks-status-role-portrait-box'), false, '方案 A: status-bar-shell.html 严禁残留 .ks-status-role-portrait-box');
+  assert.equal(STATUS_SHELL_HTML.includes('roleShowcasePortrait'), false, '方案 A: status-bar-shell.html 严禁残留 roleShowcasePortrait');
+  assert.ok(STATUS_SHELL_HTML.includes('ks-status-avatar-frame'), '方案 A: 必须保留姓名旁 48×48 头像框 .ks-status-avatar-frame');
+  assert.ok(STATUS_SHELL_HTML.includes('data-ks-player-portrait-box="1"'), '方案 A: 必须保留概览页 88×116 主角立绘小框');
+
+  // --------------------------------------------------------------------------
+  // 2. Runtime Option A backdrop engine + multi-floor 0 bounce-back + #ks-console-style DOMPurify rules + Task 3 dedupeRoleHeaderMeta
+  // --------------------------------------------------------------------------
+  const stat = buildInitialStatData();
+  stat.世界.作品ID = 'silver-palace';
+  stat.世界.大版本 = '白银之城';
+  stat.世界.章节号 = 2;
+  stat.身份.姓名 = '海基';
+  stat.世界线.是否是原著主角 = true;
+  stat.世界线.扮演原著主角ID = 'SP-CHAR-HUGIN-001';
+  stat.角色状态 = {
+    'SP-CHAR-MUNIN-001': makeRoleStub({
+      显示名: '雾宁',
+      称号: '数探事务所侦探',
+      势力: '数探事务所 (S.T.A.T.S.)',
+      身份标签: '数探事务所 (S.T.A.T.S.) 侦探',
+      当前在场: true,
+      初始装备已载入: true,
+    }),
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({
+      显示名: '灰姑娘',
+      称号: '镜廊访客',
+      势力: '白银城',
+      当前在场: true,
+      初始装备已载入: true,
+    }),
+  };
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([220, 224]),
+    initialMvuData: { stat_data: structuredClone(stat) },
+  });
+  // Add a 2nd assistant floor so we verify multi-floor backdrop independence (0 bounce-back!)
+  env.chat.push({
+    is_user: false,
+    is_system: false,
+    mes: '楼层 1 叙事内容',
+    swipe_id: 0,
+    variables: [{ stat_data: structuredClone(stat) }],
+  });
+
+  try {
+    const mes0 = env.document.createElement('div');
+    mes0.className = 'mes';
+    mes0.setAttribute('mesid', '0');
+    mountHtml(mes0, STATUS_SHELL_HTML);
+    env.document.body.appendChild(mes0);
+
+    const mes1 = env.document.createElement('div');
+    mes1.className = 'mes';
+    mes1.setAttribute('mesid', '1');
+    mountHtml(mes1, STATUS_SHELL_HTML);
+    env.document.body.appendChild(mes1);
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.2');
+    assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
+    assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
+
+    // A. #ks-console-style DOMPurify-immune CSS guards
+    const styleCss = env.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(styleCss.includes('[data-ks-has-portrait="true"]'), '方案 A: #ks-console-style 必须包含 [data-ks-has-portrait="true"] 属性选择器');
+    assert.ok(
+      /\[data-ks-has-portrait="true"\][^{]*\[data-field="portrait"\][^{]*\{[^}]*opacity\s*:\s*1\b/i.test(styleCss),
+      '方案 A: #ks-console-style 必须将激活态 [data-field="portrait"] 设为 opacity:1',
+    );
+    assert.ok(styleCss.includes('.ks-status-portrait-scrim'), '方案 A: #ks-console-style 必须包含 .ks-status-portrait-scrim 轻蒙版规则');
+    assert.ok(styleCss.includes('.ks-portrait-layer-prev'), '方案 A: #ks-console-style 必须包含 .ks-portrait-layer-prev 双层淡出规则');
+    assert.ok(
+      /\[data-ui-visible="false"\][^{]*\.ks-status-portrait-scrim[^{]*\{[^}]*opacity\s*:\s*0\b/i.test(styleCss)
+        && /\[data-ui-visible="false"\][^{]*\[data-field="portrait"\][^{]*\{[^}]*object-fit\s*:\s*contain/i.test(styleCss),
+      '方案 A: #ks-console-style 必须包含纯欣赏模式 [data-ui-visible="false"] 的 scrim opacity:0 与 object-fit:contain',
+    );
+
+    // B. Backdrop sync on hydrate, tab switch (overview <-> roles), dual-layer portraitPrev crossfade, zero worldScene clash, 0 bounce-back!
+    const root0 = mes0.querySelector('.ks-status-root[data-ks-status="1"]');
+    const root1 = mes1.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(root0);
+    api.hydrateStatusBar(root1);
+
+    const stage1 = root1.querySelector('[data-field="portraitStage"]');
+    const curr1 = root1.querySelector('[data-field="portrait"]');
+    const prev1 = root1.querySelector('[data-field="portraitPrev"]');
+    assert.ok(stage1 && curr1 && prev1, '状态栏舞台必须包含 portraitStage / portrait / portraitPrev');
+
+    // Overview tab: Hugin canon player portrait active -> data-ks-has-portrait="true" & worldScene backgroundImage cleared!
+    assert.equal(root1.getAttribute('data-ks-has-portrait'), 'true', '概览页有主角立绘时必须设置 data-ks-has-portrait="true"');
+    assert.equal(stage1.style.backgroundImage || '', '', '单人背景立绘激活时必须清空 portraitStage.style.backgroundImage 防止世界群像底图打架');
+    const overviewSrc = curr1.src;
+    assert.ok(overviewSrc.startsWith('https://pic.91qubaobao.com/i/'), '概览页大背景立绘应加载海基主角官图');
+
+    // Switch root1 -> roles tab -> Munin portrait swaps in immediately & triggers portraitPrev crossfade!
+    root1.querySelector('[data-ks-tab="roles"]').click();
+    assert.equal(root1.getAttribute('data-ks-has-portrait'), 'true');
+    assert.equal(stage1.style.backgroundImage || '', '', '切至角色页后 portraitStage.style.backgroundImage 仍必须为空');
+    root1.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
+    const muninSrc = curr1.src;
+    assert.notEqual(muninSrc, overviewSrc, '从 overview 切至 roles 后大背景立绘必须实时切为当前同伴（雾宁）立绘');
+
+    // Live DOM check on real SP-CHAR-MUNIN-001: Task 3 zero-duplicate header & hidden subtitle!
+    const liveMuninCodename = root1.querySelector('[data-field="roleCodename"]')?.textContent || '';
+    const liveMuninRoleTag = root1.querySelector('[data-field="characterRoles"]')?.textContent || '';
+    const liveMuninSub = root1.querySelector('[data-field="characterSubtitle"]');
+    const nonEmptyMuninPills = [liveMuninCodename, liveMuninRoleTag].filter(Boolean);
+    assert.equal(nonEmptyMuninPills.length, 1, `雾宁真实渲染主标题行仅应保留 1 枚非空胶囊，实际：${JSON.stringify(nonEmptyMuninPills)}`);
+    assert.equal(liveMuninSub?.hidden, true, '雾宁无独立副标题信息时 [data-field="characterSubtitle"] 必须 hidden=true（零重复、零空白行）');
+
+    // Switch role on root1 from Munin to Cinderella -> triggers portraitPrev crossfade; root0 stays unaffected!
+    const root0SrcBefore = root0.querySelector('[data-field="portrait"]').src;
+    root1.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    const cindySrc = curr1.src;
+    assert.notEqual(cindySrc, muninSrc, '切换为灰姑娘后大背景立绘必须切换为灰姑娘立绘');
+    assert.equal(stage1.style.backgroundImage || '', '', '切换角色后仍必须保持 portraitStage.style.backgroundImage 清空');
+    assert.equal(prev1.hidden, false, '切换角色大背景立绘时 [data-field="portraitPrev"] 必须启动淡出过渡');
+    assert.equal(prev1.src, muninSrc, '[data-field="portraitPrev"] 必须承接上一张立绘 URL 做平滑淡出');
+    assert.equal(prev1.classList.contains('is-fading-out'), true, '[data-field="portraitPrev"] 必须带有 .is-fading-out 淡出类');
+
+    // Multi-floor isolation: root0 did NOT bounce or get hijacked by root1's switch!
+    assert.equal(root0.querySelector('[data-field="portrait"]').src, root0SrcBefore, '楼层 1 切角色时楼层 0 大背景立绘必须保持独立零回弹');
+
+    // Switch root1 back to overview tab -> backdrop immediately reverts to player portrait (Hugin) and triggers portraitPrev!
+    root1.querySelector('[data-ks-tab="overview"]').click();
+    assert.equal(curr1.src, overviewSrc, '从 roles 切回 overview 后大背景立绘必须实时切回主角立绘');
+    assert.equal(prev1.src, cindySrc, '切回 overview 时 portraitPrev 应承接刚离开的灰姑娘立绘平滑淡出');
+    assert.equal(stage1.style.backgroundImage || '', '');
+
+    // C. Task 3 dedupeRoleHeaderMeta unit matrix (雾宁 3-way dup / 佩丽卡 V031-UI-03 / 阿尔法 distinct multi-identities / all-empty fallback)
+    const muninMeta = api.dedupeRoleHeaderMeta({
+      displayName: '雾宁',
+      codename: '数探事务所侦探',
+      identityTag: '数探事务所 (S.T.A.T.S.) 侦探',
+      faction: '数探事务所 (S.T.A.T.S.)',
+    });
+    const muninPills = [muninMeta.headerCodename, muninMeta.headerRoleTag].filter(Boolean);
+    assert.deepEqual(muninPills, ['数探事务所 (S.T.A.T.S.) 侦探'], '雾宁 3 连重复必须收敛为唯一更完整标签「数探事务所 (S.T.A.T.S.) 侦探」');
+    assert.equal(muninMeta.characterSubtitle, '');
+    assert.equal(muninMeta.subtitleHidden, true);
+
+    const perlicaMeta = api.dedupeRoleHeaderMeta({
+      displayName: '佩丽卡',
+      codename: '终末地监督',
+      identityTag: '终末地工业监督 · 发言人',
+      faction: '终末地工业',
+    });
+    const perlicaPills = [perlicaMeta.headerCodename, perlicaMeta.headerRoleTag].filter(Boolean);
+    assert.deepEqual(perlicaPills, ['终末地工业监督 · 发言人'], 'V031-UI-03: 佩丽卡嵌套重复称号必须收敛为唯一标签「终末地工业监督 · 发言人」');
+    assert.equal(perlicaMeta.characterSubtitle, '');
+    assert.equal(perlicaMeta.subtitleHidden, true);
+
+    const alphaMeta = api.dedupeRoleHeaderMeta({
+      displayName: '阿尔法',
+      codename: '七影首席',
+      identityTag: '四越商会会长',
+      faction: '暗影庭园',
+    });
+    assert.equal(alphaMeta.headerCodename, '七影首席', '真正互异的双身份主称号必须完整保留');
+    assert.equal(alphaMeta.headerRoleTag, '四越商会会长', '真正互异的双身份次标签必须完整保留');
+    assert.equal(alphaMeta.characterSubtitle, '暗影庭园', '未被主标题覆盖的独立势力必须保留在副标题');
+    assert.equal(alphaMeta.subtitleHidden, false);
+
+    const emptyMeta = api.dedupeRoleHeaderMeta({
+      displayName: '无名旅人',
+      codename: '',
+      identityTag: '',
+      faction: '',
+    });
+    assert.equal(emptyMeta.characterSubtitle, '旅途同伴', '全空元信息应优雅回退「旅途同伴」');
+    assert.equal(emptyMeta.subtitleHidden, false);
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.2 Round 2 V032-UI-01..04): topbar-before-stageBody DOM 契约 + 双端 CSS 构图/对比度/纯赏图单放大钮/窄屏徽章防孤字守卫', async () => {
+  const env = createMockHost({
+    worldbookEntries: buildStage2WorldbookEntries(),
+    initialMvuData: { stat_data: buildInitialStatData() },
+  });
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(6);
+
+    const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    assert.ok(root, '必须成功挂载 .ks-status-root[data-ks-status="1"]');
+
+    // 1. V032-UI-01: DOM order & nesting — .ks-status-topbar strictly BEFORE [data-ks-stage-body="1"], and [data-field="portraitStage"] strictly INSIDE it!
+    const topbar = root.querySelector('.ks-status-topbar');
+    const stageBody = root.querySelector('.ks-status-stage-body[data-ks-stage-body="1"]');
+    assert.ok(topbar && stageBody, 'V032-UI-01: 状态栏必须包含 .ks-status-topbar 与 .ks-status-stage-body[data-ks-stage-body="1"]');
+    const directKids = root.childNodes.filter(n => n.nodeType === 1);
+    const topbarIdx = directKids.indexOf(topbar);
+    const stageBodyIdx = directKids.indexOf(stageBody);
+    assert.ok(topbarIdx >= 0 && stageBodyIdx > topbarIdx, `V032-UI-01: .ks-status-topbar (${topbarIdx}) 必须位于 [data-ks-stage-body="1"] (${stageBodyIdx}) 之前，杜绝顶栏压脸`);
+    const portraitStage = stageBody.querySelector('[data-field="portraitStage"]');
+    assert.ok(portraitStage, 'V032-UI-01: [data-field="portraitStage"] 必须严格位于 [data-ks-stage-body="1"] 内部');
+    assert.equal(topbar.querySelector('[data-field="portraitStage"]'), null, 'V032-UI-01: [data-field="portraitStage"] 不得位于 topbar 内');
+    assert.ok(stageBody.querySelector('[data-field="portraitZoomHint"]'), 'V032-UI-03: 模板需声明 [data-field="portraitZoomHint"]');
+
+    const consoleCss = env.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(consoleCss.length > 500, '必须向 head 注入 #ks-console-style 全局样式表');
+
+    // Dual-side parity audit across BOTH status-bar-shell.html AND #ks-console-style (DOMPurify-immune mirror)
+    for (const [label, cssText] of [
+      ['status-bar-shell.html', STATUS_SHELL_HTML],
+      ['02_ks_console.js #ks-console-style', consoleCss],
+    ]) {
+      // V032-UI-01: stage-body + 3 crop object-positions + collapsed hide rule
+      assert.ok(
+        cssText.includes('[data-ks-stage-body="1"]') && cssText.includes('.ks-status-stage-body'),
+        `V032-UI-01 (${label}): 必须声明 [data-ks-stage-body="1"] 与 .ks-status-stage-body 样式`,
+      );
+      assert.ok(
+        /\[data-ks-portrait-crop="fullbody"\][^{]*\{[^}]*object-position\s*:\s*50%\s+3%/i.test(cssText),
+        `V032-UI-01 (${label}): fullbody 构图必须设为 object-position: 50% 3%`,
+      );
+      assert.ok(
+        /\[data-ks-portrait-crop="splash"\][^{]*\{[^}]*object-position\s*:\s*50%\s+10%/i.test(cssText),
+        `V032-UI-01 (${label}): splash 构图必须设为 object-position: 50% 10%`,
+      );
+      assert.ok(
+        /\[data-ks-portrait-crop="headshot"\][^{]*\{[^}]*object-position\s*:\s*50%\s+12%/i.test(cssText),
+        `V032-UI-01 (${label}): headshot 构图必须设为 object-position: 50% 12%`,
+      );
+      assert.ok(
+        /\[data-collapsed="true"\][^{]*\.ks-status-stage-body[^{]*\{[^}]*display\s*:\s*none/i.test(cssText),
+        `V032-UI-01 (${label}): 折叠态 [data-collapsed="true"] 必须隐藏 .ks-status-stage-body`,
+      );
+
+      // V032-UI-02: active rail deep cyan glass + attitude soft backing + <=720px .60 opacity boost
+      assert.ok(
+        /\.ks-rail-item\.is-active[^{]*\{[^}]*rgba\(12,\s*45,\s*72,\s*\.86\)/i.test(cssText),
+        `V032-UI-02 (${label}): .ks-rail-item.is-active 必须使用深青玻璃实底 rgba(12,45,72,.86)`,
+      );
+      assert.ok(
+        /\.ks-status-attitude[^{]*\{[^}]*padding\s*:\s*6px\s+9px[^}]*background\s*:\s*rgba\(15,\s*23,\s*42,\s*\.46\)/i.test(cssText),
+        `V032-UI-02 (${label}): .ks-status-attitude 必须具备 padding:6px 9px 与 rgba(15,23,42,.46) 内衬底`,
+      );
+      const media720 = cssText.match(/@media\s*\(max-width\s*:\s*720px\)\s*\{([^\n]+)\}/i);
+      assert.ok(
+        media720 && /rgba\(13,\s*20,\s*36,\s*\.60\)/i.test(media720[1]),
+        `V032-UI-02 (${label}): @media (max-width:720px) 关闭 backdrop-filter 时必须将卡片不透明度提升至 rgba(13,20,36,.60)`,
+      );
+
+      // V032-UI-03: pure-art mode MUST force-hide .ks-status-portrait-zoom-hint & [data-field="portraitZoomHint"]
+      assert.ok(
+        /\[data-ui-visible="false"\][^{]*\.ks-status-portrait-zoom-hint[^{]*\[data-field="portraitZoomHint"\][^{]*\{[^}]*display\s*:\s*none\s*!important/i.test(cssText),
+        `V032-UI-03 (${label}): 纯赏图 [data-ui-visible="false"] 下必须强制 display:none!important 隐藏 .ks-status-portrait-zoom-hint 与 [data-field="portraitZoomHint"]`,
+      );
+
+      // V032-UI-04: <=480px .ks-status-role 10.5px anti-orphan wrap
+      const media480 = cssText.match(/@media\s*\(max-width\s*:\s*480px\)\s*\{([^\n]+)\}/i);
+      assert.ok(
+        media480 && /\.ks-status-role[^{]*\{[^}]*font-size\s*:\s*10\.5px/i.test(media480[1]),
+        `V032-UI-04 (${label}): @media (max-width:480px) 必须声明 .ks-status-role { font-size:10.5px } 防止 390px 徽章孤字换行`,
+      );
+    }
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });

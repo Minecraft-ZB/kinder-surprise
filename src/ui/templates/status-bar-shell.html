@@ -1,17 +1,4 @@
-<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-readonly="false" data-swipe-ignore="true">
-  <div class="ks-status-portrait-stage" data-field="portraitStage" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" role="button" tabindex="0" title="点击放大查看立绘" aria-label="放大查看角色立绘">
-    <img class="ks-status-portrait-image ks-portrait-layer-prev" data-field="portraitPrev" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-    <img class="ks-status-portrait-image ks-portrait-layer" data-field="portrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-    <span class="ks-status-portrait-scrim" aria-hidden="true"></span>
-    <span class="ks-status-zoom-hint ks-status-portrait-zoom-hint" aria-hidden="true">🔍 点击放大</span>
-  </div>
-  <div class="ks-status-art-controls">
-    <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
-      <span>UI</span>
-      <span data-field="uiToggleLabel">显示界面</span>
-    </button>
-    <button type="button" class="ks-status-quick-button ks-status-art-zoom" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍 放大</button>
-  </div>
+<div class="ks-status-root" data-ks-status="1" data-ks-v="3" data-ui-visible="true" data-tab="overview" data-ks-has-portrait="false" data-ks-has-custom-bg="false" data-ks-readonly="false" data-swipe-ignore="true">
   <div class="ks-status-topbar">
     <div class="ks-status-location-wrap">
       <span class="ks-status-world-tag" data-field="worldName">当前世界</span>
@@ -52,6 +39,20 @@
       </div>
     </div>
   </div>
+  <div class="ks-status-stage-body" data-ks-stage-body="1">
+    <div class="ks-status-portrait-stage" data-field="portraitStage" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" role="button" tabindex="0" title="点击放大查看立绘" aria-label="放大查看角色立绘">
+      <img class="ks-status-portrait-image ks-portrait-layer-prev" data-field="portraitPrev" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+      <img class="ks-status-portrait-image ks-portrait-layer-curr" data-field="portrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+      <span class="ks-status-portrait-scrim" aria-hidden="true"></span>
+      <span class="ks-status-zoom-hint ks-status-portrait-zoom-hint" data-field="portraitZoomHint" aria-hidden="true">🔍 点击放大</span>
+    </div>
+    <div class="ks-status-art-controls">
+      <button type="button" class="ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore" data-ks-status-action="toggle-ui" aria-pressed="false" aria-label="显示状态栏界面">
+        <span>UI</span>
+        <span data-field="uiToggleLabel">显示界面</span>
+      </button>
+      <button type="button" class="ks-status-quick-button ks-status-art-zoom" data-ks-status-action="open-lightbox" data-ks-lightbox-source="portrait" title="全屏放大查看立绘" aria-label="全屏放大查看立绘">🔍 放大</button>
+    </div>
   <div class="ks-status-scroll">
     <div class="ks-status-panes">
       <section class="ks-status-pane" data-ks-pane="overview" role="tabpanel">
@@ -94,52 +95,42 @@
           <div class="ks-status-rail-items" data-field="relationRail" data-swipe-ignore="true"></div>
         </div>
         <div class="ks-status-status-content" data-field="roleContent">
-          <div class="ks-status-role-hero">
-            <div class="ks-status-role-portrait-box" data-ks-role-portrait-box="1" data-action="open-lightbox" data-ks-status-action="open-lightbox" data-ks-lightbox-target="role" data-ks-lightbox-source="portrait" role="button" tabindex="0" title="点击查看大图" aria-label="点击放大查看当前角色立绘">
-              <img class="ks-status-role-showcase-img" data-field="roleShowcasePortrait" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-              <div class="ks-status-role-showcase-fallback" data-field="roleShowcaseFallback">?</div>
-              <span class="ks-status-role-showcase-feather" aria-hidden="true"></span>
-              <span class="ks-status-portrait-zoom-hint">点击查看大图</span>
+          <div class="ks-status-current">
+            <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame" data-ks-status-action="open-lightbox" data-ks-lightbox-source="avatar" role="button" tabindex="0" title="点击放大查看头像与立绘" aria-label="放大查看角色头像与立绘">
+              <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+              <span data-field="monogram">?</span>
+              <span class="ks-status-zoom-hint ks-status-avatar-zoom-hint" aria-hidden="true">🔍</span>
             </div>
-            <div class="ks-status-role-hero-meta">
-              <div class="ks-status-current">
-                <div class="ks-status-monogram ks-status-avatar-frame" data-field="avatarFrame" data-ks-status-action="open-lightbox" data-ks-lightbox-source="avatar" role="button" tabindex="0" title="点击放大查看头像与立绘" aria-label="放大查看角色头像与立绘">
-                  <img class="ks-status-avatar-image" data-field="avatar" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
-                  <span data-field="monogram">?</span>
-                  <span class="ks-status-zoom-hint ks-status-avatar-zoom-hint" aria-hidden="true">🔍</span>
-                </div>
-                <div class="ks-status-identity-col">
-                  <div class="ks-status-name-row">
-                    <strong class="ks-status-name" data-field="name">尚未邂逅角色</strong>
-                    <span class="ks-status-codename" data-field="roleCodename"></span>
-                    <span class="ks-status-role" data-field="characterRoles">角色</span>
-                  </div>
-                  <div class="ks-status-subtitle" data-field="characterSubtitle">在对话中结识伙伴后将在此展示档案</div>
-                  <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
-                </div>
-                <div class="ks-status-affection">
-                  <div class="ks-status-affection-head">
-                    <span>好感度</span>
-                    <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
-                  </div>
-                  <strong data-field="characterAffection">--</strong>
-                  <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
-                  <div class="ks-status-meters">
-                    <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
-                    <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
-                  </div>
-                </div>
+            <div class="ks-status-identity-col">
+              <div class="ks-status-name-row">
+                <strong class="ks-status-name" data-field="name">尚未邂逅角色</strong>
+                <span class="ks-status-codename" data-field="roleCodename"></span>
+                <span class="ks-status-role" data-field="characterRoles">角色</span>
               </div>
-              <div class="ks-status-badges">
-                <div class="ks-status-badge" data-field="presence">当前在场</div>
-                <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
+              <div class="ks-status-subtitle" data-field="characterSubtitle">在对话中结识伙伴后将在此展示档案</div>
+              <div class="ks-status-form-bar" data-field="roleFormBar" hidden></div>
+            </div>
+            <div class="ks-status-affection">
+              <div class="ks-status-affection-head">
+                <span>好感度</span>
+                <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="affection" title="调整好感度" aria-label="调整好感度">✎</button>
               </div>
-              <section class="ks-status-section ks-status-thought-box">
-                <h4>心里话</h4>
-                <blockquote class="ks-status-quote" data-field="innerThought">本轮心里话尚未更新</blockquote>
-              </section>
+              <strong data-field="characterAffection">--</strong>
+              <span class="ks-status-affection-stage" data-field="characterRelationshipStage">阶段未记录</span>
+              <div class="ks-status-meters">
+                <span class="ks-status-meter">信任 <strong data-field="characterTrust">--</strong><button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="trust" title="调整信任度" aria-label="调整信任度">✎</button></span>
+                <span class="ks-status-meter">情欲 <strong data-field="characterDesire">--</strong></span>
+              </div>
             </div>
           </div>
+          <div class="ks-status-badges">
+            <div class="ks-status-badge" data-field="presence">当前在场</div>
+            <div class="ks-status-badge" data-field="intimacy">非性爱状态</div>
+          </div>
+          <section class="ks-status-section">
+            <h4>心里话</h4>
+            <blockquote class="ks-status-quote" data-field="innerThought">本轮心里话尚未更新</blockquote>
+          </section>
           <section class="ks-status-section">
             <div class="ks-status-sec-head">
               <h4>当前态度</h4>
@@ -256,28 +247,32 @@
     <button type="button" class="ks-status-tab" data-ks-tab="inventory" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">◫</span><span>持有</span></button>
     <button type="button" class="ks-status-tab" data-ks-tab="plot" role="tab" aria-selected="false"><span class="ks-status-tab-icon" aria-hidden="true">▤</span><span>剧情</span></button>
   </nav>
+  </div>
 </div>
 <style>
-.ks-status-root{position:relative;width:100%;max-width:100%;margin:10px 0;border:1px solid rgba(56,189,248,.28);border-radius:14px;background:linear-gradient(160deg,rgba(15,23,42,.95),rgba(11,17,32,.98));color:#e2e8f0;font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box;overflow-x:hidden}
+.ks-status-root{position:relative;display:flex;flex-direction:column;width:100%;max-width:100%;margin:10px 0;border:1px solid rgba(56,189,248,.28);border-radius:14px;background:linear-gradient(160deg,rgba(15,23,42,.95),rgba(11,17,32,.98));color:#e2e8f0;font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;box-sizing:border-box;overflow:hidden}
 .ks-status-root *,.ks-status-root *::before,.ks-status-root *::after{box-sizing:border-box}
 .ks-status-root [hidden]{display:none!important}
-.ks-status-portrait-stage{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:inherit}
-.ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top;opacity:.22}
-.ks-status-portrait-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,17,32,.72),rgba(11,17,32,.92))}
-.ks-status-art-controls{display:none;position:relative;z-index:2;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}
-.ks-status-topbar,.ks-status-scroll,.ks-status-footer{position:relative;z-index:1}
+.ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0;max-width:100%}
+.ks-status-portrait-stage{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit;background-size:cover;background-position:center;background-repeat:no-repeat}
+.ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;opacity:0;transition:opacity .26s ease;will-change:opacity}
+.ks-portrait-layer-prev{z-index:1;pointer-events:none;transition:opacity .26s ease}
+.ks-portrait-layer-curr{z-index:2;transition:opacity .26s ease}
+.ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.62),rgba(11,17,32,.88));transition:opacity .22s ease}
+.ks-status-art-controls{display:none;position:relative;z-index:5;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}
+.ks-status-topbar,.ks-status-scroll,.ks-status-footer{position:relative;z-index:4}
 .ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}
 .ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-inline-edit,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
 .ks-status-sec-head{justify-content:space-between;margin-bottom:6px}
 .ks-status-sec-head h4{margin:0}
 .ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}
 .ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}
-.ks-status-codename:empty{display:none}
+.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty{display:none}
 .ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}
 .ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}
 .ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}
-.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-status-role-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}
 .ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}
 .ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}
@@ -288,15 +283,6 @@
 .ks-status-player-portrait-img[data-ks-crop="splash"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}
 .ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}
 .ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}
-.ks-status-role-hero{display:flex;align-items:stretch;gap:12px;margin-bottom:8px;min-width:0;max-width:100%}
-.ks-status-role-portrait-box{position:relative;flex:0 0 auto;width:196px;height:212px;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.36);background:radial-gradient(circle at 50% 22%,rgba(56,189,248,.22),rgba(15,23,42,.95) 68%,rgba(7,11,22,.98) 100%);box-shadow:0 10px 26px rgba(0,0,0,.38);cursor:pointer;opacity:1;transition:border-color .18s ease,box-shadow .18s ease}
-.ks-status-role-portrait-box:hover,.ks-status-role-portrait-box:focus-visible{border-color:rgba(125,211,252,.8);box-shadow:0 12px 30px rgba(56,189,248,.24)}
-.ks-status-role-showcase-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;object-position:center top;display:block;opacity:1}
-.ks-status-role-showcase-fallback{position:relative;z-index:1;font-size:44px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 4px 16px rgba(56,189,248,.36);user-select:none}
-.ks-status-role-showcase-feather{position:absolute;left:0;right:0;bottom:0;height:34px;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(7,11,22,0),rgba(7,11,22,.72))}
-.ks-status-role-hero-meta{flex:1 1 220px;min-width:0;max-width:100%;display:flex;flex-direction:column;gap:6px}
-.ks-status-role-hero-meta .ks-status-current{margin-bottom:0}
-.ks-status-thought-box{margin:2px 0 0}
 .ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}
 .ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}
 .ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}
@@ -305,9 +291,7 @@
 .ks-status-avatar-image[data-ks-crop="splash"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}
 .ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}
 .ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}
-.ks-status-portrait-zoom-hint{right:10px;bottom:10px;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
-.ks-status-role-portrait-box .ks-status-portrait-zoom-hint{display:inline-flex;position:absolute;right:8px;bottom:8px;z-index:2;padding:2px 8px;border-radius:999px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10.5px;line-height:1.3;opacity:.88;pointer-events:none;transition:opacity .16s ease}
-.ks-status-role-portrait-box:hover .ks-status-portrait-zoom-hint,.ks-status-role-portrait-box:focus-visible .ks-status-portrait-zoom-hint{opacity:1;border-color:rgba(125,211,252,.85)}
+.ks-status-portrait-zoom-hint{right:10px;bottom:10px;z-index:4;padding:3px 8px;border-radius:999px;font-size:11px;display:none}
 .ks-status-affection{padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 180px;min-width:0;max-width:100%}
 .ks-status-affection-head{flex-wrap:nowrap;justify-content:space-between}
 .ks-status-meters{gap:4px 10px;margin-top:4px}
@@ -317,7 +301,7 @@
 .ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}
 .ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}
 .ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}
-.ks-status-attitude{font-size:12.5px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word}
+.ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);font-size:12.5px;color:#e2e8f0;overflow-wrap:anywhere;word-break:break-word}
 .ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}
 .ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}
 .ks-status-detail span{display:block;font-size:11px;color:#94a3b8}
@@ -356,26 +340,42 @@
 .ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}
 .ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}
-.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:2;margin:0}
-.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:2;margin:0}
-.ks-status-root[data-ui-visible="false"]{min-height:240px}
+.ks-status-root[data-ks-has-portrait="true"] [data-field="portrait"]{opacity:1;z-index:2}
+.ks-status-root[data-ks-has-portrait="true"] [data-field="portraitPrev"]{z-index:1;transition:opacity .26s ease}
+.ks-status-root [data-field="portrait"][data-ks-portrait-crop="headshot"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%}
+.ks-status-root [data-field="portrait"][data-ks-portrait-crop="fullbody"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 3%}
+.ks-status-root [data-field="portrait"][data-ks-portrait-crop="splash"],.ks-status-root [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.36) 0%,rgba(8,12,24,.10) 36%,rgba(8,12,24,.16) 72%,rgba(8,12,24,.48) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.24)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar{background:rgba(11,17,32,.66);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer{background:rgba(9,14,26,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:rgba(13,20,36,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{background:rgba(13,20,36,.46);border-color:rgba(148,163,184,.22);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail,.ks-status-root[data-ks-has-portrait="true"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-quote,.ks-status-root[data-ks-has-portrait="true"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-affection,.ks-status-root[data-ks-has-portrait="true"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-badge,.ks-status-root[data-ks-has-portrait="true"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg="true"] .ks-inv-item,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card,.ks-status-root[data-ks-has-portrait="true"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg="true"] .ks-portfolio-summary{background:rgba(15,23,42,.48);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+.ks-status-root[data-ks-has-portrait="true"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait="true"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg="true"] .ks-asset-card-meta{color:#cbd5e1}
+.ks-status-root .ks-rail-item.is-active,.ks-status-root .ks-rail-item[aria-selected="true"],.ks-status-root .ks-rail-item[aria-pressed="true"],.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item[aria-selected="true"],.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item[aria-selected="true"],.ks-status-root[data-ks-has-portrait="true"] .ks-rail-item[aria-pressed="true"],.ks-status-root[data-ks-has-custom-bg="true"] .ks-rail-item[aria-pressed="true"]{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
+.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:5;margin:0}
+.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:5;margin:0}
+.ks-status-root[data-ui-visible="false"]{min-height:360px;background:#080b14}
+.ks-status-root[data-ui-visible="false"] .ks-status-stage-body,.ks-status-root[data-ui-visible="false"] [data-ks-stage-body="1"]{min-height:360px}
 .ks-status-root[data-ui-visible="false"] .ks-status-portrait-stage{pointer-events:auto;cursor:zoom-in}
-.ks-status-root[data-ui-visible="false"] .ks-status-portrait-image{opacity:1}
-.ks-status-root[data-ui-visible="false"] .ks-status-portrait-scrim{opacity:.12}
-.ks-status-root[data-ui-visible="false"] .ks-status-portrait-zoom-hint{display:inline-flex;opacity:.85}
+.ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;opacity:1}
+.ks-status-root[data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],.ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"]{object-fit:contain;object-position:center center}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-scrim{opacity:0}
+.ks-status-root[data-ui-visible="false"] .ks-status-portrait-zoom-hint,.ks-status-root[data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
 .ks-status-root[data-ui-visible="false"] .ks-status-topbar,.ks-status-root[data-ui-visible="false"] .ks-status-scroll,.ks-status-root[data-ui-visible="false"] .ks-status-footer{display:none}
 .ks-status-root[data-ui-visible="false"] .ks-status-art-controls{display:flex}
 .ks-status-root[data-ui-visible="false"] .ks-status-ui-restore{display:inline-flex}
 .ks-status-root[data-ui-visible="false"] .ks-status-art-zoom{display:inline-flex}
-.ks-status-root[data-collapsed="true"] .ks-status-scroll,.ks-status-root[data-collapsed="true"] .ks-status-footer{display:none}
+.ks-status-root[data-collapsed="true"] .ks-status-stage-body,.ks-status-root[data-collapsed="true"] .ks-status-scroll,.ks-status-root[data-collapsed="true"] .ks-status-footer{display:none}
 .ks-status-root[data-ks-readonly="true"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly="true"] [data-ks-item-action],.ks-status-root[data-ks-readonly="true"] .ks-inv-gift-btn,.ks-status-root[data-ks-readonly="true"] .ks-asset-toggle-btn,.ks-status-root[data-ks-readonly="true"] .ks-asset-settle-btn,.ks-status-root[data-ks-readonly="true"] [data-ks-action="settle-assets"],.ks-status-root[data-ks-readonly="true"] [data-ks-asset-action],.ks-status-root[data-ks-readonly="true"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
 .ks-status-tab.is-active,.ks-status-tab[aria-selected="true"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}
 .ks-inv-chip.is-active,.ks-inv-chip[aria-pressed="true"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}
 .ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-star"][aria-pressed="true"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}
 .ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed="true"],.ks-status-root [data-ks-item-action="toggle-equip"][aria-pressed="true"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}
 @media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}
-@media (max-width:600px){.ks-status-role-hero{flex-direction:column;align-items:stretch}.ks-status-role-portrait-box{width:100%;max-width:220px;height:232px;margin:0 auto}}
-@media (max-width:480px){.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}}
+@media (max-width:720px){.ks-status-root[data-ks-has-portrait="true"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait="true"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-footer,.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-root[data-ks-has-portrait="true"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-section,.ks-status-root[data-ks-has-portrait="true"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg="true"] .ks-status-current{background:rgba(13,20,36,.60)}}
+@media (max-width:480px){.ks-status-root[data-ui-visible="false"],.ks-status-root[data-ui-visible="false"] .ks-status-stage-body,.ks-status-root[data-ui-visible="false"] [data-ks-stage-body="1"]{min-height:300px}.ks-status-topbar{padding:8px 10px}.ks-status-scroll{padding:8px 10px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:4px 6px;font-size:11px}.ks-status-role{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}.ks-asset-card{padding:7px 8px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}
-@media (prefers-reduced-motion:reduce){.ks-status-zoom-hint,.ks-status-player-portrait-box,.ks-status-role-portrait-box,.ks-status-role-portrait-box .ks-status-portrait-zoom-hint{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.ks-status-portrait-image,.ks-portrait-layer-prev,.ks-portrait-layer-curr,.ks-status-portrait-scrim,.ks-status-zoom-hint,.ks-status-player-portrait-box{transition:none!important}}
 </style>

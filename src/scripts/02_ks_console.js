@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.1';
+  const KS_CONSOLE_VERSION = '0.3.2';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -131,7 +131,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.1',
+        version: '0.3.2',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -280,6 +280,13 @@
     }, ms);
     activeTimers.add(id);
     return id;
+  }
+
+  function clearTrackedTimeout(id) {
+    if (!id) return;
+    activeTimers.delete(id);
+    const clearT = typeof HOST.clearTimeout === 'function' ? HOST.clearTimeout.bind(HOST) : clearTimeout;
+    try { clearT(id); } catch {}
   }
 
   function clearAllTrackedTimers() {
@@ -4384,11 +4391,535 @@
   // =========================================================================
   const selectedRoleByRoot = new WeakMap();
   const roleContextByRoot = new WeakMap();
+  const backdropStateByRoot = new WeakMap();
   let lastClickedRoleId = '';
   let phoneUnreadCount = 0;
   let statusDomObserver = null;
   let statusLazyObserver = null;
   const boundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+  // Stage v0.3.2 Task 3: Pure semantic role-header deduplication (zero 3x/substring/subsequence repetition!)
+  const HEADER_STRIP_BRACKETS_RE = /(?:\([^()]*\)|（[^（）]*）|\[[^[\]]*\]|【[^【】]*】)/g;
+  const HEADER_SEP_PUNCT_RE = /[\s·•・/|｜\\、，,。．.；;：:！!？?—–\-_~～()（）[\]【】「」『』《》"'“”‘’]+/g;
+
+  function fullNorm(s) {
+    return safeText(s).replace(HEADER_SEP_PUNCT_RE, '').toLowerCase();
+  }
+
+  function coreNorm(s) {
+    let stripped = safeText(s);
+    let prev = '';
+    while (stripped !== prev) {
+      prev = stripped;
+      stripped = stripped.replace(HEADER_STRIP_BRACKETS_RE, '');
+    }
+    return fullNorm(stripped);
+  }
+
+  function isOrderedSubsequenceAnchored(needle, haystack) {
+    if (!needle || !haystack) return false;
+    if (needle.length < 4 || needle.length > haystack.length) return false;
+    let ni = 0;
+    let firstIdx = -1;
+    let lastIdx = -1;
+    for (let hi = 0; hi < haystack.length && ni < needle.length; hi++) {
+      if (haystack[hi] === needle[ni]) {
+        if (firstIdx < 0) firstIdx = hi;
+        lastIdx = hi;
+        ni += 1;
+      }
+    }
+    if (ni !== needle.length) return false;
+    const span = lastIdx - firstIdx + 1;
+    return firstIdx === 0 || lastIdx === haystack.length - 1 || span <= needle.length * 2 + 2;
+  }
+
+  function isRedundantHeaderText(shorter, longer) {
+    const fullS = fullNorm(shorter);
+    const fullL = fullNorm(longer);
+    if (!fullS) return true;
+    if (!fullL) return false;
+
+    if (fullL === fullS || fullL.includes(fullS)) return true;
+
+    const coreS = coreNorm(shorter);
+    const coreL = coreNorm(longer);
+    if (coreS && coreL) {
+      if (coreL === coreS) {
+        return fullL.length >= fullS.length;
+      }
+      if (coreL.includes(coreS)) {
+        return true;
+      }
+      if (coreS.length >= 4 && isOrderedSubsequenceAnchored(coreS, coreL)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isCoveredByDisplayNameAndOther(candidate, displayName, other) {
+    if (!candidate || !displayName || !other) return false;
+    const fullC = fullNorm(candidate);
+    const fullD = fullNorm(displayName);
+    if (!fullC || !fullD || fullC.length <= fullD.length) return false;
+    if (fullC.startsWith(fullD)) {
+      const residual = fullC.slice(fullD.length);
+      if (residual && isRedundantHeaderText(residual, other)) return true;
+    }
+    return false;
+  }
+
+  function dedupeRoleHeaderMeta({ displayName = '', codename = '', identityTag = '', faction = '' } = {}) {
+    const cleanName = safeText(displayName).trim();
+    const cleanCode = safeText(codename).trim();
+    const cleanId = safeText(identityTag).trim();
+    const cleanFac = safeText(faction).trim();
+
+    let headerCodename = (cleanCode && !isRedundantHeaderText(cleanCode, cleanName))
+      ? cleanCode
+      : '';
+    let headerRoleTag = (cleanId && !isRedundantHeaderText(cleanId, cleanName))
+      ? cleanId
+      : '';
+
+    if (!headerRoleTag && cleanFac && !isRedundantHeaderText(cleanFac, cleanName)) {
+      if (!headerCodename || !isRedundantHeaderText(cleanFac, headerCodename)) {
+        headerRoleTag = cleanFac;
+      }
+    }
+
+    if (headerCodename && headerRoleTag) {
+      const codeRedundantInRole = isRedundantHeaderText(headerCodename, headerRoleTag)
+        || isCoveredByDisplayNameAndOther(headerCodename, cleanName, headerRoleTag);
+      const roleRedundantInCode = isRedundantHeaderText(headerRoleTag, headerCodename)
+        || isCoveredByDisplayNameAndOther(headerRoleTag, cleanName, headerCodename);
+      if (codeRedundantInRole && roleRedundantInCode) {
+        const fCode = fullNorm(headerCodename).length;
+        const fRole = fullNorm(headerRoleTag).length;
+        if (fCode > fRole || (fCode === fRole && headerCodename.length > headerRoleTag.length)) {
+          headerRoleTag = '';
+        } else {
+          headerCodename = '';
+        }
+      } else if (codeRedundantInRole) {
+        headerCodename = '';
+      } else if (roleRedundantInCode) {
+        headerRoleTag = '';
+      }
+    }
+
+    const headerShown = [cleanName, headerCodename, headerRoleTag].filter(Boolean);
+    const isCoveredByAny = (cand, list) => list.some(shown => (
+      isRedundantHeaderText(cand, shown)
+      || isCoveredByDisplayNameAndOther(cand, cleanName, shown)
+    ));
+
+    const subtitleParts = [];
+    [cleanFac, cleanCode, cleanId].forEach(part => {
+      if (!part) return;
+      if (isCoveredByAny(part, headerShown)) return;
+      if (isCoveredByAny(part, subtitleParts)) return;
+      for (let i = subtitleParts.length - 1; i >= 0; i--) {
+        if (isRedundantHeaderText(subtitleParts[i], part)) {
+          subtitleParts.splice(i, 1);
+        }
+      }
+      subtitleParts.push(part);
+    });
+
+    const hasTopMeta = Boolean(headerCodename || headerRoleTag);
+    const finalSubtitle = subtitleParts.length > 0
+      ? subtitleParts.join(' · ')
+      : (hasTopMeta ? '' : '旅途同伴');
+
+    return {
+      headerCodename,
+      headerRoleTag,
+      characterSubtitle: finalSubtitle,
+      subtitle: finalSubtitle,
+      subtitleHidden: !finalSubtitle,
+    };
+  }
+
+  // Stage v0.3.2 Task 2: Option A translucent full-backdrop portrait engine + dual-layer crossfade
+  function prefersReducedMotion() {
+    try {
+      return Boolean(HOST.matchMedia && HOST.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function resolvePortraitCropForImage(baseCrop, imgEl = null) {
+    const normalized = baseCrop === 'splash'
+      ? 'splash'
+      : (baseCrop === 'fullbody' ? 'fullbody' : 'headshot');
+    if (imgEl && typeof imgEl === 'object') {
+      const nw = Number(imgEl.naturalWidth);
+      const nh = Number(imgEl.naturalHeight);
+      if (Number.isFinite(nw) && Number.isFinite(nh) && nw > 0 && nh > 0) {
+        if (nh / nw > 1.25) return 'fullbody';
+      }
+    }
+    return normalized;
+  }
+
+  function applyPortraitCrop(imgEl, baseCrop) {
+    if (!imgEl) return 'headshot';
+    const crop = resolvePortraitCropForImage(baseCrop, imgEl);
+    writeDataAttr(imgEl, 'data-ks-portrait-crop', 'ksPortraitCrop', crop);
+    return crop;
+  }
+
+  function ensurePortraitLayers(root) {
+    const stage = queryOne(root, '[data-field="portraitStage"]');
+    if (!stage) return { stage: null, prevImg: null, currImg: null };
+    let currImg = queryOne(stage, '[data-field="portrait"]');
+    if (!currImg && DOC) {
+      currImg = el('img', {
+        className: 'ks-status-portrait-image ks-portrait-layer-curr',
+        dataset: { field: 'portrait' },
+        attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
+        hidden: true,
+      });
+      stage.insertBefore(currImg, stage.firstChild || null);
+    }
+    let prevImg = queryOne(stage, '[data-field="portraitPrev"]');
+    if (!prevImg && DOC && currImg) {
+      prevImg = el('img', {
+        className: 'ks-status-portrait-image ks-portrait-layer-prev',
+        dataset: { field: 'portraitPrev' },
+        attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
+        hidden: true,
+      });
+      stage.insertBefore(prevImg, currImg);
+    }
+    if (currImg) {
+      currImg.classList?.add?.('ks-status-portrait-image', 'ks-portrait-layer-curr');
+    }
+    if (prevImg) {
+      prevImg.classList?.add?.('ks-status-portrait-image', 'ks-portrait-layer-prev');
+    }
+    return { stage, prevImg, currImg };
+  }
+
+  function clearImgSrcSafely(imgEl) {
+    if (!imgEl) return;
+    try { imgEl.__ksMediaCleanup?.(); } catch {}
+    try { imgEl.__ksPortraitCropCleanup?.(); } catch {}
+    imgEl.hidden = true;
+    try {
+      if (typeof imgEl.removeAttribute === 'function') imgEl.removeAttribute('src');
+      else imgEl.src = '';
+    } catch {}
+  }
+
+  function setRootPortraitFlags(root, hasPortrait, hasCustomBg) {
+    writeDataAttr(root, 'data-ks-has-portrait', 'ksHasPortrait', hasPortrait ? 'true' : 'false');
+    writeDataAttr(root, 'data-ks-has-custom-bg', 'ksHasCustomBg', hasCustomBg ? 'true' : 'false');
+    root.classList?.toggle?.('has-portrait', Boolean(hasPortrait));
+    root.classList?.toggle?.('custom-has-portrait', Boolean(hasPortrait));
+    root.classList?.toggle?.('has-custom-bg', Boolean(hasCustomBg));
+    root.classList?.toggle?.('custom-has-custom-bg', Boolean(hasCustomBg));
+  }
+
+  function fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, stateEntry) {
+    if (stateEntry?.fadeTimerId) {
+      clearTrackedTimeout(stateEntry.fadeTimerId);
+      stateEntry.fadeTimerId = 0;
+    }
+    if (prevImg) {
+      prevImg.classList?.remove?.('is-fading-out');
+      clearImgSrcSafely(prevImg);
+    }
+    if (currImg) {
+      currImg.classList?.remove?.('is-crossfade-in');
+      clearImgSrcSafely(currImg);
+    }
+    setRootPortraitFlags(root, false, false);
+    if (stateEntry) {
+      stateEntry.currentUrl = '';
+      stateEntry.currentSrc = '';
+      stateEntry.targetKind = worldSceneUrl ? 'scene' : '';
+      stateEntry.targetRoleId = '';
+    }
+    if (stage) {
+      if (worldSceneUrl) {
+        applyDualDomainBackdrop(stage, worldSceneUrl);
+      } else {
+        stage.__ksBackdropToken = (stage.__ksBackdropToken || 0) + 1;
+        if (stage.style) stage.style.backgroundImage = '';
+      }
+    }
+  }
+
+  function resolveTabBackdropTarget(root, state, roles, activeTab) {
+    const media = resolveMediaHelper();
+    if (activeTab === 'roles') {
+      const roleList = Array.isArray(roles) ? roles : [];
+      if (roleList.length) {
+        const selectedId = getSelectedRoleForRoot(root);
+        const activeRole = roleList.find(r => r.id === selectedId) || roleList[0];
+        if (activeRole) {
+          const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
+          const baseCrop = media.getCharacterAvatarCrop(activeRole.id, REG);
+          if (vis.hasPortrait && vis.portraitUrl) {
+            return {
+              url: vis.portraitUrl,
+              isDualDomain: vis.portraitIsDualDomain,
+              alt: activeRole.displayName,
+              baseCrop,
+              kind: 'role',
+              roleId: activeRole.id,
+            };
+          }
+          if ((vis.hasCustomAvatar || vis.avatarIsDualDomain) && vis.avatarUrl) {
+            return {
+              url: vis.avatarUrl,
+              isDualDomain: vis.avatarIsDualDomain,
+              alt: activeRole.displayName,
+              baseCrop,
+              kind: 'role',
+              roleId: activeRole.id,
+            };
+          }
+        }
+      }
+      return null;
+    }
+
+    // overview / inventory / plot: prefer protagonist portrait (canon or scoped custom), else fall back to worldSceneUrl
+    const playerVis = resolvePlayerVisual(state);
+    if (playerVis.hasPortrait && playerVis.portraitUrl) {
+      return {
+        url: playerVis.portraitUrl,
+        isDualDomain: playerVis.isDualDomain,
+        alt: playerVis.displayName,
+        baseCrop: playerVis.crop || 'headshot',
+        kind: 'player',
+        roleId: playerVis.charId || '',
+      };
+    }
+    return null;
+  }
+
+  function syncStatusRootBackdrop(root, stateOverride = null, activeTabOverride = '') {
+    if (!root || destroyed) return { mode: 'none', hasPortrait: false, hasCustomBg: false };
+
+    const floorIdx = getStatusRootFloorIndex(root);
+    const ctx = roleContextByRoot.get(root);
+    const state = stateOverride
+      || ctx?.state
+      || (Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null)
+      || currentState();
+    const roles = (ctx && ctx.state === state && Array.isArray(ctx.roles))
+      ? ctx.roles
+      : collectMergedRoles(state);
+    const activeTab = normalizeTabName(activeTabOverride || readDataAttr(root, 'data-tab', 'tab') || 'overview');
+    const worldCfg = getWorldEntry(state?.世界?.作品ID);
+    const worldSceneUrl = safeText(worldCfg?.sceneUrl || worldCfg?.keyVisualUrl || '').trim();
+    const bgCss = resolveBackgroundCssValue();
+    const { stage, prevImg, currImg } = ensurePortraitLayers(root);
+
+    let entry = backdropStateByRoot.get(root);
+    if (!entry) {
+      entry = { currentUrl: '', currentSrc: '', currentCrop: 'headshot', fadeTimerId: 0, token: 0, targetKind: '', targetRoleId: '' };
+      backdropStateByRoot.set(root, entry);
+    }
+
+    // Case 1: User explicitly configured a custom status-bar background in「视觉」
+    if (bgCss) {
+      if (root.style) {
+        root.style.backgroundImage = bgCss;
+        root.style.backgroundSize = 'cover';
+        root.style.backgroundPosition = 'center';
+      }
+      if (entry.fadeTimerId) {
+        clearTrackedTimeout(entry.fadeTimerId);
+        entry.fadeTimerId = 0;
+      }
+      entry.token = (entry.token || 0) + 1;
+      entry.currentUrl = '';
+      entry.currentSrc = '';
+      entry.targetKind = 'background';
+      entry.targetRoleId = '';
+      if (prevImg) {
+        prevImg.classList?.remove?.('is-fading-out');
+        clearImgSrcSafely(prevImg);
+      }
+      if (currImg) {
+        currImg.classList?.remove?.('is-crossfade-in');
+        clearImgSrcSafely(currImg);
+      }
+      if (stage) {
+        stage.__ksBackdropToken = (stage.__ksBackdropToken || 0) + 1;
+        if (stage.style) stage.style.backgroundImage = '';
+      }
+      setRootPortraitFlags(root, false, true);
+      return { mode: 'custom-bg', hasPortrait: false, hasCustomBg: true, activeTab };
+    }
+
+    if (root.style && root.style.backgroundImage) {
+      root.style.backgroundImage = '';
+    }
+
+    // Case 2: Resolve single-character portrait for current tab (roles / overview / inventory / plot)
+    const target = resolveTabBackdropTarget(root, state, roles, activeTab);
+    if (!target || !target.url || !currImg) {
+      entry.token = (entry.token || 0) + 1;
+      fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, entry);
+      return {
+        mode: worldSceneUrl ? 'world-scene' : 'none',
+        hasPortrait: false,
+        hasCustomBg: false,
+        activeTab,
+        url: worldSceneUrl,
+      };
+    }
+
+    // Suppress world group scene backdrop immediately so single-character portrait NEVER clashes with group art!
+    if (stage) {
+      stage.__ksBackdropToken = (stage.__ksBackdropToken || 0) + 1;
+      if (stage.style) stage.style.backgroundImage = '';
+    }
+    setRootPortraitFlags(root, true, false);
+
+    // Same-URL fast path: keep visible without reloading or flickering
+    if (entry.currentUrl === target.url && !currImg.hidden && safeText(currImg.src).trim()) {
+      currImg.alt = target.alt;
+      entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+      entry.targetKind = target.kind;
+      entry.targetRoleId = target.roleId;
+      return {
+        mode: 'portrait',
+        hasPortrait: true,
+        hasCustomBg: false,
+        activeTab,
+        url: target.url,
+        crop: entry.currentCrop,
+        crossfaded: false,
+      };
+    }
+
+    // Dual-layer .26s ease crossfade when transitioning from an already-visible portrait to a new URL
+    const hadVisibleCurr = Boolean(!currImg.hidden && safeText(currImg.src || entry.currentSrc).trim());
+    const prevVisibleSrc = hadVisibleCurr ? safeText(currImg.src || entry.currentSrc).trim() : '';
+    const prevVisibleCrop = readDataAttr(currImg, 'data-ks-portrait-crop', 'ksPortraitCrop') || entry.currentCrop || 'headshot';
+
+    if (entry.fadeTimerId) {
+      clearTrackedTimeout(entry.fadeTimerId);
+      entry.fadeTimerId = 0;
+    }
+
+    const swapToken = (entry.token || 0) + 1;
+    entry.token = swapToken;
+    entry.currentUrl = target.url;
+    entry.currentSrc = target.url;
+    entry.targetKind = target.kind;
+    entry.targetRoleId = target.roleId;
+
+    const doCrossfade = Boolean(hadVisibleCurr && prevVisibleSrc && prevImg && !prefersReducedMotion());
+    if (doCrossfade) {
+      prevImg.alt = currImg.alt || '';
+      writeDataAttr(prevImg, 'data-ks-portrait-crop', 'ksPortraitCrop', prevVisibleCrop);
+      prevImg.classList?.remove?.('is-fading-out');
+      prevImg.hidden = false;
+      if (prevImg.style && prevImg.style.display === 'none') prevImg.style.display = '';
+      prevImg.src = prevVisibleSrc;
+      try { void prevImg.offsetWidth; } catch {}
+      prevImg.classList?.add?.('is-fading-out');
+
+      currImg.classList?.remove?.('is-crossfade-in');
+      try { void currImg.offsetWidth; } catch {}
+      currImg.classList?.add?.('is-crossfade-in');
+
+      entry.fadeTimerId = scheduleTimeout(() => {
+        if (destroyed) return;
+        const live = backdropStateByRoot.get(root);
+        if (!live || live.token !== swapToken) return;
+        live.fadeTimerId = 0;
+        if (prevImg) {
+          prevImg.classList?.remove?.('is-fading-out');
+          clearImgSrcSafely(prevImg);
+        }
+        if (currImg) {
+          currImg.classList?.remove?.('is-crossfade-in');
+        }
+      }, 280);
+    } else if (prevImg) {
+      prevImg.classList?.remove?.('is-fading-out');
+      clearImgSrcSafely(prevImg);
+      currImg.classList?.remove?.('is-crossfade-in');
+    }
+
+    currImg.alt = target.alt;
+    try { currImg.__ksPortraitCropCleanup?.(); } catch {}
+    entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+
+    const media = resolveMediaHelper();
+    if (target.isDualDomain) {
+      media.attachDualDomainImage(currImg, target.url, {
+        hostRef: HOST,
+        loading: false,
+        onLoaded: (loadedUrl, elImg) => {
+          if (destroyed) return;
+          const live = backdropStateByRoot.get(root);
+          if (!live || live.token !== swapToken) return;
+          live.currentSrc = loadedUrl || elImg.src || target.url;
+          live.currentCrop = applyPortraitCrop(elImg, target.baseCrop);
+        },
+        onAllFailed: () => {
+          if (destroyed) return;
+          const live = backdropStateByRoot.get(root);
+          if (!live || live.token !== swapToken) return;
+          fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, live);
+        },
+      });
+      if (currImg.complete && Number(currImg.naturalWidth) > 0) {
+        entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+      }
+    } else {
+      try { currImg.__ksMediaCleanup?.(); } catch {}
+      const onLoad = () => {
+        if (destroyed) return;
+        const live = backdropStateByRoot.get(root);
+        if (!live || live.token !== swapToken) return;
+        live.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+      };
+      const onError = () => {
+        if (destroyed) return;
+        const live = backdropStateByRoot.get(root);
+        if (!live || live.token !== swapToken) return;
+        fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, live);
+      };
+      if (typeof currImg.addEventListener === 'function') {
+        currImg.addEventListener('load', onLoad);
+        currImg.addEventListener('error', onError);
+        currImg.__ksPortraitCropCleanup = () => {
+          try { currImg.removeEventListener('load', onLoad); } catch {}
+          try { currImg.removeEventListener('error', onError); } catch {}
+          currImg.__ksPortraitCropCleanup = null;
+        };
+      }
+      currImg.hidden = false;
+      if (currImg.style && currImg.style.display === 'none') currImg.style.display = '';
+      currImg.src = target.url;
+      if (currImg.complete && Number(currImg.naturalWidth) > 0) {
+        entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+      }
+    }
+
+    return {
+      mode: 'portrait',
+      hasPortrait: true,
+      hasCustomBg: false,
+      activeTab,
+      url: target.url,
+      crop: entry.currentCrop,
+      crossfaded: doCrossfade,
+    };
+  }
 
   function getSelectedRoleForRoot(root) {
     if (root) {
@@ -4482,7 +5013,7 @@
     return false;
   }
 
-  function setStatusRootTab(root, tabName) {
+  function setStatusRootTab(root, tabName, options = {}) {
     const tab = normalizeTabName(tabName);
     writeDataAttr(root, 'data-tab', 'tab', tab);
     queryAll(root, '[data-ks-tab], [data-tab]').forEach(btn => {
@@ -4500,6 +5031,9 @@
       pane.classList?.toggle?.('is-active', show);
       pane.classList?.toggle?.('custom-is-active', show);
     });
+    if (!options?.skipBackdrop) {
+      syncStatusRootBackdrop(root, options?.state || null, tab);
+    }
     if (tab === 'roles') {
       ensureActiveRailPillVisible(root);
       scheduleTimeout(() => {
@@ -6274,9 +6808,10 @@
     }
 
     let initialIndex = 0;
-    if (hint === 'role') {
-      const idx = items.findIndex(it => it.kind === 'portrait' || it.kind === 'avatar');
-      if (idx >= 0) initialIndex = idx;
+    if (hint === 'role' || hint === 'portrait') {
+      const portraitIdx = items.findIndex(it => it.kind === 'portrait');
+      const fallbackIdx = portraitIdx >= 0 ? portraitIdx : items.findIndex(it => it.kind === 'avatar');
+      if (fallbackIdx >= 0) initialIndex = fallbackIdx;
     } else if (hint) {
       const idx = items.findIndex(it => it.kind === hint);
       if (idx >= 0) initialIndex = idx;
@@ -6474,18 +7009,19 @@
         rail.appendChild(el('span', { className: 'ks-empty', text: '当前尚无登场角色' }));
       }
       setFieldText(root, 'name', '尚未邂逅角色');
-      setFieldText(root, 'roleCodename', '');
-      setFieldText(root, 'characterSubtitle', '在对话中结识伙伴后将在此展示档案');
-      queryAll(root, '[data-field="roleShowcasePortrait"]').forEach(img => {
-        if (img.tagName === 'IMG') {
-          try { img.__ksMediaCleanup?.(); } catch {}
-          img.hidden = true;
-        }
+      queryAll(root, '[data-field="roleCodename"]').forEach(node => {
+        node.textContent = '';
+        node.hidden = true;
       });
-      queryAll(root, '[data-field="roleShowcaseFallback"]').forEach(fb => {
-        fb.textContent = '?';
-        fb.hidden = false;
+      queryAll(root, '[data-field="characterRoles"]').forEach(node => {
+        node.textContent = '';
+        node.hidden = true;
       });
+      queryAll(root, '[data-field="characterSubtitle"]').forEach(node => {
+        node.textContent = '在对话中结识伙伴后将在此展示档案';
+        node.hidden = false;
+      });
+      syncStatusRootBackdrop(root, state);
       return;
     }
 
@@ -6642,115 +7178,30 @@
         }
       }
     });
-    queryAll(root, '[data-field="portrait"]').forEach(img => {
-      if (img.tagName === 'IMG') {
-        if (vis.hasPortrait && vis.portraitUrl) {
-          img.alt = activeRole.displayName;
-          if (vis.portraitIsDualDomain) {
-            media.attachDualDomainImage(img, vis.portraitUrl, {
-              hostRef: HOST,
-              onAllFailed: () => { img.hidden = true; },
-            });
-          } else {
-            try { img.__ksMediaCleanup?.(); } catch {}
-            img.src = vis.portraitUrl;
-            img.hidden = false;
-            if (img.style && img.style.display === 'none') img.style.display = '';
-          }
-        } else {
-          try { img.__ksMediaCleanup?.(); } catch {}
-          img.hidden = true;
-        }
-      }
-    });
+    // Stage v0.3.2 Task 2: Option A full-backdrop portrait sync (tab-aware + dual-layer crossfade + suppresses world scene clash)
+    syncStatusRootBackdrop(root, state);
 
-    // Stage 2.9 Task 2: Clear unobstructed Role Portrait Showcase (opacity: 1, zero stretch, instant swap!)
-    const showcaseUrl = (vis.hasPortrait && vis.portraitUrl)
-      ? vis.portraitUrl
-      : ((vis.hasCustomAvatar || vis.avatarIsDualDomain) ? vis.avatarUrl : '');
-    const showcaseIsDualDomain = (vis.hasPortrait && vis.portraitUrl)
-      ? vis.portraitIsDualDomain
-      : vis.avatarIsDualDomain;
-    const hasShowcase = Boolean(showcaseUrl);
-    const showcaseFallbacks = queryAll(root, '[data-field="roleShowcaseFallback"]');
-    showcaseFallbacks.forEach(fb => {
-      fb.textContent = vis.monogram;
-      fb.hidden = hasShowcase;
+    // Stage v0.3.2 Task 3: Semantic deduplicated role header (fixes Munin 3x repeat & V031-UI-03 Perlica!)
+    const headerMeta = dedupeRoleHeaderMeta({
+      displayName: activeRole.displayName,
+      codename: activeRole.codename,
+      identityTag: activeRole.identityTag,
+      faction: activeRole.faction,
     });
-    queryAll(root, '[data-field="roleShowcasePortrait"]').forEach(img => {
-      if (img.tagName !== 'IMG') return;
-      img.alt = activeRole.displayName;
-      writeDataAttr(img, 'data-ks-crop', 'ksCrop', activeCrop);
-      if (hasShowcase) {
-        if (showcaseIsDualDomain) {
-          media.attachDualDomainImage(img, showcaseUrl, {
-            hostRef: HOST,
-            onAllFailed: () => {
-              img.hidden = true;
-              showcaseFallbacks.forEach(fb => {
-                fb.textContent = vis.monogram;
-                fb.hidden = false;
-              });
-            },
-          });
-        } else {
-          try { img.__ksMediaCleanup?.(); } catch {}
-          img.src = showcaseUrl;
-          img.hidden = false;
-          if (img.style && img.style.display === 'none') img.style.display = '';
-        }
-      } else {
-        try { img.__ksMediaCleanup?.(); } catch {}
-        img.hidden = true;
-      }
-    });
-
-    // Deduplicated, spoiler-safe role header (UI-02 / UI-07 / V030-UI-04: zero triple or substring duplication!)
-    const normHeaderBadge = s => safeText(s).replace(/[\s·/|、，,（）()]+/g, '').toLowerCase();
-    let headerCodename = (activeRole.codename && activeRole.codename !== activeRole.displayName)
-      ? activeRole.codename
-      : '';
-    let headerRoleTag = (activeRole.identityTag && activeRole.identityTag !== activeRole.displayName && activeRole.identityTag !== headerCodename)
-      ? activeRole.identityTag
-      : (activeRole.faction && activeRole.faction !== headerCodename ? activeRole.faction : '同伴');
-    if (headerCodename && headerRoleTag) {
-      const normCode = normHeaderBadge(headerCodename);
-      const normRole = normHeaderBadge(headerRoleTag);
-      if (normCode && normRole) {
-        if (normRole.includes(normCode)) {
-          headerCodename = '';
-        } else if (normCode.includes(normRole)) {
-          headerRoleTag = '';
-        }
-      }
-    }
-    const headerShownNorms = [activeRole.displayName, headerCodename, headerRoleTag]
-      .map(normHeaderBadge)
-      .filter(Boolean);
-    const isSubsumedByHeader = candidate => {
-      const normCand = normHeaderBadge(candidate);
-      if (!normCand) return true;
-      return headerShownNorms.some(shown => shown === normCand || shown.includes(normCand));
-    };
-    const subtitleParts = [];
-    [activeRole.faction, activeRole.codename, activeRole.identityTag].forEach(part => {
-      const clean = safeText(part).trim();
-      if (clean && !isSubsumedByHeader(clean) && !subtitleParts.includes(clean)) {
-        subtitleParts.push(clean);
-      }
-    });
-    const finalSubtitle = subtitleParts.join(' · ') || activeRole.faction || '旅途同伴';
 
     setFieldText(root, 'name', activeRole.displayName);
     queryAll(root, '[data-field="roleCodename"]').forEach(node => {
-      node.textContent = headerCodename;
-      node.hidden = !headerCodename;
+      node.textContent = headerMeta.headerCodename;
+      node.hidden = !headerMeta.headerCodename;
     });
     queryAll(root, '[data-field="characterRoles"]').forEach(node => {
-      node.textContent = headerRoleTag;
-      node.hidden = !headerRoleTag;
+      node.textContent = headerMeta.headerRoleTag;
+      node.hidden = !headerMeta.headerRoleTag;
     });
-    setFieldText(root, 'characterSubtitle', finalSubtitle);
+    queryAll(root, '[data-field="characterSubtitle"]').forEach(node => {
+      node.textContent = headerMeta.characterSubtitle;
+      node.hidden = headerMeta.subtitleHidden;
+    });
     setFieldText(root, 'presence', activeRole.presence ? '当前在场' : '暂不在场');
     setFieldText(root, 'intimacy', activeRole.intimacy);
     setFieldText(root, 'characterAffection', String(activeRole.affection));
@@ -7191,13 +7642,40 @@
       return;
     }
     if (action === 'open-lightbox') {
-      const source = btn
-        ? (readDataAttr(btn, 'data-ks-lightbox-target', 'ksLightboxTarget')
-          || readDataAttr(btn, 'data-ks-lightbox-source', 'ksLightboxSource'))
+      const explicitTarget = btn
+        ? safeText(readDataAttr(btn, 'data-ks-lightbox-target', 'ksLightboxTarget')).trim().toLowerCase()
+        : '';
+      const rawSource = btn
+        ? safeText(readDataAttr(btn, 'data-ks-lightbox-source', 'ksLightboxSource')).trim().toLowerCase()
         : '';
       const floorIdx = getStatusRootFloorIndex(root);
       const state = (floorIdx >= 0 ? readFloorStatData(floorIdx) : null) || currentState();
-      return openLightbox({ source, roleId: getSelectedRoleForRoot(root), state });
+      const selectedRoleId = getSelectedRoleForRoot(root);
+      let source = explicitTarget || rawSource;
+      if (!explicitTarget && (!rawSource || rawSource === 'portrait')) {
+        const curTab = normalizeTabName(readDataAttr(root, 'data-tab', 'tab') || 'overview');
+        if (curTab === 'roles') {
+          source = 'portrait';
+        } else {
+          const playerVis = resolvePlayerVisual(state);
+          if (playerVis.hasPortrait && playerVis.portraitUrl) {
+            source = 'player';
+          } else {
+            const rolesList = collectMergedRoles(state);
+            const focusRole = rolesList.find(r => r.id === selectedRoleId) || rolesList[0] || null;
+            const roleVis = focusRole ? resolveCharacterVisual(focusRole.id, focusRole.profile, focusRole.currentForm) : null;
+            const hasRoleArt = Boolean(roleVis && (roleVis.hasPortrait || roleVis.hasCustomAvatar || roleVis.avatarIsDualDomain));
+            if (hasRoleArt) {
+              source = 'portrait';
+            } else if (resolveBackgroundCssValue()) {
+              source = 'background';
+            } else {
+              source = 'scene';
+            }
+          }
+        }
+      }
+      return openLightbox({ source, roleId: selectedRoleId, state });
     }
     if (action === 'toggle-ui') {
       const cur = readDataAttr(root, 'data-ui-visible', 'uiVisible') !== 'false';
@@ -7267,26 +7745,7 @@
     const holdings = state.持有 || {};
     const worldCfg = getWorldEntry(world.作品ID);
     const roles = collectMergedRoles(state);
-
-    // Apply custom background safely (CSS url() hardened!), or world scene backdrop fallback on portrait stage
-    const bgCss = resolveBackgroundCssValue();
-    if (root.style) {
-      if (bgCss) {
-        root.style.backgroundImage = bgCss;
-        root.style.backgroundSize = 'cover';
-        root.style.backgroundPosition = 'center';
-      } else {
-        root.style.backgroundImage = '';
-      }
-    }
-    const worldSceneUrl = safeText(worldCfg?.sceneUrl || worldCfg?.keyVisualUrl || '').trim();
-    queryAll(root, '[data-field="portraitStage"]').forEach(stageEl => {
-      if (!bgCss && worldSceneUrl) {
-        applyDualDomainBackdrop(stageEl, worldSceneUrl);
-      } else if (stageEl.style) {
-        stageEl.style.backgroundImage = '';
-      }
-    });
+    roleContextByRoot.set(root, { state, roles });
 
     // World-adaptive terminal tooltip (never wipes inner unread badge span!)
     const terminalName = safeText(worldCfg?.terminalTitle || REG?.meta?.terminalTitleFallback || '通讯终端');
@@ -7295,9 +7754,9 @@
       btn.setAttribute?.('aria-label', `打开${terminalName}`);
     });
 
-    // Ensure default tab is active
+    // Ensure default tab is active (backdrop sync runs once after hydrateRoleSection resolves activeRole)
     const curTab = readDataAttr(root, 'data-tab', 'tab') || 'overview';
-    setStatusRootTab(root, curTab);
+    setStatusRootTab(root, curTab, { skipBackdrop: true });
 
     // Topbar & Overview fields
     const locName = safeText(world.地点?.显示名 || identity.所在地点 || '未记录地点');
@@ -8773,7 +9232,7 @@
 .ks-status-rail-items::-webkit-scrollbar-track,.custom-ks-status-rail-items::-webkit-scrollbar-track{background:transparent}
 .ks-status-rail-items::-webkit-scrollbar-thumb,.custom-ks-status-rail-items::-webkit-scrollbar-thumb{background:rgba(148,163,184,.32);border-radius:999px}
 .ks-rail-item{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.72);color:#e2e8f0;font-size:12px;cursor:pointer}
-.ks-rail-item.is-active{border-color:#38bdf8;background:rgba(56,189,248,.2);color:#fff}
+.ks-rail-item.is-active,.ks-rail-item.custom-is-active,.custom-ks-rail-item.is-active,.custom-ks-rail-item.custom-is-active{border-color:rgba(56,189,248,.88);background:rgba(12,45,72,.86);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
 .ks-rail-name{white-space:nowrap;flex:0 0 auto}
 .ks-rail-avatar{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;overflow:hidden;flex:0 0 auto}
 .ks-rail-avatar-img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block;border-radius:50%}
@@ -8820,8 +9279,50 @@
 [data-ks-readonly="true"] .ks-inv-gift-btn,[data-ks-readonly="true"] .ks-asset-toggle-btn,[data-ks-readonly="true"] .ks-asset-settle-btn,[data-ks-readonly="true"] .custom-ks-asset-settle-btn{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
 .ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
 .ks-micro-edit-btn:hover{color:#38bdf8}
+/* Stage v0.3.2 Option A + Round 2 (V032-UI-01..04): DOMPurify-immune stage-body portrait, dual-layer crossfade, translucent glass & pure-art mode */
+@keyframes ks-portrait-fade-in{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
+@keyframes ks-portrait-fade-out{from{opacity:1}to{opacity:0}}
+[data-ks-status="1"]{display:flex;flex-direction:column}
+[data-ks-status="1"] [hidden]{display:none!important}
+.ks-status-codename:empty,.custom-ks-status-codename:empty,.ks-status-role:empty,.custom-ks-status-role:empty,.ks-status-subtitle:empty,.custom-ks-status-subtitle:empty{display:none}
+[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0}
+[data-ks-status="1"][data-collapsed="true"] [data-ks-stage-body="1"],[data-ks-status="1"][data-collapsed="true"] .ks-status-stage-body,[data-ks-status="1"][data-collapsed="true"] .custom-ks-status-stage-body{display:none!important}
+[data-ks-status="1"] [data-field="portraitStage"]{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:0;background-size:cover;background-position:center;background-repeat:no-repeat}
+[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;display:block;pointer-events:none;transition:opacity .26s ease;will-change:opacity}
+[data-ks-status="1"] [data-field="portrait"][hidden],[data-ks-status="1"] [data-field="portraitPrev"][hidden]{display:none!important}
+[data-ks-status="1"] [data-field="portraitPrev"],.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev{position:absolute;inset:0;z-index:1;opacity:1;pointer-events:none;transition:opacity .26s ease}
+[data-ks-status="1"] [data-field="portraitPrev"].is-fading-out,.ks-portrait-layer-prev.is-fading-out,.custom-ks-portrait-layer-prev.is-fading-out{opacity:0;animation:ks-portrait-fade-out .26s ease forwards}
+[data-ks-status="1"][data-ks-has-portrait="true"] [data-field="portrait"],.ks-status-root.has-portrait [data-field="portrait"],.custom-ks-status-root.has-portrait [data-field="portrait"],.custom-ks-status-root.custom-has-portrait [data-field="portrait"]{opacity:1;z-index:2;filter:saturate(1.03) contrast(1.03)}
+[data-ks-status="1"] [data-field="portrait"].is-crossfade-in,.ks-portrait-layer-curr.is-crossfade-in,.custom-ks-portrait-layer-curr.is-crossfade-in{animation:ks-portrait-fade-in .26s ease}
+[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="headshot"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%}
+[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="fullbody"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 3%}
+[data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="splash"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
+[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;transition:opacity .22s ease}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.36) 0%,rgba(8,12,24,.10) 36%,rgba(8,12,24,.16) 72%,rgba(8,12,24,.48) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.24)}
+[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar,[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll,[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{position:relative;z-index:4}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar{background:rgba(11,17,32,.66);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer{background:rgba(9,14,26,.74);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:rgba(13,20,36,.46);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{background:rgba(13,20,36,.46);border-color:rgba(148,163,184,.22);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-badge,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-badge,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(15,23,42,.48);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"] .ks-status-attitude,[data-ks-status="1"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude{padding:6px 9px;border-radius:8px;background:rgba(15,23,42,.46);border:1px solid rgba(148,163,184,.14);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc{color:#cbd5e1}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.64)}
+[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.custom-is-active{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
+[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:360px;background:#080b14}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitStage"]{pointer-events:auto;cursor:zoom-in}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;opacity:1}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop]{object-fit:contain;object-position:center center}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-scrim{opacity:0}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .ks-status-footer,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-footer{display:none!important}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-controls,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-controls{display:flex;position:relative;z-index:5}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
+@media (max-width:720px){[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current{background:rgba(13,20,36,.60)}}
 @media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}}
+@media (max-width:480px){[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:300px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){.ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
+@media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
     addDisposer(() => removeNode(style));
@@ -9443,6 +9944,12 @@
     closeLightbox();
     closeMicroEditPopover();
     if (DOC) {
+      queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+        queryAll(root, '[data-field="portrait"], [data-field="portraitPrev"]').forEach(img => {
+          try { img.__ksMediaCleanup?.(); } catch {}
+          try { img.__ksPortraitCropCleanup?.(); } catch {}
+        });
+      });
       removeNode(DOC.getElementById ? DOC.getElementById(REGEX_TOAST_ID) : queryOne(DOC, `#${REGEX_TOAST_ID}`));
       removeNode(DOC.getElementById ? DOC.getElementById(STYLE_ID) : queryOne(DOC, `#${STYLE_ID}`));
     }
@@ -9581,6 +10088,9 @@
     // Status Bar & Lifecycle
     refreshStatusBars,
     hydrateStatusBar,
+    syncStatusRootBackdrop,
+    dedupeRoleHeaderMeta,
+    isRedundantHeaderText,
     ensureActiveRailPillVisible,
     sanitizeWhisperSpeakers,
     isMvuEventsBound: () => mvuHooksBound,

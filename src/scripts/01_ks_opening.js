@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.1';
+  const KS_OPENING_VERSION = '0.3.2';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -2815,11 +2815,91 @@
     return cloneJson(readPresetStore());
   }
 
-  function savePreset(name, sourceDraft = draft) {
-    const cleanName = safeText(name).trim().slice(0, 48);
+  const PRESET_NAME_MAX_LEN = 48;
+
+  function normalizePresetNameKey(name) {
+    return safeText(name).trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function findPresetByName(store, name, excludeId = '') {
+    const targetKey = normalizePresetNameKey(name);
+    if (!targetKey) return null;
+    const list = Array.isArray(store?.presets)
+      ? store.presets
+      : (Array.isArray(store) ? store : []);
+    const skipId = safeText(excludeId).trim();
+    return list.find(p => p && (!skipId || p.id !== skipId) && normalizePresetNameKey(p.name) === targetKey) || null;
+  }
+
+  function makeUniquePresetName(rawName, usedNameKeys, maxLen = PRESET_NAME_MAX_LEN) {
+    const cap = clampInt(maxLen, 8, 200, PRESET_NAME_MAX_LEN);
+    const keySet = new Set();
+    if (usedNameKeys instanceof Set) {
+      usedNameKeys.forEach(k => {
+        const norm = normalizePresetNameKey(k);
+        if (norm) keySet.add(norm);
+      });
+    } else if (Array.isArray(usedNameKeys)) {
+      usedNameKeys.forEach(k => {
+        const norm = normalizePresetNameKey(typeof k === 'object' && k ? k.name : k);
+        if (norm) keySet.add(norm);
+      });
+    } else if (usedNameKeys && Array.isArray(usedNameKeys.presets)) {
+      usedNameKeys.presets.forEach(p => {
+        const norm = normalizePresetNameKey(p?.name);
+        if (norm) keySet.add(norm);
+      });
+    }
+    const baseClean = safeText(rawName).trim().replace(/\s+/g, ' ') || '开局预设';
+    const base = baseClean.slice(0, cap).trim() || '开局预设';
+    if (!keySet.has(normalizePresetNameKey(base))) {
+      return base;
+    }
+    for (let n = 2; n <= 9999; n++) {
+      const suffix = ` (${n})`;
+      const maxBaseLen = Math.max(1, cap - suffix.length);
+      const trimmedBase = base.slice(0, maxBaseLen).trimEnd() || base.slice(0, maxBaseLen);
+      const candidate = `${trimmedBase}${suffix}`;
+      if (!keySet.has(normalizePresetNameKey(candidate))) {
+        return candidate;
+      }
+    }
+    return `${base.slice(0, Math.max(1, cap - 5))} (${Date.now() % 1000})`.slice(0, cap);
+  }
+
+  function savePreset(name, sourceDraft = draft, options = {}) {
+    const cleanName = safeText(name).trim().replace(/\s+/g, ' ').slice(0, PRESET_NAME_MAX_LEN);
     if (!cleanName) return { ok: false, reason: '预设名称不能为空' };
     const store = readPresetStore();
+    const existing = findPresetByName(store, cleanName);
+    const allowOverwrite = Boolean(options && options.allowOverwrite);
     const stamp = nowIso();
+    if (existing) {
+      if (!allowOverwrite) {
+        return {
+          ok: false,
+          code: 'DUPLICATE_NAME',
+          existingPresetId: existing.id,
+          existingPresetName: existing.name,
+          reason: `已存在同名预设「${existing.name}」，请覆盖原预设或换一个名称`,
+        };
+      }
+      const idx = store.presets.findIndex(p => p.id === existing.id);
+      store.presets[idx] = {
+        ...store.presets[idx],
+        name: cleanName,
+        updatedAt: stamp,
+        draft: normalizeDraft(sourceDraft || draft),
+      };
+      store.selectedPresetId = store.presets[idx].id;
+      writePresetStore(store);
+      return {
+        ok: true,
+        overwritten: true,
+        preset: cloneJson(store.presets[idx]),
+        store: cloneJson(store),
+      };
+    }
     const preset = {
       id: generatePresetId(),
       name: cleanName,
@@ -2830,7 +2910,7 @@
     store.presets.push(preset);
     store.selectedPresetId = preset.id;
     writePresetStore(store);
-    return { ok: true, preset: cloneJson(preset), store: cloneJson(store) };
+    return { ok: true, overwritten: false, preset: cloneJson(preset), store: cloneJson(store) };
   }
 
   function overwritePreset(presetId = '', sourceDraft = draft) {
@@ -2849,12 +2929,22 @@
   }
 
   function renamePreset(presetId = '', newName = '') {
-    const cleanName = safeText(newName).trim().slice(0, 48);
+    const cleanName = safeText(newName).trim().replace(/\s+/g, ' ').slice(0, PRESET_NAME_MAX_LEN);
     if (!cleanName) return { ok: false, reason: '新的预设名称不能为空' };
     const store = readPresetStore();
     const targetId = safeText(presetId).trim() || store.selectedPresetId;
     const idx = store.presets.findIndex(p => p.id === targetId);
     if (idx < 0) return { ok: false, reason: '未找到要重命名的预设' };
+    const conflict = findPresetByName(store, cleanName, targetId);
+    if (conflict) {
+      return {
+        ok: false,
+        code: 'DUPLICATE_NAME',
+        existingPresetId: conflict.id,
+        existingPresetName: conflict.name,
+        reason: `已存在同名预设「${conflict.name}」，请换一个名称`,
+      };
+    }
     store.presets[idx] = {
       ...store.presets[idx],
       name: cleanName,
@@ -3017,14 +3107,23 @@
 
     const store = readPresetStore();
     const existingIds = new Set(store.presets.map(p => p.id));
+    const usedNameKeys = new Set(store.presets.map(p => normalizePresetNameKey(p.name)).filter(Boolean));
     const imported = [];
+    const renamedNames = [];
+    let renamedCount = 0;
     const stamp = nowIso();
 
     incomingItems.slice(0, 50).forEach((item, idx) => {
       if (!item || typeof item !== 'object') return;
       const rawDraft = (item.draft && typeof item.draft === 'object') ? item.draft : item;
       const cleanDraft = normalizeDraft(rawDraft);
-      const rawName = safeText(item.name).trim() || `导入预设 ${idx + 1}`;
+      const rawName = (safeText(item.name).trim().replace(/\s+/g, ' ') || `导入预设 ${idx + 1}`).slice(0, PRESET_NAME_MAX_LEN);
+      const finalName = makeUniquePresetName(rawName, usedNameKeys, PRESET_NAME_MAX_LEN);
+      usedNameKeys.add(normalizePresetNameKey(finalName));
+      if (finalName !== rawName) {
+        renamedCount += 1;
+        renamedNames.push({ from: rawName, to: finalName });
+      }
       let nextId = safeText(item.id).trim();
       if (!nextId || existingIds.has(nextId)) {
         nextId = generatePresetId();
@@ -3032,7 +3131,7 @@
       existingIds.add(nextId);
       const entry = {
         id: nextId,
-        name: rawName.slice(0, 48),
+        name: finalName,
         createdAt: safeText(item.createdAt || stamp),
         updatedAt: stamp,
         draft: cleanDraft,
@@ -3060,9 +3159,13 @@
     return {
       ok: true,
       importedCount: imported.length,
+      renamedCount,
+      renamedNames: cloneJson(renamedNames),
       presets: cloneJson(imported),
       store: cloneJson(store),
-      message: '仅导入开局预设，不影响剧情进度',
+      message: renamedCount > 0
+        ? `仅导入开局预设，不影响剧情进度（其中 ${renamedCount} 项因重名已自动顺延后缀）`
+        : '仅导入开局预设，不影响剧情进度',
     };
   }
 
@@ -4423,6 +4526,7 @@
       const confirmLabel = safeText(options.confirmLabel || '确认');
       const cancelLabel = safeText(options.cancelLabel || '取消');
       const danger = Boolean(options.danger);
+      const warning = Boolean(options.warning);
 
       const overlay = el('div', 'ks-opening-modal-overlay');
       overlay.id = MODAL_OVERLAY_ID;
@@ -4438,9 +4542,12 @@
       cancelBtn.type = 'button';
       cancelBtn.setAttribute('data-ks-modal-action', 'cancel');
 
+      const confirmToneCls = danger
+        ? 'ks-opening-btn-danger'
+        : (warning ? 'ks-opening-btn-warning' : 'ks-opening-btn-primary');
       const confirmBtn = el(
         'button',
-        `ks-opening-btn ${danger ? 'ks-opening-btn-danger' : 'ks-opening-btn-primary'}`,
+        `ks-opening-btn ${confirmToneCls}`,
         confirmLabel,
       );
       confirmBtn.type = 'button';
@@ -6594,6 +6701,18 @@
   background: linear-gradient(135deg, #38bdf8, #0284c7);
   color: #082f49;
 }
+#ks-opening-root .ks-opening-btn-warning,
+#ks-opening-modal-overlay .ks-opening-btn-warning {
+  border-color: rgba(251, 191, 36, 0.82);
+  background: rgba(146, 64, 14, 0.88);
+  color: #fef3c7;
+}
+#ks-opening-root .ks-opening-btn-warning:hover,
+#ks-opening-modal-overlay .ks-opening-btn-warning:hover {
+  border-color: rgba(252, 211, 77, 0.95);
+  background: rgba(180, 83, 9, 0.92);
+  color: #fffbeb;
+}
 #ks-opening-root.is-locked .ks-opening-locked-card {
   padding: 15px 17px;
   border-radius: 14px;
@@ -7667,20 +7786,48 @@
 
     const saveNewBtn = makePresetBtn('ks-preset-save-new', 'save-new', '保存', false, async () => {
       const defaultName = `${safeText(draft.playerName).trim() || '新开局'} · ${safeText(world.name || world.id)}`;
-      const name = await openTextInputModal({
-        title: '保存为新开局预设',
-        message: '将当前世界、主角档案、初始资金与同行者保存到跨聊天预设库。',
-        initialValue: defaultName.slice(0, 48),
-        placeholder: '输入预设名称',
-        confirmLabel: '保存预设',
-      });
-      if (!name) return;
-      const res = savePreset(name, draft);
-      if (res.ok) {
-        renderLobby();
-        showOpeningToast(`已保存新预设「${res.preset.name}」。`, false);
-      } else {
+      let suggestedName = defaultName.slice(0, PRESET_NAME_MAX_LEN);
+      while (true) {
+        const name = await openTextInputModal({
+          title: '保存为新开局预设',
+          message: '将当前世界、主角档案、初始资金与同行者保存到跨聊天预设库。',
+          initialValue: suggestedName,
+          placeholder: '输入预设名称',
+          confirmLabel: '保存预设',
+        });
+        if (!name) return;
+        const res = savePreset(name, draft);
+        if (res.ok) {
+          renderLobby();
+          showOpeningToast(`已保存新预设「${res.preset.name}」。`, false);
+          return;
+        }
+        if (res.code === 'DUPLICATE_NAME') {
+          const existingLabel = res.existingPresetName || name;
+          const overwrite = await openConfirmModal({
+            title: '已存在同名预设',
+            message: `预设库中已存在同名预设「${existingLabel}」，可选择覆盖原预设或换一个新名字保存。`,
+            confirmLabel: '覆盖同名预设',
+            cancelLabel: '换个新名字',
+            warning: true,
+          });
+          if (overwrite) {
+            const ovRes = savePreset(name, draft, { allowOverwrite: true });
+            if (ovRes.ok) {
+              renderLobby();
+              showOpeningToast(`已覆盖同名预设「${ovRes.preset.name}」。`, false);
+            } else {
+              showOpeningToast(ovRes.reason || '覆盖同名预设失败。', true);
+            }
+            return;
+          }
+          const curStore = readPresetStore();
+          const usedKeys = new Set(curStore.presets.map(p => normalizePresetNameKey(p.name)).filter(Boolean));
+          suggestedName = makeUniquePresetName(name, usedKeys, PRESET_NAME_MAX_LEN);
+          continue;
+        }
         showOpeningToast(res.reason || '保存预设失败。', true);
+        return;
       }
     });
 
@@ -7731,18 +7878,34 @@
     });
     const renameBtn = makePresetBtn('ks-preset-rename', 'rename', '重命名', !selectedPreset, async () => {
       if (!selectedPreset) return;
-      const nextName = await openTextInputModal({
-        title: '重命名预设',
-        message: `为预设「${selectedPreset.name}」输入新的名称：`,
-        initialValue: selectedPreset.name,
-        placeholder: '输入新名称',
-        confirmLabel: '确认重命名',
-      });
-      if (!nextName) return;
-      const res = renamePreset(selectedPreset.id, nextName);
-      if (res.ok) {
-        renderLobby();
-        showOpeningToast(`预设已重命名为「${res.preset.name}」。`, false);
+      let nextInitial = selectedPreset.name;
+      let promptMsg = `为预设「${selectedPreset.name}」输入新的名称：`;
+      while (true) {
+        const nextName = await openTextInputModal({
+          title: '重命名预设',
+          message: promptMsg,
+          initialValue: nextInitial,
+          placeholder: '输入新名称',
+          confirmLabel: '确认重命名',
+        });
+        if (!nextName) return;
+        const res = renamePreset(selectedPreset.id, nextName);
+        if (res.ok) {
+          renderLobby();
+          showOpeningToast(`预设已重命名为「${res.preset.name}」。`, false);
+          return;
+        }
+        showOpeningToast(res.reason || '重命名失败。', true);
+        if (res.code === 'DUPLICATE_NAME') {
+          const curStore = readPresetStore();
+          const usedKeys = new Set(
+            curStore.presets.filter(p => p.id !== selectedPreset.id).map(p => normalizePresetNameKey(p.name)).filter(Boolean),
+          );
+          nextInitial = makeUniquePresetName(nextName, usedKeys, PRESET_NAME_MAX_LEN);
+          promptMsg = `${res.reason}。已为你生成可用建议名：`;
+          continue;
+        }
+        return;
       }
     });
     const exportOneBtn = makePresetBtn('ks-preset-export-one', 'export-current', '导出当前', false, () => {
@@ -7787,10 +7950,11 @@
           });
         const res = importPresets(text);
         if (res.ok) {
+          const renameSuffix = res.renamedCount > 0 ? `，其中 ${res.renamedCount} 项因重名已自动顺延后缀` : '';
           showOpeningToast(
             res.importedCount === 1
-              ? `已导入并套用预设「${res.presets[0].name}」（不影响已有剧情进度）。`
-              : `已导入 ${res.importedCount} 套预设（不影响已有剧情进度）。`,
+              ? `已导入并套用预设「${res.presets[0].name}」${renameSuffix}（不影响已有剧情进度）。`
+              : `已导入 ${res.importedCount} 套预设${renameSuffix}（不影响已有剧情进度）。`,
             false,
           );
         } else {
@@ -10542,6 +10706,9 @@
     buildOpeningPromptText,
     setDraft,
     listPresets,
+    normalizePresetNameKey,
+    findPresetByName,
+    makeUniquePresetName,
     savePreset,
     overwritePreset,
     renamePreset,

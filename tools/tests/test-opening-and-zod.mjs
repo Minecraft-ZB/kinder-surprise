@@ -62,14 +62,14 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.ok(Object.keys(state.持有.多币种).length >= 12, 'Stage 3 应至少注册 12 种特殊币种');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.3.1');
+  assert.equal(state.元数据.卡版本, '0.3.2');
   assert.equal(state.持有.标准信用点, 0, 'Stage 3.1: 默认持有.标准信用点必须为 0');
 
   // Verify fallback mode (without authoritative KS_REGISTRY) degrades gracefully to { cross_beacon: 10 }
   const { Schema: FallbackSchema } = await loadZodSchemaInMock({ mountRegistry: false });
   const fallbackState = FallbackSchema.parse({});
   assert.deepEqual(fallbackState.持有.多币种, { cross_beacon: 10 }, '无权威注册表回退模式下默认多币种应为 { cross_beacon: 10 }');
-  assert.equal(fallbackState.元数据.卡版本, '0.3.1');
+  assert.equal(fallbackState.元数据.卡版本, '0.3.2');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
@@ -588,7 +588,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.3.1');
+    assert.equal(validated.元数据.卡版本, '0.3.2');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -837,7 +837,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: false } },
     },
   });
   try {
@@ -923,7 +923,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.3.1');
+    assert.equal(spValidated.元数据.卡版本, '0.3.2');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -952,7 +952,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: false } },
     },
   });
   try {
@@ -1017,11 +1017,11 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.3.1): 4 non-worldbook sources must match 0.3.1 exactly; frozen 0004 stays at valid semver baseline <= 0.3.1
-  assert.equal(pkg.version, '0.3.1', 'package.json 版本必须为 0.3.1');
-  assert.equal(cardJson.data.character_version, '0.3.1', 'card.json 版本必须为 0.3.1');
-  assert.equal(KS_REGISTRY.meta.version, '0.3.1', 'KS_REGISTRY.meta.version 必须为 0.3.1');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.3.1', 'Zod 元数据.卡版本 prefault 必须为 0.3.1');
+  // Gate A (v0.3.2): 4 non-worldbook sources must match 0.3.2 exactly; frozen 0004 stays at valid semver baseline <= 0.3.2
+  assert.equal(pkg.version, '0.3.2', 'package.json 版本必须为 0.3.2');
+  assert.equal(cardJson.data.character_version, '0.3.2', 'card.json 版本必须为 0.3.2');
+  assert.equal(KS_REGISTRY.meta.version, '0.3.2', 'KS_REGISTRY.meta.version 必须为 0.3.2');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.3.2', 'Zod 元数据.卡版本 prefault 必须为 0.3.2');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
   const compareSemver = (a, b) => {
     const pa = a.split('.').map(Number);
@@ -1031,7 +1031,7 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
     }
     return 0;
   };
-  assert.ok(compareSemver(initVerMatch[1], '0.3.1') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.3.1`);
+  assert.ok(compareSemver(initVerMatch[1], '0.3.2') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.3.2`);
   assert.equal(initVerMatch[1], '0.2.2', '冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
   for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
     assert.equal(
@@ -1107,7 +1107,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.1', 'HOST.__KS_OPENING__.version 必须为 0.3.1');
+    assert.equal(api.version, '0.3.2', 'HOST.__KS_OPENING__.version 必须为 0.3.2');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1180,7 +1180,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.3.1');
+    assert.equal(expOne.payload.appVersion, '0.3.2');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1300,7 +1300,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: false } },
     },
   });
   try {
@@ -1384,7 +1384,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.1');
+    assert.equal(validated.元数据.卡版本, '0.3.2');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1688,7 +1688,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.3.1');
+    assert.equal(validated.元数据.卡版本, '0.3.2');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1816,7 +1816,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.1');
+    assert.equal(validated.元数据.卡版本, '0.3.2');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
@@ -2025,7 +2025,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     await flushMicrotasks(12);
 
     const authReg = env.HOST.__KS_REGISTRY__;
-    assert.ok(authReg && authReg.meta?.version === '0.3.1', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.1 注册表');
+    assert.ok(authReg && authReg.meta?.version === '0.3.2', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.2 注册表');
     assert.equal(authReg.worldList?.length, 4, '权威 KS_REGISTRY 必须包含 4 个正式世界');
 
     // (a) 03_zod_schema.js woken -> rebuilt & re-registered authoritative schema (all 12 currencies + MT-CHAR-LUCIE-001 protection)
@@ -2046,9 +2046,9 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, '唤醒后的权威 Zod Schema 必须识别无职儿童角色 MT-CHAR-LUCIE-001 的 protectedDesire 保护锁');
     assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001']._情欲阶段, '不适用');
 
-    // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.1
+    // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.2
     const consoleApi = env.HOST.__KS_CONSOLE__;
-    assert.equal(consoleApi.version, '0.3.1');
+    assert.equal(consoleApi.version, '0.3.2');
     assert.equal(consoleApi.getLiveRegistry()?.worldList?.length, 4, '唤醒后 02_ks_console.js 必须通过 getLiveRegistry() 读取 4 世界权威表');
 
     // (c) 04_ks_phone.js woken -> cross-world pools for arknights-endfield populated with ALL 3 peer worlds!
@@ -2420,7 +2420,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     userName: '创世旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.1', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: false } },
     },
   });
   const sharedLocalStorage = env.HOST.localStorage;
@@ -2441,7 +2441,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.1');
+    assert.equal(api.version, '0.3.2');
 
     // 1. Live ◈ conversion across Eminence (30000 default Sony -> 1,500 ◈; 35 Sony -> 1.75 ◈) & Mushoku (300 Cu -> 1,500 ◈)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
@@ -2560,7 +2560,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.1');
+    assert.equal(validated.元数据.卡版本, '0.3.2');
     assert.equal(validated.持有.标准信用点, 12.75, '初始标准信用点 12.75 必须精确落盘到 /持有/标准信用点');
     assert.ok(validated.持有.装备[firstCatalogEq.name], '精选初始装备必须写入 /持有/装备');
     assert.ok(validated.持有.装备['手工刻纹折光罗盘'], '手动自定义初始装备必须写入 /持有/装备');
@@ -2723,7 +2723,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     localStorage: sharedLs,
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.1', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2739,5 +2739,180 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
   } finally {
     envBack.HOST.__KS_CONSOLE__?.destroy?.();
     envBack.cleanupAllTimers();
+  }
+});
+
+test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名（savePreset 拦截/原地覆盖、renamePreset 冲突拦截/自身微调、importPresets 自动顺延 <=48 字、历史重名兼容）', async () => {
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '预设测试者',
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.2', 身份锁定: false } },
+    },
+  });
+
+  // 1. Legacy compatibility: pre-seed 2 historical duplicate-named presets -> readPresetStore() MUST NOT silently delete either!
+  const STORAGE_PRESETS_KEY = 'kinder-surprise:opening:presets:v1';
+  env.HOST.localStorage.setItem(STORAGE_PRESETS_KEY, JSON.stringify({
+    schemaVersion: 1,
+    selectedPresetId: 'legacy-dup-1',
+    presets: [
+      { id: 'legacy-dup-1', name: '历史同名局', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', draft: { worldId: 'silver-palace', playerName: '旧档一' } },
+      { id: 'legacy-dup-2', name: '历史同名局', createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', draft: { worldId: 'mushoku-tensei', playerName: '旧档二' } },
+    ],
+  }));
+
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_OPENING__;
+    assert.equal(api.version, '0.3.2');
+
+    // Exported pure helpers check
+    for (const fnName of ['normalizePresetNameKey', 'findPresetByName', 'makeUniquePresetName']) {
+      assert.equal(typeof api[fnName], 'function', `HOST.__KS_OPENING__ 必须导出 ${fnName}()`);
+    }
+    assert.equal(api.normalizePresetNameKey('  Alpha   Hero  '), 'alpha hero');
+    assert.equal(api.normalizePresetNameKey('白银   开局'), '白银 开局');
+
+    const long48 = '超长开局预设名称'.repeat(6); // exact 48 chars
+    assert.equal(long48.length, 48);
+    const uniqueLong = api.makeUniquePresetName(long48, new Set([long48]), 48);
+    assert.ok(uniqueLong.endsWith(' (2)'), `48 字重名应追加 (2) 后缀，实际：${uniqueLong}`);
+    assert.ok(uniqueLong.length <= 48, `顺延后名称长度必须严格 <= 48，实际：${uniqueLong.length}`);
+
+    // Historical duplicate presets preserved untouched
+    const initialStore = api.listPresets();
+    assert.equal(initialStore.presets.length, 2, 'readPresetStore() 严禁静默删除历史存量重名预设');
+    assert.deepEqual(initialStore.presets.map(p => p.id), ['legacy-dup-1', 'legacy-dup-2']);
+
+    // 2. savePreset duplicate block (whitespace + ASCII case-insensitive) & explicit allowOverwrite in-place update
+    api.setDraft({ worldId: 'silver-palace', playerName: '初版顾怀安', initialMoney: 1800 });
+    const s1 = api.savePreset('  Alpha   Run  ');
+    assert.equal(s1.ok, true);
+    assert.equal(s1.overwritten, false);
+    assert.equal(s1.preset.name, 'Alpha Run');
+    const origId = s1.preset.id;
+    const origCreatedAt = s1.preset.createdAt;
+    const countAfterS1 = api.listPresets().presets.length;
+    assert.equal(countAfterS1, 3);
+
+    // Colliding saves without allowOverwrite MUST reject with code: 'DUPLICATE_NAME'
+    for (const dupInput of ['Alpha Run', '  alpha   run ', 'ALPHA RUN']) {
+      const dupRes = api.savePreset(dupInput, { worldId: 'silver-palace', playerName: '不应写入' });
+      assert.equal(dupRes.ok, false, `重名保存「${dupInput}」默认必须被拒绝`);
+      assert.equal(dupRes.code, 'DUPLICATE_NAME');
+      assert.equal(dupRes.existingPresetId, origId);
+      assert.equal(dupRes.existingPresetName, 'Alpha Run');
+      assert.equal(api.listPresets().presets.length, countAfterS1, '拒绝重名后列表数量必须不变');
+    }
+
+    // Explicit { allowOverwrite: true } overwrites in-place keeping id & createdAt and unchanged list length!
+    api.setDraft({ worldId: 'arknights-endfield', playerName: '覆盖版管理员', initialMoney: 2600 });
+    const ovRes = api.savePreset('  alpha   run ', null, { allowOverwrite: true });
+    assert.equal(ovRes.ok, true, '显式 allowOverwrite: true 必须允许原地覆盖');
+    assert.equal(ovRes.overwritten, true);
+    assert.equal(ovRes.preset.id, origId, '原地覆盖必须保留原 preset.id');
+    assert.equal(ovRes.preset.createdAt, origCreatedAt, '原地覆盖必须保留原 preset.createdAt');
+    assert.equal(ovRes.preset.draft.playerName, '覆盖版管理员');
+    assert.equal(api.listPresets().presets.length, countAfterS1, '原地覆盖后预设列表数量必须严格不变');
+
+    // 3. renamePreset conflict rejection vs self case/whitespace adjustment
+    const s2 = api.savePreset('白银调查局');
+    assert.equal(s2.ok, true);
+    const conflictRen = api.renamePreset(s2.preset.id, 'ALPHA   run');
+    assert.equal(conflictRen.ok, false, 'renamePreset 严禁将其他预设重命名为已有预设名');
+    assert.equal(conflictRen.code, 'DUPLICATE_NAME');
+    assert.equal(conflictRen.existingPresetId, origId);
+
+    const selfRen = api.renamePreset(origId, '  Alpha   RUN  ');
+    assert.equal(selfRen.ok, true, 'renamePreset 必须允许对自身做大小写或空格微调');
+    assert.equal(selfRen.preset.id, origId);
+    assert.equal(selfRen.preset.name, 'Alpha RUN');
+
+    // 4. importPresets deduplicates BOTH against existing store AND intra-batch duplicates, caps <= 48 chars, never overwrites existing!
+    const impRes = api.importPresets({
+      presets: [
+        { name: '白银调查局', draft: { worldId: 'silver-palace', playerName: '导入冲突版' } },
+        { name: '批次同名组', draft: { worldId: 'eminence-in-shadow', playerName: '批次一' } },
+        { name: '  批次同名组  ', draft: { worldId: 'eminence-in-shadow', playerName: '批次二' } },
+        { name: '批次同名组', draft: { worldId: 'eminence-in-shadow', playerName: '批次三' } },
+        { name: long48, draft: { worldId: 'mushoku-tensei', playerName: '长名一' } },
+        { name: long48, draft: { worldId: 'mushoku-tensei', playerName: '长名二' } },
+      ],
+    });
+    assert.equal(impRes.ok, true, 'importPresets 批量导入必须成功');
+    assert.equal(impRes.importedCount, 6);
+    assert.equal(impRes.renamedCount, 4, '应精确有 4 条重名导入被自动顺延后缀');
+    assert.equal(Array.isArray(impRes.renamedNames) && impRes.renamedNames.length, 4);
+
+    const importedNames = impRes.presets.map(p => p.name);
+    assert.equal(importedNames[0], '白银调查局 (2)', '库内已有同名预设时导入必须自动顺延为 (2)');
+    assert.equal(importedNames[1], '批次同名组');
+    assert.equal(importedNames[2], '批次同名组 (2)', '批次内第 2 个同名预设必须顺延为 (2)');
+    assert.equal(importedNames[3], '批次同名组 (3)', '批次内第 3 个同名预设必须顺延为 (3)');
+    assert.equal(importedNames[4], long48);
+    assert.ok(importedNames[5].endsWith(' (2)') && importedNames[5].length <= 48, `48 字重名导入必须截断基名并保留 (2)，长度 <= 48，实际：${importedNames[5]}`);
+
+    // Verify original '白银调查局' was NOT overwritten by import!
+    const storeFinal = api.listPresets();
+    const origSilver = storeFinal.presets.find(p => p.id === s2.preset.id);
+    assert.ok(origSilver && origSilver.name === '白银调查局');
+    assert.notEqual(origSilver.draft.playerName, '导入冲突版', 'importPresets 严禁覆盖原有同名预设');
+
+    // 5. V032-UI-05: Duplicate-preset confirm modal MUST style 「覆盖同名预设」 with amber .ks-opening-btn-warning (NOT .ks-opening-btn-primary)!
+    const openingSource = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '01_ks_opening.js'), 'utf8');
+    assert.ok(
+      /#ks-opening-modal-overlay\s+\.ks-opening-btn-warning\s*\{[^}]*rgba\(146,\s*64,\s*14,\s*0\.88\)[^}]*#fef3c7/is.test(openingSource),
+      'V032-UI-05: 01_ks_opening.js 必须声明 #ks-opening-modal-overlay .ks-opening-btn-warning 深琥珀高对比警示按钮样式',
+    );
+    const saveNewBtn = env.document.getElementById('ks-preset-save-new');
+    assert.ok(saveNewBtn, '开局大厅必须渲染 #ks-preset-save-new 保存按钮');
+    saveNewBtn.click();
+    await flushMicrotasks(4);
+    const textModal = env.document.getElementById('ks-opening-modal-overlay');
+    assert.ok(textModal, '点击保存应打开输入预设名弹窗 #ks-opening-modal-overlay');
+    const nameInput = textModal.querySelector('input');
+    assert.ok(nameInput, '预设名输入弹窗应包含 <input>');
+    nameInput.value = '白银调查局';
+    textModal.querySelector('[data-ks-modal-action="confirm"]').click();
+    await flushMicrotasks(6);
+
+    const dupModal = env.document.getElementById('ks-opening-modal-overlay');
+    assert.ok(dupModal && dupModal.textContent.includes('已存在同名预设'), '输入已有预设名后必须弹出重名确认弹窗');
+    const overwriteBtn = dupModal.querySelector('[data-ks-modal-action="confirm"]');
+    const renameBtn = dupModal.querySelector('[data-ks-modal-action="cancel"]');
+    assert.ok(overwriteBtn && overwriteBtn.textContent.includes('覆盖同名预设'), '重名确认弹窗主操作按钮文案必须为「覆盖同名预设」');
+    assert.equal(
+      overwriteBtn.classList.contains('ks-opening-btn-warning'),
+      true,
+      'V032-UI-05: 「覆盖同名预设」按钮必须挂载 .ks-opening-btn-warning 琥珀警示类',
+    );
+    assert.equal(
+      overwriteBtn.classList.contains('ks-opening-btn-primary'),
+      false,
+      'V032-UI-05: 「覆盖同名预设」按钮严禁挂载常规青色 .ks-opening-btn-primary',
+    );
+    assert.ok(renameBtn && renameBtn.textContent.includes('换个新名字'));
+    assert.equal(renameBtn.classList.contains('ks-opening-btn-warning'), false, '「换个新名字」安全按钮不得挂载警示类');
+
+    // Click 「换个新名字」 -> reopens input modal with unique (3) suggestion, then cancel cleanly
+    renameBtn.click();
+    await flushMicrotasks(6);
+    const retryModal = env.document.getElementById('ks-opening-modal-overlay');
+    const retryInput = retryModal?.querySelector('input');
+    assert.ok(retryInput && /白银调查局\s*\(\d+\)/.test(retryInput.value), `点击「换个新名字」必须预填唯一顺延建议名，实际：${retryInput?.value}`);
+    retryModal.querySelector('[data-ks-modal-action="cancel"]').click();
+    await flushMicrotasks(4);
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });
