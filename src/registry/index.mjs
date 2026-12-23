@@ -107,7 +107,6 @@ const OPTIONAL_STAGE3_FIELDS = Object.freeze([
   'spoilerMaskUntilChapter',
   'openingMask',
   'openingMaskUntilChapter',
-  'protectedDesireUntilChapter',
 ]);
 
 function pickOptionalStage3Fields(primary, fallback = null) {
@@ -131,7 +130,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.4',
+  version: '0.3.5',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,

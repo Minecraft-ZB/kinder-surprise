@@ -3,7 +3,7 @@
   人物ID: SP-CHAR-PARAFFIN-001
   作品ID: silver-palace
   显示名: 石蜡
-  检索别名: 石蜡, 纯净者, Paraffin, The Pure One, 纯粹派
+  检索别名: 蜡烛面袭击者, 燃蜡面客, 纯净者, 纯粹派石蜡, 石蜡首领, Paraffin, The Pure One, 纯粹派
   档案版本: 详细
   首次可见: 第1章
   详细优先: false

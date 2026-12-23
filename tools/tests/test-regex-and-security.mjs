@@ -118,7 +118,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.4 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.5 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -130,7 +130,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.4');
+  assert.equal(card?.data?.character_version, '0.3.5');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -358,8 +358,8 @@ test('正则 #6/#7/#8/#10/#11 (含 AI-07)：演出微章、委托勋带、论坛
   assert.ok(selIn.replace(r11.regex, r11.replaceString).includes('ks-qopt'), '#11 应兼容 <selection> 折叠胶囊');
   assert.equal('普通列表 1. 甲 2. 乙'.replace(r11.regex, r11.replaceString), '普通列表 1. 甲 2. 乙');
 
-  // #7 minDepth=1 过往楼层隐藏全部 6 类控制标签 + AI-07 <call_tool:*>
-  assert.equal(r7.minDepth, 1, '#7 minDepth 必须为 1');
+  // #7 (v0.3.5 B1-11): minDepth=null (covers Continue depth 0) strips all 6 control tags + AI-07 <call_tool:*>
+  assert.equal(r7.minDepth, null, 'B1-11: #7 minDepth 必须为 null 以覆及 Continue depth 0');
   assert.equal(r7.promptOnly, true);
   const pastFloor = [
     '<call_tool:reply_output>',
@@ -788,4 +788,179 @@ test('Shift-Left 回归 (#87/#88): 灯箱与弹窗层级高于悬浮球、物品
     false,
     'Shift-Left #87-3: 基础 .ks-p-pill 不得全局硬限 max-width:140px（仅状态栏内徽章允许紧凑省略）',
   );
+});
+
+test('Stage v0.3.5 B1-11 正则边界永久回归: #3/#4 串联收敛 </UpdateVariable > 带空格闭合标签、#7 minDepth=null 剥离截断尾段与 5000 空格 ReDoS < 50ms', () => {
+  const { rules } = loadRegexManifestAndRules();
+  const r2 = rules[2]; // 对AI隐藏变量更新
+  const r3 = rules[3]; // 变量更新中美化 (1-based #4)
+  const r4 = rules[4]; // 变量更新美化 (1-based #5)
+  const r7 = rules[7]; // [不发送]对AI隐藏过往楼层选项与控制标签
+
+  // 1. Display pipeline (#3 -> #4) on closing tags with trailing whitespace: </UpdateVariable > and </update  >
+  for (const sample of [
+    '剧情正文。\n<UpdateVariable>\n<Analysis>OK</Analysis>\n<JSONPatch>[]</JSONPatch>\n</UpdateVariable >',
+    '剧情正文。\n<update>\n<JSONPatch>[]</JSONPatch>\n</update  >',
+  ]) {
+    const afterStreaming = sample.replace(r3.regex, r3.replaceString);
+    assert.equal(
+      afterStreaming.includes('ks-var-loading'),
+      false,
+      `B1-11: 规则 #3 (变量更新中美化) 绝不能抢先误吃带空格闭合标签：${sample}`,
+    );
+    const afterClosed = afterStreaming.replace(r4.regex, r4.replaceString);
+    assert.ok(
+      afterClosed.includes('ks-var-updated') && afterClosed.includes('剧情正文。'),
+      `B1-11: 规则 #4 (变量更新美化) 必须完整收敛带空格闭合标签为 ks-var-updated：${afterClosed}`,
+    );
+    const promptHidden = sample.replace(r2.regex, r2.replaceString).trim();
+    assert.equal(promptHidden, '剧情正文。', 'B1-11: 规则 #2 对 AI 隐藏带空格闭合变量更新块必须与 #4 对齐');
+  }
+
+  // 2. #7 minDepth=null strips truncated unclosed control tails at EOF while preserving normal story body
+  assert.equal(r7.minDepth, null, 'B1-11: #7 minDepth 必须为 null');
+  assert.equal(r7.promptOnly, true);
+  const truncCases = [
+    ['正常段落一。\n<ks_options>\n1. 截断未闭合选项', '正常段落一。'],
+    ['正常段落二。\n<ks_whisper speaker="雾宁">未闭合私语', '正常段落二。'],
+    ['正常段落三。\n<ks_bounty_done id="1" title="被截断的属性头', '正常段落三。'],
+    ['正常段落四。\n<call_tool:reply_out', '正常段落四。'],
+  ];
+  for (const [input, expectedBody] of truncCases) {
+    const cleaned = input.replace(r7.regex, r7.replaceString).trim();
+    assert.equal(cleaned, expectedBody, `B1-11: #7 必须剥离截断未闭合控制标签尾段且完整保留正文，实际：${cleaned}`);
+  }
+
+  // 3. Adversarial 5,000-space ReDoS timing guard on #2/#3/#4/#7 (< 50ms each)
+  const spaceAdversarial = '<UpdateVariable></UpdateVariable' + ' '.repeat(5000) + 'X';
+  for (const [idx, rule] of [[2, r2], [3, r3], [4, r4], [7, r7]]) {
+    const t0 = performance.now();
+    spaceAdversarial.replace(rule.regex, rule.replaceString);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `B1-11 ReDoS 门禁：规则 #${idx} 处理 5,000 空格对抗样本耗时 ${ms.toFixed(2)}ms 超过 50ms 上限`);
+  }
+});
+
+test('Stage v0.3.5 世界书解冻治理永久护栏（方案 2 全 320 条清零 + B1-01/02/04/05/07/08/09/12 常驻预算 < 15,000 字）', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
+  assert.equal(manifest.entries.length, 320, 'manifest.json 必须包含 320 条世界书条目');
+  const byId = Object.fromEntries(manifest.entries.map(e => [e.id, e]));
+  const readEntry = id => fs.readFileSync(path.join(SRC_DIR, byId[id].contentFile), 'utf8');
+
+  // 1. Plan 2: ZERO 保护锁 / 特殊角色情欲保护 / ksIsDesireLocked / _isDesireLocked across ALL 320 worldbook entries!
+  for (const e of manifest.entries) {
+    const body = fs.readFileSync(path.join(SRC_DIR, e.contentFile), 'utf8');
+    assert.equal(
+      /保护锁|特殊角色情欲保护|ksIsDesireLocked|_isDesireLocked/.test(body),
+      false,
+      `方案 2: 世界书条目 #${e.id} (${e.contentFile}) 严禁残存情欲保护锁代码或条款`,
+    );
+  }
+
+  // 2. B1-05: All 4 world anti-spoiler / rule entries MUST be constant: true
+  for (const id of [216, 319, 422, 529]) {
+    assert.equal(byId[id]?.constant, true, `B1-05: 世界书防剧透核心条目 id=${id} 必须为 constant: true`);
+  }
+
+  // 3. B1-09: All 3 Silver Palace chapters (0200-0202) include [章节终止条件]
+  for (const id of [200, 201, 202]) {
+    assert.ok(readEntry(id).includes('[章节终止条件]'), `B1-09: 白银之城章节条目 id=${id} 必须包含 [章节终止条件]`);
+  }
+
+  // 4. B1-02: Silver Palace 0217 zero 576,000 / 换汇中转; Mushoku 0531 & 0530 unify primary currency to 阿斯拉铜币
+  const spRes = readEntry(217);
+  assert.equal(spRes.includes('576,000'), false, 'B1-02: 0217 严禁残存 576,000 证券/日错尺');
+  assert.equal(spRes.includes('换汇中转'), false, 'B1-02: 0217 严禁残存「换汇中转」旧词');
+  const mtRes = readEntry(531);
+  const mtRule6 = readEntry(530);
+  assert.ok(mtRes.includes('阿斯拉铜币') && mtRule6.includes('阿斯拉铜币'), 'B1-02: 0531 与 0530 必须统一日常主钱包为「阿斯拉铜币」');
+  assert.equal(mtRes.includes('换汇中转'), false, 'B1-02: 0531 严禁残存「换汇中转」旧词');
+
+  // 5. B1-04 & B1-06 & B1-08: 0002 natural era time, forbid /持有/标准信用点 & spoiler JSONPatch, require 当前事件 updates
+  const rule0002 = readEntry(2);
+  assert.ok(rule0002.includes('/持有/标准信用点'), 'B1-01: 0002 必须明令禁写 /持有/标准信用点');
+  assert.ok(/自然纪年|世界纪年|菲莉亚娜/.test(rule0002) && /公历|0003-09-15/.test(rule0002), 'B1-04: 0002 必须要求保持世界自然纪年并禁止改写为公历');
+  assert.ok(/JSONPatch/.test(rule0002) && /当前事件/.test(rule0002), 'B1-06/08: 0002 必须包含防剧透 JSONPatch 约束与 /剧情状态/当前事件 更新说明');
+
+  // 6. Execute 0010 + 0001 + 0003 + all 13 enabled core entries under detached-this EJS!
+  const mockStatZeroCredit = {
+    元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: true, 跨界嘉宾配置: {} },
+    身份: { 姓名: '测试侦探', 阵营: '数探事务所' },
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    剧情状态: { 当前事件: '第一章 · 焚尽灰姑娘 · 开局阶段', 待处理事件: {} },
+    持有: { 金钱: 1500, 标准信用点: 0, 多币种: { cross_beacon: 10 }, 装备: {}, 背包: {}, 资产: {} },
+    世界线: { 原著主角处理模式: '存在且不顶替', 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 25, 信任度: 30, 情欲度: 0 },
+    },
+    控制: { 自由模式: false, 跨作品启用: true },
+  };
+  let activeMockStat = mockStatZeroCredit;
+  const savedGlobalST = globalThis.SillyTavern;
+  const savedGlobalReg = globalThis.__KS_REGISTRY__;
+  const ejsScope = {};
+  const defineHelper = (k, v) => { ejsScope[k] = v; };
+
+  try {
+    globalThis.SillyTavern = {
+      getContext: () => ({
+        chat: [{ is_user: false, is_system: false, swipe_id: 0, variables: [{ stat_data: activeMockStat }] }],
+      }),
+    };
+    globalThis.__KS_REGISTRY__ = undefined;
+
+    // Run 0010 (populates detached ejsScope via ST-Prompt-Template define())
+    const stripDirectives = s => s.replace(/^@@[^\n]*\n/gm, '');
+    renderSimpleEjsTemplate(stripDirectives(readEntry(10)), { define: defineHelper });
+
+    // B1-07: _DEFAULT_MAX_CHAPTERS covers all 4 worlds (3 / 7 / 5 / 7) even WITHOUT __KS_REGISTRY__!
+    assert.equal(ejsScope.ksMaxChapters('silver-palace'), 3, 'B1-07: 0010 silver-palace 最大章节应为 3');
+    assert.equal(ejsScope.ksMaxChapters('eminence-in-shadow'), 7, 'B1-07: 0010 eminence-in-shadow 最大章节应为 7');
+    assert.equal(ejsScope.ksMaxChapters('arknights-endfield'), 5, 'B1-07: 0010 arknights-endfield 最大章节应为 5');
+    assert.equal(ejsScope.ksMaxChapters('mushoku-tensei'), 7, 'B1-07: 0010 mushoku-tensei 最大章节应为 7');
+    assert.equal(ejsScope.ksIsDesireLocked, undefined, '方案 2: 0010 不得再导出 ksIsDesireLocked');
+
+    // B1-01: 0001 hides 标准信用点 === 0, renames legacy > 0 to read-only _旧版留存信用点!
+    const yaml0 = renderSimpleEjsTemplate(stripDirectives(readEntry(1)), ejsScope);
+    assert.equal(yaml0.includes('标准信用点'), false, 'B1-01: 持有.标准信用点 === 0 时 0001 渲染 YAML 必须彻底隐匿该键');
+    activeMockStat = structuredClone(mockStatZeroCredit);
+    activeMockStat.持有.标准信用点 = 12.75;
+    const yamlLegacy = renderSimpleEjsTemplate(stripDirectives(readEntry(1)), ejsScope);
+    assert.ok(yamlLegacy.includes('_旧版留存信用点') && yamlLegacy.includes('12.75'), `B1-01: 旧档标准信用点 > 0 时 0001 必须重命名为只读 _旧版留存信用点，实际：${yamlLegacy}`);
+
+    // B1-08: 0003 exclusion attaches aliases via KS_REGISTRY fallback & contains anti-repetition rule!
+    activeMockStat = structuredClone(mockStatZeroCredit);
+    activeMockStat.世界.作品ID = 'eminence-in-shadow';
+    activeMockStat.世界线.排除角色ID列表 = ['EIS-CHAR-CID-001'];
+    globalThis.__KS_REGISTRY__ = registryMod.getCompiledRegistrySnapshot();
+    const out0003Cid = renderSimpleEjsTemplate(stripDirectives(readEntry(3)).replaceAll('{{user}}', '测试旅人'), ejsScope);
+    assert.ok(out0003Cid.includes('希德') && out0003Cid.includes('暗影') && out0003Cid.includes('约翰·史密斯'), `B1-08: 0003 剔除希德时必须附带里身份别名，实际：${out0003Cid}`);
+    assert.ok(/严禁重复|重复已演出|自我介绍/.test(out0003Cid), 'B1-08: 0003 必须包含反复读铁律');
+
+    // B1-12: Net rendered character budget across all 13 enabled core entries in Silver Palace Ch2 idle state < 15,000 chars!
+    activeMockStat = mockStatZeroCredit;
+    const enabledCore = manifest.entries.filter(e => e.id <= 15 && e.enabled);
+    assert.equal(enabledCore.length, 13, '启用核心条目数应为 13 条');
+    let totalCoreChars = 0;
+    for (const e of enabledCore) {
+      const tpl = stripDirectives(fs.readFileSync(path.join(SRC_DIR, e.contentFile), 'utf8')).replaceAll('{{user}}', '测试旅人');
+      const rendered = renderSimpleEjsTemplate(tpl, { ...ejsScope, define: defineHelper });
+      totalCoreChars += rendered.length;
+    }
+    assert.ok(
+      totalCoreChars < 15000,
+      `B1-12: 13 条常驻核心条目净渲染总字数必须 < 15,000 字（v0.3.4 为 19,979 字），实际：${totalCoreChars} 字`,
+    );
+  } finally {
+    globalThis.SillyTavern = savedGlobalST;
+    globalThis.__KS_REGISTRY__ = savedGlobalReg;
+  }
 });

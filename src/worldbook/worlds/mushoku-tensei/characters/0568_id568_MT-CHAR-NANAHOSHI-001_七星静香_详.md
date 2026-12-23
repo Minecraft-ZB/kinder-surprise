@@ -3,13 +3,11 @@
   人物ID: MT-CHAR-NANAHOSHI-001
   作品ID: mushoku-tensei
   显示名: 七星静香
-  检索别名: 七星静香, 七星, 塞伦特·塞文斯塔, 塞文斯塔, 沉默的七星, Silent Sevenstar, Nanahoshi, Nanahoshi Shizuka
+  检索别名: 七星静香, 七星, 塞伦特·塞文斯塔, 塞伦特, 塞文斯塔, 沉默的七星, 白面具, Silent Sevenstar, Nanahoshi, Nanahoshi Shizuka
   档案版本: 详细
   首次可见: 第3章
   详细优先: false
   多形态: 白面具, 摘面具
-  保护锁: true
-
 # 七星静香
 
 基本信息：

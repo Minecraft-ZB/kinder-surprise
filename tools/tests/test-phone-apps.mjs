@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.4',
+      卡版本: '0.3.5',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.4');
+    assert.equal(phone.version, '0.3.5');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -541,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.4');
+    assert.equal(phone.version, '0.3.5');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -1056,7 +1056,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.4');
+    assert.equal(phone.version, '0.3.5');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1185,7 +1185,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.4');
+      assert.equal(phone.version, '0.3.5');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1930,7 +1930,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.4');
+    assert.equal(phone.version, '0.3.5');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -1990,14 +1990,19 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     assert.ok(wallpaperText.includes('启用双页分页（关闭则全部应用合一页）'), '壁纸页必须保留双页分页开关');
     assert.ok(wallpaperText.includes('↑') && wallpaperText.includes('↓') && wallpaperText.includes('第 1 页') && wallpaperText.includes('第 2 页'), '壁纸页必须完整保留 ↑ / ↓ / 第 1 页 / 第 2 页 排布控制');
 
-    // Toggle pagination off -> all 8 apps render cleanly on single free-desktop page (4+4 grid)!
+    // Toggle pagination off -> v0.3.5 B2-08 Apple Dock dedup: top 4 non-Dock grid + bottom 4 Dock = 8 unique apps with ZERO overlap!
     const pageToggle = env.document.querySelector('input[type="checkbox"]');
     assert.ok(pageToggle, '应存在双页分页复选框');
     pageToggle.checked = false;
     pageToggle.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
     phone.switchApp('home');
     await flushMicrotasks(4);
-    assert.equal(env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile').length, 8, '关闭分页后自由桌面主网格必须一次性完整展示全部 8 枚应用图标');
+    const singleGridTiles = env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile');
+    const singleDockTiles = env.document.querySelectorAll('.ks-p-dock .ks-p-app-tile');
+    assert.equal(singleGridTiles.length, 4, 'B2-08: 关闭分页后主网格应精确展示 4 枚非 Dock 应用（与底栏零重复）');
+    assert.equal(singleDockTiles.length, 4, 'B2-08: 底部 Dock 应固定展示 4 枚核心应用');
+    const unionAppIds = new Set([...singleGridTiles, ...singleDockTiles].map(el => el.getAttribute('data-ks-app-id') || el.textContent.trim()));
+    assert.equal(unionAppIds.size, 8, 'B2-08: 上 4 格主网格 + 下 4 格底栏 Dock 必须完整涵盖全部 8 枚唯一应用且零重复');
 
     // Settings app also has ZERO 风车桌面 button/text
     phone.switchApp('settings');
@@ -2214,7 +2219,7 @@ test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.4');
+    assert.equal(phone.version, '0.3.5');
     phone.open();
 
     // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
@@ -2839,5 +2844,296 @@ test('04_ks_phone.js (Stage v0.3.4 Round 3 R3-A-P1-1 Shift-Left 永久回归): �
   } finally {
     env.HOST.__KS_PHONE__?.destroy?.();
     env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.5 Shift-Left 永久回归): 方案 2 零情欲锁残留、B2-08 单页/排序/双页苹果 Dock 去重 与 B2-10 四世界直白本币抽卡券单价及 [+1/+3/+10 枚] 反算与余额不足提示', async () => {
+  // 1. Plan 2: ZERO desire-lock leftovers in 04_ks_phone.js source
+  for (const banned of ['protectedDesire', 'desireProtected', '保护锁', '特殊角色情欲保护']) {
+    assert.equal(PHONE_SOURCE.includes(banned), false, `方案 2: 04_ks_phone.js 源码严禁残存「${banned}」`);
+  }
+
+  // 2. B2-08 (Single-page / Sort mode / Dual-page Dock dedup) + B2-10 (4-world plain ticket price ref + [+1/+3/+10 枚] quick-buy!)
+  const spStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    控制: { 自由模式: false, 跨作品启用: true, 特殊角色情欲保护: true },
+    持有: { 金钱: 1500, 标准信用点: 0, 多币种: { stocks: 0, antique_coin: 0, cross_beacon: 10 }, 资产: {} },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 保护锁: true, 好感度: 30, 信任度: 30, 情欲度: 10, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-phone-b2-08-10' },
+  });
+  env.stContext.chatId = 'v035-phone-b2-08-10';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.3.5');
+    phone.open();
+    await flushMicrotasks(4);
+
+    // A. B2-08 Default Single-page: 4 non-Dock tiles in .ks-p-app-grid + 4 Dock tiles in .ks-p-dock = 8 unique, 0 intersection!
+    const gridEl = env.document.querySelector('.ks-p-app-grid');
+    const dockEl = env.document.querySelector('[data-ks-home-dock="1"]');
+    assert.equal(gridEl?.getAttribute('data-ks-home-dock-deduped'), '1', 'B2-08: 默认单页模式必须标记 data-ks-home-dock-deduped="1"');
+    assert.ok(dockEl, 'B2-08: 默认单页模式必须渲染底部 Dock [data-ks-home-dock="1"]');
+    const gridTiles = gridEl.querySelectorAll('.ks-p-app-tile');
+    const dockTiles = dockEl.querySelectorAll('.ks-p-app-tile');
+    assert.equal(gridTiles.length, 4, `B2-08: 默认单页上方主网格必须恰好 4 格，实际：${gridTiles.length}`);
+    assert.equal(dockTiles.length, 4, `B2-08: 默认单页底部 Dock 必须恰好 4 格，实际：${dockTiles.length}`);
+    const gridLabels = gridTiles.map(t => t.textContent.trim());
+    const dockLabels = dockTiles.map(t => t.textContent.trim());
+    for (const dl of dockLabels) {
+      assert.equal(gridLabels.includes(dl), false, `B2-08: 底栏 Dock 应用「${dl}」严禁在上方主网格重复渲染`);
+    }
+    assert.equal(new Set([...gridLabels, ...dockLabels]).size, 8, 'B2-08: 上 4 + 下 4 必须覆盖全部 8/8 应用');
+
+    // Entering Sort mode: grid expands to ALL 8 apps & Dock hides (0 duplicate!)
+    const sortBtn = env.document.querySelectorAll('[data-ks-home-toolbar="1"] button').find(b => (b.textContent || '').includes('排序'));
+    assert.ok(sortBtn, '主屏工具栏应存在「排序」按钮');
+    sortBtn.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile').length, 8, 'B2-08: 排序模式下主网格应展示全部 8 枚应用便于重排');
+    assert.equal(env.document.querySelector('[data-ks-home-dock="1"]'), null, 'B2-08: 排序模式下应隐藏底部 Dock 避免重复');
+    // Exit sort mode -> back to 4 + 4
+    const doneSortBtn = env.document.querySelectorAll('[data-ks-home-toolbar="1"] button').find(b => (b.textContent || '').includes('完成') || (b.textContent || '').includes('排序'));
+    doneSortBtn.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile').length, 4, '退出排序后必须恢复上 4 格主网格');
+    assert.equal(env.document.querySelectorAll('[data-ks-home-dock="1"] .ks-p-app-tile').length, 4, '退出排序后必须恢复下 4 格 Dock');
+
+    // Dual-page pagination mode: Page 0 & Page 1 have ZERO overlap with active Dock!
+    phone.switchApp('wallpaper');
+    await flushMicrotasks(2);
+    const dualChk = env.document.querySelector('input[type="checkbox"]');
+    dualChk.checked = true;
+    dualChk.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    phone.switchApp('home');
+    await flushMicrotasks(2);
+    for (const pageIdx of [0, 1]) {
+      phone.setDesktopPage(pageIdx);
+      await flushMicrotasks(2);
+      const pGrid = env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile').map(t => t.textContent.trim());
+      const pDock = env.document.querySelectorAll('[data-ks-home-dock="1"] .ks-p-app-tile').map(t => t.textContent.trim());
+      for (const dl of pDock) {
+        assert.equal(pGrid.includes(dl), false, `B2-08: 双页第 ${pageIdx + 1} 页底栏应用「${dl}」不得与主网格重复`);
+      }
+    }
+
+    // B. B2-10: Silver Palace plain ticket price ref (500 盎司/枚) + [+1 枚] [+3 枚] [+10 枚] quick-buy + insufficient balance warning!
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const spRefText = env.document.querySelector('[data-ks-wallet-beacon-ref="1"]')?.textContent || '';
+    assert.ok(spRefText.includes('500 盎司/枚') && spRefText.includes('1,000 ◈'), `B2-10: 白银钱包抽卡券参考价必须直白显示「500 盎司/枚（1,000 ◈）」，实际：${spRefText}`);
+
+    const quickRow = env.document.querySelector('[data-ks-ticket-quick-row="1"]');
+    assert.ok(quickRow, 'B2-10: 目标币种选中跨界信标时必须渲染 [data-ks-ticket-quick-row="1"]');
+    const btn1 = env.document.querySelector('[data-ks-ticket-qty="1"]');
+    const btn3 = env.document.querySelector('[data-ks-ticket-qty="3"]');
+    const btn10 = env.document.querySelector('[data-ks-ticket-qty="10"]');
+    assert.ok(btn1 && btn3 && btn10, 'B2-10: 必须渲染 [+1 枚] [+3 枚] [+10 枚] 三枚快捷按钮');
+
+    btn1.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-exchange-amount="1"]')?.value, '500', 'B2-10: 白银点击 [+1 枚] 必须精确反算为 500 盎司');
+    assert.equal(env.document.querySelector('[data-ks-ticket-quick-warn="1"]'), null, '余额充足时不应展示不足警告');
+
+    btn3.click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-exchange-amount="1"]')?.value, '1500', 'B2-10: 白银点击 [+3 枚] 必须精确反算为 1500 盎司');
+
+    // Balance is 1,500 Oz (max 3 tickets) -> clicking [+10 枚] MUST NOT fail silently; shows max affordable count (3 枚)!
+    btn10.click();
+    await flushMicrotasks(2);
+    const warnEl = env.document.querySelector('[data-ks-ticket-quick-warn="1"]');
+    assert.ok(warnEl && warnEl.textContent.includes('当前余额最多可兑换 3 枚'), `B2-10: 余额不足点击 [+10 枚] 必须明确提示「当前余额最多可兑换 3 枚」，实际：${warnEl?.textContent}`);
+
+    // C. B2-10 across all remaining 3 worlds (EIS / EF / MT) + Mushoku Silver reverse calc!
+    const worldPriceFixtures = [
+      {
+        wid: 'eminence-in-shadow', name: '想要成为影之实力者！', money: 30000, multi: { cross_beacon: 10 },
+        expectParts: ['20,000 索尼/枚', '1,000 ◈'],
+      },
+      {
+        wid: 'arknights-endfield', name: '明日方舟：终末地', money: 2500, multi: { cross_beacon: 10 },
+        expectParts: ['1,000 折金票/枚', '1,000 ◈'],
+      },
+      {
+        wid: 'mushoku-tensei', name: '无职转生', money: 300, multi: { asura_silver: 4, cross_beacon: 10 },
+        expectParts: ['200 阿斯拉铜币/枚', '2 阿斯拉银币/枚', '1,000 ◈'],
+      },
+    ];
+    for (const fx of worldPriceFixtures) {
+      const st = makePhoneBaseStatData({
+        世界: { 作品ID: fx.wid, 大版本: fx.name, 章节号: 2, 章节名: '测试章', 地点: { id: 'LOC', 显示名: '测试地' }, 时间点: '第1年 09:00', 模式: '主线' },
+        持有: { 金钱: fx.money, 标准信用点: 0, 多币种: fx.multi, 资产: {} },
+      });
+      const cid = `v035-b210-${fx.wid}`;
+      env.chatMetadata.chat_id = cid;
+      env.stContext.chatId = cid;
+      await env.HOST.Mvu.replaceMvuData({ stat_data: st }, { type: 'message', message_id: 0 });
+      env.stContext.eventSource.emit('chat_id_changed', cid);
+      await flushMicrotasks(4);
+      phone.switchApp('wallet');
+      await flushMicrotasks(4);
+      const refText = env.document.querySelector('[data-ks-wallet-beacon-ref="1"]')?.textContent || '';
+      for (const part of fx.expectParts) {
+        assert.ok(refText.includes(part), `B2-10 (${fx.wid}): 抽卡券参考价必须包含「${part}」，实际：${refText}`);
+      }
+    }
+
+    // Mushoku Tensei active: switch from=asura_silver (balance 4), to=cross_beacon -> [+1 枚] = 2 Silver, [+3 枚] warns max 2 枚!
+    const fromSel = env.document.querySelector('[data-ks-exchange-from="1"]');
+    const toSel = env.document.querySelector('[data-ks-exchange-to="1"]');
+    fromSel.value = 'asura_silver';
+    fromSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    toSel.value = 'cross_beacon';
+    toSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-ticket-qty="1"]').click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-exchange-amount="1"]')?.value, '2', 'B2-10: 无职选阿斯拉银币点击 [+1 枚] 必须精确反算为 2 银币');
+    env.document.querySelector('[data-ks-ticket-qty="3"]').click();
+    await flushMicrotasks(2);
+    const mtWarn = env.document.querySelector('[data-ks-ticket-quick-warn="1"]')?.textContent || '';
+    assert.ok(mtWarn.includes('当前余额最多可兑换 2 枚'), `B2-10: 无职 4 银币点击 [+3 枚] 必须提示最多可换 2 枚，实际：${mtWarn}`);
+
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.5 Round 2 Shift-Left 回归): A-P1-02 空 stat_data 保留双子主角、#814 A-P2-02 高面额金币按枚直购 title 对齐 actualTickets 与 A-P2-03 区分目标 10 亿持有上限与源币余额不足', async () => {
+  // 1. A-P1-02: Booting Phone with empty stat_data ({}) defaults to '存在且不顶替' -> BOTH 雾宁 & 海基 retained in Contacts!
+  const envEmpty = createMockHost({
+    initialMvuData: { stat_data: {} },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-r2-phone-empty' },
+  });
+  envEmpty.stContext.chatId = 'v035-r2-phone-empty';
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', envEmpty);
+    await flushMicrotasks(8);
+    const phoneEmpty = envEmpty.HOST.__KS_PHONE__;
+    phoneEmpty.open();
+    phoneEmpty.switchApp('contacts');
+    await flushMicrotasks(4);
+    const contactsText = envEmpty.document.body.textContent || '';
+    assert.ok(contactsText.includes('雾宁'), 'A-P1-02: 空 stat_data 下小手机通讯录必须正常保留雾宁');
+    assert.ok(contactsText.includes('海基'), 'A-P1-02: 空 stat_data 下小手机通讯录默认共存不得误隐藏海基');
+    assert.equal(envEmpty.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEmpty.HOST.__KS_PHONE__?.destroy?.();
+    envEmpty.cleanupAllTimers();
+  }
+
+  // 2. #814 A-P2-02 (asura_gold 1 coin = 5 tickets -> title matches actualTickets=5) & A-P2-03 (target 999,999,999 cap warning vs insufficient balance!)
+  const mtCapStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'mushoku-tensei',
+      大版本: '无职转生',
+      小版本: '无职转生 / LN V01–V26',
+      章节号: 4,
+      章节名: '第四章 拉诺亚魔法大学篇',
+      地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+      时间点: '甲龙历422年 · 冬 11:00',
+      模式: '主线',
+    },
+    持有: {
+      金钱: 50000,
+      标准信用点: 0,
+      多币种: { asura_gold: 10, asura_silver: 100, cross_beacon: 10 },
+      资产: {},
+    },
+  });
+  const envCap = createMockHost({
+    initialMvuData: { stat_data: structuredClone(mtCapStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-r2-phone-cap' },
+  });
+  envCap.stContext.chatId = 'v035-r2-phone-cap';
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', envCap);
+    await flushMicrotasks(8);
+    const phone = envCap.HOST.__KS_PHONE__;
+    phone.open();
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+
+    // #814 A-P2-02: Select asura_gold -> cross_beacon (1 gold = 5,000 ◈ = 5 tickets) -> [+1 枚] title MUST say '5 枚' (NOT '兑换 1 枚')!
+    const fromSel = envCap.document.querySelector('[data-ks-exchange-from="1"]');
+    const toSel = envCap.document.querySelector('[data-ks-exchange-to="1"]');
+    fromSel.value = 'asura_gold';
+    fromSel.dispatchEvent(new envCap.HOST.Event('change', { bubbles: true }));
+    toSel.value = 'cross_beacon';
+    toSel.dispatchEvent(new envCap.HOST.Event('change', { bubbles: true }));
+    await flushMicrotasks(2);
+
+    const btn1Gold = envCap.document.querySelector('[data-ks-ticket-qty="1"]');
+    assert.ok(btn1Gold, '应渲染 [+1 枚] 快捷按钮');
+    const title1 = btn1Gold.getAttribute('title') || '';
+    assert.ok(title1.includes('5 枚') && title1.includes('1 阿斯拉金币'), `#814 A-P2-02: 高面额阿斯拉金币 [+1 枚] title 必须写明真实预计到账 5 枚，实际：${title1}`);
+    assert.equal(title1.includes('兑换 1 枚'), false, `#814 A-P2-02: 严禁误标「兑换 1 枚」，实际：${title1}`);
+
+    // #814 A-P2-03 Case A: cross_beacon = 999,999,998 (targetRoom = 1) with abundant primary balance -> clicking [+3 枚] warns target cap (NOT '当前余额最多可兑换 0 枚')!
+    const nearCap = structuredClone(mtCapStat);
+    nearCap.持有.多币种.cross_beacon = 999999998;
+    await envCap.HOST.Mvu.replaceMvuData({ stat_data: nearCap }, { type: 'message', message_id: 0 });
+    envCap.chatMetadata.chat_id = 'v035-r2-phone-cap-near';
+    envCap.stContext.chatId = 'v035-r2-phone-cap-near';
+    envCap.stContext.eventSource.emit('chat_id_changed', 'v035-r2-phone-cap-near');
+    await flushMicrotasks(4);
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const toSelNear = envCap.document.querySelector('[data-ks-exchange-to="1"]');
+    toSelNear.value = 'cross_beacon';
+    toSelNear.dispatchEvent(new envCap.HOST.Event('change', { bubbles: true }));
+    await flushMicrotasks(2);
+
+    envCap.document.querySelector('[data-ks-ticket-qty="3"]').click();
+    await flushMicrotasks(2);
+    const nearWarn = envCap.document.querySelector('[data-ks-ticket-quick-warn="1"]')?.textContent || '';
+    assert.ok(nearWarn.includes('持有上限') && nearWarn.includes('最多还可再兑换 1 枚'), `#814 A-P2-03: 临近 999,999,999 上限时必须明确提示目标持有上限与还可再兑换 1 枚，实际：${nearWarn}`);
+    assert.equal(nearWarn.includes('当前余额最多可兑换 0 枚'), false, '#814 A-P2-03: 严禁误报「当前余额最多可兑换 0 枚」');
+
+    // #814 A-P2-03 Case B: cross_beacon = 999,999,999 (targetRoom = 0) -> clicking [+1 枚] warns '已达持有上限' (NOT '当前余额最多可兑换 0 枚')!
+    const fullCap = structuredClone(mtCapStat);
+    fullCap.持有.多币种.cross_beacon = 999999999;
+    await envCap.HOST.Mvu.replaceMvuData({ stat_data: fullCap }, { type: 'message', message_id: 0 });
+    envCap.chatMetadata.chat_id = 'v035-r2-phone-cap-full';
+    envCap.stContext.chatId = 'v035-r2-phone-cap-full';
+    envCap.stContext.eventSource.emit('chat_id_changed', 'v035-r2-phone-cap-full');
+    await flushMicrotasks(4);
+    phone.switchApp('wallet');
+    await flushMicrotasks(4);
+    const toSelFull = envCap.document.querySelector('[data-ks-exchange-to="1"]');
+    toSelFull.value = 'cross_beacon';
+    toSelFull.dispatchEvent(new envCap.HOST.Event('change', { bubbles: true }));
+    await flushMicrotasks(2);
+
+    envCap.document.querySelector('[data-ks-ticket-qty="1"]').click();
+    await flushMicrotasks(2);
+    const fullWarn = envCap.document.querySelector('[data-ks-ticket-quick-warn="1"]')?.textContent || '';
+    assert.ok(fullWarn.includes('已达持有上限'), `#814 A-P2-03: 满上限 999,999,999 时必须提示「已达持有上限」，实际：${fullWarn}`);
+    assert.equal(fullWarn.includes('当前余额最多可兑换 0 枚'), false, '#814 A-P2-03: 满上限时严禁误报「当前余额最多可兑换 0 枚」');
+
+    assert.equal(envCap.document._innerHtmlWriteCount, 0);
+  } finally {
+    envCap.HOST.__KS_PHONE__?.destroy?.();
+    envCap.cleanupAllTimers();
   }
 });

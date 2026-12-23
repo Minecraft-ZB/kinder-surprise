@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.4',
+      卡版本: '0.3.5',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -351,7 +351,6 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
     assert.equal(statusRoot.querySelector('[data-field="roleCodename"]').textContent.includes('蝼蚁的复仇'), false, 'UI-02: 主线前期严禁在代号区泄露「蝼蚁的复仇」');
     assert.ok(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.length > 10, '应渲染角色多行外貌');
     assert.equal(statusRoot.querySelector('[data-field="roleAppearance"]').textContent.includes('第五幕'), false, '状态栏外貌不得泄露阶段差异');
-    assert.ok(statusRoot.querySelector('[data-field="roleExtensions"]').textContent.includes('反应釜属性'), '应渲染扩展特征芯片');
     assert.ok(statusRoot.querySelector('[data-field="roleAbilities"]').textContent.length > 4, '应渲染能力列表');
     assert.ok(statusRoot.querySelector('[data-field="roleGearList"]').textContent.length > 4, '应渲染角色装备列表');
 
@@ -362,11 +361,12 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
       'UI-02: 主线第 1 章必须隐藏尚未解锁的「灰姑娘」形态切换按钮',
     );
 
-    // Advance to Ch3 (where 「灰姑娘」 unlocks per formUnlockChapters) -> verify dual-form switch via status bar button!
+    // Advance to Ch3 (where 「灰姑娘」 unlocks per formUnlockChapters) -> verify extension chip + dual-form switch via status bar button!
     const ch3Stat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     ch3Stat.世界.章节号 = 3;
     await env.HOST.Mvu.replaceMvuData({ stat_data: ch3Stat }, { type: 'message', message_id: 0 });
     api.hydrateStatusBar(statusRoot);
+    assert.ok(statusRoot.querySelector('[data-field="roleExtensions"]').textContent.includes('反应釜属性'), '第 3 章解锁后应渲染白银世界扩展特征芯片「反应釜属性」');
 
     const cindFormBtn = statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]');
     assert.ok(cindFormBtn, '第 3 章解锁后灰姑娘双形态栏应渲染「灰姑娘」切换按钮');
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -1562,9 +1562,24 @@ test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 03
     await api.backfillCharacterLoadouts(true);
     await flushMicrotasks(6);
 
-    // Pre-check: MVU stat_data genuinely contains Cinderella's real Track 1 gear & worldbook 224 is verbatim
+    // Pre-check (v0.3.5 B1-06): Real 0224 backfill stays clean public 厄什栗 (ZERO 石中流火之谜 leak!)
+    const statAfterBackfill = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(
+      Boolean(statAfterBackfill.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['石中流火之谜']),
+      false,
+      'B1-06: 净化后的 0224 回填严禁将「石中流火之谜」写入 Ch2 初始装备',
+    );
+    assert.ok(
+      statAfterBackfill.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['便携折叠裁纸刀'],
+      'B1-06: 0224 应回填公开表层物品「便携折叠裁纸刀」',
+    );
+    // Defense-in-depth V022-UI-01: Even if a legacy save / AI injects 「石中流火之谜」 into MVU, Console pure-UI mask MUST still shield it without mutating MVU!
+    statAfterBackfill.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['石中流火之谜'] = {
+      显示名: '石中流火之谜', 类型: '武器', 品质: '史诗', 数量: 1, 已装备: false, 描述: '高幕火焰武装',
+    };
+    await envSp.HOST.Mvu.replaceMvuData({ stat_data: statAfterBackfill }, { type: 'message', message_id: 0 });
     const statBeforeMask = envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
-    assert.ok(statBeforeMask.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['石中流火之谜'], '前置条件：MVU 应回填灰姑娘真实装备「石中流火之谜」');
+    assert.ok(statBeforeMask.角色状态['SP-CHAR-CINDERELLA-001'].背包.装备['石中流火之谜']);
     const statSnapshotBefore = JSON.stringify(statBeforeMask);
 
     assert.equal(api.isCharacterSpoilerMasked('SP-CHAR-CINDERELLA-001'), true, 'V022-UI-01: 白银 Ch2 主线灰姑娘必须触发折叠区剧透遮罩');
@@ -1582,8 +1597,8 @@ test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 03
     const relText = statusRoot.querySelector('[data-field="roleRelationships"]').textContent;
     const belowFoldCombined = [extText, appText, outfitText, abText, gearText, relText].join('\n');
 
-    assert.ok(extText.includes('反应釜属性'), 'V022-UI-01: 应保留安全的「反应釜属性」芯片');
-    for (const forbidden of ['动机身份', '凶手', '5★限定', '石中流火之谜', '觉醒形态', '红蔷薇', '前四幕严禁']) {
+    // v0.3.5 B1-06: 0224 反应釜属性带「高幕觉醒变化见阶段差异」元说明，Ch2 纯 UI 遮罩会同时屏蔽该含剧透词芯片，严禁泄露任何高幕剧透
+    for (const forbidden of ['动机身份', '凶手', '5★限定', '石中流火之谜', '觉醒形态', '高幕觉醒', '红蔷薇', '前四幕严禁']) {
       assert.equal(belowFoldCombined.includes(forbidden), false, `V022-UI-01: 白银 Ch2 主线折叠区严禁泄露剧透词「${forbidden}」`);
     }
     const lockedBadges = statusRoot.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]');
@@ -2015,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2254,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2864,9 +2879,19 @@ test('02_ks_console.js (Stage 3 v0.3.0): 终末地女管理员官图与男管理
     ]) {
       assert.equal(belowFoldCh4.includes(forbidden), false, `Ch4 主线希露菲折叠区严禁泄露「${forbidden}」`);
     }
+    // Defense-in-depth: 0542 itself is now B1-06 purified; if AI/legacy MVU leaks a spoiler item into 背包.装备, Console pure-UI mask STILL displays 「随剧情推进解锁」!
+    const leakTestStat = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    leakTestStat.角色状态['MT-CHAR-SYLPHY-001'].背包 = leakTestStat.角色状态['MT-CHAR-SYLPHY-001'].背包 || { 装备: {}, 背包: {}, 素材: {} };
+    leakTestStat.角色状态['MT-CHAR-SYLPHY-001'].背包.装备 = {
+      ...(leakTestStat.角色状态['MT-CHAR-SYLPHY-001'].背包.装备 || {}),
+      布耶纳村绿发发带: { 显示名: '布耶纳村绿发发带', 类型: '饰品', 数量: 1, 已装备: false, 描述: '希露菲与鲁迪青梅竹马纪念物' },
+    };
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: leakTestStat }, { type: 'message', message_id: 0 });
+    apiMt.hydrateStatusBar(statusRoot);
+    assert.equal(statusRoot.querySelector('[data-field="roleGearList"]').textContent.includes('希露菲'), false, '注入剧透装备后纯 UI 遮罩仍严禁泄露「希露菲」');
     assert.ok(
       statusRoot.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]').length >= 1,
-      'Ch4 主线被遮罩区必须展示「随剧情推进解锁」徽标',
+      'Ch4 主线存在剧透项被纯 UI 遮罩时必须展示「随剧情推进解锁」徽标',
     );
 
     // Worldbook Console & Visuals Console in Ch4 Mainline also display 「菲兹学长」 (ZERO 「希露菲」!)
@@ -3019,7 +3044,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3652,7 +3677,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3899,7 +3924,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4212,7 +4237,7 @@ test('02_ks_console.js (Stage v0.3.4 Round 3 Shift-Left 回归): 剧情页 SP-C0
     envSp.cleanupAllTimers();
   }
 
-  // Part B: R2-A1 dynamic protectedDesireUntilChapter in Console (jumpToChapter Ch4 -> Ch5 -> Ch4 & toggleFreeMode!)
+  // Part B (v0.3.5 Plan 2): Legacy save carrying stale 特殊角色情欲保护:true / 保护锁:true is silently ignored & NEVER blocks desire edits!
   const mtStat = buildInitialStatData();
   mtStat.世界 = {
     作品ID: 'mushoku-tensei',
@@ -4235,45 +4260,180 @@ test('02_ks_console.js (Stage v0.3.4 Round 3 Shift-Left 回归): 剧情页 SP-C0
   const envMt = createMockHost({
     worldbookEntries: loadManifestWorldbookEntries([503, 542, 543, 582, 583]),
     initialMvuData: { stat_data: structuredClone(mtStat) },
-    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v034-r3-mt-desire' },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-plan2-mt-desire' },
   });
   try {
     await runScriptInMockHost('src/scripts/02_ks_console.js', envMt);
     await flushMicrotasks(8);
     const apiMt = envMt.HOST.__KS_CONSOLE__;
 
-    // 1. Ch4 Mainline: Sylphy locked (protectedDesireUntilChapter: 4)
+    // All roles allow natural desire editing even when legacy save carries 保护锁:true & 特殊角色情欲保护:true
     const editCh4 = await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 40);
-    assert.equal(editCh4.ok, false, 'R2-A1: 无职 Ch4 主线希露菲情欲编辑必须被保护锁拦截');
-
-    // 2. Jump to Ch5: Sylphy dynamically unlocks (record.保护锁 -> false) even though save had stale 保护锁:true; Lucie & Martin stay locked!
-    await apiMt.jumpToChapter({ chapter: 5 });
-    const afterCh5 = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
-    assert.equal(afterCh5.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false, 'R2-A1: jumpToChapter(5) 必须将希露菲 record.保护锁 同步重算为 false');
-    assert.equal(afterCh5.角色状态['MT-CHAR-LUCIE-001'].保护锁, true, 'R2-A1: 永久未成年露西在 Ch5 保护锁必须维持 true');
-    assert.equal(afterCh5.角色状态['EF-CHAR-MARTIN-001'].保护锁, true, 'R2-A1: 终末地马丁在 Ch5 保护锁必须维持 true');
-
-    const editSylCh5 = await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 40);
-    assert.equal(editSylCh5.ok, true, 'R2-A1: 推进至 Ch5 后希露菲情欲编辑必须放行');
+    assert.equal(editCh4.ok, true, 'v0.3.5 方案 2: 移除情欲保护锁后 Ch4 主线希露菲情欲编辑应自然放行');
     assert.equal(envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 40);
 
+    await apiMt.jumpToChapter({ chapter: 5 });
     const editLucieCh5 = await apiMt.microEditCharacterMetric('MT-CHAR-LUCIE-001', 'desire', 30);
-    assert.equal(editLucieCh5.ok, false, 'R2-A1: 露西在 Ch5 仍必须严格拦截情欲编辑');
-    const editMartinCh5 = await apiMt.microEditCharacterMetric('EF-CHAR-MARTIN-001', 'desire', 30);
-    assert.equal(editMartinCh5.ok, false, 'R2-A1: 马丁在 Ch5 仍必须严格拦截情欲编辑');
-
-    // 3. Jump back to Ch4 -> re-locks Sylphy; then toggleFreeMode(true) -> unlocks Sylphy while Lucie & Martin stay locked!
-    await apiMt.jumpToChapter({ chapter: 4 });
-    assert.equal(envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['MT-CHAR-SYLPHY-001'].保护锁, true, '回退至 Ch4 主线应重新锁定希露菲');
+    assert.equal(editLucieCh5.ok, true, 'v0.3.5 方案 2: 含旧 保护锁:true 的角色不再被拦截');
+    const editMartinCh5 = await apiMt.microEditCharacterMetric('EF-CHAR-MARTIN-001', 'desire', 35);
+    assert.equal(editMartinCh5.ok, true);
 
     await apiMt.toggleFreeMode(true);
-    const afterFree = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
-    assert.equal(afterFree.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false, 'R2-A1: toggleFreeMode(true) 必须同步解锁阶段保护角色希露菲');
-    assert.equal((await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 45)).ok, true, 'R2-A1: 自由模式下希露菲情欲编辑应放行');
-    assert.equal((await apiMt.microEditCharacterMetric('MT-CHAR-LUCIE-001', 'desire', 30)).ok, false, 'R2-A1: 自由模式下永久未成年露西仍严禁解锁');
-    assert.equal((await apiMt.microEditCharacterMetric('EF-CHAR-MARTIN-001', 'desire', 30)).ok, false, 'R2-A1: 自由模式下终末地马丁仍严禁解锁');
+    assert.equal((await apiMt.microEditCharacterMetric('MT-CHAR-SYLPHY-001', 'desire', 45)).ok, true);
   } finally {
     envMt.HOST.__KS_CONSOLE__?.destroy?.();
     envMt.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲保护锁残留、旧档残锁水合无「受保护锁」且情欲 100 正常触发高潮入队', async () => {
+  const consoleSrc = fs.readFileSync(path.join(SRC_DIR, 'scripts', '02_ks_console.js'), 'utf8');
+  for (const banned of ['isDesireProtected', 'syncDynamicDesireLocksInPlace', 'desireProtected', '受保护锁', '特殊角色情欲保护', '保护锁']) {
+    assert.equal(consoleSrc.includes(banned), false, `方案 2: 02_ks_console.js 源码严禁残存「${banned}」`);
+  }
+
+  const legacyStat = buildInitialStatData();
+  legacyStat.控制.特殊角色情欲保护 = true;
+  legacyStat.角色状态 = {
+    'MT-CHAR-LUCIE-001': makeRoleStub({ 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 25, 初始装备已载入: true }),
+  };
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([582, 583]),
+    initialMvuData: { stat_data: legacyStat },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-console-plan2-climax' },
+  });
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.5');
+
+    const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+    const roleText = root.textContent || '';
+    assert.equal(roleText.includes('受保护锁'), false, '方案 2: 状态栏角色页严禁渲染「受保护锁」文案');
+
+    const res100 = await api.microEditCharacterMetric('MT-CHAR-LUCIE-001', 'desire', 100);
+    assert.equal(res100.ok, true, '方案 2: 情欲微编辑至 100 必须放行');
+    const live = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(live.角色状态['MT-CHAR-LUCIE-001'].情欲度, 100);
+    assert.equal(live.剧情状态.待处理事件['高潮事件::MT-CHAR-LUCIE-001'], true, '方案 2: 情欲达到 100 后应正常触发 高潮事件 入队');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.5 Round 2 Shift-Left 回归): A-P1-01 情欲微编辑前后端闭环、A-P1-02 空态默认共存、A-P1-03 旧档「不适用」首次水合重算与 #812 A-P2-01 窄屏不换行', async () => {
+  // 1. A-P1-01 & #812 A-P2-01 static template checks on real src/ui/templates/status-bar-shell.html
+  assert.ok(
+    STATUS_SHELL_HTML.includes('data-ks-micro-edit="desire"'),
+    'A-P1-01: status-bar-shell.html 角色页第 3 行情欲值必须渲染 [data-ks-micro-edit="desire"] 编辑按钮',
+  );
+  assert.equal(
+    /<[^>]*\bks-status-meter-spacer\b/.test(STATUS_SHELL_HTML),
+    false,
+    'A-P1-01: status-bar-shell.html HTML 模板节点严禁残存占位的 ks-status-meter-spacer 元素',
+  );
+  assert.ok(
+    /\.ks-status-inline-edit\s*\{[^}]*flex-wrap\s*:\s*nowrap/i.test(STATUS_SHELL_HTML),
+    '#812 A-P2-01: .ks-status-inline-edit 必须声明 flex-wrap:nowrap 防止 390px 剧情页当前目标 [✎] 掉孤行',
+  );
+
+  // 2. A-P1-01 runtime click-to-popover + A-P1-03 raw v0.3.4 legacy save (_情欲阶段: '不适用', 保护锁: true) first-hydration check!
+  const legacyV034Stat = buildInitialStatData();
+  legacyV034Stat.控制.特殊角色情欲保护 = true;
+  legacyV034Stat.角色状态 = {
+    'MT-CHAR-LUCIE-001': makeRoleStub({
+      显示名: '露西',
+      当前在场: true,
+      保护锁: true,
+      情欲度: 0,
+      _情欲阶段: '不适用',
+      初始装备已载入: true,
+    }),
+    'SP-CHAR-KABOOM-001': makeRoleStub({
+      显示名: '咯噔队长',
+      当前在场: true,
+      保护锁: true,
+      情欲度: 35,
+      _情欲阶段: '不适用',
+      初始装备已载入: true,
+    }),
+  };
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([250, 582, 583]),
+    initialMvuData: { stat_data: legacyV034Stat },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-r2-console-ap1' },
+  });
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+    assert.equal(root.querySelectorAll('.ks-status-meter-spacer').length, 0, 'A-P1-01: DOM 中严禁存在 .ks-status-meter-spacer 占位节点');
+
+    // Select Lucie (情欲度: 0, stale _情欲阶段: '不适用') -> MUST render 平静克制, NEVER 不适用!
+    root.querySelector('.ks-rail-item[data-ks-role-id="MT-CHAR-LUCIE-001"]').click();
+    const desireText0 = root.querySelector('[data-field="characterDesire"]')?.textContent || '';
+    assert.ok(desireText0.includes('平静克制'), `A-P1-03: 旧档 0 (不适用) 首次水合必须实时重算为「平静克制」，实际：${desireText0}`);
+    assert.equal(desireText0.includes('不适用'), false, `A-P1-03: 首次水合绝不可显示「不适用」，实际：${desireText0}`);
+
+    // Select Kaboom (情欲度: 35, stale _情欲阶段: '不适用') -> MUST render 心绪微澜, NEVER 不适用!
+    root.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-KABOOM-001"]').click();
+    const desireText35 = root.querySelector('[data-field="characterDesire"]')?.textContent || '';
+    assert.ok(desireText35.includes('心绪微澜'), `A-P1-03: 旧档 35 (不适用) 首次水合必须实时重算为「心绪微澜」，实际：${desireText35}`);
+    assert.equal(desireText35.includes('不适用'), false);
+
+    // Click real template [data-ks-micro-edit="desire"] button -> opens popover with title '调整情欲值' & 0~100 numeric input!
+    const desireEditBtn = root.querySelector('[data-ks-micro-edit="desire"]');
+    assert.ok(desireEditBtn, 'A-P1-01: 水合后的状态栏必须存在可点击的 [data-ks-micro-edit="desire"] 按钮');
+    desireEditBtn.click();
+    await flushMicrotasks(4);
+    const popover = env.document.querySelector('.ks-popover');
+    assert.ok(popover, 'A-P1-01: 点击 [data-ks-micro-edit="desire"] 必须弹出 .ks-popover 微编辑浮层');
+    assert.ok((popover.textContent || '').includes('调整情欲值'), `A-P1-01: 情欲微编辑弹窗标题必须包含「调整情欲值」，实际：${popover.textContent}`);
+    assert.ok((popover.textContent || '').includes('0 ~ 100'), 'A-P1-01: 情欲微编辑弹窗必须标明 0 ~ 100 范围');
+    const popInput = popover.querySelector('input[type="number"]');
+    assert.ok(popInput, 'A-P1-01: 情欲微编辑弹窗必须包含 type="number" 输入框');
+    popInput.value = '62';
+    const saveBtn = popover.querySelectorAll('button').find(b => (b.textContent || '').trim() === '保存');
+    assert.ok(saveBtn, '情欲微编辑弹窗应包含「保存」按钮');
+    saveBtn.click();
+    await flushMicrotasks(6);
+    assert.equal(
+      env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-KABOOM-001'].情欲度,
+      62,
+      'A-P1-01: 点击保存后应真实写入新情欲值 62',
+    );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // 3. A-P1-02: Console empty/fallback stat_data aligns to '存在且不顶替' + '原著主角与玩家共同推进'
+  const envEmpty = createMockHost({
+    worldbookEntries: [],
+    initialMvuData: { stat_data: {} },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-r2-console-empty' },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envEmpty);
+    await flushMicrotasks(6);
+    const st = envEmpty.HOST.__KS_CONSOLE__.getState();
+    assert.equal(st.世界线?.原著主角处理模式, '存在且不顶替', 'A-P1-02: Console 空态默认 原著主角处理模式 必须为「存在且不顶替」');
+    assert.equal(st.世界线?.关键事件承担者, '原著主角与玩家共同推进', 'A-P1-02: Console 空态默认 关键事件承担者 必须为「原著主角与玩家共同推进」');
+  } finally {
+    envEmpty.HOST.__KS_CONSOLE__?.destroy?.();
+    envEmpty.cleanupAllTimers();
   }
 });

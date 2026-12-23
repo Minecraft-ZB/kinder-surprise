@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.4';
+  const KS_PHONE_VERSION = '0.3.5';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -150,7 +150,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.4',
+      version: '0.3.5',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -208,7 +208,6 @@
             tier: 'T4 常规战斗级·中阶',
             initialAffection: 20,
             initialTrust: 30,
-            protectedDesire: false,
             avatarBg: '#64748b',
             monogram: '雾',
             greeting: '讯机线路已接通，白银城的线索已经整理完毕。',
@@ -276,7 +275,6 @@
             tier: 'T2 战略威慑级·中阶',
             initialAffection: 20,
             initialTrust: 30,
-            protectedDesire: false,
             avatarBg: '#7c3aed',
             monogram: '阿',
             greeting: '四越讯网加密信道已接通，随时可以汇报最新动向。',
@@ -1653,8 +1651,8 @@
       角色状态: {},
       持有: { 金钱: defMoney, 标准信用点: 0, 多币种: specialMap, 资产: {}, 装备: {}, 背包: {}, 素材: {}, _收支账本: [] },
       能力: { 能力条目: {}, 当前限制: {} },
-      世界线: { 原著主角处理模式: '存在且顶替', 是否是原著主角: false, 扮演原著主角ID: '', 关键事件承担者: '玩家', 已发生世界线变化: {}, 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
-      控制: { 详细角色上限: 3, 自由模式: false, 散落地点: {}, 自由探索模式: false, 后日谈模式: false, 世界书条目覆盖: {}, 手动固定详细角色: {}, 跨作品启用: true, 特殊角色情欲保护: true },
+      世界线: { 原著主角处理模式: '存在且不顶替', 是否是原著主角: false, 扮演原著主角ID: '', 关键事件承担者: '原著主角与玩家共同推进', 已发生世界线变化: {}, 排除角色ID列表: [], 排除后主线交接策略: '平滑交棒' },
+      控制: { 详细角色上限: 3, 自由模式: false, 散落地点: {}, 自由探索模式: false, 后日谈模式: false, 世界书条目覆盖: {}, 手动固定详细角色: {}, 跨作品启用: true },
     };
   }
 
@@ -1997,7 +1995,6 @@
       背包: { 装备: {}, 背包: {}, 素材: {} },
       初始装备已载入: false,
       扩展特征: coerceStringRecord(charInfo?.extensions || {}),
-      保护锁: Boolean(charInfo?.protectedDesire === true),
       私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: 0 },
       性爱日志: {},
       已知信息: knownInfo,
@@ -7312,10 +7309,9 @@
     ]);
 
     const dockIds = ['messages', 'contacts', 'wallet', 'settings'];
-    const dock = h('div', { className: 'ks-p-dock' }, dockIds.map(id => {
-      const app = APP_CATALOG.find(a => a.id === id);
-      return app ? renderAppTile(app, unread, { stat }) : null;
-    }));
+    const dockIdSet = new Set(dockIds);
+    const inSortMode = Boolean(uiState.freeDragEditMode);
+    const dedupeDockFromGrid = !inSortMode;
 
     // Free-Drag Desktop (Dual Pages + Drag/Touch/Keyboard Reorder)
     let swipeStartX = 0;
@@ -7327,9 +7323,32 @@
       else if (dx > 45 && uiState.desktopPage === 1) setDesktopPage(0);
     });
 
-    const visibleApps = page2Enabled
-      ? orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === activePage)
-      : orderedApps;
+    const visibleApps = inSortMode
+      ? (page2Enabled
+        ? orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === activePage)
+        : orderedApps)
+      : (page2Enabled
+        ? orderedApps.filter(a => {
+          const p = appPages[a.id] ?? a.defaultPage;
+          if (p !== activePage) return false;
+          return activePage === 1 || !dockIdSet.has(a.id);
+        })
+        : orderedApps.filter(a => !dockIdSet.has(a.id)));
+    const visibleIdSet = new Set(visibleApps.map(a => a.id));
+    const activeDockIds = dockIds.filter(id => !visibleIdSet.has(id));
+    const dock = inSortMode
+      ? h('div', {
+        className: 'ks-p-muted',
+        dataset: { ksSortModeHint: '1' },
+        style: { textAlign: 'center', fontSize: '11px', padding: '4px 8px' },
+        text: '排序模式：8 个应用均可拖动或点 ◀ / ▶ 调整顺序（完成后底栏固定消息/通讯录/钱包/设置）',
+      })
+      : (activeDockIds.length
+        ? h('div', { className: 'ks-p-dock', dataset: { ksHomeDock: '1' } }, activeDockIds.map(id => {
+          const app = APP_CATALOG.find(a => a.id === id);
+          return app ? renderAppTile(app, unread, { stat }) : null;
+        }))
+        : null);
     const activeOdds = computeNextPullOdds(uiState.gachaPoolId || '');
 
     // Plan B Home widget: hide 0-balance secondary currencies & visually separate gacha ticket badge from cash
@@ -7386,7 +7405,10 @@
         h('div', { className: 'ks-p-muted', style: { marginTop: '6px' }, text: `待同步主线记录：${phoneState.pendingStorySync.length} 条｜未读消息：${unread} 条` }),
       ]);
 
-    const grid = h('div', { className: 'ks-p-app-grid' }, visibleApps.map(a => renderAppTile(a, unread, { stat, draggable: true })));
+    const grid = h('div', {
+      className: 'ks-p-app-grid',
+      dataset: { ksHomeDockDeduped: dedupeDockFromGrid ? '1' : '0' },
+    }, visibleApps.map(a => renderAppTile(a, unread, { stat, draggable: true })));
 
     const page2AppCount = orderedApps.filter(a => (appPages[a.id] ?? a.defaultPage) === 1).length;
     const showPager = page2Enabled && (page2AppCount > 0 || uiState.freeDragEditMode || activePage === 1);
@@ -9366,7 +9388,33 @@
           : null,
       ]));
 
-      // Block 2: Dedicated Cross-World Gacha Ticket Card (excluded from cash & net worth)
+      // Block 2: Dedicated Cross-World Gacha Ticket Card (excluded from cash & net worth; plain local-currency price ref)
+      const formatBeaconLocalPriceReference = () => {
+        const beaconRate = Math.max(0.0001, Number(summary?.crossBeacon?.creditRate) || 1000);
+        const primaryRate = Math.max(0.0001, Number(summary?.primary?.creditRate) || 1);
+        const primaryName = safeText(summary?.primary?.name || '主货币');
+        const primaryPerBeacon = beaconRate / primaryRate;
+        const primaryStr = Math.abs(primaryPerBeacon - Math.round(primaryPerBeacon)) < 1e-6
+          ? Math.round(primaryPerBeacon).toLocaleString('en-US')
+          : econFormatCreditGrouped(primaryPerBeacon);
+        const creditStr = `${econFormatCreditGrouped(beaconRate)} ◈`;
+        const altParts = [];
+        (Array.isArray(summary?.specialBalances) ? summary.specialBalances : []).forEach(sc => {
+          if (!sc || sc.isCrossBeacon || sc.isStandardCredit) return;
+          if (!(Number(sc.balance) > 0 || Number(sc.defaultAmount) > 0)) return;
+          const r = Number(sc.creditRate) || 0;
+          if (r <= primaryRate || r > beaconRate) return;
+          const perBeacon = beaconRate / r;
+          if (Math.abs(perBeacon - Math.round(perBeacon)) < 1e-6 && Math.round(perBeacon) >= 1) {
+            altParts.push(`${Math.round(perBeacon).toLocaleString('en-US')} ${sc.name}/枚`);
+          }
+        });
+        if (altParts.length) {
+          return `兑换参考：${primaryStr} ${primaryName}/枚（或 ${altParts[0]} · ${creditStr}）`;
+        }
+        return `兑换参考：${primaryStr} ${primaryName}/枚（${creditStr}）`;
+      };
+      const beaconPriceRef = formatBeaconLocalPriceReference();
       scroll.appendChild(h('div', { className: 'ks-p-card', style: { padding: '7px 10px' }, dataset: { ksWalletBeacon: '1' } }, [
         h('div', { className: 'ks-p-row-between', style: { alignItems: 'center', gap: '8px', flexWrap: 'nowrap' } }, [
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0', flex: '1 1 auto' } }, [
@@ -9377,8 +9425,9 @@
             }),
             h('span', {
               className: 'ks-p-muted',
+              dataset: { ksWalletBeaconRef: '1' },
               style: { fontSize: '11px', lineHeight: '1.35' },
-              text: `用于「跨界结缘」抽卡 · 不计入现金与总身家（参考 1 枚 = ${econFormatCreditGrouped(summary.crossBeacon.creditRate)} ◈）`,
+              text: `用于「跨界结缘」抽卡 · 不计入现金与总身家 · ${beaconPriceRef}`,
             }),
           ]),
           h('button', {
@@ -9419,15 +9468,82 @@
       const fromCur = allCurrencies.find(c => c.id === uiState.exchangeFromId) || resolveCurrency(uiState.exchangeFromId, stat);
       const toCur = allCurrencies.find(c => c.id === uiState.exchangeToId) || resolveCurrency(uiState.exchangeToId, stat);
       const fromBal = getWalletBalance(TX_PLAYER, fromCur.id, stat);
+      const isTicketTarget = Boolean(toCur && (toCur.isCrossBeacon || toCur.id === 'cross_beacon'));
+      let ticketQuickWarn = '';
+
+      const computeTicketQuickBuyQuote = targetTickets => {
+        const qty = Math.max(1, Math.trunc(Number(targetTickets) || 1));
+        const fromRate = Math.max(0.0001, Number(fromCur?.creditRate) || 1);
+        const toRate = Math.max(0.0001, Number(toCur?.creditRate) || 1000);
+        const toBal = Math.max(0, Math.trunc(Number(getWalletBalance(TX_PLAYER, toCur.id, stat)) || 0));
+        const targetRoom = Math.max(0, TX_MAX_AMOUNT - toBal);
+        const rawNeeded = (qty * toRate) / fromRate;
+        let neededInput = fromCur.allowDecimal
+          ? econNormalizeCredit(rawNeeded)
+          : Math.max(1, Math.ceil(rawNeeded - 1e-9));
+        const quotePreview = previewPhoneCurrencyExchange({
+          fromCurrencyId: fromCur.id,
+          toCurrencyId: toCur.id,
+          inputAmount: neededInput,
+        }, stat);
+        if (quotePreview && quotePreview.ok && Number(quotePreview.actualDebit) > 0 && Number(quotePreview.outputAmount) >= qty) {
+          neededInput = quotePreview.actualDebit;
+        }
+        const actualTickets = quotePreview && quotePreview.ok
+          ? Math.max(qty, Math.trunc(Number(quotePreview.outputAmount) || qty))
+          : Math.max(qty, Math.floor(((neededInput * fromRate) + 1e-9) / toRate));
+        const targetCapExceeded = actualTickets > targetRoom
+          || Boolean(quotePreview && !quotePreview.ok && /上限|溢出/.test(safeText(quotePreview.error)));
+        const maxInput = fromCur.allowDecimal ? econNormalizeCredit(fromBal) : Math.floor(fromBal);
+        const maxPreview = maxInput > 0
+          ? previewPhoneCurrencyExchange({
+            fromCurrencyId: fromCur.id,
+            toCurrencyId: toCur.id,
+            inputAmount: maxInput,
+          }, stat)
+          : null;
+        const maxTicketsByBal = maxPreview && maxPreview.ok
+          ? Math.max(0, Math.trunc(Number(maxPreview.outputAmount) || 0))
+          : (maxInput > 0 && targetCapExceeded
+            ? Math.min(targetRoom, Math.max(0, Math.floor(((maxInput * fromRate) + 1e-9) / toRate)))
+            : 0);
+        const affordable = !targetCapExceeded
+          && neededInput <= fromBal + 1e-9
+          && Boolean(quotePreview && quotePreview.ok && Number(quotePreview.outputAmount) >= qty);
+        return {
+          qty,
+          neededInput,
+          actualTickets,
+          maxTickets: maxTicketsByBal,
+          targetRoom,
+          targetCapExceeded,
+          affordable,
+        };
+      };
 
       const previewContainer = h('div', { className: 'ks-p-exchange-preview', dataset: { ksExchangePreview: '1' } });
       const updateExchangePreviewDom = () => {
         clearEl(previewContainer);
+        if (ticketQuickWarn) {
+          previewContainer.appendChild(h('div', {
+            dataset: { ksTicketQuickWarn: '1' },
+            style: { color: '#fca5a5', fontWeight: '600' },
+            text: `⚠ ${ticketQuickWarn}`,
+          }));
+          const scaleLine = formatBenchmarkScaleLine(fromCur, toCur, fromCur.creditRate, toCur.creditRate, 0, stat);
+          previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: `汇率标尺：${scaleLine}` }));
+          return;
+        }
         const rawAmt = safeText(uiState.exchangeAmount).trim();
         if (!rawAmt) {
           const scaleLine = formatBenchmarkScaleLine(fromCur, toCur, fromCur.creditRate, toCur.creditRate, 0, stat);
           previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: `汇率标尺：${scaleLine}` }));
-          previewContainer.appendChild(h('div', { className: 'ks-p-muted', text: '输入兑换数量或点「一半 / 最大」实时预览精准换算（不吞零头）。' }));
+          previewContainer.appendChild(h('div', {
+            className: 'ks-p-muted',
+            text: isTicketTarget
+              ? '点「+1 / +3 / +10 枚」或输入数量实时预览精准换算（不吞零头）。'
+              : '输入兑换数量或点「一半 / 最大」实时预览精准换算（不吞零头）。',
+          }));
           return;
         }
         const p = previewPhoneCurrencyExchange({
@@ -9467,6 +9583,7 @@
         value: safeText(uiState.exchangeAmount),
         dataset: { ksExchangeAmount: '1' },
         onInput: e => {
+          ticketQuickWarn = '';
           uiState.exchangeAmount = e.target.value;
           updateExchangePreviewDom();
         },
@@ -9548,6 +9665,7 @@
               style: { padding: '5px 9px' },
               text: '一半',
               onClick: () => {
+                ticketQuickWarn = '';
                 const half = fromCur.allowDecimal ? econNormalizeCredit(fromBal / 2) : Math.floor(fromBal / 2);
                 uiState.exchangeAmount = half > 0 ? String(half) : '';
                 amountInput.value = uiState.exchangeAmount;
@@ -9560,12 +9678,58 @@
               style: { padding: '5px 9px' },
               text: '最大',
               onClick: () => {
+                ticketQuickWarn = '';
                 uiState.exchangeAmount = fromBal > 0 ? String(fromCur.allowDecimal ? econNormalizeCredit(fromBal) : Math.floor(fromBal)) : '';
                 amountInput.value = uiState.exchangeAmount;
                 updateExchangePreviewDom();
               },
             }),
           ]),
+          isTicketTarget
+            ? h('div', {
+              className: 'ks-p-row',
+              dataset: { ksTicketQuickRow: '1' },
+              style: { gap: '5px', alignItems: 'center', marginTop: '3px' },
+            }, [
+              h('span', { className: 'ks-p-muted', style: { fontSize: '11px', whiteSpace: 'nowrap' }, text: '按枚直购：' }),
+              ...[1, 3, 10].map(q => {
+                const quote = computeTicketQuickBuyQuote(q);
+                return h('button', {
+                  className: 'ks-p-btn is-ghost',
+                  dataset: { ksAction: 'exchange-ticket-qty', ksTicketQty: String(q) },
+                  style: {
+                    padding: '3px 8px',
+                    fontSize: '11.5px',
+                    opacity: quote.affordable ? '1' : '0.72',
+                  },
+                  title: quote.actualTickets > q
+                    ? `最小整手兑换 ${quote.actualTickets.toLocaleString('en-US')} 枚（需 ${econFormatAmount(quote.neededInput, fromCur, { useGrouping: true })} ${fromCur.name}）`
+                    : `兑换 ${quote.actualTickets.toLocaleString('en-US')} 枚（需 ${econFormatAmount(quote.neededInput, fromCur, { useGrouping: true })} ${fromCur.name}）`,
+                  text: `+${q} 枚`,
+                  onClick: () => {
+                    const liveQuote = computeTicketQuickBuyQuote(q);
+                    if (!liveQuote.affordable) {
+                      if (liveQuote.targetCapExceeded && liveQuote.neededInput <= fromBal + 1e-9) {
+                        ticketQuickWarn = liveQuote.targetRoom <= 0
+                          ? `目标币种「${toCur.name}」已达持有上限（${TX_MAX_AMOUNT.toLocaleString('en-US')}），无法继续兑换`
+                          : `目标币种「${toCur.name}」临近持有上限（${TX_MAX_AMOUNT.toLocaleString('en-US')}），最多还可再兑换 ${liveQuote.targetRoom.toLocaleString('en-US')} 枚`;
+                      } else {
+                        const needLabel = `${econFormatAmount(liveQuote.neededInput, fromCur, { useGrouping: true })} ${fromCur.name}`;
+                        ticketQuickWarn = `当前余额最多可兑换 ${liveQuote.maxTickets.toLocaleString('en-US')} 枚（兑换 ${liveQuote.actualTickets} 枚需 ${needLabel}）`;
+                      }
+                      updateExchangePreviewDom();
+                      showToast(ticketQuickWarn, true);
+                      return;
+                    }
+                    ticketQuickWarn = '';
+                    uiState.exchangeAmount = String(liveQuote.neededInput);
+                    amountInput.value = uiState.exchangeAmount;
+                    updateExchangePreviewDom();
+                  },
+                });
+              }),
+            ])
+            : null,
         ]),
         previewContainer,
         h('button', {

@@ -71,7 +71,7 @@
     {
       "id": "fcaff620-db4b-491b-8576-4d9a8c7fbb4e",
       "scriptName": "变量更新中美化",
-      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>|<\\/\\1>)[\\s\\S])*)$/gi",
+      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>|<\\/\\1\\s*>)[\\s\\S])*)$/gi",
       "replaceStringFile": "ui/regex/03_var_updating.html",
       "trimStrings": [],
       "placement": [
@@ -89,7 +89,7 @@
     {
       "id": "bb0ff3cd-68cc-402a-aaea-7e02fdb52de4",
       "scriptName": "变量更新美化",
-      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>)[\\s\\S])*?)<\\/\\1>/gi",
+      "findRegex": "/<(update(?:variable)?)>(?:\\r?\\n)?((?:(?!<\\1>)[\\s\\S])*?)<\\/\\1\\s*>/gi",
       "replaceStringFile": "ui/regex/04_var_updated.html",
       "trimStrings": [],
       "placement": [
@@ -141,7 +141,7 @@
     {
       "id": "7a8f909d-5fb4-479f-aab9-38a8327f1247",
       "scriptName": "[不发送]对AI隐藏过往楼层选项与控制标签",
-      "findRegex": "/(?:^[ \\t]*)?(?:<(ks_options|selection|ks_whisper|ks_omen|ks_bounty_done|ks_forum_seed)\\b[^<>\\r\\n]{0,400}?(?:\\/>|>[\\s\\S]{0,8000}?<\\/\\1\\s*>)|<\\/?call_tool:[^<>\\r\\n]{0,400}>)[ \\t]*(?:\\r?\\n)?/gim",
+      "findRegex": "/(?:(?<=^|\\n)[ \\t]*)?(?:<(ks_options|selection|ks_whisper|ks_omen|ks_bounty_done|ks_forum_seed)\\b(?:[^<>\\r\\n]{0,400}?(?:\\/>|>(?:[\\s\\S]{0,8000}?<\\/\\1\\s*>|[\\s\\S]*$))|[^<>\\r\\n]{0,400}$)|<\\/?call_tool:[^<>\\r\\n]{0,400}(?:>|$))[ \\t]*(?:\\r?\\n)?/gi",
       "replaceString": "",
       "trimStrings": [],
       "placement": [
@@ -152,7 +152,7 @@
       "promptOnly": true,
       "runOnEdit": true,
       "substituteRegex": 0,
-      "minDepth": 1,
+      "minDepth": null,
       "maxDepth": null
     },
     {

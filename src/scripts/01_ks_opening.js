@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.4';
+  const KS_OPENING_VERSION = '0.3.5';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -371,7 +371,6 @@
         tier: 'T4 常规战斗级·高阶',
         initialAffection: 25,
         initialTrust: 40,
-        protectedDesire: false,
         defaultPresence: true,
         avatarBg: '#475569',
         monogram: '雾',
@@ -393,7 +392,6 @@
         tier: 'T4 常规战斗级·高阶',
         initialAffection: 25,
         initialTrust: 40,
-        protectedDesire: false,
         defaultPresence: false,
         avatarBg: '#334155',
         monogram: '海',
@@ -1321,10 +1319,6 @@
       avatarCrop: normalizeAvatarCropValue(raw.avatarCrop),
       initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
       initialTrust: clampInt(raw.initialTrust ?? raw.starterDefaults?.trust, 0, 100, 30),
-      protectedDesire: Boolean(raw.protectedDesire),
-      protectedDesireUntilChapter: Number.isFinite(Number(raw.protectedDesireUntilChapter)) && Number(raw.protectedDesireUntilChapter) >= 1
-        ? Math.trunc(Number(raw.protectedDesireUntilChapter))
-        : null,
       defaultDisabled: Boolean(raw.defaultDisabled),
       defaultPresence: raw.defaultPresence !== undefined ? Boolean(raw.defaultPresence) : undefined,
       exclusiveTwinId: safeText(raw.exclusiveTwinId || '').trim(),
@@ -1343,15 +1337,6 @@
   function isCharDeadAtChapter(ch, chapterNum = 1, isFreeMode = false) {
     if (isFreeMode || !ch) return false;
     return ch.deadFromChapter !== null && ch.deadFromChapter !== undefined && Number(chapterNum) >= ch.deadFromChapter;
-  }
-
-  function isCharProtectedDesireAtChapter(ch, chapterNum = 1, isFreeMode = false) {
-    if (!ch) return false;
-    if (ch.protectedDesire) return true;
-    if (!isFreeMode && ch.protectedDesireUntilChapter !== null && ch.protectedDesireUntilChapter !== undefined) {
-      return Number(chapterNum) <= ch.protectedDesireUntilChapter;
-    }
-    return false;
   }
 
   function resolveDefaultFormForChapter(ch, chapterNum = 1, isFreeMode = false) {
@@ -2014,10 +1999,10 @@
         当前限制: {},
       },
       世界线: {
-        原著主角处理模式: '存在且顶替',
+        原著主角处理模式: '存在且不顶替',
         是否是原著主角: false,
         扮演原著主角ID: '',
-        关键事件承担者: '玩家',
+        关键事件承担者: '原著主角与玩家共同推进',
         已发生世界线变化: {},
       },
       控制: {
@@ -2029,7 +2014,6 @@
         世界书条目覆盖: {},
         手动固定详细角色: {},
         跨作品启用: true,
-        特殊角色情欲保护: true,
       },
     };
   }
@@ -2439,12 +2423,12 @@
     }
     const canonProtags = getCanonProtagonistsForDisposition(world);
     if (!canonProtags.length) {
-      return PROTAGONIST_MODES.some(m => m.value === d?.protagonistMode) ? d.protagonistMode : '存在且顶替';
+      return PROTAGONIST_MODES.some(m => m.value === d?.protagonistMode) ? d.protagonistMode : '存在且不顶替';
     }
     const dispMap = d?.protagonistDispositions && typeof d.protagonistDispositions === 'object'
       ? d.protagonistDispositions
       : {};
-    const states = canonProtags.map(p => dispMap[p.charId || p.id] || 'replace');
+    const states = canonProtags.map(p => dispMap[p.charId || p.id] || 'keep');
     if (states.every(s => s === 'exclude')) return '不存在';
     if (states.every(s => s === 'keep')) return '存在且不顶替';
     if (states.some(s => s === 'replace')) return '存在且顶替';
@@ -2604,7 +2588,7 @@
     getCanonProtagonistsForDisposition(nextWorld).forEach(p => {
       const cid = p.charId || p.id;
       if (cid && !draft.protagonistDispositions[cid]) {
-        draft.protagonistDispositions[cid] = 'replace';
+        draft.protagonistDispositions[cid] = 'keep';
       }
     });
 
@@ -2764,7 +2748,7 @@
     getWorldList().forEach(w => {
       getCanonProtagonistsForDisposition(w).forEach(p => {
         const cid = p.charId || p.id;
-        if (cid) defaultDispositions[cid] = 'replace';
+        if (cid) defaultDispositions[cid] = 'keep';
       });
     });
     return {
@@ -2774,7 +2758,7 @@
       location: '',
       startTime: '',
       identityMode: 'self', // 'self' | 'canon'
-      protagonistMode: '存在且顶替',
+      protagonistMode: '存在且不顶替',
       protagonistDispositions: defaultDispositions,
       worldlineTransitionStyle: '平滑交棒', // '平滑交棒' | '自由蝴蝶效应'
       excludedNpcIds: [],
@@ -2809,7 +2793,6 @@
       initialCurrencies: seedInitialCurrenciesForWorld(world, null),
       companions: buildDefaultCompanionsState(world.id, false, defaultChapterNum),
       crossWorldEnabled: true,
-      specialDesireProtection: true,
       autoSendOpening: true,
       detailLimit: 3,
     };
@@ -2979,8 +2962,6 @@
       initialCurrencies,
       companions,
       crossWorldEnabled: raw.crossWorldEnabled !== false,
-      // D-09: strictly default to true unless explicitly false.
-      specialDesireProtection: raw.specialDesireProtection !== false,
       autoSendOpening: raw.autoSendOpening !== false,
       detailLimit: clampInt(raw.detailLimit, 1, 8, 3),
     };
@@ -3263,7 +3244,6 @@
         protagonistMode: saved.protagonistMode,
         playedProtagonistId: saved.playedProtagonistId,
         crossWorldEnabled: saved.crossWorldEnabled,
-        specialDesireProtection: saved.specialDesireProtection,
         autoSendOpening: saved.autoSendOpening,
         detailLimit: saved.detailLimit,
         companions: saved.companions,
@@ -3649,7 +3629,7 @@
       const cid = p.charId || p.id;
       if (isCanonPlay && cid === playedCharId) return;
       if (excludedSet.has(cid)) return;
-      const disp = d.protagonistDispositions?.[cid] || 'replace';
+      const disp = d.protagonistDispositions?.[cid] || 'keep';
       const label = p.defaultName || p.name;
       if (disp === 'exclude') {
         dispNotes.push(`${label}在本存档世界线中自始不存在`);
@@ -3912,8 +3892,6 @@
     const affStage = affectionStageFor(affection);
     const trustStage = trustStageFor(trust);
     const baseTier = normalizeCombatTier(charDef.tier || 'T4 常规战斗级·中阶');
-    const isProtected = isCharProtectedDesireAtChapter(charDef, chapterNum, isFreeMode);
-    const desireLocked = contextInfo.specialDesireProtection && isProtected;
     const isPresent = sel?.present !== false;
 
     // D-02: Every value in 已知信息 MUST be a coerced string.
@@ -3941,7 +3919,6 @@
       _战斗力: baseTier,
       羁绊契合度: '不适用',
       扩展特征: {},
-      保护锁: isProtected,
       心里话: '',
       当前目标: charDef.goal || '',
       当前在场: isPresent,
@@ -3951,7 +3928,7 @@
       信任度: trust,
       _信任阶段: trustStage.name,
       情欲度: 0,
-      _情欲阶段: desireLocked ? '不适用' : '平静克制',
+      _情欲阶段: '平静克制',
       // D-08: Strict 5-segment Zod-valid attitude string.
       当前态度: ensureValidFiveSegmentAttitude(sel?.attitude, affStage.attitude),
       生死状态: '存活',
@@ -4146,7 +4123,6 @@
     const chapter = chapters.find(c => c.num === d.chapterNum) || chapters[0];
     const isFreeMode = d.playMode === 'free';
     const crossWorldEnabled = isFreeMode ? true : (d.crossWorldEnabled !== false);
-    const specialDesireProtection = d.specialDesireProtection !== false; // D-09
     const resolvedPlayerName = safeText(d.playerName).trim() || getHostUserName();
     const customLocation = safeText(d.location).trim();
     const resolvedLocationName = customLocation || chapter.defaultLocation.name;
@@ -4250,7 +4226,6 @@
           chapterNum: chapter.num,
           isFreeMode,
           locationName: resolvedLocationName,
-          specialDesireProtection,
         });
         if (twinPartnerId && ch.id === twinPartnerId && isSiblingTwin) {
           roleEntry.当前关系标签 = { ...roleEntry.当前关系标签, 双子搭档: true };
@@ -4268,7 +4243,6 @@
             chapterNum: chapter.num,
             isFreeMode,
             locationName: '',
-            specialDesireProtection,
           });
         }
         if (isFreeMode) {
@@ -4330,7 +4304,7 @@
     if (!isCanonPlay && canonForDisp.length > 0) {
       const dispSummaryParts = canonForDisp.map(p => {
         const cid = p.charId || p.id;
-        const disp = d.protagonistDispositions?.[cid] || 'replace';
+        const disp = d.protagonistDispositions?.[cid] || 'keep';
         const label = p.defaultName || p.name;
         if (disp === 'exclude') return `${label}（彻底剔除）`;
         if (disp === 'keep') return `${label}（照常存在）`;
@@ -4478,7 +4452,6 @@
               worldId: world.id,
               isFreeMode,
               chapterNum: chapter.num,
-              specialDesireProtection,
             });
           }
         }
@@ -4601,7 +4574,6 @@
         世界书条目覆盖: wbOverrides,
         手动固定详细角色: { ...(existingStat?.控制?.手动固定详细角色 || {}) },
         跨作品启用: crossWorldEnabled,
-        特殊角色情欲保护: specialDesireProtection,
       },
     };
   }
@@ -4632,7 +4604,7 @@
       ? '自由模式'
       : `主线 · ${escapeHtmlText(statData?.世界?.章节名 || `第${chapterNum}章`)}`;
     const playerName = escapeHtmlText(statData?.身份?.姓名 || '旅人');
-    const protagMode = escapeHtmlText(statData?.世界线?.原著主角处理模式 || '存在且顶替');
+    const protagMode = escapeHtmlText(statData?.世界线?.原著主角处理模式 || '存在且不顶替');
     const companionNames = Object.entries(statData?.角色状态 || {})
       .filter(([, r]) => r && r.当前在场)
       .map(([roleId, r]) => escapeHtmlText(formatLockedRoleLabel(roleId, r, isFreeMode, false, chapterNum)))
@@ -5147,7 +5119,6 @@
         excludedCharIds: cloneJson(nextStatData.世界线.排除角色ID列表 || []),
         worldlineTransitionStyle: nextStatData.世界线.排除后主线交接策略 || '平滑交棒',
         crossWorldEnabled: nextStatData.控制.跨作品启用 !== false,
-        specialDesireProtection: nextStatData.控制.特殊角色情欲保护,
         autoSendOpening: draft.autoSendOpening !== false,
         detailLimit: nextStatData.控制.详细角色上限,
         companions: cloneJson(nextStatData.元数据.跨界嘉宾配置),
@@ -7878,13 +7849,13 @@
     let replacedN = 0;
     canonList.forEach(p => {
       const cid = p.charId || p.id;
-      const disp = draft.protagonistDispositions?.[cid] || 'replace';
+      const disp = draft.protagonistDispositions?.[cid] || 'keep';
       if (disp === 'exclude') excludedN += 1;
       else if (disp === 'replace') replacedN += 1;
     });
     if (excludedN > 0) return `自建 · 剔除 ${excludedN} 主角`;
     if (replacedN > 0) return '自建 · 承接主角位';
-    return '自建 · 独立身份';
+    return '自建 · 与主角共存';
   }
 
   function hasEditablePersonaContent(d) {
@@ -7937,7 +7908,7 @@
     if (mode === '扮演原著主角') return `${name} · 扮演原著主角`;
     if (excludedCount > 0) return `${name} · 自建角色（剔除 ${excludedCount} 位）`;
     if (mode === '存在且顶替') return `${name} · 自建角色（顶替主角戏份）`;
-    if (mode === '存在且不顶替') return `${name} · 自建角色（独立身份）`;
+    if (mode === '存在且不顶替') return `${name} · 自建角色（与原著主角共存）`;
     if (mode === '不存在') return `${name} · 自建角色（主角缺席）`;
     return `${name} · 自建角色`;
   }
@@ -8145,7 +8116,6 @@
       addCell('世界线剔除', `${exclNames.join('、')}（${styleLabel}）`);
     }
     addCell('跨界结缘池', stat?.控制?.跨作品启用 !== false ? '已启用' : '休眠中（纯原著）');
-    addCell('特殊角色情欲保护', stat?.控制?.特殊角色情欲保护 !== false ? '已开启' : '已关闭');
     card.appendChild(grid);
 
     const actions = el('div', 'ks-opening-actions');
@@ -9544,7 +9514,7 @@
       const dispList = el('div', 'ks-opening-disp-list');
       dispositionTargets.forEach(p => {
         const cid = p.charId || p.id;
-        const currentDisp = draft.protagonistDispositions?.[cid] || 'replace';
+        const currentDisp = draft.protagonistDispositions?.[cid] || 'keep';
         const row = el('div', 'ks-opening-disp-row');
         row.setAttribute('data-ks-protag-row', cid);
 
@@ -9602,7 +9572,7 @@
 
     // Conditional Handover Strategy Box when any character is excluded
     const allCanonExcluded = dispositionTargets.length > 0 && dispositionTargets.every(
-      p => (draft.protagonistDispositions?.[p.charId || p.id] || 'replace') === 'exclude',
+      p => (draft.protagonistDispositions?.[p.charId || p.id] || 'keep') === 'exclude',
     );
     if (excludedSet.size > 0) {
       const handoverBox = el('div', 'ks-opening-handover-box');
@@ -11238,8 +11208,7 @@
     ctrlSec.id = 'ks-sec-rules';
     const summarizeRulesBadge = () => {
       const cwEff = isFreeMode ? true : (draft.crossWorldEnabled !== false);
-      const prot = draft.specialDesireProtection !== false;
-      return `${cwEff ? '允许跨界' : '仅限本世界'} · ${prot ? '情欲保护开' : '情欲保护关'} · 精描档案上限 ${draft.detailLimit} 人`;
+      return `${cwEff ? '允许跨界' : '仅限本世界'} · 精描档案上限 ${draft.detailLimit} 人`;
     };
     const rulesAcc = makeAccordion(
       'rules',
@@ -11277,34 +11246,9 @@
         list.appendChild(row1);
         list.appendChild(cwTip.callout);
 
-        // Row 2: Special Role Protection
+        // Row 2: Detail Limit (narrow 72px input)
         const row2 = el('div', 'ks-opening-rule-row');
         const r2Left = el('div', 'ks-opening-rule-left');
-        const protectLabel = el('label', 'ks-opening-toggle-label');
-        const protectCheckbox = el('input');
-        protectCheckbox.type = 'checkbox';
-        protectCheckbox.id = 'ks-protection-switch';
-        protectCheckbox.setAttribute('data-ks-field', 'specialDesireProtection');
-        protectCheckbox.checked = draft.specialDesireProtection !== false;
-        appendAll(protectLabel, [protectCheckbox, el('span', '', '特殊角色情欲保护')]);
-        const protTip = makeTooltipPair(
-          'rule-protection',
-          '默认开启。开启时，标记保护锁的角色保持情欲锁定为 0；关闭后解除该通用保护锁。',
-          getRootRef,
-        );
-        appendAll(r2Left, [protectLabel, protTip.btn]);
-        row2.appendChild(r2Left);
-        onUi(protectCheckbox, 'change', () => {
-          draft.specialDesireProtection = Boolean(protectCheckbox.checked);
-          ctrl.setBadge(summarizeRulesBadge());
-          persistDraft();
-        });
-        list.appendChild(row2);
-        list.appendChild(protTip.callout);
-
-        // Row 3: Detail Limit (narrow 72px input)
-        const row3 = el('div', 'ks-opening-rule-row');
-        const r3Left = el('div', 'ks-opening-rule-left');
         const limitLabel = el('label', 'ks-opening-label', '详设角色上限（1~8）');
         limitLabel.setAttribute('for', 'ks-detail-limit');
         const limitTip = makeTooltipPair(
@@ -11312,7 +11256,7 @@
           '控制同时启用完整角色详细档案的数量上限，默认 3 人兼顾描写深度与上下文节省。开局后也可在控制台随时调整。',
           getRootRef,
         );
-        appendAll(r3Left, [limitLabel, limitTip.btn]);
+        appendAll(r2Left, [limitLabel, limitTip.btn]);
         const limitInput = makeInput('ks-detail-limit', 'detailLimit', String(draft.detailLimit), '3', 'number');
         limitInput.className = 'ks-opening-input ks-opening-input-narrow';
         limitInput.min = '1';
@@ -11327,8 +11271,8 @@
             persistDraft();
           },
         });
-        appendAll(row3, [r3Left, limitInput]);
-        list.appendChild(row3);
+        appendAll(row2, [r2Left, limitInput]);
+        list.appendChild(row2);
         list.appendChild(limitTip.callout);
 
         bodyEl.appendChild(list);
@@ -11494,7 +11438,7 @@
         merged.identityMode = 'self';
         const mapped = patch.protagonistMode === '不存在'
           ? 'exclude'
-          : (patch.protagonistMode === '存在且不顶替' ? 'keep' : 'replace');
+          : (patch.protagonistMode === '存在且顶替' ? 'replace' : 'keep');
         const nextDisps = { ...(merged.protagonistDispositions || {}) };
         getCanonProtagonistsForDisposition(targetWorld).forEach(p => {
           const cid = p.charId || p.id;

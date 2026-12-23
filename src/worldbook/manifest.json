@@ -996,9 +996,9 @@
         "静滞核心",
         "协议奇点",
         "总控中枢",
-        "中心环",
+        "帝江中心环",
         "蚀像隔离间",
-        "会客室"
+        "帝江号会客室"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][地点]EF-LOC-001 帝江号与轨道基地设施",
@@ -1381,7 +1381,7 @@
         "应龙关",
         "临关渠",
         "烽燧台",
-        "禁门",
+        "应龙禁门",
         "北部禁区",
         "谈剑堂",
         "息壤播云站",
@@ -1758,7 +1758,8 @@
       "id": 419,
       "keys": [
         "超域",
-        "侵蚀",
+        "超域侵蚀",
+        "侵蚀核心",
         "活性侵蚀",
         "静态侵蚀",
         "侵蚀潮",
@@ -1944,16 +1945,25 @@
         "内化宇宙",
         "八级权限",
         "零号委托",
-        "基石",
-        "表里身份",
-        "信息差",
+        "基石组织",
+        "佩丽卡",
+        "陈千语",
+        "莱万汀",
+        "洁尔佩塔",
+        "艾尔黛拉",
+        "骏卫",
+        "小刻",
+        "别礼",
+        "汤汤",
+        "艾维文娜",
+        "阿达希尔",
         "Reconveners",
         "The Foundation"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][规则]EF-RULE-004 剧透隔离双性别管理员互斥与再旅者认知边界",
       "contentFile": "worldbook/worlds/arknights-endfield/rules/0422_id422_EF-RULE-004_剧透隔离双性别管理员互斥与再旅者认知边界.md",
-      "constant": false,
+      "constant": true,
       "selective": false,
       "insertion_order": 113,
       "enabled": false,
@@ -2114,7 +2124,8 @@
         "热熔切割器",
         "星门",
         "极光屏障",
-        "锚点",
+        "天使锚点",
+        "超域锚点",
         "巢雕",
         "万能蜜饼",
         "武器名录",
@@ -2167,10 +2178,11 @@
       "id": 436,
       "keys": [
         "女管理员",
-        "管理员",
-        "终末地管理员",
-        "Endministrator",
-        "Endmin"
+        "终末地女管理员",
+        "管理员（女）",
+        "Endministrator (Female)",
+        "/\\bFemale\\s+Endmin(?:istrator)?\\b/i",
+        "/\\bEndmin(?:istrator)?[\\s_-]+F\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][角色-详]EF-CHAR-ENDMIN-F-001 女管理员",
@@ -2219,10 +2231,11 @@
       "id": 437,
       "keys": [
         "女管理员",
-        "管理员",
-        "终末地管理员",
-        "Endministrator",
-        "Endmin"
+        "终末地女管理员",
+        "管理员（女）",
+        "Endministrator (Female)",
+        "/\\bFemale\\s+Endmin(?:istrator)?\\b/i",
+        "/\\bEndmin(?:istrator)?[\\s_-]+F\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][角色-略]EF-CHAR-ENDMIN-F-001 女管理员",
@@ -2271,10 +2284,11 @@
       "id": 438,
       "keys": [
         "男管理员",
-        "管理员",
-        "终末地管理员",
-        "Endministrator",
-        "Endmin"
+        "终末地男管理员",
+        "管理员（男）",
+        "Endministrator (Male)",
+        "/\\bMale\\s+Endmin(?:istrator)?\\b/i",
+        "/\\bEndmin(?:istrator)?[\\s_-]+M\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][角色-详]EF-CHAR-ENDMIN-M-001 男管理员",
@@ -2323,10 +2337,11 @@
       "id": 439,
       "keys": [
         "男管理员",
-        "管理员",
-        "终末地管理员",
-        "Endministrator",
-        "Endmin"
+        "终末地男管理员",
+        "管理员（男）",
+        "Endministrator (Male)",
+        "/\\bMale\\s+Endmin(?:istrator)?\\b/i",
+        "/\\bEndmin(?:istrator)?[\\s_-]+M\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[arknights-endfield][角色-略]EF-CHAR-ENDMIN-M-001 男管理员",
@@ -4548,7 +4563,7 @@
         "缘缘庄主人",
         "代理人祀",
         "第十三位代理人",
-        "/\\bSi\\b/",
+        "/\\bSi\\b/i",
         "スー"
       ],
       "secondary_keys": [],
@@ -4605,7 +4620,7 @@
         "缘缘庄主人",
         "代理人祀",
         "第十三位代理人",
-        "/\\bSi\\b/",
+        "/\\bSi\\b/i",
         "スー"
       ],
       "secondary_keys": [],
@@ -5704,7 +5719,7 @@
         "迷雾魔龙"
       ],
       "secondary_keys": [],
-      "comment": "[eminence-in-shadow][地点]EIS-LOC-003 亚历山德里亚与四越商会总部",
+      "comment": "[eminence-in-shadow][地点]EIS-LOC-003 四越百货商圈与迷雾古都亚历山德里亚",
       "contentFile": "worldbook/worlds/eminence-in-shadow/locations/0309_id309_EIS-LOC-003_亚历山德里亚与四越商会总部.md",
       "constant": false,
       "selective": false,
@@ -6176,7 +6191,8 @@
         "三英雄",
         "奥利维耶",
         "芙蕾雅",
-        "莉莉",
+        "英雄莉莉",
+        "金豹族莉莉",
         "魔人迪亚波罗斯",
         "迪亚波罗斯之雫"
       ],
@@ -6226,17 +6242,25 @@
     {
       "id": 319,
       "keys": [
-        "马甲",
         "表里身份",
         "身份隔离",
-        "暗影",
+        "暗影大人",
+        "暗影庭园",
+        "希德",
+        "克莱尔",
+        "阿莱克西亚",
+        "萝丝",
+        "贝塔",
+        "伽玛",
+        "伊普西隆",
+        "妮娜",
         "吉米纳",
         "约翰·史密斯",
         "铃木霍普",
         "开膛手杰克",
         "夏目香织",
         "希龙",
-        "露娜",
+        "四越会长露娜",
         "编号666",
         "编号712",
         "妮可莱塔",
@@ -6245,7 +6269,7 @@
       "secondary_keys": [],
       "comment": "[eminence-in-shadow][规则]EIS-RULE-003 表里马甲物理互斥与知情边界铁律",
       "contentFile": "worldbook/worlds/eminence-in-shadow/rules/0319_id319_EIS-RULE-003_表里马甲物理互斥与知情边界铁律.md",
-      "constant": false,
+      "constant": true,
       "selective": false,
       "insertion_order": 112,
       "enabled": false,
@@ -6346,6 +6370,7 @@
       "keys": [
         "索尼",
         "戒尼",
+        "米德加尔金币",
         "四越银票",
         "暗影密印",
         "四越商品",
@@ -6457,12 +6482,20 @@
         "希德·卡盖诺",
         "希德",
         "席德",
-        "暗影",
-        "Shadow",
+        "暗影大人",
+        "暗影盟主",
+        "暗影阁下",
+        "暗影公子",
+        "暗影本尊",
+        "吾名暗影",
+        "自称暗影",
+        "/[「“\"【]暗影[」”\"】]/",
+        "/\\bShadow\\b(?!\\s*Garden)/",
         "吉米纳·塞涅",
         "吉米那",
         "约翰·史密斯",
         "铃木霍普",
+        "开膛手杰克",
         "初代开膛手杰克",
         "影野实"
       ],
@@ -6515,12 +6548,20 @@
         "希德·卡盖诺",
         "希德",
         "席德",
-        "暗影",
-        "Shadow",
+        "暗影大人",
+        "暗影盟主",
+        "暗影阁下",
+        "暗影公子",
+        "暗影本尊",
+        "吾名暗影",
+        "自称暗影",
+        "/[「“\"【]暗影[」”\"】]/",
+        "/\\bShadow\\b(?!\\s*Garden)/",
         "吉米纳·塞涅",
         "吉米那",
         "约翰·史密斯",
         "铃木霍普",
+        "开膛手杰克",
         "初代开膛手杰克",
         "影野实"
       ],
@@ -6780,9 +6821,14 @@
       "keys": [
         "伽玛",
         "Gamma",
-        "露娜",
         "露娜会长",
+        "会长露娜",
+        "露娜小姐",
+        "露娜大人",
+        "四越露娜",
+        "四越会长",
         "四越商会会长",
+        "/露娜[（(]四越/",
         "七影第三席"
       ],
       "secondary_keys": [],
@@ -6833,9 +6879,14 @@
       "keys": [
         "伽玛",
         "Gamma",
-        "露娜",
         "露娜会长",
+        "会长露娜",
+        "露娜小姐",
+        "露娜大人",
+        "四越露娜",
+        "四越会长",
         "四越商会会长",
+        "/露娜[（(]四越/",
         "七影第三席"
       ],
       "secondary_keys": [],
@@ -6887,6 +6938,8 @@
         "德尔塔",
         "戴尔塔",
         "Delta",
+        "莎拉",
+        "萨拉",
         "狼族莎拉",
         "七影第四席"
       ],
@@ -6939,6 +6992,8 @@
         "德尔塔",
         "戴尔塔",
         "Delta",
+        "莎拉",
+        "萨拉",
         "狼族莎拉",
         "七影第四席"
       ],
@@ -7423,9 +7478,10 @@
         "暗影庭园努",
         "努大人",
         "努小姐",
+        "努助理",
         "努前辈",
         "努阁下",
-        "/\\bNu\\b/"
+        "/\\bNu\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[eminence-in-shadow][角色-详]EIS-CHAR-NU-001 努",
@@ -7480,9 +7536,10 @@
         "暗影庭园努",
         "努大人",
         "努小姐",
+        "努助理",
         "努前辈",
         "努阁下",
-        "/\\bNu\\b/"
+        "/\\bNu\\b/i"
       ],
       "secondary_keys": [],
       "comment": "[eminence-in-shadow][角色-略]EIS-CHAR-NU-001 努",
@@ -8005,7 +8062,12 @@
       "id": 359,
       "keys": [
         "爱丽丝·米德加尔",
-        "爱丽丝",
+        "爱丽丝王女",
+        "王女爱丽丝",
+        "爱丽丝殿下",
+        "爱丽丝团长",
+        "爱丽丝姐姐",
+        "王姊爱丽丝",
         "Iris Midgar",
         "第一王女",
         "绯红骑士团团长"
@@ -8057,7 +8119,12 @@
       "id": 360,
       "keys": [
         "爱丽丝·米德加尔",
-        "爱丽丝",
+        "爱丽丝王女",
+        "王女爱丽丝",
+        "爱丽丝殿下",
+        "爱丽丝团长",
+        "爱丽丝姐姐",
+        "王姊爱丽丝",
         "Iris Midgar",
         "第一王女",
         "绯红骑士团团长"
@@ -9383,10 +9450,7 @@
         "拉诺亚魔法大学",
         "拉诺亚魔导大学",
         "魔法三大国",
-        "罗森堡",
-        "格雷拉特邸",
-        "鲁德佣兵团",
-        "龙神事务所"
+        "罗森堡"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][地点]MT-LOC-004 魔法都市夏利亚与拉诺亚魔法大学",
@@ -10245,7 +10309,8 @@
         "北神流",
         "光之太刀",
         "剥夺剑界",
-        "斗气",
+        "缠绕斗气",
+        "剑士斗气",
         "七大列强",
         "列强石碑"
       ],
@@ -10295,7 +10360,8 @@
     {
       "id": 527,
       "keys": [
-        "魔眼",
+        "奇希莉卡魔眼",
+        "授予魔眼",
         "预见眼",
         "预知眼",
         "千里眼",
@@ -10407,21 +10473,25 @@
     {
       "id": 529,
       "keys": [
+        "菲兹",
         "菲兹学长",
         "沉默的菲兹",
+        "希露菲",
+        "希露菲叶特",
         "塞伦特",
-        "表里身份",
-        "身份保密",
-        "成长阶段",
-        "年龄保护",
+        "露西",
+        "诺伦",
+        "爱夏",
+        "奇希莉卡",
+        "基斯",
         "老鲁迪",
         "魔神拉普拉斯",
         "技神拉普拉斯"
       ],
       "secondary_keys": [],
-      "comment": "[mushoku-tensei][规则]MT-RULE-005 成长阶段表里身份互斥与年龄保护铁律",
+      "comment": "[mushoku-tensei][规则]MT-RULE-005 成长阶段与表里身份保密铁律",
       "contentFile": "worldbook/worlds/mushoku-tensei/rules/0529_id529_MT-RULE-005_成长阶段表里身份互斥与年龄保护铁律.md",
-      "constant": false,
+      "constant": true,
       "selective": false,
       "insertion_order": 114,
       "enabled": false,
@@ -10521,6 +10591,8 @@
     {
       "id": 531,
       "keys": [
+        "阿斯拉铜币",
+        "阿斯拉大铜币",
         "阿斯拉银币",
         "阿斯拉金币",
         "米里斯金币",
@@ -10696,7 +10768,9 @@
         "泥沼的鲁迪乌斯",
         "老鲁迪",
         "Rudeus",
-        "Oldeus"
+        "Oldeus",
+        "泥沼鲁迪",
+        "未来鲁迪"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-详]MT-CHAR-RUDEUS-001 鲁迪乌斯·格雷拉特",
@@ -10750,7 +10824,9 @@
         "泥沼的鲁迪乌斯",
         "老鲁迪",
         "Rudeus",
-        "Oldeus"
+        "Oldeus",
+        "泥沼鲁迪",
+        "未来鲁迪"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-略]MT-CHAR-RUDEUS-001 鲁迪乌斯·格雷拉特",
@@ -12146,7 +12222,9 @@
         "塞文斯塔",
         "沉默的七星",
         "Silent Sevenstar",
-        "Nanahoshi"
+        "Nanahoshi",
+        "塞伦特",
+        "白面具"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-详]MT-CHAR-NANAHOSHI-001 七星静香",
@@ -12200,7 +12278,9 @@
         "塞文斯塔",
         "沉默的七星",
         "Silent Sevenstar",
-        "Nanahoshi"
+        "Nanahoshi",
+        "塞伦特",
+        "白面具"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-略]MT-CHAR-NANAHOSHI-001 七星静香",
@@ -12252,7 +12332,8 @@
         "奥尔斯帝德",
         "龙神奥尔斯蒂德",
         "百代龙神",
-        "Orsted"
+        "Orsted",
+        "龙神"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-详]MT-CHAR-ORSTED-001 奥尔斯蒂德",
@@ -12304,7 +12385,8 @@
         "奥尔斯帝德",
         "龙神奥尔斯蒂德",
         "百代龙神",
-        "Orsted"
+        "Orsted",
+        "龙神"
       ],
       "secondary_keys": [],
       "comment": "[mushoku-tensei][角色-略]MT-CHAR-ORSTED-001 奥尔斯蒂德",
@@ -13859,7 +13941,7 @@
         "白日大道交汇",
         "拟银河水道",
         "液态银马",
-        "钩索"
+        "立体钩索"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][连线]SP-EDGE-001 莫格街至四冠街与中心环塔",
@@ -14228,19 +14310,27 @@
     {
       "id": 216,
       "keys": [
+        "雾宁",
+        "海基",
+        "厄什栗",
+        "劳伦",
+        "雷可司",
+        "法索",
+        "尔阁",
+        "边沁",
+        "红蔷薇",
         "双子互斥",
         "弑君者",
         "刻纹弹壳",
-        "埃德加",
+        "埃德加·威廉姆斯",
+        "绯落拉家族·埃德加",
         "剧透边界",
-        "石蜡",
-        "沃什",
-        "信息差"
+        "纯粹派石蜡"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][规则]SP-RULE-004 剧透隔离双子互斥与同名消歧铁律",
       "contentFile": "worldbook/worlds/silver-palace/rules/0216_id216_SP-RULE-004_剧透隔离双子互斥与同名消歧铁律.md",
-      "constant": false,
+      "constant": true,
       "selective": false,
       "insertion_order": 113,
       "enabled": true,
@@ -14705,11 +14795,10 @@
     {
       "id": 225,
       "keys": [
-        "灰姑娘",
         "厄什栗",
-        "Cinderella",
         "Ashley",
-        "蝼蚁的复仇"
+        "灰姑娘",
+        "Cinderella"
       ],
       "secondary_keys": [],
       "comment": "[silver-palace][角色-略]SP-CHAR-CINDERELLA-001 灰姑娘",
@@ -14862,7 +14951,7 @@
         "雷可司",
         "黑与白的秤尺",
         "雷可司督察",
-        "Rex",
+        "/\\bRex\\b/i",
         "レックス"
       ],
       "secondary_keys": [],
@@ -14914,7 +15003,7 @@
         "雷可司",
         "黑与白的秤尺",
         "雷可司督察",
-        "Rex",
+        "/\\bRex\\b/i",
         "レックス"
       ],
       "secondary_keys": [],
@@ -15380,7 +15469,7 @@
         "阿芙",
         "第49号女仆",
         "为你而生的故事",
-        "Alf",
+        "/\\bAlf\\b/i",
         "アルフ"
       ],
       "secondary_keys": [],
@@ -15432,7 +15521,7 @@
         "阿芙",
         "第49号女仆",
         "为你而生的故事",
-        "Alf",
+        "/\\bAlf\\b/i",
         "アルフ"
       ],
       "secondary_keys": [],
@@ -15534,7 +15623,6 @@
       "id": 241,
       "keys": [
         "尔阁",
-        "阿耳戈斯之眼",
         "备忘录酒吧酒保",
         "Argos",
         "アーガス"
@@ -16462,6 +16550,7 @@
       "keys": [
         "沃什",
         "沃什厂长",
+        "UVW厂主",
         "Vorsch",
         "联合时械制造厂"
       ],
@@ -16511,9 +16600,13 @@
     {
       "id": 260,
       "keys": [
-        "石蜡",
+        "蜡烛面袭击者",
+        "燃蜡面客",
         "纯净者",
-        "Paraffin",
+        "纯粹派石蜡",
+        "石蜡首领",
+        "/纯粹派[^，。！？\\n]{0,4}石蜡|石蜡[^，。！？\\n]{0,4}(?:纯粹派|纯净者|异变|破茧|袭杀|袭击)/",
+        "/\\bParaffin\\b/i",
         "The Pure One"
       ],
       "secondary_keys": [],
@@ -16563,6 +16656,7 @@
       "id": 261,
       "keys": [
         "罗姆医生",
+        "罗姆",
         "Dr. Romme",
         "Skea私立医院"
       ],

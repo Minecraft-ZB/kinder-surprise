@@ -129,7 +129,7 @@ test('角色ID正则与 Stage 2 五份旗舰角色元信息解析（雾宁/灰�
     assert.equal(entry.keys.includes('Nu'), false, `AI-01: 条目 ${entry.id} 严禁包含裸两字母主关键词「Nu」`);
     assert.ok(entry.keys.includes('妮可莱塔'), `条目 ${entry.id} 应包含无歧义关键词「妮可莱塔」`);
     assert.ok(entry.keys.includes('第十三号'), `条目 ${entry.id} 应包含无歧义关键词「第十三号」`);
-    assert.ok(entry.keys.includes('/\\bNu\\b/'), `条目 ${entry.id} 应使用单词边界正则 /\\bNu\\b/`);
+    assert.ok(entry.keys.includes('/\\bNu\\b/i'), `条目 ${entry.id} 应使用忽略大小写的单词边界正则 /\\bNu\\b/i`);
     assert.equal(entry.selective, false, `条目 ${entry.id} 使用无歧义触发词后应为 selective: false`);
   }
 
@@ -165,7 +165,9 @@ test('多行 "- " 列表分区永不返回空字符串（外貌/服装/武器/�
     assert.ok(parsed.appearanceSummary.外貌.trim().length > 0, `${label} appearanceSummary.外貌 不应为空`);
     assert.ok(parsed.appearanceSummary.上装.trim().length > 0, `${label} appearanceSummary.上装 不应为空`);
     assert.ok(parsed.appearanceSummary.下装.trim().length > 0, `${label} appearanceSummary.下装 不应为空`);
-    assert.ok(Object.keys(parsed.abilitiesMap).length >= 2, `${label} abilitiesMap 应映射出全部能力条目`);
+    // v0.3.5 B1-06: 0224 灰姑娘前台净化为纯公开「厄什栗」文书助手态（1 条公开能力，高幕燃烧战技收归阶段差异）
+    const minAbilities = label === '灰姑娘' ? 1 : 2;
+    assert.ok(Object.keys(parsed.abilitiesMap).length >= minAbilities, `${label} abilitiesMap 应映射出公开能力条目`);
   }
 });
 
@@ -318,10 +320,10 @@ test('双轨初始装备（轨道 1 — 雾宁/灰姑娘/希德含结构化 YAML
   assert.equal(cind.initialLoadout.金钱, 420);
   assert.ok(Object.keys(cind.initialLoadout.装备).length >= 1, '灰姑娘应解析出初始装备');
 
-  // Eminence in Shadow Track 1: Cid
+  // Eminence in Shadow Track 1: Cid (v0.3.5 B1-03: aligned to 30,000 Sony)
   const cid = parseCharacterFormatV1(cidDetailRaw);
   assert.equal(cid.initialLoadout.source, 'yaml');
-  assert.equal(cid.initialLoadout.金钱, 1500);
+  assert.equal(cid.initialLoadout.金钱, 30000);
   assert.deepEqual(cid.initialLoadout.多币种, { mitsugoshi_note: 2, shadow_crest: 1 });
   assert.ok(cid.initialLoadout.装备['漆黑史莱姆魔剑']?.已装备 === true, '希德应解析出漆黑史莱姆魔剑');
   assert.ok(cid.initialLoadout.背包['四越高级扑克牌'], '希德应解析出背包物品');
@@ -450,4 +452,67 @@ test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索�
   assert.equal(guestGroup.hasBrief, true);
   assert.equal(guestGroup.canSwitch, false);
   assert.equal(guestGroup.primaryEntry.id, 999);
+});
+
+test('Stage v0.3.5 角色世界书永久护栏（方案 2 零情欲锁 + B1-03 影实索尼校准 + B1-06 防剧透净化 + B1-10 关键词收敛）', () => {
+  // 1. Plan 2: ALL 201 character .md files across 4 worlds have ZERO 保护锁 / 特殊角色情欲保护 / protectedDesire
+  const charDirs = [SP_CHAR_DIR, EIS_CHAR_DIR, EF_CHAR_DIR, MT_CHAR_DIR];
+  let totalCharFiles = 0;
+  for (const dir of charDirs) {
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort()) {
+      totalCharFiles += 1;
+      const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+      assert.equal(/保护锁|特殊角色情欲保护|protectedDesire/i.test(raw), false, `方案 2: 角色档案 ${file} 严禁残存情欲保护锁条款`);
+      const parsed = parseCharacterFormatV1(raw);
+      assert.equal(Object.prototype.hasOwnProperty.call(parsed.meta, 'protectedDesire'), false, `v0.3.5 R2 (#814 A-P2-01): ${file} 解析结果 meta 严禁再挂载已移除的 protectedDesire 字段`);
+      assert.equal(parsed.meta.protectedDesire, undefined);
+    }
+  }
+  assert.equal(totalCharFiles, 201, '四世界角色档案总数必须为 201');
+  const parserSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'character-parser.js'), 'utf8');
+  assert.equal(parserSrc.includes('protectedDesire'), false, 'v0.3.5 R2 (#814 A-P2-01): character-parser.js 严禁残存 protectedDesire 死代码');
+
+  // 2. B1-03: Eminence in Shadow Track-1 Sony scale alignment
+  const readChar = (dir, name) => fs.readFileSync(path.join(dir, name), 'utf8');
+  const claire = parseCharacterFormatV1(readChar(EIS_CHAR_DIR, '0355_id355_EIS-CHAR-CLAIRE-001_克莱尔·卡盖诺_详.md'));
+  const alexia = parseCharacterFormatV1(readChar(EIS_CHAR_DIR, '0357_id357_EIS-CHAR-ALEXIA-001_阿莱克西亚·米德加尔_详.md'));
+  const gamma = parseCharacterFormatV1(readChar(EIS_CHAR_DIR, '0336_id336_EIS-CHAR-GAMMA-001_伽玛_详.md'));
+  assert.equal(claire.initialLoadout.金钱, 44000, 'B1-03: 克莱尔初始金钱应对齐索尼尺度 44000');
+  assert.equal(claire.initialLoadout.装备['镶红宝石家族长剑']?.估值, 85000, 'B1-03: 克莱尔长剑估值应精确对齐注册表 85000 索尼');
+  assert.equal(alexia.initialLoadout.金钱, 90000, 'B1-03: 阿莱克西亚初始金钱应对齐索尼尺度 90000');
+  assert.equal(alexia.initialLoadout.装备['王女制式宽柄长剑']?.估值, 120000, 'B1-03: 阿莱克西亚宽柄长剑估值应精确对齐注册表 120000 索尼');
+  assert.equal(gamma.initialLoadout.金钱, 400000, 'B1-03: 伽玛初始金钱应对齐索尼尺度 400000');
+
+  // 3. B1-06: High-sensitivity brief/detail purification
+  const cindBrief = readChar(SP_CHAR_DIR, '0225_id225_SP-CHAR-CINDERELLA-001_灰姑娘_略.md');
+  for (const leak of ['灰姑娘', '凶手', '燃烧', '石中流火', '砾区复仇者', 'UVW', '沃什']) {
+    assert.equal(cindBrief.includes(leak), false, `B1-06: 0225 厄什栗略卡严禁泄露「${leak}」`);
+  }
+  const cindDetail = parseCharacterFormatV1(cindDetailRaw);
+  assert.equal(Boolean(cindDetail.initialLoadout.装备['石中流火之谜']), false, 'B1-06: 0224 初始装备与背包严禁提前回填「石中流火之谜」');
+
+  const sylphyBrief = readChar(MT_CHAR_DIR, '0543_id543_MT-CHAR-SYLPHY-001_希露菲叶特_略.md');
+  for (const leak of ['希露菲', '青梅竹马', '女扮男装', '布耶纳村']) {
+    assert.equal(sylphyBrief.includes(leak), false, `B1-06: 0543 菲兹学长略卡严禁泄露「${leak}」`);
+  }
+  const betaBrief = readChar(EIS_CHAR_DIR, '0335_id335_EIS-CHAR-BETA-001_贝塔_略.md');
+  assert.equal(/贝塔|七影|暗影庭园/.test(betaBrief), false, 'B1-06: 0335 夏目香织略卡严禁泄露里身份');
+  const pelicaBrief = readChar(EF_CHAR_DIR, '0441_id441_EF-CHAR-PERLICA-001_佩丽卡_略.md');
+  assert.equal(pelicaBrief.includes('十年前相遇'), false, 'B1-06: 0441 佩丽卡略卡严禁泄露十年前相遇过往');
+
+  // 4. B1-10: Keyword convergence & missing alias completion in manifest.json
+  const manifest = JSON.parse(fs.readFileSync(WB_MANIFEST_PATH, 'utf8'));
+  const byId = Object.fromEntries(manifest.entries.map(e => [e.id, e]));
+  assert.ok(byId[348].keys.includes('/\\bNu\\b/i') && byId[349].keys.includes('/\\bNu\\b/i'), 'B1-10: 348/349 必须使用 /\\bNu\\b/i');
+  assert.ok(byId[482].keys.includes('/\\bSi\\b/i') && byId[483].keys.includes('/\\bSi\\b/i'), 'B1-10: 482/483 必须使用 /\\bSi\\b/i');
+  assert.ok(byId[228].keys.includes('/\\bRex\\b/i') && !byId[228].keys.includes('Rex'), 'B1-10: 228 必须收敛裸 Rex 为 /\\bRex\\b/i');
+  assert.equal(byId[260].keys.includes('石蜡'), false, 'B1-10: 260 严禁保留宽泛裸词「石蜡」');
+  assert.ok(byId[260].keys.includes('蜡烛面袭击者'), 'B1-10: 260 应补齐别名「蜡烛面袭击者」');
+  assert.ok(byId[259].keys.includes('UVW厂主') && byId[261].keys.includes('罗姆'), 'B1-10: 259/261 应补齐别名');
+  assert.ok(byId[568].keys.includes('塞伦特') && byId[568].keys.includes('白面具'), 'B1-10: 568 应补齐塞伦特/白面具');
+  assert.ok(byId[570].keys.includes('龙神'), 'B1-10: 570 应补齐别名「龙神」');
+  for (const genericAdminKey of ['管理员', '终末地管理员', 'Endmin', 'Endministrator']) {
+    assert.equal(byId[436].keys.includes(genericAdminKey), false, `B1-10: 436 女管理员不得包含共用泛词「${genericAdminKey}」`);
+    assert.equal(byId[438].keys.includes(genericAdminKey), false, `B1-10: 438 男管理员不得包含共用泛词「${genericAdminKey}」`);
+  }
 });

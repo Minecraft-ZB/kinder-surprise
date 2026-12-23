@@ -930,11 +930,6 @@ export function parseCharacterFormatV1(rawContent, entryMeta = {}) {
     else detailPriority = _ksCharParseBool(rawPriority, false);
   }
 
-  const protectedDesire = _ksCharParseBool(
-    rawMeta['保护锁'] ?? rawMeta['情欲保护'] ?? rawMeta['特殊情欲保护'],
-    false,
-  );
-
   const meta = {
     id: resolvedId,
     workId: resolvedWorkId,
@@ -945,7 +940,6 @@ export function parseCharacterFormatV1(rawContent, entryMeta = {}) {
     detailPriority,
     multiForm,
     forms,
-    protectedDesire,
   };
 
   const commentIndicatesChar = /\[角色[-·](?:详|略)\]/.test(entryComment);
@@ -1017,7 +1011,6 @@ export function buildCharacterPairingIndex(entries) {
         forms: [],
         firstVisible: parsed.meta.firstVisible,
         detailPriority: parsed.meta.detailPriority,
-        protectedDesire: parsed.meta.protectedDesire,
       };
     }
 
@@ -1050,9 +1043,6 @@ export function buildCharacterPairingIndex(entries) {
     }
     if (parsed.meta.detailPriority) {
       group.detailPriority = parsed.meta.detailPriority;
-    }
-    if (parsed.meta.protectedDesire) {
-      group.protectedDesire = true;
     }
   }
 

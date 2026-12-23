@@ -3,11 +3,10 @@
   人物ID: EF-CHAR-ENDMIN-M-001
   作品ID: arknights-endfield
   显示名: 男管理员
-  检索别名: 男管理员, 管理员, 终末地管理员, Endministrator, Endmin
+  检索别名: 男管理员, 终末地男管理员, 管理员（男）, Endministrator (Male), Male Endministrator, Endmin M
   档案版本: 详细
   首次可见: 第1章
   详细优先: true
-  保护锁: false
 
 # 男管理员
 

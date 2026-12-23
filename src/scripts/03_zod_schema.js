@@ -1,6 +1,6 @@
 import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
 
-const KS_SCHEMA_VERSION = '0.3.4';
+const KS_SCHEMA_VERSION = '0.3.5';
 
 const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
@@ -229,44 +229,6 @@ const desireStageFor = value => {
   const score = clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100);
   return stages.find(stage => score >= stage.min && score <= stage.max) ?? stages[0] ?? DESIRE_STAGES[0];
 };
-
-const getRegistryCharacter = id => {
-  const key = String(id ?? '').trim();
-  if (!key) return null;
-  const reg = getRegistry();
-  const directMap = reg?.characters || reg?.KS_CHARACTERS;
-  if (directMap && typeof directMap === 'object' && directMap[key]) {
-    return directMap[key];
-  }
-  const worlds = reg?.worlds || reg?.KS_WORLDS;
-  if (worlds && typeof worlds === 'object') {
-    for (const world of Object.values(worlds)) {
-      if (world?.characters && typeof world.characters === 'object' && world.characters[key]) {
-        return world.characters[key];
-      }
-    }
-  }
-  return null;
-};
-
-const isProtectedDesireCharacter = (id, entry, currentChapter = null, isFreeMode = false) => {
-  const regChar = getRegistryCharacter(id);
-  if (regChar && typeof regChar === 'object') {
-    if (regChar.protectedDesire === true) return true;
-    const untilChapter = Number(regChar.protectedDesireUntilChapter);
-    if (Number.isFinite(untilChapter) && untilChapter > 0) {
-      if (isFreeMode === true) return false;
-      const ch = Number(currentChapter);
-      const effectiveChapter = Number.isFinite(ch) && ch > 0 ? Math.trunc(ch) : 1;
-      return effectiveChapter <= Math.trunc(untilChapter);
-    }
-  }
-  return entry?.保护锁 === true;
-};
-
-const isDesireLockedEntry = (id, entry, protectSpecialRoles = true, currentChapter = null, isFreeMode = false) => (
-  protectSpecialRoles === true && isProtectedDesireCharacter(id, entry, currentChapter, isFreeMode)
-);
 
 const normalizePlayerAttitude = (value, fallback = '') => {
   const text = String(value ?? '').trim().replace(/\s+/g, ' ').replace(
@@ -501,7 +463,6 @@ const 角色状态Schema = z.object({
   突破阶: z.coerce.number().transform(v => clampNumber(Math.trunc(Number.isFinite(Number(v)) ? Number(v) : 0), 0, 10)).prefault(0),
   专属装配: 可选文本值.prefault(''),
   扩展特征: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
-  保护锁: 布尔值.prefault(false),
   阵营: z.string().prefault(''),
   战力基准: z.string().transform(value => normalizeCombatTier(value)).prefault('T6 无战力级·巅峰'),
   战力折损: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 31)).prefault(0),
@@ -606,7 +567,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.3.4'),
+      卡版本: z.string().prefault('0.3.5'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -682,10 +643,10 @@ const buildBaseSchema = (reg = getRegistry()) => {
       当前限制: z.record(z.string(), z.boolean()).prefault({}),
     }).prefault({}),
     世界线: z.object({
-      原著主角处理模式: z.enum(['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']).prefault('存在且顶替'),
+      原著主角处理模式: z.enum(['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']).prefault('存在且不顶替'),
       是否是原著主角: z.boolean().prefault(false),
       扮演原著主角ID: z.string().prefault(''),
-      关键事件承担者: z.string().prefault('玩家'),
+      关键事件承担者: z.string().prefault('原著主角与玩家共同推进'),
       已发生世界线变化: z.record(z.string(), z.string()).prefault({}),
       排除角色ID列表: z.array(z.string()).prefault([]),
       排除后主线交接策略: z.enum(['平滑交棒', '自由蝴蝶效应']).prefault('平滑交棒'),
@@ -699,7 +660,6 @@ const buildBaseSchema = (reg = getRegistry()) => {
       世界书条目覆盖: z.record(z.string(), z.string()).prefault({}),
       手动固定详细角色: z.record(z.string(), z.boolean()).prefault({}),
       跨作品启用: z.boolean().prefault(true),
-      特殊角色情欲保护: z.boolean().prefault(true),
     }).prefault({}),
   });
 };
@@ -715,35 +675,14 @@ const finalizeState = state => {
   const roles = state?.角色状态;
   if (roles && typeof roles === 'object' && !Array.isArray(roles)) {
     delete roles.__player__;
-    const protectSpecialRoles = state?.控制?.特殊角色情欲保护 !== false;
-    const isFreeMode = state?.控制?.自由模式 === true || state?.世界?.模式 === '自由模式';
-    const rawChapter = state?.世界?.章节号 ?? state?.世界?.当前章节;
-    const currentChapter = Number.isFinite(Number(rawChapter)) && Number(rawChapter) > 0
-      ? Math.trunc(Number(rawChapter))
-      : 1;
     const pendingEvents = state?.剧情状态?.待处理事件;
     const canParticipate = rec => !isUnavailableRole(rec) && rec.当前在场 === true && !rec.即时状态?.据点待命;
-    Object.entries(roles).forEach(([id, record]) => {
+    Object.entries(roles).forEach(([, record]) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return;
       // 首次会合只以现场事实为准，不随结缘、回合或好感自动增长。
       const history = record.已知信息;
       if (canParticipate(record) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
         history.接触进展 = '已会合';
-      }
-      const regChar = getRegistryCharacter(id);
-      const untilChapter = Number(regChar?.protectedDesireUntilChapter);
-      if (regChar && regChar.protectedDesire !== true && Number.isFinite(untilChapter) && untilChapter > 0) {
-        record.保护锁 = !isFreeMode && currentChapter <= Math.trunc(untilChapter);
-      }
-      if (isDesireLockedEntry(id, record, protectSpecialRoles, currentChapter, isFreeMode)) {
-        record.情欲度 = 0;
-        record._情欲阶段 = '不适用';
-        if (record.即时状态 && typeof record.即时状态 === 'object' && record.即时状态.性爱进行中 === true) {
-          record.即时状态.性爱进行中 = false;
-        }
-        if (pendingEvents && typeof pendingEvents === 'object' && !Array.isArray(pendingEvents)) {
-          delete pendingEvents[`高潮事件::${id}`];
-        }
       }
     });
     if (pendingEvents && typeof pendingEvents === 'object' && !Array.isArray(pendingEvents)) {
@@ -751,7 +690,7 @@ const finalizeState = state => {
         if (key.startsWith('高潮事件::')) {
           const targetId = key.slice('高潮事件::'.length);
           const target = roles[targetId];
-          if (!targetId || !canParticipate(target) || isDesireLockedEntry(targetId, target, protectSpecialRoles, currentChapter, isFreeMode)) {
+          if (!targetId || !canParticipate(target)) {
             delete pendingEvents[key];
           }
           return;
@@ -768,7 +707,6 @@ const finalizeState = state => {
             || !target
             || typeof target !== 'object'
             || !canParticipate(target)
-            || (eventKey.startsWith('des_') && isDesireLockedEntry(targetId, target, protectSpecialRoles, currentChapter, isFreeMode))
           ) {
             delete pendingEvents[key];
           }

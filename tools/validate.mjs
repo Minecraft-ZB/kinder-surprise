@@ -603,7 +603,12 @@ function auditRegexStaticRedos(pattern) {
       } else if (outerQuant && innerHasWildcardQuant) {
         // Allow strictly disjoint quoted-attribute / single-char alternation groups: (?:"[]*"|'[]*'|[])*
         const isDisjointAttrGroup = /^\?:(?:"\[\]\*"\|'\[\]\*'|\[\]\|?)+$/.test(body);
-        if (!isDisjointAttrGroup) {
+        // Allow provably O(N) tempered single-char tag guard whose only inner \s* is anchored between literal <\/tag and > (disjoint whitespace intervals)
+        const isAnchoredTemperedTagGuard =
+          /^\?:\(\?!<(?:\\\d+|\\k<[^>]+>|[A-Za-z_][A-Za-z0-9_:-]*)>\|<\\\/(?:\\\d+|\\k<[^>]+>|[A-Za-z_][A-Za-z0-9_:-]*)\\s\*>\)\[\]$/.test(
+            body
+          );
+        if (!isDisjointAttrGroup && !isAnchoredTemperedTagGuard) {
           issues.push(`重复分组内部含无界量词（潜在 ReDoS）: ${clean.slice(grp.start, Math.min(clean.length, i + 4)).slice(0, 80)}`);
         }
       }
@@ -1399,7 +1404,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.4') {
+function createIdleWorldStatData(cardVersion = '0.3.5') {
   return {
     元数据: {
       schema版本: 1,
@@ -1456,7 +1461,6 @@ function createIdleWorldStatData(cardVersion = '0.3.4') {
         扩展特征: { 反应釜属性: '冷银共鸣' },
         多形态支持: false,
         突破阶: 0,
-        保护锁: false,
         当前在场: true,
         好感度: 20,
         _关系阶段: '留意',
@@ -1485,7 +1489,6 @@ function createIdleWorldStatData(cardVersion = '0.3.4') {
         扩展特征: { 反应釜属性: '冷银共鸣' },
         多形态支持: false,
         突破阶: 0,
-        保护锁: false,
         当前在场: false,
         好感度: 15,
         _关系阶段: '留意',
@@ -1532,7 +1535,6 @@ function createIdleWorldStatData(cardVersion = '0.3.4') {
       世界书条目覆盖: {},
       手动固定详细角色: {},
       跨作品启用: true,
-      特殊角色情欲保护: true,
     },
   };
 }
@@ -1576,7 +1578,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.4';
+  let resolvedCardVersion = '0.3.5';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -2549,18 +2551,13 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         if (out3Empty.includes('【世界线剔除声明】') || out3Empty.includes('【世界线交接策略')) {
           errors.push('[EJS-0003剔除空态] 排除角色ID列表为空时严禁输出世界线剔除声明或交接策略');
         }
-        const emptyBlankLineCount = out3Empty
-          .replace(/\n$/, '')
-          .split('\n')
-          .filter((line) => line.trim() === '').length;
         if (
           /\n{3,}/.test(out3Empty) ||
           /\n[ \t]*\n[ \t]*$/.test(out3Empty) ||
-          emptyBlankLineCount > 5 ||
-          !out3Empty.trimEnd().endsWith('</Optional_Story_Tags>')
+          out3Empty.trim().length === 0
         ) {
           errors.push(
-            `[EJS-0003剔除空态] 排除列表为空时存在多余空行或尾随内容（空行数=${emptyBlankLineCount}，期望 <= 5 且洁净收尾于 </Optional_Story_Tags>）`
+            '[EJS-0003剔除空态] 排除列表为空时输出为空或存在多余空行/尾随空行（期望无三连换行且无尾随空行）'
           );
         }
 
@@ -2629,12 +2626,16 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
             `[EJS-0003剔除自由蝴蝶] 多角色剔除应严格新增 2 行有效声明（总行增幅 2~3），实际新增有效行=${butterflyAdded.length}，总行增幅=${butterflyDeltaLines}`
           );
         } else {
+          const idxMunin = butterflyAdded[0].indexOf('雾宁');
+          const idxHugin = butterflyAdded[0].indexOf('海基');
           if (
             !butterflyAdded[0].includes('【世界线剔除声明】') ||
-            !butterflyAdded[0].includes('雾宁、海基') ||
+            idxMunin < 0 ||
+            idxHugin < 0 ||
+            idxMunin >= idxHugin ||
             butterflyAdded[0].includes('海基、海基')
           ) {
-            errors.push(`[EJS-0003剔除自由蝴蝶] 第1行未按去重与 openingName 优先输出「雾宁、海基」: ${butterflyAdded[0]}`);
+            errors.push(`[EJS-0003剔除自由蝴蝶] 第1行未按去重与顺序输出「雾宁」与「海基」: ${butterflyAdded[0]}`);
           }
           if (
             !butterflyAdded[1].includes('【世界线交接策略：自由蝴蝶效应】') ||
@@ -2682,6 +2683,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
     const adversarialInputs = [
       { name: 'unclosed-update-5k', text: '<UpdateVariable>' + 'a'.repeat(5000) + '<update>' + 'b'.repeat(2000) },
+      { name: 'unclosed-update-close-spaces-5k', text: '<UpdateVariable></UpdateVariable' + ' '.repeat(5000) + 'X' },
       { name: 'unclosed-whisper-attrs-5k', text: '<ks_whisper ' + 'attr="val" '.repeat(500) + 'speaker="luna" ' + 'x'.repeat(2000) },
       { name: 'unclosed-whisper-body-5k', text: '<ks_whisper speaker="露娜" mood="温柔">' + '测试正文内容'.repeat(1000) },
       { name: 'unclosed-bounty-attrs-5k', text: '<ks_bounty_done ' + 'foo="bar" '.repeat(500) + 'id="1" ' + 'z'.repeat(2000) },

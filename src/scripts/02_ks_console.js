@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.4';
+  const KS_CONSOLE_VERSION = '0.3.5';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -131,7 +131,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.4',
+        version: '0.3.5',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -770,7 +770,7 @@
         原著主角处理模式: '存在且不顶替',
         是否是原著主角: false,
         扮演原著主角ID: '',
-        关键事件承担者: '玩家',
+        关键事件承担者: '原著主角与玩家共同推进',
         已发生世界线变化: {},
         排除角色ID列表: [],
         排除后主线交接策略: '平滑交棒',
@@ -784,7 +784,6 @@
         世界书条目覆盖: {},
         手动固定详细角色: {},
         跨作品启用: true,
-        特殊角色情欲保护: true,
       },
     };
   }
@@ -1404,7 +1403,7 @@
     return out;
   }
 
-  function isRoleEventEligible(def, roleId, rec, stat, desireLocked, completedMap) {
+  function isRoleEventEligible(def, roleId, rec, stat, completedMap) {
     if (!def || !def.key) return false;
     const doneKey = `${roleId}::${def.key}`;
     if (completedMap && completedMap[doneKey] === true) return false;
@@ -1418,10 +1417,6 @@
     const minAff = cond.minAffection !== undefined ? cond.minAffection : def.minAffection;
     const minTrust = cond.minTrust !== undefined ? cond.minTrust : def.minTrust;
     const minDesire = cond.minDesire !== undefined ? cond.minDesire : def.minDesire;
-    const isDesireEvent = def.key.startsWith('des_')
-      || def.metric === '情欲度'
-      || (minDesire !== undefined && Number(minDesire) > 0);
-    if (isDesireEvent && desireLocked) return false;
 
     if (minAff !== undefined && Number(rec.好感度 ?? 0) < Number(minAff)) return false;
     if (minTrust !== undefined && Number(rec.信任度 ?? 0) < Number(minTrust)) return false;
@@ -1528,7 +1523,6 @@
           const eventKey = rest.slice(sep + 2);
           const rec = roles[roleId];
           if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
-          if (eventKey.startsWith('des_') && isDesireProtected(roleId, rec, targetStat)) return;
           const doneKey = `${roleId}::${eventKey}`;
           if (completed[doneKey] !== true) {
             completed[doneKey] = true;
@@ -1548,7 +1542,6 @@
           if (!roleId || roleId === '__player__') return;
           const rec = roles[roleId];
           if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
-          if (isDesireProtected(roleId, rec, targetStat)) return;
           const prevRec = prevRoles[roleId] || null;
           const receiptRemoved = !Object.prototype.hasOwnProperty.call(pending, key) || pending[key] === false;
           const currDesire = normalizeDesireScore(rec.情欲度);
@@ -1565,7 +1558,6 @@
       Object.entries(roles).forEach(([roleId, rec]) => {
         if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
         if (settledClimaxSet.has(roleId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
-        if (isDesireProtected(roleId, rec, targetStat)) return;
         const prevRec = prevRoles[roleId];
         if (!prevRec || typeof prevRec !== 'object' || Array.isArray(prevRec)) return;
         const prevDesire = normalizeDesireScore(prevRec.情欲度);
@@ -1583,7 +1575,6 @@
         Object.entries(roles).forEach(([roleId, rec]) => {
           if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
           if (settledClimaxSet.has(roleId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
-          if (isDesireProtected(roleId, rec, targetStat)) return;
           const prevRec = prevRoles[roleId];
           if (!prevRec || typeof prevRec !== 'object' || Array.isArray(prevRec)) return;
           const prevDesire = normalizeDesireScore(prevRec.情欲度);
@@ -1599,7 +1590,7 @@
     }
 
     // -----------------------------------------------------------------------
-    // Phase 2: Prune Invalid / Absent / Protected / Manually-Lowered Pending
+    // Phase 2: Prune Invalid / Absent / Manually-Lowered Pending
     // -----------------------------------------------------------------------
     Object.keys(pending).forEach(key => {
       if (key.startsWith(PENDING_CLIMAX_PREFIX)) {
@@ -1608,7 +1599,6 @@
         const invalid = !roleId
           || roleId === '__player__'
           || !isPresentForEvent(rec)
-          || isDesireProtected(roleId, rec, targetStat)
           || settledClimaxSet.has(roleId)
           || (!settleReceipts && normalizeDesireScore(rec?.情欲度) < 100);
         if (invalid) {
@@ -1630,12 +1620,11 @@
           || !eventKey
           || roleId === '__player__'
           || !isPresentForEvent(rec)
-          || completed[doneKey] === true
-          || (eventKey.startsWith('des_') && isDesireProtected(roleId, rec, targetStat));
+          || completed[doneKey] === true;
         if (!invalid && !settleReceipts) {
           const defs = collectRoleEventDefinitions(eventTables, roleId);
           const def = defs.find(d => d.key === eventKey);
-          if (def && !isRoleEventEligible(def, roleId, rec, targetStat, isDesireProtected(roleId, rec, targetStat), completed)) {
+          if (def && !isRoleEventEligible(def, roleId, rec, targetStat, completed)) {
             invalid = true;
           }
         }
@@ -1653,7 +1642,7 @@
     Object.entries(roles).forEach(([roleId, rec]) => {
       if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
       if (settledClimaxSet.has(roleId)) return;
-      if (!isPresentForEvent(rec) || isDesireProtected(roleId, rec, targetStat)) return;
+      if (!isPresentForEvent(rec)) return;
       if (normalizeDesireScore(rec.情欲度) >= 100) {
         const key = `${PENDING_CLIMAX_PREFIX}${roleId}`;
         if (pending[key] !== true) {
@@ -1679,9 +1668,8 @@
         if (isUnavailableRoleRecord(rec)) continue;
         const defs = collectRoleEventDefinitions(eventTables, roleId);
         if (!defs.length) continue;
-        const desireLocked = isDesireProtected(roleId, rec, targetStat);
         for (const def of defs) {
-          if (isRoleEventEligible(def, roleId, rec, targetStat, desireLocked, completed)) {
+          if (isRoleEventEligible(def, roleId, rec, targetStat, completed)) {
             const pKey = `${PENDING_CHAR_EVENT_PREFIX}${roleId}::${def.key}`;
             pending[pKey] = true;
             enqueuedRoleEvents.push(pKey);
@@ -1751,48 +1739,6 @@
     if (ATTITUDE_FORMAT_RE.test(str)) return str;
     if (fallback && ATTITUDE_FORMAT_RE.test(fallback)) return fallback;
     return DEFAULT_AFFECTION_STAGES[4].attitude;
-  }
-
-  function isDesireProtected(charId, record, state) {
-    const globalProtect = state?.控制?.特殊角色情欲保护 !== false;
-    if (!globalProtect) return false;
-    const regChar = REG.characters?.[charId];
-    if (regChar?.protectedDesire === true) return true;
-    const parsed = parsedCharactersById.get(charId);
-    if (parsed?.meta?.protectedDesire === true) return true;
-    const untilChapter = parsePositiveChapterNum(
-      regChar?.protectedDesireUntilChapter ?? parsed?.meta?.protectedDesireUntilChapter,
-    );
-    if (untilChapter > 0) {
-      const isFree = state?.控制?.自由模式 === true || safeText(state?.世界?.模式).trim() === '自由模式';
-      if (isFree) return false;
-      const activeCh = parsePositiveChapterNum(state?.世界?.章节号) || 1;
-      return activeCh <= untilChapter;
-    }
-    if (record?.保护锁 === true) return true;
-    return false;
-  }
-
-  function syncDynamicDesireLocksInPlace(stat) {
-    if (!stat || typeof stat !== 'object' || !stat.角色状态 || typeof stat.角色状态 !== 'object') return false;
-    let changed = false;
-    Object.entries(stat.角色状态).forEach(([charId, rec]) => {
-      if (!isSafeKey(charId) || !rec || typeof rec !== 'object') return;
-      const regChar = REG.characters?.[charId];
-      const parsed = parsedCharactersById.get(charId);
-      if (regChar?.protectedDesire === true || parsed?.meta?.protectedDesire === true) return;
-      const untilChapter = parsePositiveChapterNum(
-        regChar?.protectedDesireUntilChapter ?? parsed?.meta?.protectedDesireUntilChapter,
-      );
-      if (untilChapter > 0) {
-        const nextLock = isDesireProtected(charId, rec, stat);
-        if (Boolean(rec.保护锁) !== nextLock) {
-          rec.保护锁 = nextLock;
-          changed = true;
-        }
-      }
-    });
-    return changed;
   }
 
   // =========================================================================
@@ -1989,7 +1935,6 @@
         detailPriority: false,
         multiForm: forms.length > 1,
         forms,
-        protectedDesire: false,
       },
       basicInfo: { extensions: {} },
       sections: {},
@@ -2150,7 +2095,6 @@
       portraitUrl: safeText(regChar?.portraitUrl || '').trim(),
       formPortraits: regChar?.formPortraits && typeof regChar.formPortraits === 'object' ? { ...regChar.formPortraits } : {},
       defaultDisabled: Boolean(meta.defaultDisabled || regChar?.defaultDisabled),
-      protectedDesire: Boolean(meta.protectedDesire || regChar?.protectedDesire),
       detailPriority: Boolean(meta.detailPriority),
       firstVisible: safeText(meta.firstVisible || '').trim(),
       avatarBg: safeText(regChar?.avatarBg || '#38bdf8'),
@@ -3045,7 +2989,6 @@
       stat.身份.所在地点 = resolvedLoc.显示名;
       stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
       if (chObj?.summary) stat.剧情状态.长期目标 = chObj.summary;
-      syncDynamicDesireLocksInPlace(stat);
       return true;
     }, { source: 'plot-jump-chapter' });
 
@@ -3114,7 +3057,6 @@
       } else if (stat.世界.模式 === '自由模式') {
         stat.世界.模式 = '主线';
       }
-      syncDynamicDesireLocksInPlace(stat);
       return true;
     }, { source: 'toggle-free-mode' });
     await syncWorldbook(true);
@@ -3368,7 +3310,6 @@
     let applied = 0;
     let stageName = '';
     let found = false;
-    let blockedReason = '';
 
     const res = await commitMvuChanges(stat => {
       const rec = stat.角色状态?.[charId];
@@ -3387,10 +3328,6 @@
         rec.信任度 = applied;
         rec._信任阶段 = stageName;
       } else if (metric === 'desire') {
-        if (isDesireProtected(charId, rec, stat)) {
-          blockedReason = '当前角色已开启特殊情欲保护锁';
-          return false;
-        }
         applied = Math.round(clampNumber(num, 0, 100, 0));
         stageName = desireStageFor(applied).name;
         rec.情欲度 = applied;
@@ -3401,7 +3338,6 @@
     }, { source: `micro-edit-${metric}` });
 
     if (!found) return { ok: false, reason: '未找到目标角色记录' };
-    if (blockedReason) return { ok: false, reason: blockedReason };
     refreshStatusBars(res?.data?.stat_data || null);
     return { ok: true, charId, metric, value: applied, stage: stageName };
   }
@@ -5358,6 +5294,7 @@
       const currentForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || rawForms[0] || '').trim();
       const forms = filterUnlockedForms(charId, rawForms, state, currentForm);
       const rawDesire = rec.情欲度 !== undefined ? rec.情欲度 : rec.情欲值;
+      const rawDesireStage = safeText(rec._情欲阶段 || '').trim();
       const appearanceSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
         ? rec.外观与衣着
         : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : {});
@@ -5391,8 +5328,7 @@
         trust: Math.round(clampNumber(rec.信任度, 0, 100, 0)),
         trustStage: safeText(rec._信任阶段 || trustStageFor(rec.信任度).name),
         desire: Math.round(clampNumber(rawDesire, 0, 100, 0)),
-        desireStage: safeText(rec._情欲阶段 || desireStageFor(rawDesire).name),
-        desireProtected: isDesireProtected(charId, rec, state),
+        desireStage: (!rawDesireStage || rawDesireStage === '不适用') ? desireStageFor(rawDesire).name : rawDesireStage,
         attitude: rawAttitude,
         attitudeDisplay: formatAttitudeForDisplay(rawAttitude),
         power: safeText(rec._战斗力 || rec.战力基准 || profile?.powerTier || 'T6 无战力级'),
@@ -7783,7 +7719,7 @@
     setFieldText(root, 'characterAffection', String(activeRole.affection));
     setFieldText(root, 'characterRelationshipStage', activeRole.affectionStage);
     setFieldText(root, 'characterTrust', `${activeRole.trust} (${activeRole.trustStage})`);
-    setFieldText(root, 'characterDesire', activeRole.desireProtected ? '受保护锁' : `${activeRole.desire} (${activeRole.desireStage})`);
+    setFieldText(root, 'characterDesire', `${activeRole.desire} (${activeRole.desireStage})`);
     // V022-UI-01 + Stage 3 + V032-AI-01: Pure UI-layer presentation masking (ZERO statData/WB mutation!)
     const spoilerMasked = isCharacterSpoilerMasked(activeRole.id, state);
     const roleExtraSpoilerRe = isSylphyFitzGuarded(activeRole.id, state)
@@ -8806,6 +8742,11 @@
       initialVal = String(Number(rec?.信任度 ?? 0));
       inputType = 'number';
       hintText = '范围：0 ~ 100';
+    } else if (kind === 'desire') {
+      title = `调整情欲值（${safeText(rec?.显示名 || roleId)}）`;
+      initialVal = String(Number(rec?.情欲度 ?? rec?.情欲值 ?? 0));
+      inputType = 'number';
+      hintText = '范围：0 ~ 100';
     } else if (kind === 'attitude') {
       title = `编辑当前态度（${safeText(rec?.显示名 || roleId)}）`;
       initialVal = safeText(rec?.当前态度 || affectionStageFor(rec?.好感度).attitude);
@@ -8838,7 +8779,7 @@
         res = await microEditWorldField(kind, input.value);
       } else if (kind === 'money') {
         res = await microEditPlayerMoney(input.value, contextInfo.currencyId || '金钱');
-      } else if (kind === 'affection' || kind === 'trust' || kind === 'attitude') {
+      } else if (kind === 'affection' || kind === 'trust' || kind === 'desire' || kind === 'attitude') {
         res = await microEditCharacterMetric(roleId, kind, input.value);
       }
       if (!res?.ok) {

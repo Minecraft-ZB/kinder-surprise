@@ -3,13 +3,11 @@
   人物ID: MT-CHAR-RUDEUS-001
   作品ID: mushoku-tensei
   显示名: 鲁迪乌斯·格雷拉特
-  检索别名: 鲁迪乌斯·格雷拉特, 鲁迪乌斯, 鲁迪, 泥沼, 泥沼的鲁迪乌斯, Rudeus, Rudeus Greyrat, 老鲁迪, Oldeus
+  检索别名: 鲁迪乌斯·格雷拉特, 鲁迪乌斯, 鲁迪, 泥沼, 泥沼鲁迪, 泥沼的鲁迪乌斯, Rudeus, Rudeus Greyrat, 老鲁迪, 未来鲁迪, Oldeus
   档案版本: 缩略
   首次可见: 第1章
   详细优先: true
   多形态: 幼年, 前世, 拉诺亚魔导大学, 成年, 老鲁迪
-  保护锁: true
-
 # 鲁迪乌斯·格雷拉特
 
 基本信息：

@@ -64,18 +64,18 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.ok(Object.keys(state.持有.多币种).length >= 12, 'Stage 3 应至少注册 12 种特殊币种');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.3.4');
+  assert.equal(state.元数据.卡版本, '0.3.5');
   assert.equal(state.持有.标准信用点, 0, 'Stage 3.1: 默认持有.标准信用点必须为 0');
 
   // Verify fallback mode (without authoritative KS_REGISTRY) degrades gracefully to { cross_beacon: 10 }
   const { Schema: FallbackSchema } = await loadZodSchemaInMock({ mountRegistry: false });
   const fallbackState = FallbackSchema.parse({});
   assert.deepEqual(fallbackState.持有.多币种, { cross_beacon: 10 }, '无权威注册表回退模式下默认多币种应为 { cross_beacon: 10 }');
-  assert.equal(fallbackState.元数据.卡版本, '0.3.4');
+  assert.equal(fallbackState.元数据.卡版本, '0.3.5');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
-  assert.equal(state.控制.特殊角色情欲保护, true, '特殊角色情欲保护默认开启');
+  assert.equal(state.控制.特殊角色情欲保护, undefined, 'v0.3.5 方案 2: 控制域不再包含已废除的 特殊角色情欲保护');
   assert.equal(state.控制.跨作品启用, true);
   assert.equal(state.世界.作品ID, 'silver-palace');
   assert.equal(state.世界.大版本, '白银之城');
@@ -185,7 +185,7 @@ test('03_zod_schema.js: D-02/D-05/D-06/D-08/非枚举作品ID/泛型托管与账
   assert.equal(parsed.持有._收支账本[0], '账单-11');
 });
 
-test('03_zod_schema.js: D-10 自由模式保留性爱场景 & 可配置特殊角色情欲保护锁（含注册表 protectedDesire 联动）', async () => {
+test('03_zod_schema.js: D-10 自由模式保留性爱场景 & v0.3.5 方案 2 历史情欲保护锁旧存档静默兼容不锁死', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // D-10: Free mode preserves 性爱场景
@@ -205,8 +205,8 @@ test('03_zod_schema.js: D-10 自由模式保留性爱场景 & 可配置特殊角
   });
   assert.equal(freeNormal.世界.模式, '自由模式');
 
-  // Configurable 特殊角色情欲保护: ON locks BOTH explicit 保护锁 and registry-protected SP-CHAR-KABOOM-001
-  const lockedState = Schema.parse({
+  // v0.3.5 Plan 2: Legacy saves carrying obsolete 特殊角色情欲保护 / 保护锁 parse with 0 ZodError, strip obsolete keys, and NEVER lock desire!
+  const legacySave = Schema.parse({
     控制: { 特殊角色情欲保护: true },
     剧情状态: {
       待处理事件: {
@@ -219,32 +219,20 @@ test('03_zod_schema.js: D-10 自由模式保留性爱场景 & 可配置特殊角
       'SP-CHAR-KABOOM-001': {
         显示名: '咯噔队长',
         当前在场: true,
+        保护锁: true,
         情欲度: 85,
         即时状态: { 性爱进行中: true },
       },
     },
   });
-  assert.equal(lockedState.角色状态['SP-CHAR-KABOOM-001'].情欲度, 0, '保护开启时注册表受保护角色情欲度必须归零');
-  assert.equal(lockedState.角色状态['SP-CHAR-KABOOM-001']._情欲阶段, '不适用');
-  assert.equal(lockedState.角色状态['SP-CHAR-KABOOM-001'].即时状态.性爱进行中, false);
-  assert.equal(lockedState.剧情状态.待处理事件['高潮事件::SP-CHAR-KABOOM-001'], undefined);
-  assert.equal(lockedState.剧情状态.待处理事件['角色事件::SP-CHAR-KABOOM-001::des_first'], undefined);
-  assert.equal(lockedState.剧情状态.待处理事件['角色事件::SP-CHAR-KABOOM-001::aff_talk'], true, '非情欲事件应保留');
-
-  // Configurable 特殊角色情欲保护: OFF unlocks protected role
-  const unlockedState = Schema.parse({
-    控制: { 特殊角色情欲保护: false },
-    角色状态: {
-      'SP-CHAR-KABOOM-001': {
-        显示名: '咯噔队长',
-        当前在场: true,
-        保护锁: true,
-        情欲度: 85,
-      },
-    },
-  });
-  assert.equal(unlockedState.角色状态['SP-CHAR-KABOOM-001'].情欲度, 85, '关闭特殊角色情欲保护后应允许正常情欲值');
-  assert.equal(unlockedState.角色状态['SP-CHAR-KABOOM-001']._情欲阶段, '炽烈沉溺');
+  assert.equal(legacySave.控制.特殊角色情欲保护, undefined, '方案 2: 旧存档 控制.特殊角色情欲保护 应静默剥离');
+  assert.equal(legacySave.角色状态['SP-CHAR-KABOOM-001'].保护锁, undefined, '方案 2: 旧存档 角色状态.*.保护锁 应静默剥离');
+  assert.equal(legacySave.角色状态['SP-CHAR-KABOOM-001'].情欲度, 85, '方案 2: 旧存档角色情欲度不再被锁死');
+  assert.equal(legacySave.角色状态['SP-CHAR-KABOOM-001']._情欲阶段, '炽烈沉溺');
+  assert.equal(legacySave.角色状态['SP-CHAR-KABOOM-001'].即时状态.性爱进行中, true);
+  assert.equal(legacySave.剧情状态.待处理事件['高潮事件::SP-CHAR-KABOOM-001'], true);
+  assert.equal(legacySave.剧情状态.待处理事件['角色事件::SP-CHAR-KABOOM-001::des_first'], true);
+  assert.equal(legacySave.剧情状态.待处理事件['角色事件::SP-CHAR-KABOOM-001::aff_talk'], true);
 });
 
 // ============================================================================
@@ -590,14 +578,14 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
     assert.equal(validated.持有.金钱, 1500, 'D-09: 初始资金必须为 1500');
     assert.equal(validated.持有.多币种.cross_beacon, 10, '应初始发放 10 枚跨界信标');
     assert.equal(validated.控制.跨作品启用, false, '关闭跨界开关锁定后 控制.跨作品启用 必须写入 false');
-    assert.equal(validated.控制.特殊角色情欲保护, true);
+    assert.equal(validated.控制.特殊角色情欲保护, undefined, 'v0.3.5 方案 2: 不再写入已废除的 控制.特殊角色情欲保护');
 
     const cindStat = validated.角色状态['SP-CHAR-CINDERELLA-001'];
     assert.ok(cindStat, '灰姑娘应写入角色状态');
@@ -839,7 +827,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
   try {
@@ -925,7 +913,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.3.4');
+    assert.equal(spValidated.元数据.卡版本, '0.3.5');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -954,7 +942,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
   try {
@@ -1019,22 +1007,13 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.3.4): 4 non-worldbook sources must match 0.3.4 exactly; frozen 0004 stays at valid semver baseline <= 0.3.4
-  assert.equal(pkg.version, '0.3.4', 'package.json 版本必须为 0.3.4');
-  assert.equal(cardJson.data.character_version, '0.3.4', 'card.json 版本必须为 0.3.4');
-  assert.equal(KS_REGISTRY.meta.version, '0.3.4', 'KS_REGISTRY.meta.version 必须为 0.3.4');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.3.4', 'Zod 元数据.卡版本 prefault 必须为 0.3.4');
+  // Gate A (v0.3.5): All 5 version sources (package.json, card.json, KS_REGISTRY, Zod, 0004 [InitVar]) match 0.3.5!
+  assert.equal(pkg.version, '0.3.5', 'package.json 版本必须为 0.3.5');
+  assert.equal(cardJson.data.character_version, '0.3.5', 'card.json 版本必须为 0.3.5');
+  assert.equal(KS_REGISTRY.meta.version, '0.3.5', 'KS_REGISTRY.meta.version 必须为 0.3.5');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.3.5', 'Zod 元数据.卡版本 prefault 必须为 0.3.5');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
-  const compareSemver = (a, b) => {
-    const pa = a.split('.').map(Number);
-    const pb = b.split('.').map(Number);
-    for (let i = 0; i < 3; i++) {
-      if (pa[i] !== pb[i]) return pa[i] - pb[i];
-    }
-    return 0;
-  };
-  assert.ok(compareSemver(initVerMatch[1], '0.3.4') <= 0, `冻结的 0004 [InitVar] 卡版本 (${initVerMatch[1]}) 必须 <= 0.3.4`);
-  assert.equal(initVerMatch[1], '0.2.2', '冻结世界书 0004 必须保持 0.2.2 基线未被篡改');
+  assert.equal(initVerMatch[1], '0.3.5', 'v0.3.5 解冻后 0004 [InitVar] 卡版本必须同步为 0.3.5');
   for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
     assert.equal(
       KS_REGISTRY.worlds[wid]?.statusBarConfig?.showBondAffinity,
@@ -1109,7 +1088,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.4', 'HOST.__KS_OPENING__.version 必须为 0.3.4');
+    assert.equal(api.version, '0.3.5', 'HOST.__KS_OPENING__.version 必须为 0.3.5');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1182,7 +1161,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.3.4');
+    assert.equal(expOne.payload.appVersion, '0.3.5');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1302,7 +1281,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
   try {
@@ -1386,7 +1365,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1690,7 +1669,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1818,7 +1797,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
@@ -2027,7 +2006,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     await flushMicrotasks(12);
 
     const authReg = env.HOST.__KS_REGISTRY__;
-    assert.ok(authReg && authReg.meta?.version === '0.3.4', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.4 注册表');
+    assert.ok(authReg && authReg.meta?.version === '0.3.5', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.5 注册表');
     assert.equal(authReg.worldList?.length, 4, '权威 KS_REGISTRY 必须包含 4 个正式世界');
 
     // (a) 03_zod_schema.js woken -> rebuilt & re-registered authoritative schema (all 12 currencies + MT-CHAR-LUCIE-001 protection)
@@ -2042,15 +2021,16 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     const lucieCheck = upgradedSchema.parse({
       控制: { 特殊角色情欲保护: true },
       角色状态: {
-        'MT-CHAR-LUCIE-001': { 显示名: '露西·格雷拉特', 当前在场: true, 情欲度: 88, 即时状态: { 性爱进行中: true } },
+        'MT-CHAR-LUCIE-001': { 显示名: '露西·格雷拉特', 当前在场: true, 保护锁: true, 情欲度: 88, 即时状态: { 性爱进行中: true } },
       },
     });
-    assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, '唤醒后的权威 Zod Schema 必须识别无职儿童角色 MT-CHAR-LUCIE-001 的 protectedDesire 保护锁');
-    assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001']._情欲阶段, '不适用');
+    assert.equal(lucieCheck.控制.特殊角色情欲保护, undefined, 'v0.3.5 方案 2: 权威 Zod Schema 静默剥离旧 特殊角色情欲保护');
+    assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001'].情欲度, 88, 'v0.3.5 方案 2: 权威 Zod Schema 不再强制归零情欲度');
+    assert.equal(lucieCheck.角色状态['MT-CHAR-LUCIE-001']._情欲阶段, '炽烈沉溺');
 
     // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.4
     const consoleApi = env.HOST.__KS_CONSOLE__;
-    assert.equal(consoleApi.version, '0.3.4');
+    assert.equal(consoleApi.version, '0.3.5');
     assert.equal(consoleApi.getLiveRegistry()?.worldList?.length, 4, '唤醒后 02_ks_console.js 必须通过 getLiveRegistry() 读取 4 世界权威表');
 
     // (c) 04_ks_phone.js woken -> cross-world pools for arknights-endfield populated with ALL 3 peer worlds!
@@ -2376,8 +2356,8 @@ test('Stage 3 (v0.3.0): 4 世界卡带、终末地双性别管理员互斥（非
       envMtCh6.cleanupAllTimers();
     }
 
-    // 6. Child role protectedDesire enforcement in Zod 03_zod_schema.js (MT-CHAR-LUCIE-001)
-    const lucieProtected = Schema.parse({
+    // 6. v0.3.5 Plan 2: Legacy save carrying 特殊角色情欲保护 / 保护锁 on MT-CHAR-LUCIE-001 parses with 0 ZodError & strips obsolete lock!
+    const lucieLegacy = Schema.parse({
       世界: { 作品ID: 'mushoku-tensei', 大版本: '无职转生', 章节号: 6, 模式: '主线' },
       控制: { 特殊角色情欲保护: true },
       剧情状态: {
@@ -2391,17 +2371,17 @@ test('Stage 3 (v0.3.0): 4 世界卡带、终末地双性别管理员互斥（非
         'MT-CHAR-LUCIE-001': {
           显示名: '露西·格雷拉特',
           当前在场: true,
+          保护锁: true,
           情欲度: 95,
           即时状态: { 性爱进行中: true },
         },
       },
     });
-    assert.equal(lucieProtected.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, 'MT-CHAR-LUCIE-001 开启情欲保护时情欲度必须强制归零');
-    assert.equal(lucieProtected.角色状态['MT-CHAR-LUCIE-001']._情欲阶段, '不适用');
-    assert.equal(lucieProtected.角色状态['MT-CHAR-LUCIE-001'].即时状态.性爱进行中, false);
-    assert.equal(lucieProtected.剧情状态.待处理事件['高潮事件::MT-CHAR-LUCIE-001'], undefined);
-    assert.equal(lucieProtected.剧情状态.待处理事件['角色事件::MT-CHAR-LUCIE-001::des_bad'], undefined);
-    assert.equal(lucieProtected.剧情状态.待处理事件['角色事件::MT-CHAR-LUCIE-001::aff_story'], true);
+    assert.equal(lucieLegacy.控制.特殊角色情欲保护, undefined);
+    assert.equal(lucieLegacy.角色状态['MT-CHAR-LUCIE-001'].保护锁, undefined);
+    assert.equal(lucieLegacy.角色状态['MT-CHAR-LUCIE-001'].情欲度, 95, 'v0.3.5 方案 2: 移除情欲保护锁后旧档不再强制归零');
+    assert.equal(lucieLegacy.角色状态['MT-CHAR-LUCIE-001'].即时状态.性爱进行中, true);
+    assert.equal(lucieLegacy.剧情状态.待处理事件['角色事件::MT-CHAR-LUCIE-001::aff_story'], true);
     assert.equal(envMt.document._innerHtmlWriteCount, 0);
   } finally {
     envMt.HOST.__KS_OPENING__?.destroy?.();
@@ -2422,7 +2402,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     userName: '创世旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
   const sharedLocalStorage = env.HOST.localStorage;
@@ -2443,7 +2423,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
 
     // 1. Live ◈ conversion across Eminence (30000 default Sony -> 1,500 ◈; 35 Sony -> 1.75 ◈) & Mushoku (300 Cu -> 1,500 ◈)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
@@ -2557,7 +2537,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.equal(validated.持有.标准信用点, 0, 'v0.3.4 方案 B: 0 楼新开局落盘 /持有/标准信用点 必须恒为 0');
     assert.ok(validated.持有.装备[firstCatalogEq.name], '精选初始装备必须写入 /持有/装备');
     assert.ok(validated.持有.装备['手工刻纹折光罗盘'], '手动自定义初始装备必须写入 /持有/装备');
@@ -2720,7 +2700,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-D-other' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2745,7 +2725,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-A' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2771,7 +2751,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     userName: '预设测试者',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
 
@@ -2793,7 +2773,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
 
     // Exported pure helpers check
     for (const fnName of ['normalizePresetNameKey', 'findPresetByName', 'makeUniquePresetName']) {
@@ -2947,7 +2927,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     userName: '方案B测试旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.4', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.5', 身份锁定: false } },
     },
   });
 
@@ -2957,7 +2937,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.4');
+    assert.equal(api.version, '0.3.5');
 
     // 1. #ks-initial-credits & [data-ks-field="initialCredits"] strictly removed!
     assert.equal(env.document.getElementById('ks-initial-credits'), null, '方案 B: 不得渲染 #ks-initial-credits');
@@ -2999,7 +2979,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.4');
+    assert.equal(validated.元数据.卡版本, '0.3.5');
     assert.equal(validated.持有.标准信用点, 0, '方案 B: 0 楼落盘 持有.标准信用点 必须恒为 0');
     assert.equal(validated.持有.多币种.cross_beacon, 99);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3054,31 +3034,18 @@ test('Stage v0.3.4 Phase 3 (A 类 P0/P1 永久回归): mvu-bridge 引用计数�
   });
   assert.equal(assetParsed.持有.资产['拉诺亚商铺'].估值币种, 'asura_silver', 'Zod 不动产资产条目必须保留可选字段 估值币种');
 
+  // v0.3.5 Plan 2: Legacy saves carrying 特殊角色情欲保护 & 保护锁 never lock desire in any chapter
   const mtCh4Desire = Schema.parse({
     世界: { 作品ID: 'mushoku-tensei', 章节号: 4 },
     控制: { 特殊角色情欲保护: true },
     角色状态: {
-      'MT-CHAR-RUDEUS-001': { 显示名: '鲁迪乌斯', 当前在场: true, 情欲度: 65, 即时状态: { 性爱进行中: true } },
-      'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 情欲度: 50, 即时状态: { 性爱进行中: true } },
+      'MT-CHAR-RUDEUS-001': { 显示名: '鲁迪乌斯', 当前在场: true, 保护锁: true, 情欲度: 65, 即时状态: { 性爱进行中: true } },
+      'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 50, 即时状态: { 性爱进行中: true } },
     },
   });
-  assert.equal(mtCh4Desire.角色状态['MT-CHAR-RUDEUS-001'].情欲度, 0, 'protectedDesireUntilChapter:4 在 Ch4 必须锁定情欲');
-  assert.equal(mtCh4Desire.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, '永久 protectedDesire:true 在 Ch4 必须锁定情欲');
-
-  const mtCh5Desire = Schema.parse({
-    世界: { 作品ID: 'mushoku-tensei', 章节号: 5 },
-    控制: { 特殊角色情欲保护: true },
-    角色状态: {
-      'MT-CHAR-RUDEUS-001': { 显示名: '鲁迪乌斯', 当前在场: true, 情欲度: 65 },
-      'MT-CHAR-SYLPHY-001': { 显示名: '希露菲叶特', 当前在场: true, 情欲度: 55 },
-      'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 情欲度: 50 },
-      'EF-CHAR-MARTIN-001': { 显示名: '马丁', 当前在场: true, 情欲度: 50 },
-    },
-  });
-  assert.equal(mtCh5Desire.角色状态['MT-CHAR-RUDEUS-001'].情欲度, 65, 'protectedDesireUntilChapter:4 在 Ch5 成年后必须自然解锁');
-  assert.equal(mtCh5Desire.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 55, 'protectedDesireUntilChapter:4 在 Ch5 成年后必须自然解锁');
-  assert.equal(mtCh5Desire.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, '未成年露西在 Ch5 仍必须严格锁定情欲');
-  assert.equal(mtCh5Desire.角色状态['EF-CHAR-MARTIN-001'].情欲度, 0, '新补登的终末地未成年角色马丁必须严格锁定情欲');
+  assert.equal(mtCh4Desire.控制.特殊角色情欲保护, undefined);
+  assert.equal(mtCh4Desire.角色状态['MT-CHAR-RUDEUS-001'].情欲度, 65, 'v0.3.5 方案 2: 移除情欲保护锁后 Ch4 保持自然情欲值');
+  assert.equal(mtCh4Desire.角色状态['MT-CHAR-LUCIE-001'].情欲度, 50, 'v0.3.5 方案 2: 移除情欲保护锁后旧档不再强制归零');
 
   // 3. Registry checks: Endfield 30/30 + mutual exclusion, Silver Palace forum timestamps <= 09:00, Mushoku metadata fixes
   const efChars = Object.values(KS_REGISTRY.characters).filter(c => c.worldId === 'arknights-endfield');
@@ -3094,7 +3061,7 @@ test('Stage v0.3.4 Phase 3 (A 类 P0/P1 永久回归): mvu-bridge 引用计数�
     assert.ok(KS_REGISTRY.characters[newId], `终末地注册表必须包含补登角色 ${newId}`);
   }
   assert.equal(KS_REGISTRY.characters['EF-CHAR-ARDASHIR-001'].openingDisplayName, '耶尔什旅人');
-  assert.equal(KS_REGISTRY.characters['EF-CHAR-MARTIN-001'].protectedDesire, true);
+  assert.equal(KS_REGISTRY.characters['EF-CHAR-MARTIN-001'].protectedDesire, undefined, 'v0.3.5 方案 2: 注册表不再含 protectedDesire');
   assert.equal(KS_REGISTRY.characters['EF-CHAR-RUANYI-001'].deadFromChapter, 4);
   assert.equal(KS_REGISTRY.characters['EF-CHAR-ENDMIN-M-001'].defaultPresence, false, '终末地男管理员默认不在场防双绿点冲突');
 
@@ -3118,7 +3085,7 @@ test('Stage v0.3.4 Phase 3 (A 类 P0/P1 永久回归): mvu-bridge 引用计数�
   }
   assert.equal(KS_REGISTRY.characters['MT-CHAR-GHISLAINE-001'].firstVisibleChapter, 2);
   assert.equal(KS_REGISTRY.characters['MT-CHAR-ARIEL-001'].age, 18);
-  assert.equal(KS_REGISTRY.characters['MT-CHAR-RUDEUS-001'].protectedDesireUntilChapter, 4);
+  assert.equal(KS_REGISTRY.characters['MT-CHAR-RUDEUS-001'].protectedDesireUntilChapter, undefined, 'v0.3.5 方案 2: 注册表不再含 protectedDesireUntilChapter');
 
   // 4. 01_ks_opening.js Phase 3: 4/4 dep-bar collapsed by default, independent #ks-opening-gacha-card, self-mode affection cap <=25 / trust <=30, Endfield F/M mutex!
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
@@ -3202,54 +3169,28 @@ test('Stage v0.3.4 Round 3 (Shift-Left 永久回归): 01 窄屏 <=520px 顶栏�
     env.cleanupAllTimers();
   }
 
-  // 2. 03_zod_schema.js R2-A1: dynamic protectedDesireUntilChapter overrides stale Ch4 保护锁: true in Ch5+ & Free Mode, while permanent protectedDesire: true & custom 保护锁 stay locked!
+  // 2. 03_zod_schema.js v0.3.5 Plan 2: Legacy saves carrying stale 保护锁:true & 特殊角色情欲保护:true strip cleanly & stay unlocked!
   const { Schema } = await loadZodSchemaInMock();
-  const staleCh4Main = Schema.parse({
+  const staleLegacy = Schema.parse({
     世界: { 作品ID: 'mushoku-tensei', 章节号: 4, 模式: '主线' },
     控制: { 特殊角色情欲保护: true, 自由模式: false },
     角色状态: {
       'MT-CHAR-SYLPHY-001': { 显示名: '希露菲叶特', 当前在场: true, 保护锁: true, 情欲度: 60 },
       'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 50 },
       'EF-CHAR-MARTIN-001': { 显示名: '马丁', 当前在场: true, 保护锁: true, 情欲度: 50 },
-      'CUSTOM-CHAR-WARD-001': { 显示名: '自建受保护角色', 当前在场: true, 保护锁: true, 情欲度: 45 },
+      'CUSTOM-CHAR-WARD-001': { 显示名: '自建角色', 当前在场: true, 保护锁: true, 情欲度: 45 },
     },
   });
-  assert.equal(staleCh4Main.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 0, 'R2-A1: 无职 Ch4 主线希露菲情欲必须保持锁零');
-  assert.equal(staleCh4Main.角色状态['MT-CHAR-SYLPHY-001'].保护锁, true, 'R2-A1: 无职 Ch4 主线希露菲保护锁应为 true');
-
-  const staleCh5Main = Schema.parse({
-    世界: { 作品ID: 'mushoku-tensei', 章节号: 5, 模式: '主线' },
-    控制: { 特殊角色情欲保护: true, 自由模式: false },
-    角色状态: {
-      'MT-CHAR-SYLPHY-001': { 显示名: '希露菲叶特', 当前在场: true, 保护锁: true, 情欲度: 60 },
-      'MT-CHAR-RUDEUS-001': { 显示名: '鲁迪乌斯', 当前在场: true, 保护锁: true, 情欲度: 55 },
-      'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 50 },
-      'EF-CHAR-MARTIN-001': { 显示名: '马丁', 当前在场: true, 保护锁: true, 情欲度: 50 },
-      'CUSTOM-CHAR-WARD-001': { 显示名: '自建受保护角色', 当前在场: true, 保护锁: true, 情欲度: 45 },
-    },
-  });
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 60, 'R2-A1: 即使旧档带 保护锁:true，Ch5+ 希露菲仍必须按 protectedDesireUntilChapter 动态解锁');
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false, 'R2-A1: Ch5+ 希露菲 record.保护锁 必须同步回写 false');
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-RUDEUS-001'].情欲度, 55, 'R2-A1: 即使旧档带 保护锁:true，Ch5+ 鲁迪乌斯必须动态解锁');
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-RUDEUS-001'].保护锁, false);
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, 'R2-A1: 永久未成年露西在 Ch5 必须继续全章锁牢');
-  assert.equal(staleCh5Main.角色状态['MT-CHAR-LUCIE-001'].保护锁, true);
-  assert.equal(staleCh5Main.角色状态['EF-CHAR-MARTIN-001'].情欲度, 0, 'R2-A1: 终末地永久保护马丁在 Ch5 必须继续锁牢');
-  assert.equal(staleCh5Main.角色状态['CUSTOM-CHAR-WARD-001'].情欲度, 0, 'R2-A1: 未声明阶段上限的自定义 保护锁:true 角色应维持锁牢');
-
-  const staleCh4Free = Schema.parse({
-    世界: { 作品ID: 'mushoku-tensei', 章节号: 4, 模式: '自由模式' },
-    控制: { 特殊角色情欲保护: true, 自由模式: true },
-    角色状态: {
-      'MT-CHAR-SYLPHY-001': { 显示名: '希露菲叶特', 当前在场: true, 保护锁: true, 情欲度: 60 },
-      'MT-CHAR-LUCIE-001': { 显示名: '露西', 当前在场: true, 保护锁: true, 情欲度: 50 },
-      'EF-CHAR-MARTIN-001': { 显示名: '马丁', 当前在场: true, 保护锁: true, 情欲度: 50 },
-    },
-  });
-  assert.equal(staleCh4Free.角色状态['MT-CHAR-SYLPHY-001'].情欲度, 60, 'R2-A1: 自由模式下阶段保护角色希露菲必须动态解锁（不被旧 保护锁:true 短路）');
-  assert.equal(staleCh4Free.角色状态['MT-CHAR-SYLPHY-001'].保护锁, false);
-  assert.equal(staleCh4Free.角色状态['MT-CHAR-LUCIE-001'].情欲度, 0, 'R2-A1: 自由模式下永久未成年露西仍必须严格锁牢');
-  assert.equal(staleCh4Free.角色状态['EF-CHAR-MARTIN-001'].情欲度, 0, 'R2-A1: 自由模式下终末地马丁仍必须严格锁牢');
+  assert.equal(staleLegacy.控制.特殊角色情欲保护, undefined, '方案 2: 旧存档 特殊角色情欲保护 必须静默剥离');
+  for (const [cid, expectedDesire] of [
+    ['MT-CHAR-SYLPHY-001', 60],
+    ['MT-CHAR-LUCIE-001', 50],
+    ['EF-CHAR-MARTIN-001', 50],
+    ['CUSTOM-CHAR-WARD-001', 45],
+  ]) {
+    assert.equal(staleLegacy.角色状态[cid].保护锁, undefined, `方案 2: ${cid} 旧 保护锁 键必须静默剥离`);
+    assert.equal(staleLegacy.角色状态[cid].情欲度, expectedDesire, `方案 2: ${cid} 情欲度应自然保留`);
+  }
 
   // 3. silver-palace.mjs R2-A-P2-3: Stonefall Syndicate -> 落石帮 & thousands separators on bounty rewards
   const spBounties = KS_REGISTRY.worlds['silver-palace']?.bountyPools || [];
@@ -3267,4 +3208,146 @@ test('Stage v0.3.4 Round 3 (Shift-Left 永久回归): 01 窄屏 <=520px 顶栏�
   assert.ok(String(bntById['SP-BNT-002']?.reward || '').includes('2,000 证券'), `SP-BNT-002 赏金应含千分位 2,000 证券，实际：${bntById['SP-BNT-002']?.reward}`);
   assert.ok(String(bntById['SP-BNT-005']?.reward || '').includes('1,350 盎司'), `SP-BNT-005 赏金应含千分位 1,350 盎司，实际：${bntById['SP-BNT-005']?.reward}`);
   assert.ok(String(bntById['SP-BNT-006']?.reward || '').includes('1,200 盎司'), `SP-BNT-006 赏金应含千分位 1,200 盎司，实际：${bntById['SP-BNT-006']?.reward}`);
+});
+
+test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清零（注册表/开局/Zod/0004）与 B2-02 默认自建共存模式', async () => {
+  // 1. Plan 2: ZERO protectedDesire / protectedDesireUntilChapter across ALL 112 registered characters!
+  const allChars = Object.values(KS_REGISTRY.characters);
+  assert.equal(allChars.length, 112, '四世界注册表应包含 112 名角色');
+  for (const c of allChars) {
+    assert.equal(Object.prototype.hasOwnProperty.call(c, 'protectedDesire'), false, `方案 2: 角色 ${c.id} 严禁残存 protectedDesire`);
+    assert.equal(Object.prototype.hasOwnProperty.call(c, 'protectedDesireUntilChapter'), false, `方案 2: 角色 ${c.id} 严禁残存 protectedDesireUntilChapter`);
+  }
+
+  // 2. 0004 [InitVar]: v0.3.5, default 存在且不顶替, 排除角色ID列表, ZERO 特殊角色情欲保护!
+  const initVarMd = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'variables', '0004_id4_世界初始设定.md'),
+    'utf8',
+  );
+  assert.equal(initVarMd.includes('特殊角色情欲保护'), false, '方案 2: 0004 [InitVar] 严禁残存 特殊角色情欲保护');
+  assert.ok(/卡版本\s*:\s*['"]?0\.3\.5['"]?/.test(initVarMd), '0004 [InitVar] 卡版本必须为 0.3.5');
+  assert.ok(/原著主角处理模式\s*:\s*存在且不顶替/.test(initVarMd), 'B2-02: 0004 [InitVar] 默认原著主角处理模式应为 存在且不顶替');
+  assert.ok(initVarMd.includes('排除角色ID列表') && initVarMd.includes('排除后主线交接策略'), 'B1-01: 0004 [InitVar] 应包含排除角色列表与交接策略字段');
+
+  // 3. 01_ks_opening.js Plan 2 + B2-02 (Default Self + Coexist, Reset keeps Coexist, Legacy preset with specialDesireProtection imports silently!)
+  const openingSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', '01_ks_opening.js'), 'utf8');
+  for (const banned of ['ks-protection-switch', 'specialDesireProtection', 'protectedDesire', '特殊角色情欲保护', '情欲保护开', '情欲保护关']) {
+    assert.equal(openingSrc.includes(banned), false, `方案 2: 01_ks_opening.js 源码严禁残存「${banned}」`);
+  }
+
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const { Schema } = await loadZodSchemaInMock();
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '共存旅人',
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v035-b2-02-default-coexist' },
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_OPENING__;
+    assert.equal(api.version, '0.3.5');
+
+    // Plan 2 DOM checks
+    assert.equal(env.document.getElementById('ks-protection-switch'), null, '方案 2: 开局大厅严禁渲染 #ks-protection-switch');
+    assert.equal(env.document.querySelector('[data-ks-field="specialDesireProtection"]'), null, '方案 2: 开局大厅严禁渲染 specialDesireProtection 控件');
+    const lobbyText = env.document.getElementById('ks-opening-root')?.textContent || '';
+    assert.equal(/特殊角色情欲保护|情欲保护开|情欲保护关/.test(lobbyText), false, '方案 2: 开局大厅全文严禁出现情欲保护文案');
+
+    // B2-02 Default identity = self + coexist ('存在且不顶替' / all canon dispositions === 'keep')
+    const initDraft = api.getState().draft;
+    assert.equal(initDraft.identityMode, 'self', 'B2-02: 默认身份模式必须为自建原创 (self)');
+    assert.equal(initDraft.protagonistMode, '存在且不顶替', 'B2-02: 默认原著主角处理模式必须为「存在且不顶替」(与原著主角共存)');
+    for (const [cid, disp] of Object.entries(initDraft.protagonistDispositions || {})) {
+      assert.equal(disp, 'keep', `B2-02: 默认开局原著主角 ${cid} 去留必须为 keep (照常存在)，实际：${disp}`);
+    }
+    assert.ok(lobbyText.includes('共存'), 'B2-02: 顶栏/身份摘要应直观展示「共存」状态');
+    const promptDefault = api.buildOpeningPromptText();
+    assert.ok(promptDefault.includes('照常存在'), `B2-02: 默认开场引导词应体现原著主角照常存在共存，实际：${promptDefault}`);
+
+    // Legacy draft carrying specialDesireProtection: true is silently ignored; Reset restores coexist!
+    api.setDraft({ specialDesireProtection: true, protagonistMode: '存在且顶替' });
+    env.document.getElementById('ks-opening-reset').click();
+    await flushMicrotasks(2);
+    env.document.querySelector('#ks-opening-modal-overlay [data-ks-modal-action="confirm"]').click();
+    await flushMicrotasks(4);
+    assert.equal(api.getState().draft.protagonistMode, '存在且不顶替', 'B2-02: 点击重置配置后默认仍必须恢复「存在且不顶替」(与原著主角共存)');
+
+    // Lock Floor 0 -> Zod valid, 世界线.原著主角处理模式 === '存在且不顶替', ZERO 特殊角色情欲保护 / 保护锁!
+    const lockRes = await api.lockOpening(null, { autoSend: false });
+    assert.equal(lockRes.ok, true);
+    const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(Object.prototype.hasOwnProperty.call(rawStat.控制 || {}, '特殊角色情欲保护'), false, '方案 2: 0 楼落盘严禁写入 控制.特殊角色情欲保护');
+    for (const [cid, rec] of Object.entries(rawStat.角色状态 || {})) {
+      assert.equal(Object.prototype.hasOwnProperty.call(rec || {}, '保护锁'), false, `方案 2: 0 楼落盘角色 ${cid} 严禁写入 保护锁`);
+    }
+    const validated = Schema.parse(rawStat);
+    assert.equal(validated.元数据.卡版本, '0.3.5');
+    assert.equal(validated.世界线.原著主角处理模式, '存在且不顶替', 'B2-02: 0 楼落盘默认应写入 世界线.原著主角处理模式 === 存在且不顶替');
+    assert.deepEqual([...validated.世界线.排除角色ID列表], []);
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('Stage v0.3.5 Round 2 (Shift-Left 永久回归): A-P1-02 Zod/0012 空态默认共存与共同推进 + #813 W-P2-01 0501 零情欲保护残留', async () => {
+  // 1. A-P1-02: Zod Schema.parse({}) & Schema.parse({ 世界线: {} }) default to '存在且不顶替' + '原著主角与玩家共同推进' (with & without KS_REGISTRY)
+  for (const mountRegistry of [true, false]) {
+    const { Schema } = await loadZodSchemaInMock({ mountRegistry });
+    for (const input of [{}, { 世界线: {} }]) {
+      const parsed = Schema.parse(input);
+      assert.equal(
+        parsed.世界线.原著主角处理模式,
+        '存在且不顶替',
+        `A-P1-02 (mountRegistry=${mountRegistry}): Zod 默认 世界线.原著主角处理模式 必须为「存在且不顶替」`,
+      );
+      assert.equal(
+        parsed.世界线.关键事件承担者,
+        '原著主角与玩家共同推进',
+        `A-P1-02 (mountRegistry=${mountRegistry}): Zod 默认 世界线.关键事件承担者 必须为「原著主角与玩家共同推进」`,
+      );
+    }
+    const explicit = Schema.parse({ 世界线: { 原著主角处理模式: '存在且顶替', 关键事件承担者: '玩家' } });
+    assert.equal(explicit.世界线.原著主角处理模式, '存在且顶替', '显式覆写「存在且顶替」应正常保留');
+    assert.equal(explicit.世界线.关键事件承担者, '玩家', '显式覆写「玩家」应正常保留');
+  }
+
+  // 2. A-P1-02: 0012_id12_世界观与角色行为规则.md empty 世界线 falls back to '存在且不顶替' (and 是否是原著主角:true -> '扮演原著主角')!
+  const rule0012 = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'plot', '0012_id12_世界观与角色行为规则.md'),
+    'utf8',
+  );
+  const renderEjs = (template, ctx) => {
+    const code = ['let __out = "";'];
+    const re = /<%([_=-]?)([\s\S]*?)([_-]?)%>/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(template)) !== null) {
+      if (m.index > last) code.push(`__out += ${JSON.stringify(template.slice(last, m.index))};`);
+      if (m[1] === '-' || m[1] === '=') code.push(`__out += String((${m[2].trim().replace(/;+\s*$/, '')}) ?? "");`);
+      else code.push(m[2]);
+      last = re.lastIndex;
+    }
+    if (last < template.length) code.push(`__out += ${JSON.stringify(template.slice(last))};`);
+    code.push('return __out;');
+    // eslint-disable-next-line no-new-func
+    return new Function(...Object.keys(ctx), `'use strict';\n${code.join('\n')}`)(...Object.values(ctx));
+  };
+  const out0012Empty = renderEjs(rule0012, { ksReadStatData: () => ({ 世界线: {} }) });
+  assert.ok(out0012Empty.includes('存在且不顶替'), `A-P1-02: 0012 空世界线必须回退「存在且不顶替」，实际：${out0012Empty.slice(0, 300)}`);
+  assert.equal(out0012Empty.includes('当前原著主角处理模式：存在且顶替'), false);
+
+  const out0012Canon = renderEjs(rule0012, { ksReadStatData: () => ({ 世界线: { 是否是原著主角: true } }) });
+  assert.ok(out0012Canon.includes('扮演原著主角'), 'A-P1-02: 0012 在 是否是原著主角===true 且模式缺省时应正常回退「扮演原著主角」');
+
+  // 3. #813 W-P2-01: 0501_id501_MT-C02_第2章_罗亚城与转移事件前夜.md has ZERO 情欲保护 / 保护锁 remnants!
+  const ch0501 = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'mushoku-tensei', 'chapters', '0501_id501_MT-C02_第2章_罗亚城与转移事件前夜.md'),
+    'utf8',
+  );
+  assert.equal(/情欲保护|保护锁/.test(ch0501), false, '#813 W-P2-01: 0501 严禁残存「情欲保护」或「保护锁」旧措辞');
 });

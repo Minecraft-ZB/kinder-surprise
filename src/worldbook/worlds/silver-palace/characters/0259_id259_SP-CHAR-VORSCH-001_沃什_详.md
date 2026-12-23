@@ -3,7 +3,7 @@
   人物ID: SP-CHAR-VORSCH-001
   作品ID: silver-palace
   显示名: 沃什
-  检索别名: 沃什, 沃什厂长, Vorsch, 联合时械制造厂, UVW
+  检索别名: 沃什, 沃什厂长, UVW厂主, Vorsch, 联合时械制造厂, UVW
   档案版本: 详细
   首次可见: 第2章
   详细优先: false

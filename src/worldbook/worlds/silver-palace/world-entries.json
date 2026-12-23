@@ -473,7 +473,7 @@
       "白日大道交汇",
       "拟银河水道",
       "液态银马",
-      "钩索"
+      "立体钩索"
     ],
     "secondary_keys": [],
     "comment": "[silver-palace][连线]SP-EDGE-001 莫格街至四冠街与中心环塔",
@@ -842,19 +842,27 @@
   {
     "id": 216,
     "keys": [
+      "雾宁",
+      "海基",
+      "厄什栗",
+      "劳伦",
+      "雷可司",
+      "法索",
+      "尔阁",
+      "边沁",
+      "红蔷薇",
       "双子互斥",
       "弑君者",
       "刻纹弹壳",
-      "埃德加",
+      "埃德加·威廉姆斯",
+      "绯落拉家族·埃德加",
       "剧透边界",
-      "石蜡",
-      "沃什",
-      "信息差"
+      "纯粹派石蜡"
     ],
     "secondary_keys": [],
     "comment": "[silver-palace][规则]SP-RULE-004 剧透隔离双子互斥与同名消歧铁律",
     "contentFile": "worldbook/worlds/silver-palace/rules/0216_id216_SP-RULE-004_剧透隔离双子互斥与同名消歧铁律.md",
-    "constant": false,
+    "constant": true,
     "selective": false,
     "insertion_order": 113,
     "enabled": true,

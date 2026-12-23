@@ -123,7 +123,7 @@
               <div class="ks-status-meter ks-status-meter-row">
                 <span class="ks-status-meter-label">情欲值</span>
                 <span class="ks-status-meter-val"><strong data-field="characterDesire">--</strong></span>
-                <span class="ks-status-meter-spacer" aria-hidden="true"></span>
+                <button type="button" class="ks-micro-edit-btn" data-ks-micro-edit="desire" title="调整情欲值" aria-label="调整情欲值">✎</button>
               </div>
             </div>
           </div>
@@ -266,7 +266,10 @@
 .ks-status-art-controls{display:none;position:relative;z-index:5;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}
 .ks-status-topbar,.ks-status-scroll,.ks-status-footer{position:relative;z-index:4}
 .ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}
-.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-inline-edit,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.ks-status-inline-edit{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0;max-width:100%}
+.ks-status-inline-edit strong,.ks-status-inline-edit span{min-width:0;flex:1 1 auto;overflow-wrap:anywhere;word-break:break-word}
+.ks-status-inline-edit .ks-micro-edit-btn,.ks-status-inline-edit [data-ks-micro-edit]{flex:0 0 auto}
 .ks-status-sec-head{justify-content:space-between;margin-bottom:6px}
 .ks-status-sec-head h4{margin:0}
 .ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}

@@ -3,10 +3,11 @@
     "id": 436,
     "keys": [
       "女管理员",
-      "管理员",
-      "终末地管理员",
-      "Endministrator",
-      "Endmin"
+      "终末地女管理员",
+      "管理员（女）",
+      "Endministrator (Female)",
+      "/\\bFemale\\s+Endmin(?:istrator)?\\b/i",
+      "/\\bEndmin(?:istrator)?[\\s_-]+F\\b/i"
     ],
     "secondary_keys": [],
     "comment": "[arknights-endfield][角色-详]EF-CHAR-ENDMIN-F-001 女管理员",
@@ -55,10 +56,11 @@
     "id": 437,
     "keys": [
       "女管理员",
-      "管理员",
-      "终末地管理员",
-      "Endministrator",
-      "Endmin"
+      "终末地女管理员",
+      "管理员（女）",
+      "Endministrator (Female)",
+      "/\\bFemale\\s+Endmin(?:istrator)?\\b/i",
+      "/\\bEndmin(?:istrator)?[\\s_-]+F\\b/i"
     ],
     "secondary_keys": [],
     "comment": "[arknights-endfield][角色-略]EF-CHAR-ENDMIN-F-001 女管理员",
@@ -107,10 +109,11 @@
     "id": 438,
     "keys": [
       "男管理员",
-      "管理员",
-      "终末地管理员",
-      "Endministrator",
-      "Endmin"
+      "终末地男管理员",
+      "管理员（男）",
+      "Endministrator (Male)",
+      "/\\bMale\\s+Endmin(?:istrator)?\\b/i",
+      "/\\bEndmin(?:istrator)?[\\s_-]+M\\b/i"
     ],
     "secondary_keys": [],
     "comment": "[arknights-endfield][角色-详]EF-CHAR-ENDMIN-M-001 男管理员",
@@ -159,10 +162,11 @@
     "id": 439,
     "keys": [
       "男管理员",
-      "管理员",
-      "终末地管理员",
-      "Endministrator",
-      "Endmin"
+      "终末地男管理员",
+      "管理员（男）",
+      "Endministrator (Male)",
+      "/\\bMale\\s+Endmin(?:istrator)?\\b/i",
+      "/\\bEndmin(?:istrator)?[\\s_-]+M\\b/i"
     ],
     "secondary_keys": [],
     "comment": "[arknights-endfield][角色-略]EF-CHAR-ENDMIN-M-001 男管理员",
@@ -2384,7 +2388,7 @@
       "缘缘庄主人",
       "代理人祀",
       "第十三位代理人",
-      "/\\bSi\\b/",
+      "/\\bSi\\b/i",
       "スー"
     ],
     "secondary_keys": [],
@@ -2441,7 +2445,7 @@
       "缘缘庄主人",
       "代理人祀",
       "第十三位代理人",
-      "/\\bSi\\b/",
+      "/\\bSi\\b/i",
       "スー"
     ],
     "secondary_keys": [],

@@ -8,7 +8,9 @@
       "泥沼的鲁迪乌斯",
       "老鲁迪",
       "Rudeus",
-      "Oldeus"
+      "Oldeus",
+      "泥沼鲁迪",
+      "未来鲁迪"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-详]MT-CHAR-RUDEUS-001 鲁迪乌斯·格雷拉特",
@@ -62,7 +64,9 @@
       "泥沼的鲁迪乌斯",
       "老鲁迪",
       "Rudeus",
-      "Oldeus"
+      "Oldeus",
+      "泥沼鲁迪",
+      "未来鲁迪"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-略]MT-CHAR-RUDEUS-001 鲁迪乌斯·格雷拉特",
@@ -1458,7 +1462,9 @@
       "塞文斯塔",
       "沉默的七星",
       "Silent Sevenstar",
-      "Nanahoshi"
+      "Nanahoshi",
+      "塞伦特",
+      "白面具"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-详]MT-CHAR-NANAHOSHI-001 七星静香",
@@ -1512,7 +1518,9 @@
       "塞文斯塔",
       "沉默的七星",
       "Silent Sevenstar",
-      "Nanahoshi"
+      "Nanahoshi",
+      "塞伦特",
+      "白面具"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-略]MT-CHAR-NANAHOSHI-001 七星静香",
@@ -1564,7 +1572,8 @@
       "奥尔斯帝德",
       "龙神奥尔斯蒂德",
       "百代龙神",
-      "Orsted"
+      "Orsted",
+      "龙神"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-详]MT-CHAR-ORSTED-001 奥尔斯蒂德",
@@ -1616,7 +1625,8 @@
       "奥尔斯帝德",
       "龙神奥尔斯蒂德",
       "百代龙神",
-      "Orsted"
+      "Orsted",
+      "龙神"
     ],
     "secondary_keys": [],
     "comment": "[mushoku-tensei][角色-略]MT-CHAR-ORSTED-001 奥尔斯蒂德",
