@@ -6,7 +6,6 @@
     : (typeof window !== 'undefined' ? window : globalThis);
   const DOC = HOST.document || (typeof document !== 'undefined' ? document : null);
 
-  /* __KS_INJECT_REGISTRY__ */
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
@@ -19,7 +18,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.2.5';
+  const KS_CONSOLE_VERSION = '0.3.0';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -47,8 +46,10 @@
   const SPOILER_CODENAME_RE = /(?:蝼蚁的复仇|前期公开身份|后期登基|暗影庭园盟主|前四幕严禁)/;
   const STABLE_CHAR_ID_RE = /^[A-Z]{2,6}-CHAR-[A-Z0-9-]+$/;
   const SPOILER_ROLE_TAGS = new Set(['凶手', '幕后黑手', '详略配对', '单详条目', '多马甲', '前瞻席位', '5★限定', '5★', '4★', '教团', '暗影庭园盟主']);
-  const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异)/;
-  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷)/;
+  const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异|表里身份|隐藏身份|真实身份|前世身份|再旅者来源|幕后身份)/;
+  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷|菲兹真实身份|菲兹就是希露菲|实为希露菲|青梅竹马希露菲|白发希露菲|婚后正妻|老鲁迪|未来日记|人神使徒|人神阴谋|贝卡利特战死|再旅者前世|泰拉前世|源石本体真相|终盘反转|跨作真相|未揭晓秘密|严禁提前剧透|前期严禁剧透|严禁提前点破|严禁提前揭晓|严禁提前泄密)/;
+  const SYLPHY_CH4_SPOILER_RE = /(?:希露菲叶特|希露菲|青梅竹马|绿发|草绿色|幼年期|幼年鲁迪|童年鲁迪|布耶纳村|鲁迪的童年玩伴|童年救赎者|一生挚爱|旧识身份|菲兹伪装期|伪装期|居家期|绿扣短披肩|正妻|婚后|婚宴|成婚|夫人|妻子|女扮男装|实为女性|真实身份|亲祖母|血缘关系|女儿露西|与鲁迪相认|相认成婚|接纳进家门|同袍姐妹|大家庭秩序|阿斯拉王位战|卸任专职护卫|回归家庭|与鲁迪乌斯同岁|严禁提前点破|严禁提前揭晓)/;
+  const NANAHOSHI_PRE5_SPOILER_RE = /(?:七星静香|日本高中生|日本穿越者|日本人身份|转移事件真相|召唤真相|日语|异界同乡|同乡互助|东亚少女|摘下面具时|杜莱病|干枯症|篠原秋人|黑木诚司|现代塑料水瓶|时间停滞沉睡|人神与轮回|希露菲叶特|希露菲)/;
   const MASKED_UNLOCK_LABEL = '随剧情推进解锁';
   const DANGLING_CONJUNCTION_RE = /^[，,、；;：:\s]*(?:却|但|但是|然而|不过|并且|而且|且)[，,、\s]*/;
   const DEFAULT_AFFECTION_STAGES = Object.freeze([
@@ -119,7 +120,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.2.5',
+        version: '0.3.0',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -143,10 +144,44 @@
     };
   }
 
-  const REG = (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object')
-    ? KS_REGISTRY
-    : (HOST.__KS_REGISTRY__ || globalThis.__KS_REGISTRY__ || createMinimalFallbackRegistry());
-  try { HOST.__KS_REGISTRY__ = REG; } catch {}
+  const MINIMAL_FALLBACK_REGISTRY = createMinimalFallbackRegistry();
+
+  function isAuthoritativeRegistry(reg) {
+    return Boolean(
+      reg
+      && typeof reg === 'object'
+      && Array.isArray(reg.worldList)
+      && reg.worldList.length > 0
+      && reg.worlds
+      && typeof reg.worlds === 'object'
+    );
+  }
+
+  function getLiveRegistry() {
+    if (isAuthoritativeRegistry(HOST.__KS_REGISTRY__)) return HOST.__KS_REGISTRY__;
+    if (isAuthoritativeRegistry(globalThis.__KS_REGISTRY__)) return globalThis.__KS_REGISTRY__;
+    return MINIMAL_FALLBACK_REGISTRY;
+  }
+
+  // Stage 3 single-source registry deduplication: transparent Proxy over getLiveRegistry();
+  // NEVER writes MINIMAL_FALLBACK_REGISTRY back to HOST.__KS_REGISTRY__!
+  const REG = new Proxy({}, {
+    get(_target, prop) {
+      const live = getLiveRegistry();
+      const val = live[prop];
+      return typeof val === 'function' ? val.bind(live) : val;
+    },
+    has(_target, prop) {
+      return prop in getLiveRegistry();
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getLiveRegistry());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(getLiveRegistry(), prop);
+      return desc ? { ...desc, configurable: true } : undefined;
+    },
+  });
 
   const STATUS_SHELL_TEMPLATE = (typeof KS_STATUS_SHELL_HTML === 'string' && KS_STATUS_SHELL_HTML)
     ? KS_STATUS_SHELL_HTML
@@ -824,12 +859,39 @@
     const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
     // Cross-world characters are not gated by the active world's mainline chapter progression
     if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return forms;
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const cur = safeText(currentForm).trim();
+
+    // V030-UI-01 / P2-UX-30-01: During an active mainline disguise/spoiler-mask chapter
+    // (e.g. Mushoku Ch4 Fitz hiding childhood Sylphy, Ch3-4 Nanahoshi White Mask, SP Ch1-2 Ashley),
+    // restrict visible forms to a single disguised form so the form switcher stays hidden.
+    if (isCharacterDisguiseMasked(charId, state)) {
+      const byChMap = (regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object')
+        ? regChar.defaultFormByChapter
+        : (profile?.defaultFormByChapter && typeof profile.defaultFormByChapter === 'object' ? profile.defaultFormByChapter : null);
+      const defaultByCh = byChMap
+        ? safeText(byChMap[activeChapter] ?? byChMap[String(activeChapter)] ?? '').trim()
+        : '';
+      const maskedDefault = defaultByCh
+        || resolveChapterOpeningDisplayName(charId, state, profile)
+        || safeText(regChar?.defaultForm || profile?.defaultForm || forms[0]).trim();
+      let chosen = '';
+      if (defaultByCh && forms.includes(defaultByCh)) {
+        chosen = defaultByCh;
+      } else if (cur && forms.includes(cur)) {
+        chosen = cur;
+      } else if (maskedDefault && forms.includes(maskedDefault)) {
+        chosen = maskedDefault;
+      } else {
+        chosen = maskedDefault || forms[0];
+      }
+      return chosen ? [chosen] : [forms[0]];
+    }
+
     const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
       ? regChar.formUnlockChapters
       : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
     if (!unlockMap) return forms;
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
-    const cur = safeText(currentForm).trim();
     const unlocked = forms.filter(f => {
       if (cur && f === cur) return true;
       const req = Number(unlockMap[f]);
@@ -891,6 +953,43 @@
     return s.length >= 2;
   }
 
+  function isCharacterDisguiseMasked(roleId, statData = null) {
+    const id = safeText(roleId).trim();
+    if (!id) return false;
+    const state = statData || currentState();
+    if (!isMainlineSpoilerGuarded(state)) return false;
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+
+    if (id === 'SP-CHAR-CINDERELLA-001' && activeWorkId === 'silver-palace' && activeChapter <= 2) return true;
+    if (id === 'EIS-CHAR-ROSE-001' && activeWorkId === 'eminence-in-shadow' && activeChapter <= 2) return true;
+    if (isSylphyChildhoodStage(id, state)) return false;
+    if (isSylphyFitzGuarded(id, state)) return true;
+    if (isNanahoshiMaskedStage(id, state)) return true;
+
+    const regChar = REG.characters?.[id];
+    const profile = parsedCharactersById.get(id);
+    const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+    if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return false;
+
+    if (Array.isArray(regChar?.spoilerMaskChapters) && regChar.spoilerMaskChapters.includes(activeChapter)) {
+      return true;
+    }
+    if (Number.isFinite(Number(regChar?.spoilerMaskUntilChapter)) && activeChapter <= Number(regChar.spoilerMaskUntilChapter)) {
+      return true;
+    }
+    if (regChar?.openingMask === true || profile?.openingMask === true) {
+      const untilCh = Number(
+        regChar?.openingMaskUntilChapter
+        || regChar?.spoilerMaskUntilChapter
+        || profile?.openingMaskUntilChapter
+        || 2,
+      );
+      if (activeChapter <= untilCh) return true;
+    }
+    return false;
+  }
+
   function isCharacterSpoilerMasked(roleId, statData = null) {
     const id = safeText(roleId).trim();
     if (!id) return false;
@@ -901,6 +1000,7 @@
 
     if (id === 'SP-CHAR-CINDERELLA-001' && activeWorkId === 'silver-palace' && activeChapter <= 2) return true;
     if (id === 'EIS-CHAR-ROSE-001' && activeWorkId === 'eminence-in-shadow' && activeChapter <= 2) return true;
+    if (id === 'MT-CHAR-SYLPHY-001' && activeWorkId === 'mushoku-tensei' && activeChapter <= 4) return true;
 
     const regChar = REG.characters?.[id];
     const profile = parsedCharactersById.get(id);
@@ -908,8 +1008,17 @@
     if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return false;
 
     if (regChar?.openingMask === true || profile?.openingMask === true) {
-      const untilCh = Number(regChar?.openingMaskUntilChapter || profile?.openingMaskUntilChapter || 2);
+      const untilCh = Number(
+        regChar?.openingMaskUntilChapter
+        || regChar?.spoilerMaskUntilChapter
+        || profile?.openingMaskUntilChapter
+        || 2,
+      );
       if (activeChapter <= untilCh) return true;
+    }
+
+    if (Array.isArray(regChar?.spoilerMaskChapters) && regChar.spoilerMaskChapters.includes(activeChapter)) {
+      return true;
     }
 
     const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
@@ -922,20 +1031,50 @@
     return false;
   }
 
-  function maskBelowFoldText(rawText, { fallbackLabel = MASKED_UNLOCK_LABEL } = {}) {
+  function isSylphyFitzGuarded(charId, stateOverride = null) {
+    if (safeText(charId).trim() !== 'MT-CHAR-SYLPHY-001') return false;
+    const state = stateOverride || currentState();
+    if (!isMainlineSpoilerGuarded(state)) return false;
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    return activeWorkId === 'mushoku-tensei' && activeChapter === 4;
+  }
+
+  function isSylphyChildhoodStage(charId, stateOverride = null) {
+    if (safeText(charId).trim() !== 'MT-CHAR-SYLPHY-001') return false;
+    const state = stateOverride || currentState();
+    if (!isMainlineSpoilerGuarded(state)) return false;
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    return activeWorkId === 'mushoku-tensei' && activeChapter <= 3;
+  }
+
+  function isNanahoshiMaskedStage(charId, stateOverride = null) {
+    if (safeText(charId).trim() !== 'MT-CHAR-NANAHOSHI-001') return false;
+    const state = stateOverride || currentState();
+    if (!isMainlineSpoilerGuarded(state)) return false;
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    return activeWorkId === 'mushoku-tensei' && activeChapter <= 4;
+  }
+
+  function maskBelowFoldText(rawText, { fallbackLabel = MASKED_UNLOCK_LABEL, extraRe = null } = {}) {
     const text = safeText(rawText).trim();
     if (!text) return text;
+    const matchesSpoiler = str => Boolean(
+      MASKED_SPOILER_TEXT_RE.test(str) || (extraRe && extraRe.test(str)),
+    );
     // Strip parenthetical author/stage spoiler notes first so surrounding clean prose stays intact
     const strippedParens = text
-      .replace(/[（(][^）)]*?(?:阶段差异|前四幕严禁|觉醒形态|后期流亡|后期入庭后|入庭后|666态|666号)[^）)]*?[）)]/g, '')
+      .replace(/[（(][^）)]*?(?:阶段差异|前四幕严禁|觉醒形态|后期流亡|后期入庭后|入庭后|666态|666号|严禁提前剧透|前期严禁剧透|菲兹真实身份|再旅者前世)[^）)]*?[）)]/g, '')
       .trim();
     if (!strippedParens) return fallbackLabel;
-    if (!MASKED_SPOILER_TEXT_RE.test(strippedParens)) return strippedParens;
+    if (!matchesSpoiler(strippedParens)) return strippedParens;
     const parts = strippedParens.split(/[；;\n]+/).map(s => s.trim()).filter(Boolean);
     const safeParts = [];
     let droppedLeadingPart = false;
     parts.forEach(part => {
-      if (!MASKED_SPOILER_TEXT_RE.test(part)) {
+      if (!matchesSpoiler(part)) {
         if (droppedLeadingPart && safeParts.length === 0 && DANGLING_CONJUNCTION_RE.test(part)) {
           return;
         }
@@ -946,7 +1085,7 @@
       const safeClauses = [];
       let droppedLeadingClause = false;
       clauses.forEach(c => {
-        if (MASKED_SPOILER_TEXT_RE.test(c)) {
+        if (matchesSpoiler(c)) {
           if (safeClauses.length === 0) droppedLeadingClause = true;
           return;
         }
@@ -1016,13 +1155,42 @@
     return safeText(raw).replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\*\*/g, '');
   }
 
+  function resolveChapterOpeningDisplayName(charId, stateOverride = null, profile = null) {
+    const id = safeText(charId).trim();
+    if (!id) return '';
+    const state = stateOverride || currentState();
+    const prof = profile || parsedCharactersById.get(id) || null;
+    const regChar = REG.characters?.[id] || null;
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const byChapter = (regChar?.openingDisplayNameByChapter && typeof regChar.openingDisplayNameByChapter === 'object')
+      ? regChar.openingDisplayNameByChapter
+      : (prof?.openingDisplayNameByChapter && typeof prof.openingDisplayNameByChapter === 'object'
+        ? prof.openingDisplayNameByChapter
+        : null);
+    if (byChapter) {
+      const chName = safeText(byChapter[activeChapter] ?? byChapter[String(activeChapter)] ?? '').trim();
+      if (chName) return chName;
+      if (Array.isArray(regChar?.spoilerMaskChapters) && !regChar.spoilerMaskChapters.includes(activeChapter)) {
+        return '';
+      }
+    }
+    return safeText(prof?.openingDisplayName || regChar?.openingDisplayName || '').trim();
+  }
+
   function resolveConsoleMaskedDisplayName(charId, profile = null, statData = null) {
     const id = safeText(charId).trim();
     if (!id) return '';
     const state = statData || currentState();
     const prof = profile || parsedCharactersById.get(id) || null;
     const regChar = REG.characters?.[id] || null;
-    const openingName = safeText(prof?.openingDisplayName || regChar?.openingDisplayName || '').trim();
+    if (isSylphyChildhoodStage(id, state)) {
+      return safeText(prof?.displayName || regChar?.name || '希露菲叶特').trim();
+    }
+    if (isSylphyFitzGuarded(id, state)) {
+      const fitzName = resolveChapterOpeningDisplayName(id, state, prof);
+      return (fitzName && !/希露菲/.test(fitzName)) ? fitzName : '菲兹学长';
+    }
+    const openingName = resolveChapterOpeningDisplayName(id, state, prof);
     if (openingName && isCharacterSpoilerMasked(id, state)) {
       return openingName;
     }
@@ -1036,13 +1204,28 @@
     const rec = state?.角色状态?.[id];
     const regChar = REG.characters?.[id];
     const profile = parsedCharactersById.get(id);
+    if (isSylphyChildhoodStage(id, state)) {
+      return safeText(rec?.显示名 || regChar?.name || profile?.displayName || '希露菲叶特').trim();
+    }
+    if (isSylphyFitzGuarded(id, state)) {
+      const fitzName = resolveChapterOpeningDisplayName(id, state, profile);
+      return (fitzName && !/希露菲/.test(fitzName)) ? fitzName : '菲兹学长';
+    }
     if (isMainlineSpoilerGuarded(state)) {
-      const openingName = safeText(regChar?.openingDisplayName).trim();
-      if (openingName) return openingName;
+      const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+      const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+      const sameWorld = Boolean(activeWorkId && charWorkId && activeWorkId === charWorkId);
+      const maskedNow = sameWorld ? isCharacterSpoilerMasked(id, state) : true;
+      if (maskedNow) {
+        const openingName = resolveChapterOpeningDisplayName(id, state, profile);
+        if (openingName) return openingName;
+      }
       const curForm = safeText(rec?.当前形态).trim();
-      if (curForm && regChar?.formUnlockChapters) {
+      if (curForm && regChar?.formUnlockChapters && sameWorld && isCharacterSpoilerMasked(id, state)) {
         const unlocked = filterUnlockedForms(id, regChar.forms || [curForm], state, curForm);
-        if (unlocked.includes(curForm)) return curForm;
+        if (unlocked.includes(curForm) && !/^(?:幼年|成年|前世|常态|白面具|摘面具|家庭教师|少年旅途|旅途骑士|婚后|拉诺亚魔导大学|魔大教授|狂剑王|迷宫重甲|静默期|老鲁迪)$/.test(curForm)) {
+          return curForm;
+        }
       }
     }
     return safeText(rec?.显示名 || regChar?.name || profile?.displayName || id).trim();
@@ -1790,6 +1973,9 @@
       displayName,
       name: displayName,
       openingDisplayName: safeText(regChar?.openingDisplayName || '').trim(),
+      openingDisplayNameByChapter: regChar?.openingDisplayNameByChapter && typeof regChar.openingDisplayNameByChapter === 'object'
+        ? { ...regChar.openingDisplayNameByChapter }
+        : null,
       codename: safeText(basic.代号 || regChar?.codename || '').trim(),
       publicCodename: safeText(regChar?.publicCodename || '').trim(),
       aliases: Array.isArray(meta.aliases) ? meta.aliases : (Array.isArray(regChar?.aliases) ? regChar.aliases : []),
@@ -1815,6 +2001,7 @@
       defaultForm: safeText(regChar?.defaultForm || forms[0] || '').trim(),
       forms,
       formUnlockChapters: regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object' ? { ...regChar.formUnlockChapters } : null,
+      defaultFormByChapter: regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object' ? { ...regChar.defaultFormByChapter } : null,
       avatarCrop: safeText(regChar?.avatarCrop || 'headshot').trim() || 'headshot',
       portraitUrl: safeText(regChar?.portraitUrl || '').trim(),
       formPortraits: regChar?.formPortraits && typeof regChar.formPortraits === 'object' ? { ...regChar.formPortraits } : {},
@@ -1888,7 +2075,12 @@
       }
     };
 
-    fillIfEmpty(record, '显示名', (isMainlineSpoilerGuarded(effectiveState) && profile.openingDisplayName) || profile.displayName);
+    fillIfEmpty(
+      record,
+      '显示名',
+      (isMainlineSpoilerGuarded(effectiveState) && resolveChapterOpeningDisplayName(charId, effectiveState, profile))
+        || profile.displayName,
+    );
     const safeCodename = resolveSpoilerSafeCodename(charId, record, profile, effectiveState);
     if (safeCodename && (!safeText(record.代号).trim() || SPOILER_CODENAME_RE.test(safeText(record.代号)) || AUTHOR_JARGON_RE.test(safeText(record.代号)))) {
       if (record.代号 !== safeCodename) {
@@ -3835,6 +4027,53 @@
     return 'overview';
   }
 
+  function ensureActiveRailPillVisible(root, activeRoleId = '') {
+    if (!root || destroyed) return false;
+    const rail = queryOne(root, '[data-field="roleRail"], .ks-status-rail-items, .custom-ks-status-rail-items');
+    if (!rail) return false;
+    const targetId = safeText(activeRoleId || getSelectedRoleForRoot(root)).trim();
+    const btns = queryAll(rail, 'button[data-ks-role-id]');
+    const activeRailBtn = (targetId && btns.find(b => readDataAttr(b, 'data-ks-role-id', 'ksRoleId') === targetId))
+      || btns.find(b => b.classList?.contains?.('is-active') || b.classList?.contains?.('custom-is-active') || b.getAttribute?.('aria-pressed') === 'true')
+      || null;
+    if (
+      !activeRailBtn
+      || typeof rail.clientWidth !== 'number'
+      || rail.clientWidth <= 0
+      || typeof rail.scrollWidth !== 'number'
+      || rail.scrollWidth <= rail.clientWidth
+    ) {
+      return false;
+    }
+    const curScroll = Number(rail.scrollLeft) || 0;
+    const railRect = typeof rail.getBoundingClientRect === 'function' ? rail.getBoundingClientRect() : null;
+    const btnRect = typeof activeRailBtn.getBoundingClientRect === 'function' ? activeRailBtn.getBoundingClientRect() : null;
+    let itemLeft = 0;
+    let itemWidth = 0;
+    if (railRect && btnRect && btnRect.width > 0) {
+      itemLeft = curScroll + (btnRect.left - railRect.left);
+      itemWidth = btnRect.width;
+    } else if (typeof activeRailBtn.offsetLeft === 'number' && typeof activeRailBtn.offsetWidth === 'number' && activeRailBtn.offsetWidth > 0) {
+      itemLeft = activeRailBtn.offsetLeft;
+      itemWidth = activeRailBtn.offsetWidth;
+    }
+    if (itemWidth <= 0) return false;
+    const itemRight = itemLeft + itemWidth;
+    const pad = 8;
+    if (itemLeft < curScroll) {
+      rail.scrollLeft = Math.max(0, Math.floor(itemLeft - pad));
+      return true;
+    }
+    if (itemRight > curScroll + rail.clientWidth) {
+      rail.scrollLeft = Math.min(
+        Math.max(0, rail.scrollWidth - rail.clientWidth),
+        Math.ceil(itemRight - rail.clientWidth + pad),
+      );
+      return true;
+    }
+    return false;
+  }
+
   function setStatusRootTab(root, tabName) {
     const tab = normalizeTabName(tabName);
     writeDataAttr(root, 'data-tab', 'tab', tab);
@@ -3853,6 +4092,12 @@
       pane.classList?.toggle?.('is-active', show);
       pane.classList?.toggle?.('custom-is-active', show);
     });
+    if (tab === 'roles') {
+      ensureActiveRailPillVisible(root);
+      scheduleTimeout(() => {
+        if (!destroyed) ensureActiveRailPillVisible(root);
+      }, 16);
+    }
   }
 
   function setFieldText(root, field, value) {
@@ -3874,7 +4119,15 @@
       seen.add(charId);
       const profile = getParsedCharacter(charId);
       const regChar = REG.characters?.[charId];
-      const displayName = safeText(rec.显示名 || (isMainlineSpoilerGuarded(state) && regChar?.openingDisplayName) || profile?.displayName || charId).trim();
+      const openingSafeFallback = isSylphyChildhoodStage(charId, state)
+        ? (regChar?.name || profile?.displayName)
+        : (isMainlineSpoilerGuarded(state) && resolveChapterOpeningDisplayName(charId, state, profile));
+      const rawDisplayName = safeText(rec.显示名 || openingSafeFallback || profile?.displayName || charId).trim();
+      const displayName = (isSylphyFitzGuarded(charId, state) && /希露菲/.test(rawDisplayName))
+        ? resolveConsoleMaskedDisplayName(charId, profile, state)
+        : ((isNanahoshiMaskedStage(charId, state) && /七星静香/.test(rawDisplayName))
+          ? resolveConsoleMaskedDisplayName(charId, profile, state)
+          : rawDisplayName);
       const rawForms = (Array.isArray(rec.可用形态) && rec.可用形态.length)
         ? rec.可用形态
         : (profile?.forms || (Array.isArray(regChar?.forms) ? regChar.forms : []));
@@ -3895,7 +4148,10 @@
       const gearMat = nestedBag ? (rec.背包.素材 || {}) : (rec.素材 && typeof rec.素材 === 'object' ? rec.素材 : {});
       const safeCodename = resolveSpoilerSafeCodename(charId, rec, profile, state);
       const safeIdentity = resolveSpoilerSafeIdentityTag(charId, rec, profile, state);
-      const safeFaction = sanitizeDisplayText(rec.阵营 || profile?.faction || regChar?.faction || '');
+      let safeFaction = sanitizeDisplayText(rec.阵营 || profile?.faction || regChar?.faction || '');
+      if (isSylphyFitzGuarded(charId, state) && /布耶纳村|希露菲/.test(safeFaction)) {
+        safeFaction = sanitizeDisplayText(regChar?.faction || '爱丽儿派 / 拉诺亚魔法大学');
+      }
       const rawAttitude = safeText(rec.当前态度 || affectionStageFor(rec.好感度).attitude);
 
       list.push({
@@ -4770,41 +5026,8 @@
         if (prevScrollLeft > 0) rail.scrollLeft = prevScrollLeft;
       }
 
-      // P2-UX-29-03: Gently scroll active rail pill into view ONLY if genuinely clipped outside visible rail viewport
-      const activeRailBtn = queryAll(rail, 'button[data-ks-role-id]')
-        .find(b => readDataAttr(b, 'data-ks-role-id', 'ksRoleId') === activeRole.id);
-      if (
-        activeRailBtn
-        && typeof rail.clientWidth === 'number'
-        && rail.clientWidth > 0
-        && typeof rail.scrollWidth === 'number'
-        && rail.scrollWidth > rail.clientWidth
-      ) {
-        const curScroll = Number(rail.scrollLeft) || 0;
-        const railRect = typeof rail.getBoundingClientRect === 'function' ? rail.getBoundingClientRect() : null;
-        const btnRect = typeof activeRailBtn.getBoundingClientRect === 'function' ? activeRailBtn.getBoundingClientRect() : null;
-        let itemLeft = 0;
-        let itemWidth = 0;
-        if (railRect && btnRect && btnRect.width > 0) {
-          itemLeft = curScroll + (btnRect.left - railRect.left);
-          itemWidth = btnRect.width;
-        } else if (typeof activeRailBtn.offsetLeft === 'number' && typeof activeRailBtn.offsetWidth === 'number' && activeRailBtn.offsetWidth > 0) {
-          itemLeft = activeRailBtn.offsetLeft;
-          itemWidth = activeRailBtn.offsetWidth;
-        }
-        if (itemWidth > 0) {
-          const itemRight = itemLeft + itemWidth;
-          const pad = 8;
-          if (itemLeft < curScroll) {
-            rail.scrollLeft = Math.max(0, Math.floor(itemLeft - pad));
-          } else if (itemRight > curScroll + rail.clientWidth) {
-            rail.scrollLeft = Math.min(
-              Math.max(0, rail.scrollWidth - rail.clientWidth),
-              Math.ceil(itemRight - rail.clientWidth + pad),
-            );
-          }
-        }
-      }
+      // P2-UX-29-03 / V030-UI-03: Gently scroll active rail pill into view ONLY if genuinely clipped outside visible rail viewport
+      ensureActiveRailPillVisible(root, activeRole.id);
     }
 
     const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
@@ -4900,18 +5123,37 @@
       }
     });
 
-    // Deduplicated, spoiler-safe role header (UI-02 / UI-07: zero triple duplication!)
-    const headerCodename = (activeRole.codename && activeRole.codename !== activeRole.displayName)
+    // Deduplicated, spoiler-safe role header (UI-02 / UI-07 / V030-UI-04: zero triple or substring duplication!)
+    const normHeaderBadge = s => safeText(s).replace(/[\s·/|、，,（）()]+/g, '').toLowerCase();
+    let headerCodename = (activeRole.codename && activeRole.codename !== activeRole.displayName)
       ? activeRole.codename
       : '';
-    const headerRoleTag = (activeRole.identityTag && activeRole.identityTag !== activeRole.displayName && activeRole.identityTag !== headerCodename)
+    let headerRoleTag = (activeRole.identityTag && activeRole.identityTag !== activeRole.displayName && activeRole.identityTag !== headerCodename)
       ? activeRole.identityTag
       : (activeRole.faction && activeRole.faction !== headerCodename ? activeRole.faction : '同伴');
-    const headerShown = new Set([activeRole.displayName, headerCodename, headerRoleTag].filter(Boolean));
+    if (headerCodename && headerRoleTag) {
+      const normCode = normHeaderBadge(headerCodename);
+      const normRole = normHeaderBadge(headerRoleTag);
+      if (normCode && normRole) {
+        if (normRole.includes(normCode)) {
+          headerCodename = '';
+        } else if (normCode.includes(normRole)) {
+          headerRoleTag = '';
+        }
+      }
+    }
+    const headerShownNorms = [activeRole.displayName, headerCodename, headerRoleTag]
+      .map(normHeaderBadge)
+      .filter(Boolean);
+    const isSubsumedByHeader = candidate => {
+      const normCand = normHeaderBadge(candidate);
+      if (!normCand) return true;
+      return headerShownNorms.some(shown => shown === normCand || shown.includes(normCand));
+    };
     const subtitleParts = [];
     [activeRole.faction, activeRole.codename, activeRole.identityTag].forEach(part => {
       const clean = safeText(part).trim();
-      if (clean && !headerShown.has(clean) && !subtitleParts.includes(clean)) {
+      if (clean && !isSubsumedByHeader(clean) && !subtitleParts.includes(clean)) {
         subtitleParts.push(clean);
       }
     });
@@ -4922,7 +5164,10 @@
       node.textContent = headerCodename;
       node.hidden = !headerCodename;
     });
-    setFieldText(root, 'characterRoles', headerRoleTag);
+    queryAll(root, '[data-field="characterRoles"]').forEach(node => {
+      node.textContent = headerRoleTag;
+      node.hidden = !headerRoleTag;
+    });
     setFieldText(root, 'characterSubtitle', finalSubtitle);
     setFieldText(root, 'presence', activeRole.presence ? '当前在场' : '暂不在场');
     setFieldText(root, 'intimacy', activeRole.intimacy);
@@ -4931,9 +5176,15 @@
     setFieldText(root, 'characterTrust', `${activeRole.trust} (${activeRole.trustStage})`);
     setFieldText(root, 'characterDesire', activeRole.desireProtected ? '受保护锁' : `${activeRole.desire} (${activeRole.desireStage})`);
     setFieldText(root, 'characterAttitude', activeRole.attitudeDisplay || activeRole.attitude);
-    // V022-UI-01: Pure UI-layer presentation masking for Mainline pre-unlock spoiler protection (ZERO statData/WB mutation!)
+    // V022-UI-01 + Stage 3 (Mushoku Ch4 Fitz / Nanahoshi / Endfield): Pure UI-layer presentation masking (ZERO statData/WB mutation!)
     const spoilerMasked = isCharacterSpoilerMasked(activeRole.id, state);
-    const maskFieldText = val => (spoilerMasked ? maskBelowFoldText(val) : val);
+    const roleExtraSpoilerRe = isSylphyFitzGuarded(activeRole.id, state)
+      ? SYLPHY_CH4_SPOILER_RE
+      : (isNanahoshiMaskedStage(activeRole.id, state) ? NANAHOSHI_PRE5_SPOILER_RE : null);
+    const hasSpoilerToken = str => Boolean(
+      MASKED_SPOILER_TEXT_RE.test(str) || (roleExtraSpoilerRe && roleExtraSpoilerRe.test(str)),
+    );
+    const maskFieldText = val => (spoilerMasked ? maskBelowFoldText(val, { extraRe: roleExtraSpoilerRe }) : val);
     const appendSpoilerLockedRow = box => {
       box.appendChild(el('div', { className: 'ks-list-row ks-spoiler-mask-row' }, [
         el('span', {
@@ -5010,7 +5261,7 @@
       if (spoilerMasked) {
         entries = entries.filter(([k, v]) => {
           const valStr = safeText(v);
-          return !MASKED_EXT_KEY_RE.test(k) && !MASKED_EXT_KEY_RE.test(valStr) && !MASKED_SPOILER_TEXT_RE.test(valStr);
+          return !MASKED_EXT_KEY_RE.test(k) && !MASKED_EXT_KEY_RE.test(valStr) && !hasSpoilerToken(valStr);
         });
       }
       if (!entries.length) {
@@ -5071,7 +5322,7 @@
         }
         const desc = stripDisplayMarkdown(rawDesc);
         const cleanAbName = stripDisplayMarkdown(abName);
-        if (spoilerMasked && (MASKED_SPOILER_TEXT_RE.test(cleanAbName) || MASKED_SPOILER_TEXT_RE.test(desc))) {
+        if (spoilerMasked && (hasSpoilerToken(cleanAbName) || hasSpoilerToken(desc))) {
           maskedAbilities += 1;
           return;
         }
@@ -5090,15 +5341,23 @@
         let maskedRels = 0;
         activeRole.relationships.forEach(rel => {
           const targetName = stripDisplayMarkdown(rel.target);
+          const summaryText = stripDisplayMarkdown(rel.summary || '');
           const detailText = stripDisplayMarkdown(
             [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；'),
           );
-          if (spoilerMasked && MASKED_SPOILER_TEXT_RE.test(targetName)) {
+          if (spoilerMasked && hasSpoilerToken(targetName)) {
             maskedRels += 1;
             return;
           }
-          if (spoilerMasked && MASKED_SPOILER_TEXT_RE.test(detailText)) {
-            const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '' });
+          if (spoilerMasked && summaryText && hasSpoilerToken(summaryText)) {
+            const safeSummary = maskBelowFoldText(summaryText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
+            if (!safeSummary || DANGLING_CONJUNCTION_RE.test(safeSummary)) {
+              maskedRels += 1;
+              return;
+            }
+          }
+          if (spoilerMasked && hasSpoilerToken(detailText)) {
+            const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
             if (!safeDetail || DANGLING_CONJUNCTION_RE.test(safeDetail)) {
               maskedRels += 1;
               return;
@@ -5126,7 +5385,7 @@
       clueEntries.forEach(([target, summary]) => {
         const cleanTarget = stripDisplayMarkdown(target);
         const sumText = stripDisplayMarkdown(summary);
-        if (spoilerMasked && (MASKED_SPOILER_TEXT_RE.test(cleanTarget) || MASKED_SPOILER_TEXT_RE.test(sumText))) {
+        if (spoilerMasked && (hasSpoilerToken(cleanTarget) || hasSpoilerToken(sumText))) {
           maskedClues += 1;
           return;
         }
@@ -5163,12 +5422,12 @@
           const itemQual = isObj ? safeText(itemVal.品质 || '') : '';
           const itemTags = isObj && Array.isArray(itemVal.标签) ? itemVal.标签.join(' ') : '';
           const headHay = `${itemKey} ${itemName} ${itemQual} ${itemTags}`;
-          if (MASKED_SPOILER_TEXT_RE.test(headHay)) {
+          if (hasSpoilerToken(headHay)) {
             maskedGearCount += 1;
             return;
           }
-          if (MASKED_SPOILER_TEXT_RE.test(itemDesc)) {
-            const safeDesc = maskBelowFoldText(itemDesc, { fallbackLabel: '' });
+          if (hasSpoilerToken(itemDesc)) {
+            const safeDesc = maskBelowFoldText(itemDesc, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
             if (!safeDesc) {
               maskedGearCount += 1;
               return;
@@ -7353,9 +7612,28 @@
       }
     });
 
-    // Resize listener
+    // Resize listener (close micro-edit popover + V030-UI-03 debounced active role rail visibility)
+    let resizeRailTimer = null;
+    const clearResizeRailTimer = () => {
+      if (resizeRailTimer !== null) {
+        try { (HOST.clearTimeout || clearTimeout)(resizeRailTimer); } catch {}
+        activeTimers.delete(resizeRailTimer);
+        resizeRailTimer = null;
+      }
+    };
+    addDisposer(clearResizeRailTimer);
     onTarget(HOST, 'resize', () => {
       closeMicroEditPopover();
+      clearResizeRailTimer();
+      resizeRailTimer = scheduleTimeout(() => {
+        resizeRailTimer = null;
+        if (destroyed || !DOC) return;
+        queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+          if (normalizeTabName(readDataAttr(root, 'data-tab', 'tab')) === 'roles') {
+            ensureActiveRailPillVisible(root);
+          }
+        });
+      }, 120);
     });
 
     // Page teardown listeners
@@ -7504,8 +7782,46 @@
   // =========================================================================
   // 18. Public API Surface & Bootstrap
   // =========================================================================
+  function subscribeRegistryReadyIfNeeded() {
+    if (isAuthoritativeRegistry(HOST.__KS_REGISTRY__)) return true;
+    try {
+      if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+        HOST.__KS_REGISTRY_LISTENERS__ = [];
+      }
+      let fired = false;
+      const onRegistryReady = () => {
+        if (fired || destroyed) return;
+        fired = true;
+        invalidateWorldbookCache();
+        refreshParsedCharacters(false).then(async () => {
+          if (destroyed) return;
+          if (hasUnbackfilledRoles(currentState())) {
+            await backfillCharacterLoadouts(false).catch(() => {});
+          }
+          if (destroyed) return;
+          refreshStatusBars();
+          syncWorldbook(false).catch(() => {});
+        }).catch(() => {});
+      };
+      HOST.__KS_REGISTRY_LISTENERS__.push(onRegistryReady);
+      addDisposer(() => {
+        fired = true;
+        try {
+          if (Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+            const idx = HOST.__KS_REGISTRY_LISTENERS__.indexOf(onRegistryReady);
+            if (idx >= 0) HOST.__KS_REGISTRY_LISTENERS__.splice(idx, 1);
+          }
+        } catch {}
+      });
+    } catch {}
+    return false;
+  }
+
   const publicApi = {
-    version: safeText(REG?.meta?.version, KS_CONSOLE_VERSION),
+    get version() {
+      return safeText(getLiveRegistry()?.meta?.version, KS_CONSOLE_VERSION);
+    },
+    getLiveRegistry,
     // Worldbook (D-01 fixed + Stage 2.7 batch switcher)
     resolveActiveWorldbookName,
     readWorldbookCached,
@@ -7518,7 +7834,9 @@
     getParsedCharacter,
     backfillCharacterLoadouts,
     switchCharacterForm,
+    getVisibleFormsForRole: filterUnlockedForms,
     isCharacterSpoilerMasked,
+    isCharacterDisguiseMasked,
     resolveConsoleMaskedDisplayName,
     getExcludedCharacterIds,
     // Event Reconciliation & D-11 Closure (Stage 1.5)
@@ -7572,6 +7890,7 @@
     // Status Bar & Lifecycle
     refreshStatusBars,
     hydrateStatusBar,
+    ensureActiveRailPillVisible,
     sanitizeWhisperSpeakers,
     isMvuEventsBound: () => mvuHooksBound,
     getPreTurnSnapshot: () => (preTurnStatSnapshot ? cloneJson(preTurnStatSnapshot) : null),
@@ -7585,6 +7904,7 @@
   HOST.__KS_CONSOLE__ = publicApi;
 
   async function boot() {
+    subscribeRegistryReadyIfNeeded();
     loadCustomVisualConfig();
     ensureStyles();
     installStatusObservers();

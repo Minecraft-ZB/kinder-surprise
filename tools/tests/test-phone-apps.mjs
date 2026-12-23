@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.5',
+      卡版本: '0.3.0',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.2.5');
+    assert.equal(phone.version, '0.3.0');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -358,23 +358,33 @@ test('04_ks_phone.js (Stage 2 反向跨界结缘池): 双世界池隔离、休�
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
 
-    // 1. Reverse Cross-World Pool isolation in Silver Palace -> ONLY eminence-in-shadow items (0 silver-palace)!
+    // 1. Reverse Cross-World Pool isolation in Silver Palace -> ONLY the 3 OTHER worlds (0 silver-palace)!
     const spPools = phone.getGachaPools('silver-palace');
     assert.equal(spPools.length, 2, '白银之城反向跨界池应包含 2 个池（角色 UP + 奇物综合）');
     for (const pool of spPools) {
       assert.ok(pool.items.length > 0);
+      const origins = new Set();
       for (const item of pool.items) {
-        assert.equal(item.originWorldId, 'eminence-in-shadow', `白银之城跨界池严禁混入本世界条目：${item.id}`);
+        assert.notEqual(item.originWorldId, 'silver-palace', `白银之城跨界池严禁混入本世界条目：${item.id}`);
+        origins.add(item.originWorldId);
+      }
+      for (const peerWorld of ['eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
+        assert.ok(origins.has(peerWorld), `白银之城 ${pool.id} 必须包含来自异界 ${peerWorld} 的条目`);
       }
     }
 
-    // Also verify inverse direction: Eminence in Shadow -> ONLY silver-palace items (0 eminence-in-shadow)!
+    // Also verify inverse direction: Eminence in Shadow -> ONLY the 3 OTHER worlds (0 eminence-in-shadow)!
     const eisPools = phone.getGachaPools('eminence-in-shadow');
     assert.equal(eisPools.length, 2, '影之实力者反向跨界池应包含 2 个池');
     for (const pool of eisPools) {
       assert.ok(pool.items.length > 0);
+      const origins = new Set();
       for (const item of pool.items) {
-        assert.equal(item.originWorldId, 'silver-palace', `影之实力者跨界池严禁混入本世界条目：${item.id}`);
+        assert.notEqual(item.originWorldId, 'eminence-in-shadow', `影之实力者跨界池严禁混入本世界条目：${item.id}`);
+        origins.add(item.originWorldId);
+      }
+      for (const peerWorld of ['silver-palace', 'arknights-endfield', 'mushoku-tensei']) {
+        assert.ok(origins.has(peerWorld), `影之实力者 ${pool.id} 必须包含来自异界 ${peerWorld} 的条目`);
       }
     }
 
@@ -472,7 +482,7 @@ test('04_ks_phone.js (Stage 2 反向跨界结缘池): 双世界池隔离、休�
     assert.equal(pullRes.ok, true, '跨界结缘单抽应成功');
     assert.equal(pullRes.pulls.length, 1);
     assert.equal(pullRes.remainingCurrency, 11, '12 枚跨界信标抽 1 次后应剩 11 枚');
-    assert.equal(pullRes.pulls[0].originWorldId, 'eminence-in-shadow', '白银之城抽出的跨界结果必须来自影之实力者');
+    assert.notEqual(pullRes.pulls[0].originWorldId, 'silver-palace', '白银之城抽出的跨界结果必须来自其他 3 部异界，严禁抽出本世界条目');
 
     phone2.saveGachaRates({ SSR: 100, SR: 0, R: 0 }, 'cross_character_up');
     const ssrPull = await phone2.performGachaPull(1, { poolId: 'cross_character_up' });
@@ -531,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.5');
+    assert.equal(phone.version, '0.3.0');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -819,7 +829,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
   }
 });
 
-test('04_ks_phone.js (Stage 2.9 QA P0/P1 回归 v0.2.5): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
+test('04_ks_phone.js (Stage 3 QA P0/P1 回归 v0.3.0): autoSyncToStory、发送中锁与错误吐司、[已确认收款]自动结清、防剧透问候/心里话与 UI-03/04/05/06/10/12', async () => {
   const { Schema } = await loadZodSchemaInMock();
 
   // --------------------------------------------------------------------------
@@ -1027,7 +1037,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.2.5');
+    assert.equal(phone.version, '0.3.0');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1120,5 +1130,111 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
   } finally {
     envFab.HOST.__KS_PHONE__?.destroy?.();
     envFab.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽卡池（0 本世界泄露 + 全部 3 部异界贡献角色与奇物）与 4 世界终端自适应', async () => {
+  const ALL_WORLDS = ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei'];
+
+  // 1. Static & registry-level buildReverseCrossWorldPools check across ALL 4 worlds
+  const staticCheck = validateReverseCrossWorldPools(registryMod);
+  assert.deepEqual(staticCheck.errors, [], `validateReverseCrossWorldPools 必须 0 报错：${staticCheck.errors.join('; ')}`);
+
+  for (const worldId of ALL_WORLDS) {
+    const peerWorlds = ALL_WORLDS.filter(w => w !== worldId);
+    const regPools = registryMod.buildReverseCrossWorldPools(worldId, registryMod.KS_REGISTRY);
+    assert.equal(regPools.length, 2, `${worldId}: buildReverseCrossWorldPools 必须产出 2 个池`);
+
+    const env = createMockHost({
+      initialMvuData: {
+        stat_data: makePhoneBaseStatData({
+          世界: {
+            作品ID: worldId,
+            大版本: registryMod.KS_REGISTRY.worlds[worldId].name,
+            小版本: registryMod.KS_REGISTRY.worlds[worldId].versionLabel || '',
+            章节号: 1,
+            章节名: registryMod.KS_REGISTRY.worlds[worldId].chapters[0].title,
+            地点: { id: 'LOC-TEST', 显示名: '测试据点' },
+            时间点: '0001-01-01 09:00',
+            模式: '主线',
+          },
+          角色状态: {},
+        }),
+      },
+    });
+    try {
+      await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+      await flushMicrotasks(6);
+      const phone = env.HOST.__KS_PHONE__;
+      assert.equal(phone.version, '0.3.0');
+      assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
+
+      const title = phone.getTerminalTitle();
+      assert.ok(typeof title === 'string' && title.trim().length > 0, `${worldId}: 应返回有效终端名称`);
+
+      const livePools = phone.getActiveCrossWorldPools(worldId);
+      assert.equal(livePools.length, 2, `${worldId}: getActiveCrossWorldPools 必须返回 2 个跨界池`);
+      const charPool = livePools.find(p => p.id === 'cross_character_up');
+      const curioPool = livePools.find(p => p.id === 'cross_curio_mixed');
+      assert.ok(charPool && curioPool, `${worldId}: 必须包含 cross_character_up 与 cross_curio_mixed`);
+
+      for (const [poolLabel, pool] of [['角色UP池', charPool], ['奇物综合池', curioPool]]) {
+        const originSet = new Set();
+        assert.ok(pool.items.length > 0, `${worldId} ${poolLabel} 不能为空`);
+        for (const item of pool.items) {
+          assert.notEqual(item.originWorldId, worldId, `${worldId} ${poolLabel} 严禁泄露本世界条目 ${item.id}`);
+          if (item.charId && registryMod.KS_REGISTRY.characters[item.charId]) {
+            assert.notEqual(
+              registryMod.KS_REGISTRY.characters[item.charId].worldId,
+              worldId,
+              `${worldId} ${poolLabel} 角色 ${item.charId} 所属世界不得为当前世界`,
+            );
+          }
+          if (item.originWorldId && ALL_WORLDS.includes(item.originWorldId)) {
+            originSet.add(item.originWorldId);
+          }
+        }
+        for (const peer of peerWorlds) {
+          assert.ok(originSet.has(peer), `${worldId} ${poolLabel} 必须真实包含异界 ${peer} 的条目`);
+        }
+      }
+
+      // Verify curioPool contains non-character curios from all 3 peer worlds too!
+      const curioOrigins = new Set(
+        curioPool.items
+          .filter(it => it.type !== 'character' && ALL_WORLDS.includes(it.originWorldId))
+          .map(it => it.originWorldId),
+      );
+      for (const peer of peerWorlds) {
+        assert.ok(curioOrigins.has(peer), `${worldId} 奇物综合池必须包含来自异界 ${peer} 的非角色奇物条目`);
+      }
+
+      // Stage 3 Round 2 (P2-UX-30-02): Gacha UI renders [data-ks-cross-world-coverage="1"] listing ALL 3 peer world names and ZERO active world name!
+      phone.open();
+      phone.switchApp('gacha');
+      await flushMicrotasks(4);
+      const coverageEl = env.document.querySelector('[data-ks-cross-world-coverage="1"]');
+      assert.ok(coverageEl, `${worldId}: 跨界结缘主页必须渲染 [data-ks-cross-world-coverage="1"] 异界收录徽标`);
+      const coverageText = coverageEl.textContent || '';
+      assert.ok(coverageText.includes('当前收录异界：'), `${worldId}: 异界收录徽标应包含「当前收录异界：」提示`);
+      const activeWorldName = registryMod.KS_REGISTRY.worlds[worldId].name;
+      assert.equal(
+        coverageText.includes(activeWorldName),
+        false,
+        `P2-UX-30-02: ${worldId} 异界收录徽标严禁混入本世界名「${activeWorldName}」`,
+      );
+      for (const peer of peerWorlds) {
+        const peerName = registryMod.KS_REGISTRY.worlds[peer].name;
+        assert.ok(
+          coverageText.includes(peerName),
+          `P2-UX-30-02: ${worldId} 异界收录徽标必须直显异界名「${peerName}」，实际：${coverageText}`,
+        );
+      }
+
+      assert.equal(env.document._innerHtmlWriteCount, 0);
+    } finally {
+      env.HOST.__KS_PHONE__?.destroy?.();
+      env.cleanupAllTimers();
+    }
   }
 });

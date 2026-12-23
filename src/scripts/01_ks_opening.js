@@ -10,6 +10,67 @@
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
+  const KS_OPENING_VERSION = '0.3.0';
+
+  function publishAuthoritativeRegistry(reg) {
+    if (!reg || typeof reg !== 'object') return;
+    try {
+      if (HOST) HOST.__KS_REGISTRY__ = reg;
+    } catch {
+      // Read-only host environments safely skip exposing the registry cache.
+    }
+    try {
+      globalThis.__KS_REGISTRY__ = reg;
+    } catch {
+      // Read-only globalThis safely skips.
+    }
+    const queues = [];
+    try {
+      if (HOST && Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+        queues.push(HOST.__KS_REGISTRY_LISTENERS__);
+      }
+    } catch {}
+    try {
+      if (
+        Array.isArray(globalThis.__KS_REGISTRY_LISTENERS__)
+        && globalThis.__KS_REGISTRY_LISTENERS__ !== HOST?.__KS_REGISTRY_LISTENERS__
+      ) {
+        queues.push(globalThis.__KS_REGISTRY_LISTENERS__);
+      }
+    } catch {}
+    queues.forEach(queue => {
+      const pending = queue.splice(0, queue.length);
+      pending.forEach(fn => {
+        if (typeof fn === 'function') {
+          try {
+            fn(reg);
+          } catch {}
+        }
+      });
+    });
+  }
+
+  const HAS_COMPILED_REGISTRY = typeof KS_REGISTRY !== 'undefined'
+    && KS_REGISTRY
+    && typeof KS_REGISTRY === 'object'
+    && Array.isArray(KS_REGISTRY.worldList)
+    && KS_REGISTRY.worldList.length > 0;
+
+  if (HAS_COMPILED_REGISTRY) {
+    // Stage 3 single-source guarantee: unconditionally overwrite any empty/fallback shell
+    // left by earlier scripts and wake all queued listeners immediately.
+    publishAuthoritativeRegistry(KS_REGISTRY);
+  } else {
+    const preseededRegistry = (HOST?.__KS_REGISTRY__ && Array.isArray(HOST.__KS_REGISTRY__.worldList) && HOST.__KS_REGISTRY__.worldList.length > 0)
+      ? HOST.__KS_REGISTRY__
+      : ((globalThis.__KS_REGISTRY__ && Array.isArray(globalThis.__KS_REGISTRY__.worldList) && globalThis.__KS_REGISTRY__.worldList.length > 0)
+        ? globalThis.__KS_REGISTRY__
+        : null);
+    if (preseededRegistry) {
+      publishAuthoritativeRegistry(preseededRegistry);
+    }
+  }
+
   // Clean up any prior hot-reloaded instance before initializing.
   if (HOST && HOST.__KS_OPENING__ && typeof HOST.__KS_OPENING__.destroy === 'function') {
     try {
@@ -22,7 +83,7 @@
   // ---------------------------------------------------------------------------
   // 1. Constants & Defensive Fallback Registry (used only if unbuilt standalone)
   // ---------------------------------------------------------------------------
-  const CARD_VERSION = '0.2.5';
+  const CARD_VERSION = KS_OPENING_VERSION;
   const STYLE_ID = 'ks-opening-style';
   const MOUNT_ID = 'ks-opening-mount';
   const ROOT_ID = 'ks-opening-root';
@@ -334,19 +395,13 @@
     trustStages: DEFAULT_TRUST_STAGES,
   });
 
-  const REGISTRY = (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object')
+  const REGISTRY = HAS_COMPILED_REGISTRY
     ? KS_REGISTRY
-    : (HOST && HOST.__KS_REGISTRY__ && typeof HOST.__KS_REGISTRY__ === 'object'
+    : (HOST?.__KS_REGISTRY__ && Array.isArray(HOST.__KS_REGISTRY__.worldList) && HOST.__KS_REGISTRY__.worldList.length > 0
       ? HOST.__KS_REGISTRY__
-      : (globalThis.__KS_REGISTRY__ && typeof globalThis.__KS_REGISTRY__ === 'object'
+      : (globalThis.__KS_REGISTRY__ && Array.isArray(globalThis.__KS_REGISTRY__.worldList) && globalThis.__KS_REGISTRY__.worldList.length > 0
         ? globalThis.__KS_REGISTRY__
         : DEFAULT_FALLBACK_REGISTRY));
-
-  try {
-    if (HOST && !HOST.__KS_REGISTRY__) HOST.__KS_REGISTRY__ = REGISTRY;
-  } catch {
-    // Read-only host environments can safely skip exposing the registry cache.
-  }
 
   // ---------------------------------------------------------------------------
   // 2. General Utilities & Safe Registry Accessors
@@ -694,15 +749,31 @@
       defaultForm: resolveCanonicalFormName(raw, raw.defaultForm),
       forms,
       formUnlockChapters: normalizeFormUnlockChapters(raw.formUnlockChapters),
+      defaultFormByChapter: (raw.defaultFormByChapter && typeof raw.defaultFormByChapter === 'object' && !Array.isArray(raw.defaultFormByChapter))
+        ? { ...raw.defaultFormByChapter }
+        : {},
+      openingDisplayNameByChapter: (raw.openingDisplayNameByChapter && typeof raw.openingDisplayNameByChapter === 'object' && !Array.isArray(raw.openingDisplayNameByChapter))
+        ? { ...raw.openingDisplayNameByChapter }
+        : {},
+      spoilerMaskUntilChapter: Number.isFinite(Number(raw.spoilerMaskUntilChapter)) && Number(raw.spoilerMaskUntilChapter) >= 1
+        ? Math.trunc(Number(raw.spoilerMaskUntilChapter))
+        : null,
+      spoilerMaskChapters: Array.isArray(raw.spoilerMaskChapters)
+        ? raw.spoilerMaskChapters.map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 1).map(n => Math.trunc(n))
+        : null,
       presenceByChapter: normalizePresenceByChapter(raw.presenceByChapter),
       deadFromChapter: Number.isFinite(deadNum) && deadNum >= 1 ? Math.trunc(deadNum) : null,
       avatarCrop: safeText(raw.avatarCrop || 'headshot').trim() === 'fullbody' ? 'fullbody' : 'headshot',
       initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
       initialTrust: clampInt(raw.initialTrust ?? raw.starterDefaults?.trust, 0, 100, 30),
       protectedDesire: Boolean(raw.protectedDesire),
+      protectedDesireUntilChapter: Number.isFinite(Number(raw.protectedDesireUntilChapter)) && Number(raw.protectedDesireUntilChapter) >= 1
+        ? Math.trunc(Number(raw.protectedDesireUntilChapter))
+        : null,
       defaultDisabled: Boolean(raw.defaultDisabled),
       defaultPresence: raw.defaultPresence !== undefined ? Boolean(raw.defaultPresence) : undefined,
       exclusiveTwinId: safeText(raw.exclusiveTwinId || '').trim(),
+      twinRole: safeText(raw.twinRole || '').trim(),
       portraitUrl: safeText(raw.portraitUrl || raw.avatarUrl || '').trim(),
       formPortraits: (raw.formPortraits && typeof raw.formPortraits === 'object' && !Array.isArray(raw.formPortraits))
         ? { ...raw.formPortraits }
@@ -717,6 +788,36 @@
   function isCharDeadAtChapter(ch, chapterNum = 1, isFreeMode = false) {
     if (isFreeMode || !ch) return false;
     return ch.deadFromChapter !== null && ch.deadFromChapter !== undefined && Number(chapterNum) >= ch.deadFromChapter;
+  }
+
+  function isCharProtectedDesireAtChapter(ch, chapterNum = 1, isFreeMode = false) {
+    if (!ch) return false;
+    if (ch.protectedDesire) return true;
+    if (!isFreeMode && ch.protectedDesireUntilChapter !== null && ch.protectedDesireUntilChapter !== undefined) {
+      return Number(chapterNum) <= ch.protectedDesireUntilChapter;
+    }
+    return false;
+  }
+
+  function resolveDefaultFormForChapter(ch, chapterNum = 1, isFreeMode = false) {
+    if (!ch) return '';
+    const chInt = clampInt(chapterNum, 1, 999, 1);
+    if (!isFreeMode && ch.defaultFormByChapter && Object.prototype.hasOwnProperty.call(ch.defaultFormByChapter, chInt)) {
+      const mapped = resolveCanonicalFormName(ch, ch.defaultFormByChapter[chInt]);
+      if (mapped) return mapped;
+    }
+    const base = resolveCanonicalFormName(ch, ch.defaultForm);
+    if (!isFreeMode && ch.formUnlockChapters && typeof ch.formUnlockChapters === 'object' && Object.keys(ch.formUnlockChapters).length > 0) {
+      const allForms = normalizeCharForms(ch);
+      const unlocked = allForms.filter(formName => {
+        const req = Number(ch.formUnlockChapters[formName]);
+        return !Number.isFinite(req) || req <= chInt;
+      });
+      if (unlocked.length > 0 && (!base || !unlocked.includes(base))) {
+        return unlocked[0];
+      }
+    }
+    return base;
   }
 
   function resolveDefaultPresenceForChapter(ch, chapterNum = 1, isFreeMode = false) {
@@ -740,31 +841,57 @@
         return !Number.isFinite(req) || req <= chInt;
       });
       if (unlocked.length > 0) return unlocked;
-      const fallback = resolveCanonicalFormName(ch, ch?.defaultForm);
+      const fallback = resolveDefaultFormForChapter(ch, chInt, isFreeMode);
       return fallback ? [fallback] : [allForms[0]];
     }
-    const implicitMask = Boolean(ch?.openingDisplayName || ch?.openingTagline || (ch?.defaultForm && ch.defaultForm !== ch.name));
+    const chOpeningName = (ch?.openingDisplayNameByChapter && Object.prototype.hasOwnProperty.call(ch.openingDisplayNameByChapter, chInt))
+      ? safeText(ch.openingDisplayNameByChapter[chInt]).trim()
+      : '';
+    const implicitMask = Boolean(chOpeningName || ch?.openingDisplayName || ch?.openingTagline || (ch?.defaultForm && ch.defaultForm !== ch.name));
     if (implicitMask) {
-      const fallback = resolveCanonicalFormName(ch, ch?.defaultForm);
+      const fallback = resolveDefaultFormForChapter(ch, chInt, isFreeMode);
       return fallback ? [fallback] : [allForms[0]];
     }
     return allForms;
   }
 
   function resolveOpeningCharPresentation(ch, isFreeMode = false, chapterNum = 1) {
-    const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
-    const hasExplicitMask = !isFreeMode && Boolean(
-      ch?.openingDisplayName
-      || ch?.openingTagline
-      || ch?.openingSummary
-      || (ch?.defaultForm && ch.defaultForm !== ch.name && unlockedForms.length <= 1),
+    const chInt = clampInt(chapterNum, 1, 999, 1);
+    const rawUnlockedForms = getUnlockedFormsForChapter(ch, chInt, isFreeMode);
+    const chapterMaskedName = (!isFreeMode && ch?.openingDisplayNameByChapter && Object.prototype.hasOwnProperty.call(ch.openingDisplayNameByChapter, chInt))
+      ? safeText(ch.openingDisplayNameByChapter[chInt]).trim()
+      : '';
+    const hasScopedChapterMask = !isFreeMode && (
+      (Array.isArray(ch?.spoilerMaskChapters) && ch.spoilerMaskChapters.length > 0 && ch.spoilerMaskChapters.includes(chInt))
+      || (Number.isFinite(ch?.spoilerMaskUntilChapter) && chInt <= ch.spoilerMaskUntilChapter)
     );
-    const hasSpoilerMask = hasExplicitMask || (!isFreeMode && Boolean(
+    const maskActiveAtChapter = !isFreeMode && (
+      Array.isArray(ch?.spoilerMaskChapters) && ch.spoilerMaskChapters.length > 0
+        ? ch.spoilerMaskChapters.includes(chInt)
+        : (Number.isFinite(ch?.spoilerMaskUntilChapter) ? chInt <= ch.spoilerMaskUntilChapter : true)
+    );
+    const rawGlobalOpeningName = safeText(ch?.openingDisplayName).trim();
+    const globalOpeningNameUnlockCh = (rawGlobalOpeningName && ch?.formUnlockChapters && Object.prototype.hasOwnProperty.call(ch.formUnlockChapters, rawGlobalOpeningName))
+      ? Number(ch.formUnlockChapters[rawGlobalOpeningName])
+      : NaN;
+    // Never apply a future-chapter persona alias before its unlock chapter (e.g. Ch4 disguised form during Ch1–Ch3).
+    const isGlobalOpeningNameFutureLocked = Number.isFinite(globalOpeningNameUnlockCh) && globalOpeningNameUnlockCh > chInt;
+    const effectiveOpeningNameOverride = !isFreeMode
+      ? (chapterMaskedName || (maskActiveAtChapter && !isGlobalOpeningNameFutureLocked ? rawGlobalOpeningName : ''))
+      : '';
+    // Shift-Left V030-UI-01 symmetry: while a chapter-scoped disguise mask hides ch.name (e.g. Ch4 菲兹学长), lock forms to the disguised form so earlier/secret forms (e.g. 幼年) cannot spoil identity.
+    const unlockedForms = (hasScopedChapterMask && effectiveOpeningNameOverride && effectiveOpeningNameOverride !== ch?.name && rawUnlockedForms.length > 1)
+      ? [resolveDefaultFormForChapter(ch, chInt, isFreeMode) || rawUnlockedForms[0]]
+      : rawUnlockedForms;
+    const hasExplicitMask = !isFreeMode && Boolean(
+      effectiveOpeningNameOverride
+      || (maskActiveAtChapter && (ch?.openingTagline || ch?.openingSummary)),
+    );
+    const hasSpoilerMask = hasExplicitMask || (!isFreeMode && maskActiveAtChapter && Boolean(
       ch?.publicCodename && ch?.codename && ch.publicCodename !== ch.codename,
     ));
     const openingName = safeText(
-      (!isFreeMode && ch?.openingDisplayName)
-      || (hasExplicitMask ? ch?.defaultForm : ch?.name)
+      effectiveOpeningNameOverride
       || ch?.name
       || ch?.id,
     ).trim();
@@ -840,11 +967,20 @@
     return [...byId.values()];
   }
 
-  function getCharactersForView(worldId, isFreeMode, excludeCharId = '', chapterNum = 1) {
+  function getCharactersForView(worldId, isFreeMode, excludeCharIds = '', chapterNum = 1) {
     const all = getAllCharacters();
-    const excluded = safeText(excludeCharId).trim();
+    const excludedSet = new Set();
+    if (Array.isArray(excludeCharIds) || excludeCharIds instanceof Set) {
+      excludeCharIds.forEach(v => {
+        const clean = safeText(v).trim();
+        if (clean) excludedSet.add(clean);
+      });
+    } else {
+      const single = safeText(excludeCharIds).trim();
+      if (single) excludedSet.add(single);
+    }
     return all.filter(ch => {
-      if (excluded && ch.id === excluded) return false;
+      if (excludedSet.has(ch.id)) return false;
       if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
       if (isFreeMode) return true;
       return !ch.worldId || ch.worldId === worldId || ch.worldId === 'global' || ch.worldId === 'guest';
@@ -1405,16 +1541,20 @@
     const map = {};
     let pickedCount = 0;
     chars.forEach((ch, idx) => {
-      const eligible = !ch.defaultDisabled && ch.worldId === worldId && !isCharDeadAtChapter(ch, chapterNum, isFreeMode);
-      const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
+      const charWorld = ch.worldId === worldId ? null : getWorldById(ch.worldId);
+      const effectiveChNum = ch.worldId === worldId
+        ? chapterNum
+        : resolveDefaultChapterNum(charWorld);
+      const eligible = !ch.defaultDisabled && ch.worldId === worldId && !isCharDeadAtChapter(ch, effectiveChNum, isFreeMode);
+      const resolvedPres = resolveDefaultPresenceForChapter(ch, effectiveChNum, isFreeMode);
       const defaultPres = eligible && (
         resolvedPres !== undefined
           ? Boolean(resolvedPres)
           : (idx === 0 && pickedCount === 0)
       );
       if (defaultPres) pickedCount += 1;
-      const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
-      const initForm = resolveCanonicalFormName(ch, ch.defaultForm);
+      const unlockedForms = getUnlockedFormsForChapter(ch, effectiveChNum, isFreeMode);
+      const initForm = resolveDefaultFormForChapter(ch, effectiveChNum, isFreeMode);
       map[ch.id] = {
         present: defaultPres,
         form: unlockedForms.length && !unlockedForms.includes(initForm) ? unlockedForms[0] : initForm,
@@ -1428,16 +1568,18 @@
   function syncCompanionsForChapter(worldId, chapterNum, isFreeMode) {
     const chars = getAllCharacters().filter(c => c.worldId === worldId);
     chars.forEach(ch => {
+      const chapterDefaultForm = resolveDefaultFormForChapter(ch, chapterNum, isFreeMode);
       const prev = draft.companions[ch.id] || {
         present: false,
-        form: resolveCanonicalFormName(ch, ch.defaultForm),
+        form: chapterDefaultForm,
         affection: ch.initialAffection,
         trust: ch.initialTrust,
       };
       const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
-      const nextForm = unlockedForms.length && !unlockedForms.includes(prev.form)
+      const preferredForm = prev.formCustomized && prev.form ? prev.form : chapterDefaultForm;
+      const nextForm = unlockedForms.length && !unlockedForms.includes(preferredForm)
         ? unlockedForms[0]
-        : prev.form;
+        : preferredForm;
       let nextPresent = Boolean(prev.present);
       if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) {
         nextPresent = false;
@@ -1452,7 +1594,24 @@
     });
   }
 
-  function shouldAutoPairTwin(world, chapterNum = 1, isFreeMode = false) {
+  function isSiblingTwinProtagonist(protag) {
+    const role = safeText(protag?.twinRole).trim().toLowerCase();
+    return role === 'sister' || role === 'brother' || role === 'sibling' || role === 'twin';
+  }
+
+  function isExclusiveGenderCounterpart(protag) {
+    return Boolean(protag && !protag.isCustom && safeText(protag.exclusiveTwinId).trim() && !isSiblingTwinProtagonist(protag));
+  }
+
+  function shouldAutoPairTwin(world, chapterNum = 1, isFreeMode = false, playedProtag = null, twinChar = null) {
+    if (playedProtag && isExclusiveGenderCounterpart(playedProtag)) {
+      return false;
+    }
+    if (twinChar) {
+      const resolved = resolveDefaultPresenceForChapter(twinChar, chapterNum, isFreeMode);
+      if (resolved !== undefined) return Boolean(resolved);
+      if (playedProtag && !isSiblingTwinProtagonist(playedProtag)) return false;
+    }
     if (isFreeMode) return true;
     return clampInt(chapterNum, 1, 999, 1) === 1;
   }
@@ -1467,7 +1626,7 @@
     if (twinId) {
       const twinChar = getAllCharacters().find(c => c.id === twinId);
       const prev = draft.companions[twinId];
-      const autoPair = shouldAutoPairTwin(world, draft.chapterNum, draft.playMode === 'free');
+      const autoPair = shouldAutoPairTwin(world, draft.chapterNum, draft.playMode === 'free', playedProtag, twinChar);
       draft.companions[twinId] = {
         present: autoPair,
         form: resolveCanonicalFormName(twinChar, prev?.form || twinChar?.defaultForm || ''),
@@ -1561,6 +1720,13 @@
       ? (protags.find(p => p.id === d?.playedProtagonistId) || null)
       : null;
     const playedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
+    // For same-person dual-gender protagonists (exclusiveTwinId without sibling twinRole), auto-exclude the unchosen variant.
+    if (isCanonPlay && isExclusiveGenderCounterpart(playedProtag)) {
+      const counterpartId = safeText(playedProtag.exclusiveTwinId).trim();
+      if (counterpartId && counterpartId !== playedCharId) {
+        set.add(counterpartId);
+      }
+    }
 
     const dispMap = d?.protagonistDispositions && typeof d.protagonistDispositions === 'object'
       ? d.protagonistDispositions
@@ -2548,6 +2714,7 @@
     canonForDisp.forEach(p => {
       const cid = p.charId || p.id;
       if (isCanonPlay && cid === playedCharId) return;
+      if (excludedSet.has(cid)) return;
       const disp = d.protagonistDispositions?.[cid] || 'replace';
       const label = p.defaultName || p.name;
       if (disp === 'exclude') {
@@ -2788,7 +2955,7 @@
     const presentation = resolveOpeningCharPresentation(charDef, isFreeMode, chapterNum);
     const availableForms = presentation.unlockedForms;
     // D-07: Canonical display name for current form and chapter-unlocked available forms.
-    const rawChosenForm = resolveCanonicalFormName(charDef, sel?.form || charDef.defaultForm);
+    const rawChosenForm = resolveCanonicalFormName(charDef, sel?.form || resolveDefaultFormForChapter(charDef, chapterNum, isFreeMode));
     const chosenForm = availableForms.length && !availableForms.includes(rawChosenForm)
       ? availableForms[0]
       : rawChosenForm;
@@ -2797,7 +2964,7 @@
     const affStage = affectionStageFor(affection);
     const trustStage = trustStageFor(trust);
     const baseTier = normalizeCombatTier(charDef.tier || 'T4 常规战斗级·中阶');
-    const isProtected = Boolean(charDef.protectedDesire);
+    const isProtected = isCharProtectedDesireAtChapter(charDef, chapterNum, isFreeMode);
     const desireLocked = contextInfo.specialDesireProtection && isProtected;
     const isPresent = sel?.present !== false;
 
@@ -3050,7 +3217,9 @@
       ? (playedProtagonist.charId || playedProtagonist.id)
       : '';
     const twinPartnerId = playedProtagonist?.exclusiveTwinId || '';
-    const twinAutoPair = Boolean(twinPartnerId && shouldAutoPairTwin(world, chapter.num, isFreeMode));
+    const twinPartnerDef = twinPartnerId ? getAllCharacters().find(c => c.id === twinPartnerId) : null;
+    const isSiblingTwin = isSiblingTwinProtagonist(playedProtagonist);
+    const twinAutoPair = Boolean(twinPartnerId && shouldAutoPairTwin(world, chapter.num, isFreeMode, playedProtagonist, twinPartnerDef));
 
     const excludedSet = getExcludedCharIdSet(d, world);
     const excludedIdList = [...excludedSet];
@@ -3133,7 +3302,7 @@
           locationName: resolvedLocationName,
           specialDesireProtection,
         });
-        if (twinPartnerId && ch.id === twinPartnerId) {
+        if (twinPartnerId && ch.id === twinPartnerId && isSiblingTwin) {
           roleEntry.当前关系标签 = { ...roleEntry.当前关系标签, 双子搭档: true };
           roleEntry.已知信息 = stringifyStringRecord({
             ...roleEntry.已知信息,
@@ -3177,16 +3346,19 @@
 
     const worldlineChanges = { ...(existingStat?.世界线?.已发生世界线变化 || {}) };
     if (playedProtagonist && twinPartnerId) {
-      const twinDef = getAllCharacters().find(c => c.id === twinPartnerId);
       const selfLabel = playedProtagonist.defaultName || playedProtagonist.name;
-      const twinLabel = twinDef?.name || twinPartnerId;
+      const twinLabel = twinPartnerDef?.name || twinPartnerId;
       const twinIsPresentNow = Boolean(nextRoles[twinPartnerId]?.当前在场);
       const twinExcluded = excludedSet.has(twinPartnerId);
-      worldlineChanges['双子主角选择'] = twinExcluded
-        ? `以${selfLabel}身份启程，${twinLabel}已从本存档世界线剔除`
-        : (twinIsPresentNow
-          ? `以${selfLabel}身份启程，${twinLabel}作为搭档同行`
-          : `以${selfLabel}身份启程，${twinLabel}目前处于失联状态`);
+      if (isSiblingTwin) {
+        worldlineChanges['双子主角选择'] = twinExcluded
+          ? `以${selfLabel}身份启程，${twinLabel}已从本存档世界线剔除`
+          : (twinIsPresentNow
+            ? `以${selfLabel}身份启程，${twinLabel}作为搭档同行`
+            : `以${selfLabel}身份启程，${twinLabel}目前处于失联状态`);
+      } else {
+        worldlineChanges['原著主角选择'] = `以${selfLabel}身份启程，另一互斥形态/性别版本${twinLabel}已从本存档自动隐藏`;
+      }
     }
 
     const canonForDisp = getCanonProtagonistsForDisposition(world);
@@ -4395,7 +4567,7 @@
 }
 #ks-opening-root .ks-opening-world-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 #ks-opening-root .ks-opening-world-card {
@@ -5693,6 +5865,10 @@
     background: transparent;
     padding: 12px 12px;
   }
+  #ks-opening-root .ks-opening-world-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
   #ks-opening-root .ks-opening-world-visual { max-height: 120px; }
   #ks-opening-root .ks-opening-preset-top {
     display: grid;
@@ -6233,7 +6409,13 @@
     if (banner.style) {
       banner.style.background = `linear-gradient(135deg, ${c1}55 0%, #0f172a 60%, ${c2}33 100%)`;
     }
-    const sceneUrl = safeText(world?.sceneUrl || (Array.isArray(world?.sceneUrls) ? world.sceneUrls[0] : '')).trim();
+    const sceneUrlsObjFallback = (world?.sceneUrls && typeof world.sceneUrls === 'object' && !Array.isArray(world.sceneUrls))
+      ? Object.values(world.sceneUrls).find(v => typeof v === 'string' && v.trim())
+      : '';
+    const sceneUrl = safeText(
+      world?.sceneUrl
+      || (Array.isArray(world?.sceneUrls) ? world.sceneUrls[0] : sceneUrlsObjFallback),
+    ).trim();
     if (sceneUrl) {
       const img = el('img', 'ks-opening-world-img');
       img.alt = safeText(world?.name || world?.id || '');
@@ -6465,8 +6647,13 @@
       : null;
     const playedCharId = playedProtag ? (playedProtag.charId || playedProtag.id) : '';
     const twinPartnerId = playedProtag?.exclusiveTwinId || '';
+    const isPlayedSiblingTwin = isSiblingTwinProtagonist(playedProtag);
+    const isPlayedExclusiveCounterpart = isExclusiveGenderCounterpart(playedProtag);
     const excludedSet = getExcludedCharIdSet(draft, world);
-    const allViewChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
+    const hiddenViewCharIds = isPlayedExclusiveCounterpart
+      ? [playedCharId, twinPartnerId].filter(Boolean)
+      : playedCharId;
+    const allViewChars = getCharactersForView(world.id, isFreeMode, hiddenViewCharIds, chapter.num);
     const selectedCompCount = allViewChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
     const defaultWorldMoney = resolveWorldDefaultMoney(world);
@@ -6822,6 +7009,7 @@
     // --- Section 01: World Cartridge Selector ---
     const worldSec = makeSection('01', '选择世界', `${worlds.length} 个世界可用`, 'ks-sec-world');
     const worldGrid = el('div', 'ks-opening-world-grid');
+    worldGrid.setAttribute('data-ks-world-count', String(worlds.length));
     worlds.forEach(w => {
       const wChapters = getWorldChapters(w);
       const wCurrency = getWorldCurrency(w);
@@ -6927,7 +7115,7 @@
     chapterSelect.setAttribute('data-ks-field', 'chapterNum');
     const formatChapterOptionLabel = ch => {
       const rawTitle = safeText(ch.title).trim();
-      if (/^(?:序章|第[0-9一二三四五六七八九十百]+[章卷幕回])/.test(rawTitle)) {
+      if (/^(?:序章|第\s*[0-9一二三四五六七八九十百]+\s*[章卷幕回])/.test(rawTitle)) {
         return rawTitle;
       }
       return `第 ${ch.num} 章 · ${rawTitle}`;
@@ -6955,8 +7143,10 @@
     const locDatalist = el('datalist');
     locDatalist.id = 'ks-location-datalist';
     mapLocations.forEach(loc => {
+      const val = typeof loc === 'string' ? loc : safeText(loc?.name).trim();
+      if (!val) return;
       const opt = el('option');
-      opt.value = loc.name;
+      opt.value = val;
       locDatalist.appendChild(opt);
     });
     const locationInput = makeInput(
@@ -7329,21 +7519,32 @@
         const twinChar = getAllCharacters().find(c => c.id === playedProtag.exclusiveTwinId);
         const twinName = twinChar?.name || playedProtag.exclusiveTwinId;
         const selfDisplay = playedProtag.defaultName || playedProtag.name;
-        const pairedNow = shouldAutoPairTwin(world, chapter.num, isFreeMode);
-        protagSec.appendChild(el(
-          'div',
-          'ks-opening-note',
-          pairedNow
-            ? `当前扮演「${selfDisplay}」，搭档「${twinName}」将在本章默认同行。`
-            : `当前扮演「${selfDisplay}」，「${twinName}」在本章默认暂未同行。`,
-        ));
+        if (isPlayedSiblingTwin) {
+          const pairedNow = shouldAutoPairTwin(world, chapter.num, isFreeMode, playedProtag, twinChar);
+          protagSec.appendChild(el(
+            'div',
+            'ks-opening-note',
+            pairedNow
+              ? `当前扮演「${selfDisplay}」，搭档「${twinName}」将在本章默认同行。`
+              : `当前扮演「${selfDisplay}」，「${twinName}」在本章默认暂未同行。`,
+          ));
+        } else {
+          protagSec.appendChild(el(
+            'div',
+            'ks-opening-note',
+            `当前扮演「${selfDisplay}」，另一性别/互斥版本「${twinName}」将自动隐藏，避免同位角色冲突。`,
+          ));
+        }
       }
     }
 
-    // Step 2: Per-Protagonist Disposition (雾宁 / 海基 independently in SP; 希德 in EIS)
-    const dispositionTargets = getCanonProtagonistsForDisposition(world).filter(
-      p => !(isCanonPlay && playedCharId && (p.charId || p.id) === playedCharId),
-    );
+    // Step 2: Per-Protagonist Disposition (handles 1 or 2+ canon protagonists generically across all worlds)
+    const dispositionTargets = getCanonProtagonistsForDisposition(world).filter(p => {
+      const cid = p.charId || p.id;
+      if (isCanonPlay && playedCharId && cid === playedCharId) return false;
+      if (isCanonPlay && isPlayedExclusiveCounterpart && twinPartnerId && cid === twinPartnerId) return false;
+      return true;
+    });
     if (dispositionTargets.length > 0) {
       const stepSub = el('div', 'ks-opening-step-subhead');
       const stepLbl = el('span', 'ks-opening-label');
@@ -8236,9 +8437,9 @@
           head.appendChild(pillToggle);
           card.appendChild(head);
 
-          if ((twinPartnerId && ch.id === twinPartnerId) || ch.defaultDisabled) {
+          if ((twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) || ch.defaultDisabled) {
             const tags = el('div', 'ks-opening-comp-tags');
-            if (twinPartnerId && ch.id === twinPartnerId) tags.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
+            if (twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) tags.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
             if (ch.defaultDisabled) tags.appendChild(el('span', 'ks-opening-badge-preview', '前瞻角色'));
             card.appendChild(tags);
           }
@@ -8353,7 +8554,7 @@
             formSelect.value = currentForm;
             compScope.on(formSelect, 'change', () => {
               const nextForm = resolveCanonicalFormName(ch, formSelect.value);
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), form: nextForm };
+              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), form: nextForm, formCustomized: true };
               persistDraft();
               clearNode(avatarWrap);
               avatarWrap.appendChild(buildAvatarNode(
@@ -8443,6 +8644,11 @@
       });
     });
     onUi(restoreDefaultBtn, 'click', () => {
+      allViewChars.forEach(ch => {
+        if (draft.companions[ch.id]) {
+          draft.companions[ch.id] = { ...draft.companions[ch.id], formCustomized: false };
+        }
+      });
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
       if (isCanonPlay && playedProtag) {
         applyTwinSelectionRules(world, playedProtag);

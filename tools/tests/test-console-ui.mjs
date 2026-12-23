@@ -12,6 +12,8 @@ import {
   flushMicrotasks,
 } from './_dom-mock.mjs';
 
+import { KS_MEDIA_URLS } from '../../src/registry/media-urls.mjs';
+
 const SRC_DIR = path.join(PROJECT_ROOT, 'src');
 const WB_MANIFEST = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
 const STATUS_SHELL_HTML = fs.readFileSync(path.join(SRC_DIR, 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
@@ -102,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.2.5',
+      卡版本: '0.3.0',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -303,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.2.5');
+    assert.equal(api.version, '0.3.0');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -692,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.5');
+    assert.equal(api.version, '0.3.0');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2013,7 +2015,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.5');
+    assert.equal(api.version, '0.3.0');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2252,7 +2254,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.2.5');
+    assert.equal(api.version, '0.3.0');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2417,10 +2419,12 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 2): 清晰角色/主角立绘展�
   }
 });
 
-test('02_ks_console.js (Stage 2.9 v0.2.5 Task 3): 双世界状态栏自适应隐藏（bondAffinity/空白专属装配/空白特殊印记/空扩展特征）与非空即时显露', async () => {
+test('02_ks_console.js (Stage 2.9/3 Task 3): 四世界状态栏自适应隐藏（bondAffinity/空白专属装配/空白特殊印记/空扩展特征）与非空即时显露', async () => {
   for (const [workId, workName, roleId, roleName] of [
     ['silver-palace', '白银之城', 'SP-CHAR-TEST-EMPTY-001', '见习文书'],
     ['eminence-in-shadow', '想要成为影之实力者！', 'EIS-CHAR-TEST-EMPTY-001', '学园学员'],
+    ['arknights-endfield', '明日方舟：终末地', 'EF-CHAR-TEST-EMPTY-001', '外勤干员'],
+    ['mushoku-tensei', '无职转生', 'MT-CHAR-TEST-EMPTY-001', '拉诺亚学员'],
   ]) {
     const stat = buildInitialStatData();
     stat.世界.作品ID = workId;
@@ -2572,5 +2576,352 @@ test('02_ks_console.js (Stage 2.9 Round 2 Shift-Left 回归): V025-UI-01 本地�
   } finally {
     env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
+  }
+});
+
+// ============================================================================
+// Stage 3 (v0.3.0) — Endfield Dual-Gender Portrait/Exclusion & Mushoku Ch4 Fitz Mask
+// ============================================================================
+test('02_ks_console.js (Stage 3 v0.3.0): 终末地女管理员官图与男管理员互斥强关 + 无职第4章菲兹学长防剧透遮罩（含 Ch1/Ch4/Ch5 与 0542 原文零篡改）', async () => {
+  // --------------------------------------------------------------------------
+  // Sub-case A: Arknights: Endfield — Playing EF-CHAR-ENDMIN-F-001 + excluding EF-CHAR-ENDMIN-M-001 + Yvonne V030-UI-04 badge dedup
+  // --------------------------------------------------------------------------
+  const efWbEntries = loadManifestWorldbookEntries([400, 401, 436, 437, 438, 439, 440, 441, 454, 455, 482, 483]);
+  for (const e of efWbEntries) {
+    if ([436, 437, 438, 439, 440, 441, 454, 455].includes(e.id)) e.enabled = true;
+  }
+  const efStat = buildInitialStatData();
+  efStat.身份.姓名 = '管理员';
+  efStat.世界 = {
+    作品ID: 'arknights-endfield',
+    大版本: '明日方舟：终末地',
+    小版本: '明日方舟：终末地 / 公测 1.0–1.7',
+    章节号: 2,
+    章节名: '第一章 · 四号谷地开拓篇',
+    地点: { id: 'EF-LOC-002', 显示名: '四号谷地-枢纽区-枢纽基地' },
+    时间点: '塔罗斯历 0152年 · 四号谷地应急 09:30',
+    模式: '主线',
+  };
+  efStat.世界线 = {
+    原著主角处理模式: '扮演原著主角',
+    是否是原著主角: true,
+    扮演原著主角ID: 'EF-CHAR-ENDMIN-F-001',
+    关键事件承担者: '玩家',
+    已发生世界线变化: { 原著主角选择: '以管理员身份启程，另一互斥形态/性别版本管理员（男）已从本存档自动隐藏' },
+    排除角色ID列表: ['EF-CHAR-ENDMIN-M-001'],
+    排除后主线交接策略: '平滑交棒',
+  };
+  efStat.控制.世界书条目覆盖 = { 'EF-CHAR-ENDMIN-M-001': 'off' };
+  efStat.角色状态 = {
+    'EF-CHAR-PERLICA-001': makeRoleStub({
+      显示名: '佩丽卡',
+      代号: '终末地工业监督',
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '440', wbLiteId: '441' },
+    }),
+    'EF-CHAR-YVONNE-001': makeRoleStub({
+      显示名: '伊冯',
+      代号: '特种技术部研究员',
+      身份标签: '终末地特种技术部研究员',
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '454', wbLiteId: '455' },
+    }),
+    // Deliberately inject excluded male Endministrator to prove Status Bar & Visuals Console STILL filter it out!
+    'EF-CHAR-ENDMIN-M-001': makeRoleStub({
+      显示名: '管理员（男）',
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '438', wbLiteId: '439' },
+    }),
+  };
+
+  const envEf = createMockHost({
+    worldbookEntries: efWbEntries,
+    initialMvuData: { stat_data: efStat },
+  });
+  try {
+    mountHtml(envEf.document.body, STATUS_SHELL_HTML);
+    envEf.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envEf);
+    await flushMicrotasks(10);
+    const apiEf = envEf.HOST.__KS_CONSOLE__;
+
+    // 1. Overview player portrait resolves official Female Endministrator dual-domain URL!
+    const expectedEfPortrait = KS_MEDIA_URLS['arknights-endfield'].portraits['01-endministrator-f.png'];
+    assert.ok(expectedEfPortrait?.startsWith('https://pic.91qubaobao.com/i/'));
+    const playerVis = apiEf.resolvePlayerVisual();
+    assert.equal(playerVis.source, 'canon', '扮演终末地女管理员时 resolvePlayerVisual.source 必须为 canon');
+    assert.equal(playerVis.hasPortrait, true);
+    assert.equal(playerVis.portraitUrl, expectedEfPortrait, '终末地女管理员必须精准解析到 01-endministrator-f.png 官方图床链接');
+
+    const statusRoot = envEf.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    apiEf.hydrateStatusBar(statusRoot);
+    const playerImg = statusRoot.querySelector('[data-field="playerPortrait"]');
+    assert.ok(playerImg && playerImg.hidden === false, '概览页签主角立绘必须可见');
+    assert.equal(playerImg.src, expectedEfPortrait, '概览页签主角立绘必须渲染女管理员官图');
+
+    // 2. syncWorldbook() forcibly disables BOTH played female (436/437) AND excluded male (438/439)!
+    await apiEf.syncWorldbook({ force: true });
+    const efWbAfter = Object.fromEntries((await envEf.HOST.getWorldbook('KinderSurprise')).map(e => [e.id, e]));
+    assert.equal(efWbAfter[436].enabled, false, '扮演女管理员时 436（详）必须关闭');
+    assert.equal(efWbAfter[437].enabled, false, '扮演女管理员时 437（略）必须关闭');
+    assert.equal(efWbAfter[438].enabled, false, '互斥男管理员 438（详）必须被强关');
+    assert.equal(efWbAfter[439].enabled, false, '互斥男管理员 439（略）必须被强关');
+    assert.equal(efWbAfter[440].enabled === true || efWbAfter[441].enabled === true, true, '同行佩丽卡应正常启用详/略世界书');
+
+    // 3. Status Bar role rail & openVisualsConsole() omit excluded EF-CHAR-ENDMIN-M-001 + V030-UI-04 Yvonne badge dedup!
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    assert.equal(statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EF-CHAR-ENDMIN-M-001"]'), null, '状态栏角色导览严禁渲染已互斥的男管理员');
+    assert.ok(statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EF-CHAR-PERLICA-001"]'), '状态栏应正常渲染佩丽卡');
+    const yvonneRail = statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EF-CHAR-YVONNE-001"]');
+    assert.ok(yvonneRail, '状态栏应渲染伊冯');
+    yvonneRail.click();
+    const yvonneCodeEl = statusRoot.querySelector('[data-field="roleCodename"]');
+    const yvonneRoleEl = statusRoot.querySelector('[data-field="characterRoles"]');
+    assert.equal(yvonneCodeEl.hidden, true, 'V030-UI-04: 伊冯短代号「特种技术部研究员」被身份标签完整包含时必须隐藏去重');
+    assert.equal(yvonneRoleEl.textContent.trim(), '终末地特种技术部研究员', 'V030-UI-04: 伊冯应仅保留信息更完整的「终末地特种技术部研究员」徽章');
+    assert.equal(
+      statusRoot.querySelector('[data-field="characterSubtitle"]').textContent.includes('特种技术部研究员'),
+      false,
+      'V030-UI-04: 已去重的短代号不得回流副标题重复展示',
+    );
+    assert.equal(typeof apiEf.ensureActiveRailPillVisible, 'function', 'V030-UI-03: 必须导出 ensureActiveRailPillVisible()');
+
+    apiEf.openVisualsConsole();
+    await flushMicrotasks(6);
+    assert.equal(envEf.document.querySelector('[data-ks-visual-char="EF-CHAR-ENDMIN-M-001"]'), null, '立绘管理弹窗必须过滤已互斥的男管理员');
+    apiEf.closeOverlay();
+    assert.equal(envEf.document._innerHtmlWriteCount, 0);
+  } finally {
+    envEf.HOST.__KS_CONSOLE__?.destroy?.();
+    envEf.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Sub-case B: Mushoku Tensei — MT-CHAR-SYLPHY-001 Ch4 Fitz Mask vs Ch1 vs Ch5/Free + verbatim 0542 untouched
+  // --------------------------------------------------------------------------
+  const verbatim0542 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'mushoku-tensei', 'characters', '0542_id542_MT-CHAR-SYLPHY-001_希露菲叶特_详.md'),
+    'utf8',
+  );
+  const mtWbEntries = loadManifestWorldbookEntries([500, 503, 504, 540, 541, 542, 543, 548, 549, 568, 569]);
+  const mtStatCh4 = buildInitialStatData();
+  mtStatCh4.世界 = {
+    作品ID: 'mushoku-tensei',
+    大版本: '无职转生',
+    小版本: '无职转生 / LN V01–V26',
+    章节号: 4,
+    章节名: '第 4 章 · 拉诺亚魔导大学篇',
+    地点: { id: 'MT-LOC-004', 显示名: '魔法都市夏利亚-拉诺亚魔法大学-正门与中庭' },
+    时间点: '甲龙历422年-春季 09:00',
+    模式: '主线',
+  };
+  mtStatCh4.角色状态 = {
+    'MT-CHAR-RUDEUS-001': makeRoleStub({
+      显示名: '鲁迪乌斯·格雷拉特',
+      代号: '泥沼的鲁迪乌斯',
+      性别: '男',
+      当前形态: '拉诺亚魔导大学',
+      可用形态: ['幼年', '前世', '拉诺亚魔导大学', '成年', '老鲁迪'],
+      多形态支持: true,
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '540', wbLiteId: '541' },
+    }),
+    'MT-CHAR-SYLPHY-001': makeRoleStub({
+      显示名: '希露菲叶特',
+      代号: '无咏唱魔术师',
+      身份标签: '无咏唱魔术师 · 守护术师',
+      当前形态: '菲兹学长',
+      可用形态: ['幼年', '菲兹学长', '婚后'],
+      多形态支持: true,
+      当前在场: true,
+      初始装备已载入: false,
+      已知信息: { wbProId: '542', wbLiteId: '543' },
+    }),
+    'MT-CHAR-NANAHOSHI-001': makeRoleStub({
+      显示名: '七星静香',
+      代号: '沉默的七星',
+      当前形态: '白面具',
+      可用形态: ['白面具', '摘面具'],
+      多形态支持: true,
+      当前在场: true,
+      初始装备已载入: true,
+      已知信息: { wbProId: '568', wbLiteId: '569' },
+    }),
+  };
+
+  const envMt = createMockHost({
+    worldbookEntries: mtWbEntries,
+    initialMvuData: { stat_data: mtStatCh4 },
+  });
+  try {
+    mountHtml(envMt.document.body, STATUS_SHELL_HTML);
+    envMt.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envMt);
+    await flushMicrotasks(10);
+    const apiMt = envMt.HOST.__KS_CONSOLE__;
+    await apiMt.backfillCharacterLoadouts(true);
+    await flushMicrotasks(6);
+
+    // 1. Ch4 Mainline: Fitz mask active across Status Bar, WB Console, Visuals Console & below-the-fold DOM!
+    assert.equal(apiMt.isCharacterSpoilerMasked('MT-CHAR-SYLPHY-001'), true, '无职 Ch4 主线希露菲必须处于菲兹防剧透遮罩态');
+    assert.equal(
+      apiMt.resolveConsoleMaskedDisplayName('MT-CHAR-SYLPHY-001'),
+      '菲兹学长',
+      '无职 Ch4 主线 resolveConsoleMaskedDisplayName 必须返回「菲兹学长」而非代号/真名',
+    );
+
+    const statusRoot = envMt.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    apiMt.hydrateStatusBar(statusRoot);
+    statusRoot.querySelector('[data-ks-tab="roles"]').click();
+    const sylRail = statusRoot.querySelector('.ks-rail-item[data-ks-role-id="MT-CHAR-SYLPHY-001"]');
+    assert.ok(sylRail, '状态栏导览栏应渲染 MT-CHAR-SYLPHY-001');
+    sylRail.click();
+
+    const headerName = statusRoot.querySelector('[data-field="name"]').textContent;
+    assert.ok(headerName.includes('菲兹学长'), `Ch4 主线状态栏角色名必须显示「菲兹学长」，实际：${headerName}`);
+    assert.equal(headerName.includes('希露菲'), false, `Ch4 主线状态栏角色名严禁泄露「希露菲」，实际：${headerName}`);
+
+    // Stage 3 Round 2 (V030-UI-01 / P2-UX-30-01): Ch4 Fitz disguise restricts visible forms STRICTLY to ['菲兹学长'] & hides roleFormBar (ZERO [幼年] or [婚后]!)
+    const liveCh4Stat = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    assert.equal(apiMt.isCharacterDisguiseMasked('MT-CHAR-SYLPHY-001', liveCh4Stat), true, 'V030-UI-01: 无职 Ch4 主线希露菲必须判定为主动身份伪装期');
+    assert.deepEqual(
+      [...apiMt.getVisibleFormsForRole('MT-CHAR-SYLPHY-001', ['幼年', '菲兹学长', '婚后'], liveCh4Stat, '菲兹学长')],
+      ['菲兹学长'],
+      'V030-UI-01: 无职 Ch4 主线 getVisibleFormsForRole(MT-CHAR-SYLPHY-001) 必须严格仅返回 ["菲兹学长"]',
+    );
+    assert.deepEqual(
+      [...apiMt.getVisibleFormsForRole('MT-CHAR-NANAHOSHI-001', ['白面具', '摘面具'], liveCh4Stat, '白面具')],
+      ['白面具'],
+      'V030-UI-01: 无职 Ch4 主线塞伦特伪装期必须仅返回 ["白面具"]',
+    );
+    const sylFormBarCh4 = statusRoot.querySelector('[data-field="roleFormBar"]');
+    assert.equal(sylFormBarCh4.hidden, true, 'V030-UI-01: Ch4 主线菲兹学长仅剩单一伪装态时必须隐藏 [data-field="roleFormBar"]');
+    assert.equal(
+      statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="幼年"]'),
+      null,
+      'V030-UI-01: Ch4 主线菲兹学长形态栏严禁渲染会泄密绿发真身的 [幼年] 按钮',
+    );
+    assert.equal(
+      statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="婚后"]'),
+      null,
+      'V030-UI-01: Ch4 主线形态切换栏严禁提前暴露「婚后」按钮',
+    );
+
+    // Stage 3 Round 2 (V030-UI-04): Fitz header badge substring deduplication (no [无咏唱魔术师] + [无咏唱魔术师 · 守护术师] duplication!)
+    assert.equal(
+      statusRoot.querySelector('[data-field="roleCodename"]').hidden,
+      true,
+      'V030-UI-04: 菲兹学长短代号「无咏唱魔术师」被「无咏唱魔术师 · 守护术师」完整包含时必须隐藏去重',
+    );
+    assert.equal(
+      statusRoot.querySelector('[data-field="characterRoles"]').textContent.trim(),
+      '无咏唱魔术师 · 守护术师',
+      'V030-UI-04: 菲兹学长头部应仅保留完整徽章「无咏唱魔术师 · 守护术师」',
+    );
+
+    // Stage 3 Round 2 (V030-UI-01): Non-disguised Ch4 Rudeus STILL preserves multi-form switching ['幼年', '前世', '拉诺亚魔导大学']!
+    assert.equal(apiMt.isCharacterDisguiseMasked('MT-CHAR-RUDEUS-001', liveCh4Stat), false, 'Ch4 鲁迪并非身份伪装角色');
+    assert.deepEqual(
+      [...apiMt.getVisibleFormsForRole('MT-CHAR-RUDEUS-001', ['幼年', '前世', '拉诺亚魔导大学', '成年', '老鲁迪'], liveCh4Stat, '拉诺亚魔导大学')],
+      ['幼年', '前世', '拉诺亚魔导大学'],
+      'V030-UI-01: Ch4 主线鲁迪乌斯必须完整保留 3 态切换且不泄露成年/老鲁迪',
+    );
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="MT-CHAR-RUDEUS-001"]').click();
+    assert.equal(statusRoot.querySelector('[data-field="roleFormBar"]').hidden, false, 'Ch4 鲁迪形态栏必须保持可见');
+    const rudFormBtns = statusRoot.querySelectorAll('[data-field="roleFormBar"] button[data-ks-form-target]').map(b => b.getAttribute('data-ks-form-target'));
+    assert.deepEqual(rudFormBtns, ['幼年', '前世', '拉诺亚魔导大学'], 'V030-UI-01: 状态栏鲁迪 Ch4 形态按钮必须精确为 3 项');
+    // Click back to Fitz for remaining Ch4 below-the-fold checks
+    statusRoot.querySelector('.ks-rail-item[data-ks-role-id="MT-CHAR-SYLPHY-001"]').click();
+
+    const belowFoldCh4 = [
+      statusRoot.querySelector('[data-field="roleExtensions"]').textContent,
+      statusRoot.querySelector('[data-field="roleAppearance"]').textContent,
+      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleAbilities"]').textContent,
+      statusRoot.querySelector('[data-field="roleGearList"]').textContent,
+      statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
+    ].join('\n');
+    for (const forbidden of [
+      '希露菲叶特', '希露菲', '青梅竹马', '婚后', '女扮男装',
+      '草绿色', '幼年鲁迪', '菲兹伪装期', '童年救赎者', '一生挚爱',
+      '旧识身份', '严禁提前点破', '严禁提前揭晓', '亲祖母', '血缘关系',
+      '女儿露西', '与鲁迪相认', '接纳进家门', '居家期',
+    ]) {
+      assert.equal(belowFoldCh4.includes(forbidden), false, `Ch4 主线希露菲折叠区严禁泄露「${forbidden}」`);
+    }
+    assert.ok(
+      statusRoot.querySelectorAll('.ks-tag-locked[data-ks-spoiler-masked="1"]').length >= 1,
+      'Ch4 主线被遮罩区必须展示「随剧情推进解锁」徽标',
+    );
+
+    // Worldbook Console & Visuals Console in Ch4 Mainline also display 「菲兹学长」 (ZERO 「希露菲」!)
+    apiMt.openWorldbookConsole();
+    await flushMicrotasks(8);
+    const sylWbRow = envMt.document.querySelector('.ks-wb-row[data-ks-wb-char="MT-CHAR-SYLPHY-001"]');
+    assert.ok(sylWbRow && sylWbRow.textContent.includes('菲兹学长'), `Ch4 世界书控制台行必须显示「菲兹学长」，实际：${sylWbRow?.textContent}`);
+    assert.equal(sylWbRow.textContent.includes('希露菲'), false, 'Ch4 世界书控制台行严禁泄露「希露菲」');
+    apiMt.closeOverlay();
+
+    apiMt.openVisualsConsole();
+    await flushMicrotasks(6);
+    const sylVisRow = envMt.document.querySelector('[data-ks-visual-char="MT-CHAR-SYLPHY-001"]');
+    assert.ok(sylVisRow && sylVisRow.textContent.includes('菲兹学长'), `Ch4 立绘管理弹窗行必须显示「菲兹学长」，实际：${sylVisRow?.textContent}`);
+    assert.equal(sylVisRow.textContent.includes('希露菲'), false, 'Ch4 立绘管理弹窗行严禁泄露「希露菲」');
+    apiMt.closeOverlay();
+
+    // 2. Ch1 Mainline: Childhood stage shows 「希露菲叶特」 while still gating 「菲兹学长」/「婚后」 forms!
+    const ch1Stat = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch1Stat.世界.章节号 = 1;
+    ch1Stat.世界.章节名 = '第 1 章 · 布耶纳村与洛琪希的教导';
+    ch1Stat.角色状态['MT-CHAR-SYLPHY-001'].当前形态 = '幼年';
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: ch1Stat }, { type: 'message', message_id: 0 });
+    assert.equal(apiMt.resolveConsoleMaskedDisplayName('MT-CHAR-SYLPHY-001'), '希露菲叶特', 'Ch1 幼年期应显示本名「希露菲叶特」');
+    apiMt.hydrateStatusBar(statusRoot);
+    assert.ok(statusRoot.querySelector('[data-field="name"]').textContent.includes('希露菲叶特'));
+    assert.equal(statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="菲兹学长"]'), null, 'Ch1 严禁提前暴露「菲兹学长」形态按钮');
+    assert.equal(statusRoot.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="婚后"]'), null, 'Ch1 严禁提前暴露「婚后」形态按钮');
+
+    // 3. Ch5 Mainline & Free Mode: Mask lifts cleanly & ALL 3 forms (幼年/菲兹学长/婚后) unlock!
+    const ch5Stat = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch5Stat.世界.章节号 = 5;
+    ch5Stat.世界.章节名 = '第 5 章 · 贝卡利特迷宫与家庭新章';
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: ch5Stat }, { type: 'message', message_id: 0 });
+    assert.equal(apiMt.isCharacterSpoilerMasked('MT-CHAR-SYLPHY-001'), false, 'Ch5 主线起应解除希露菲菲兹遮罩');
+    assert.equal(apiMt.resolveConsoleMaskedDisplayName('MT-CHAR-SYLPHY-001'), '希露菲叶特');
+    assert.deepEqual(
+      [...apiMt.getVisibleFormsForRole('MT-CHAR-SYLPHY-001', ['幼年', '菲兹学长', '婚后'], ch5Stat, '婚后')],
+      ['幼年', '菲兹学长', '婚后'],
+      'V030-UI-01: Ch5 主线解封后希露菲必须解锁全部 3 种形态',
+    );
+    apiMt.hydrateStatusBar(statusRoot);
+    assert.equal(statusRoot.querySelector('[data-field="roleFormBar"]').hidden, false, 'Ch5 解封后希露菲形态切换栏必须重新显露');
+    const sylFormsCh5 = statusRoot.querySelectorAll('[data-field="roleFormBar"] button[data-ks-form-target]').map(b => b.getAttribute('data-ks-form-target'));
+    assert.deepEqual(sylFormsCh5, ['幼年', '菲兹学长', '婚后'], 'Ch5 状态栏希露菲必须渲染全部 3 枚形态按钮');
+
+    // Free Mode at Ch4 ALSO unlocks all 3 forms!
+    const ch4FreeStat = envMt.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch4FreeStat.世界.章节号 = 4;
+    ch4FreeStat.控制.自由模式 = true;
+    ch4FreeStat.世界.模式 = '自由模式';
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: ch4FreeStat }, { type: 'message', message_id: 0 });
+    assert.deepEqual(
+      [...apiMt.getVisibleFormsForRole('MT-CHAR-SYLPHY-001', ['幼年', '菲兹学长', '婚后'], ch4FreeStat, '菲兹学长')],
+      ['幼年', '菲兹学长', '婚后'],
+      'V030-UI-01: 自由模式下希露菲必须解锁全部 3 种形态',
+    );
+
+    // Verbatim 0542 worldbook text MUST remain 100% unmutated!
+    const wb542After = (await envMt.HOST.getWorldbook('KinderSurprise')).find(e => e.id === 542);
+    assert.equal(wb542After.content, verbatim0542, '纯 UI 遮罩严禁篡改世界书 0542 希露菲原文档案');
+    assert.equal(envMt.document._innerHtmlWriteCount, 0);
+  } finally {
+    envMt.HOST.__KS_CONSOLE__?.destroy?.();
+    envMt.cleanupAllTimers();
   }
 });

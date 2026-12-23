@@ -1,14 +1,14 @@
 /**
  * KinderSurprise（多世界角色卡框架）离线全量质量与安全门禁（纯 Node.js ESM，零第三方依赖）。
  * 八道硬门禁全部通过才返回退出码 0，并输出清晰的中文汇总表：
- *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 四源版本一致 / 世界 maps 槽位校验）
+ *   Gate A: 清单与结构门禁（CCv3 / worldbook 绑定 / 12 正则 / 5 助手脚本 / 零残余占位符 / 单份 KS_REGISTRY 注入门禁 / 四源版本一致 / 4 世界注册与 maps 槽位校验）
  *   Gate B: JS 语法与安全门禁（0 High：5 份汇编脚本编译 + 零危险 DOM/eval/通配符 postMessage/静默改正则 + 单源 MVU + 零异度残留 + 外部图床白名单 + 零私密路径/密钥）
  *   Gate C: CSS 前缀污染门禁（禁止裸 .loading-details / .thinking-description / .shimmer-effect / @keyframes shimmer）
  *   Gate D: 世界书角色标准格式 v1 与防误触发关键词门禁（元信息 / detail||brief / 多行外貌服装 / 双轨装备 / 严禁裸单字汉字与≤2字母ASCII主键 / 禁止副本兜底函数）
  *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具 & 0003 世界线剔除 0 开销夹具）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
  *   Gate G: 去「奇趣」/Demo 清零与玩家面防剧透去行话门禁（全量 src/ 与组装卡 JSON 零「奇趣」/demo-hub/DEMO-* + 玩家面注册表零作者行话与剧透词）
- *   Gate H: Stage 2 双域图床与反向跨界池门禁（55 条注册图床 URL 规范唯一 + 反向跨界结缘池零本世界泄漏）
+ *   Gate H: Stage 3 四世界双域图床与反向跨界池门禁（4 世界 120 条注册图床 URL 规范唯一 + 4 世界反向跨界结缘池零本世界泄漏且其余 3 世界均贡献角色与奇物）
  */
 
 import fs from 'node:fs';
@@ -42,6 +42,22 @@ const XENOBLADE_LEFTOVERS = [
 
 export const PRIMARY_MEDIA_URL_RE = /^https:\/\/pic\.91qubaobao\.com\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
 export const APPROVED_MEDIA_URL_RE = /^https:\/\/(?:pic\.91qubaobao\.com|img\.ghuaoi\.cc\.cd)\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
+
+export const REQUIRED_OFFICIAL_WORLD_IDS = Object.freeze([
+  'silver-palace',
+  'eminence-in-shadow',
+  'arknights-endfield',
+  'mushoku-tensei',
+]);
+
+const STAGE3_MEDIA_MIN_COUNTS = Object.freeze({
+  'silver-palace': Object.freeze({ portraits: 22, scenes: 4 }),
+  'eminence-in-shadow': Object.freeze({ portraits: 26, scenes: 3 }),
+  'arknights-endfield': Object.freeze({ portraits: 24, scenes: 4 }),
+  'mushoku-tensei': Object.freeze({ portraits: 34, scenes: 3 }),
+});
+
+const COMPILED_REGISTRY_DECL_RE = /\bconst\s+KS_REGISTRY\s*=\s*Object\.freeze\s*\(/g;
 
 const EXTERNAL_IMAGE_URL_RE = /https?:\/\/[^\s"'`<>)\]}]+\.(?:png|jpe?g|webp|gif|bmp|avif)(?:[?#][^\s"'`<>)\]}]*)?/gi;
 const MEDIA_SSOT_FILES = new Set([
@@ -733,6 +749,10 @@ export function validateWorldMaps(registrySnapshot) {
       errors.push(`[地图槽位] 世界 "${wLabel}" 缺少必填数组字段 maps`);
       continue;
     }
+    if (world.maps.length === 0) {
+      errors.push(`[地图槽位] 世界 "${wLabel}" 的 maps 数组不能为空（至少需声明 1 张地图/拓扑槽位）`);
+      continue;
+    }
 
     const seenMapIds = new Set();
     for (let mi = 0; mi < world.maps.length; mi++) {
@@ -849,7 +869,75 @@ function extractInitVarCardVersion(initVarContent) {
 }
 
 /**
- * 校验 Stage 2 双域图床注册模块 `src/registry/media-urls.mjs`（48 立绘 + 7 场景 = 55 条唯一主域 URL）。
+ * 校验编译后全卡 5 份 Tavern Helper 脚本中 `const KS_REGISTRY = Object.freeze(` 恰好出现 1 次且仅位于 `01_ks_opening.js`（Shift-Left 单份注册表去重门禁）。
+ * @param {Array<{ id?: string, name?: string, content?: string }>} thScripts
+ * @param {{ scripts?: Array<{ id?: string, name?: string, contentFile?: string }> } | null} scriptsManifest
+ */
+export function validateSingleRegistryInjection(thScripts, scriptsManifest = null) {
+  const errors = [];
+  const scripts = Array.isArray(thScripts) ? thScripts : [];
+  const manifestById = new Map();
+  const manifestByName = new Map();
+  for (const item of Array.isArray(scriptsManifest?.scripts) ? scriptsManifest.scripts : []) {
+    if (item?.id) manifestById.set(item.id, item.contentFile || '');
+    if (item?.name) manifestByName.set(item.name, item.contentFile || '');
+  }
+
+  const matchedScripts = [];
+  let totalOccurrences = 0;
+
+  for (let i = 0; i < scripts.length; i++) {
+    const sc = scripts[i];
+    const code = stripJsComments(String(sc?.content || ''));
+    COMPILED_REGISTRY_DECL_RE.lastIndex = 0;
+    const matches = code.match(COMPILED_REGISTRY_DECL_RE);
+    const count = matches ? matches.length : 0;
+    if (count > 0) {
+      totalOccurrences += count;
+      const contentFile = manifestById.get(sc?.id) || manifestByName.get(sc?.name) || '';
+      matchedScripts.push({
+        index: i,
+        id: sc?.id || '',
+        name: sc?.name || `script[${i}]`,
+        contentFile,
+        count,
+      });
+    }
+  }
+
+  if (totalOccurrences === 0) {
+    errors.push(
+      '[KS_REGISTRY单份去重] 编译后全卡脚本未检测到 const KS_REGISTRY = Object.freeze(（必须仅在 01_ks_opening.js 出现恰好 1 次）'
+    );
+  } else if (totalOccurrences !== 1 || matchedScripts.length !== 1) {
+    const detail = matchedScripts
+      .map((s) => `${s.contentFile || s.name} (${s.count}次)`)
+      .join(', ');
+    errors.push(
+      `[KS_REGISTRY单份去重] 编译后全卡脚本中 const KS_REGISTRY = Object.freeze( 应恰好出现 1 次且仅在 01_ks_opening.js，实际共 ${totalOccurrences} 次: ${detail}`
+    );
+  } else {
+    const only = matchedScripts[0];
+    const isOpeningByFile = only.contentFile
+      ? path.posix.basename(only.contentFile) === '01_ks_opening.js'
+      : String(only.name || '') === 'KS_Opening';
+    if (!isOpeningByFile) {
+      errors.push(
+        `[KS_REGISTRY单份去重] 唯一注入 const KS_REGISTRY = Object.freeze( 的脚本必须为 01_ks_opening.js，实际为 ${only.contentFile || only.name}`
+      );
+    }
+  }
+
+  return {
+    errors,
+    totalOccurrences,
+    ownerScript: matchedScripts.length === 1 ? (matchedScripts[0].contentFile || matchedScripts[0].name) : '',
+    matchedScripts,
+  };
+}
+
+/**
+ * 校验 Stage 3 四世界双域图床注册模块 `src/registry/media-urls.mjs`（4 世界 106 立绘 + 14 场景 = 120 条唯一双域图床 URL）。
  */
 export function validateStage2MediaUrls(mediaMod) {
   const errors = [];
@@ -863,18 +951,26 @@ export function validateStage2MediaUrls(mediaMod) {
   }
   if (!urls || typeof urls !== 'object') {
     errors.push('[图床配置] src/registry/media-urls.mjs 缺少对象导出 KS_MEDIA_URLS');
-    return { errors, portraitCount: 0, sceneCount: 0, totalCount: 0 };
+    return { errors, portraitCount: 0, sceneCount: 0, totalCount: 0, worldCounts: {} };
   }
 
   let portraitCount = 0;
   let sceneCount = 0;
   const seenUrls = new Map();
+  const worldCounts = {};
+
+  for (const requiredWorld of REQUIRED_OFFICIAL_WORLD_IDS) {
+    if (!Object.prototype.hasOwnProperty.call(urls, requiredWorld)) {
+      errors.push(`[图床配置] KS_MEDIA_URLS 缺少必填正式世界 "${requiredWorld}"`);
+    }
+  }
 
   for (const [worldId, group] of Object.entries(urls)) {
     if (!group || typeof group !== 'object') {
       errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"] 必须为对象`);
       continue;
     }
+    worldCounts[worldId] = { portraits: 0, scenes: 0 };
     for (const [bucketName, counterKey] of [['portraits', 'portrait'], ['scenes', 'scene']]) {
       const map = group[bucketName];
       if (!map || typeof map !== 'object') {
@@ -883,14 +979,25 @@ export function validateStage2MediaUrls(mediaMod) {
       }
       for (const [fileKey, urlVal] of Object.entries(map)) {
         const ctx = `${worldId}.${bucketName}["${fileKey}"]`;
-        if (counterKey === 'portrait') portraitCount++;
-        else sceneCount++;
+        if (counterKey === 'portrait') {
+          portraitCount++;
+          worldCounts[worldId].portraits++;
+        } else {
+          sceneCount++;
+          worldCounts[worldId].scenes++;
+        }
 
         if (typeof urlVal !== 'string' || !PRIMARY_MEDIA_URL_RE.test(urlVal)) {
           errors.push(
             `[图床URL] ${ctx} 不符合主域格式 ^https://pic.91qubaobao.com/i/<name>.<ext>$: ${JSON.stringify(urlVal)}`
           );
           continue;
+        }
+        if (hosts?.primary && hosts?.fallback) {
+          const fallbackUrl = urlVal.replace(hosts.primary, hosts.fallback);
+          if (!APPROVED_MEDIA_URL_RE.test(fallbackUrl)) {
+            errors.push(`[图床URL] ${ctx} 推导的备域双链不合法: ${JSON.stringify(fallbackUrl)}`);
+          }
         }
         if (seenUrls.has(urlVal)) {
           errors.push(`[图床URL] 重复的图片 URL (${urlVal})：${seenUrls.get(urlVal)} 与 ${ctx}`);
@@ -899,24 +1006,46 @@ export function validateStage2MediaUrls(mediaMod) {
         }
       }
     }
+
+    const minSpec = STAGE3_MEDIA_MIN_COUNTS[worldId];
+    if (minSpec) {
+      if (worldCounts[worldId].portraits < minSpec.portraits) {
+        errors.push(
+          `[图床数量] 世界 "${worldId}" 立绘数不足：期望 >= ${minSpec.portraits}，实际 ${worldCounts[worldId].portraits}`
+        );
+      }
+      if (worldCounts[worldId].scenes < minSpec.scenes) {
+        errors.push(
+          `[图床数量] 世界 "${worldId}" 场景图数不足：期望 >= ${minSpec.scenes}，实际 ${worldCounts[worldId].scenes}`
+        );
+      }
+    }
   }
 
   const totalCount = portraitCount + sceneCount;
-  if (portraitCount < 48) {
-    errors.push(`[图床数量] 注册立绘数不足：期望 >= 48（白银之城 22 + 影之实力者 26），实际 ${portraitCount}`);
+  if (portraitCount < 106) {
+    errors.push(
+      `[图床数量] 4 世界注册立绘总数不足：期望 >= 106（白银 22 + 影实 26 + 终末地 24 + 无职 34），实际 ${portraitCount}`
+    );
   }
-  if (sceneCount < 7) {
-    errors.push(`[图床数量] 注册场景图数不足：期望 >= 7（白银之城 4 + 影之实力者 3），实际 ${sceneCount}`);
+  if (sceneCount < 14) {
+    errors.push(
+      `[图床数量] 4 世界注册场景图总数不足：期望 >= 14（白银 4 + 影实 3 + 终末地 4 + 无职 3），实际 ${sceneCount}`
+    );
   }
-  if (totalCount < 55) {
-    errors.push(`[图床数量] 注册媒体总数不足：期望 >= 55，实际 ${totalCount}`);
+  if (totalCount < 120) {
+    errors.push(`[图床数量] 4 世界注册媒体总数不足：期望 >= 120，实际 ${totalCount}`);
   }
 
-  return { errors, portraitCount, sceneCount, totalCount };
+  return { errors, portraitCount, sceneCount, totalCount, worldCounts };
 }
 
+export const validateMediaUrls = validateStage2MediaUrls;
+
 /**
- * 校验 Stage 2 反向跨界池静态约束（双正式世界 + 每个世界的反向池绝不泄漏本世界条目）。
+ * 校验 Stage 3 四世界反向跨界池静态约束：
+ * - 注册表必须挂载全部 4 部正式世界（silver-palace / eminence-in-shadow / arknights-endfield / mushoku-tensei）；
+ * - 对每一部世界 w 调用 buildReverseCrossWorldPools(w, registry)：0 条 originWorldId === w 泄漏，且其余 3 部世界均真实贡献角色与奇物。
  */
 export function validateReverseCrossWorldPools(registryMod) {
   const errors = [];
@@ -926,10 +1055,12 @@ export function validateReverseCrossWorldPools(registryMod) {
   const worldList = Array.isArray(registry?.worldList) ? registry.worldList : [];
   const worldIds = new Set(worldList.map((w) => w?.id).filter(Boolean));
 
-  if (worldList.length < 2) {
-    errors.push(`[跨界池] KS_REGISTRY.worldList 至少需注册 2 个正式世界，实际 ${worldList.length}`);
+  if (worldList.length < REQUIRED_OFFICIAL_WORLD_IDS.length) {
+    errors.push(
+      `[跨界池] KS_REGISTRY.worldList 至少需注册 ${REQUIRED_OFFICIAL_WORLD_IDS.length} 部正式世界，实际 ${worldList.length}`
+    );
   }
-  for (const requiredWorld of ['silver-palace', 'eminence-in-shadow']) {
+  for (const requiredWorld of REQUIRED_OFFICIAL_WORLD_IDS) {
     if (!worldIds.has(requiredWorld)) {
       errors.push(`[跨界池] KS_REGISTRY.worldList 缺少必填正式世界 "${requiredWorld}"`);
     }
@@ -937,10 +1068,12 @@ export function validateReverseCrossWorldPools(registryMod) {
 
   if (typeof registryMod?.buildReverseCrossWorldPools !== 'function') {
     errors.push('[跨界池] src/registry/index.mjs 缺少导出函数 buildReverseCrossWorldPools(activeWorldId)');
-    return { errors, worldCount: worldList.length, checkedItems: 0 };
+    return { errors, worldCount: worldList.length, checkedItems: 0, peerWorldCount: 0 };
   }
 
   let checkedItems = 0;
+  const peerWorldCount = Math.max(0, worldIds.size - 1);
+
   for (const world of worldList) {
     const activeId = world?.id;
     if (!activeId) continue;
@@ -963,6 +1096,9 @@ export function validateReverseCrossWorldPools(registryMod) {
     }
 
     let worldItemCount = 0;
+    const charOrigins = new Set();
+    const curioOrigins = new Set();
+
     for (let pi = 0; pi < pools.length; pi++) {
       const pool = pools[pi];
       const poolId = pool?.id || `pool[${pi}]`;
@@ -988,6 +1124,12 @@ export function validateReverseCrossWorldPools(registryMod) {
           errors.push(
             `[跨界池] 世界 "${activeId}" 池 "${poolId}" items[${ii}] 引用了未注册的 originWorldId="${origin}"`
           );
+        } else {
+          if (item?.type === 'character') {
+            charOrigins.add(origin);
+          } else {
+            curioOrigins.add(origin);
+          }
         }
       }
     }
@@ -995,9 +1137,23 @@ export function validateReverseCrossWorldPools(registryMod) {
     if (worldItemCount === 0) {
       errors.push(`[跨界池] 世界 "${activeId}" 反向跨界池总条目数为 0`);
     }
+
+    for (const otherId of worldIds) {
+      if (otherId === activeId) continue;
+      if (!charOrigins.has(otherId)) {
+        errors.push(
+          `[跨界池] 世界 "${activeId}" 的反向跨界池缺少来自 "${otherId}" 的角色贡献（其余 ${peerWorldCount} 部世界均须贡献角色）`
+        );
+      }
+      if (!curioOrigins.has(otherId)) {
+        errors.push(
+          `[跨界池] 世界 "${activeId}" 的反向跨界池缺少来自 "${otherId}" 的奇物贡献（其余 ${peerWorldCount} 部世界均须贡献奇物）`
+        );
+      }
+    }
   }
 
-  return { errors, worldCount: worldList.length, checkedItems };
+  return { errors, worldCount: worldList.length, checkedItems, peerWorldCount };
 }
 
 function extractZodSchemaCardVersion(zodSource) {
@@ -1023,7 +1179,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.2.5') {
+function createIdleWorldStatData(cardVersion = '0.3.0') {
   return {
     元数据: {
       schema版本: 1,
@@ -1200,7 +1356,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.2.5';
+  let resolvedCardVersion = '0.3.0';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -1264,6 +1420,23 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
           errors.push(`脚本 "${sc.name}" 残留未替换的构建注入占位符: ${unresolved[0]}`);
         }
       }
+
+      // A1.5: Shift-Left Single-Copy KS_REGISTRY Injection Gate (exact 1 compiled declaration, strictly in 01_ks_opening.js)
+      let scriptsManifest = null;
+      const scriptsManifestPath = path.join(srcDir, 'scripts', 'manifest.json');
+      if (fs.existsSync(scriptsManifestPath)) {
+        try {
+          scriptsManifest = JSON.parse(fs.readFileSync(scriptsManifestPath, 'utf8'));
+        } catch (err) {
+          errors.push(`[脚本清单] 解析 src/scripts/manifest.json 失败: ${err.message}`);
+        }
+      }
+      const singleRegAudit = validateSingleRegistryInjection(
+        card?.data?.extensions?.tavern_helper?.scripts ?? [],
+        scriptsManifest
+      );
+      errors.push(...singleRegAudit.errors);
+      const singleRegistryOk = singleRegAudit.errors.length === 0;
 
       // A2: Shift-Left Version Parity Gate
       // 4 authoritative sources: package.json === card.json === KS_REGISTRY.meta === 03_zod_schema.js (卡版本 prefault)
@@ -1358,15 +1531,27 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // A3: World `maps: []` Slot Validation (Deliverable 2)
+      // A3: Official 4-World Registration & `maps: []` Slot Validation
       let mapCount = 0;
+      let worldCount = 0;
       if (registrySnapshot) {
+        const mountedWorlds = Array.isArray(registrySnapshot.worldList) ? registrySnapshot.worldList : [];
+        worldCount = mountedWorlds.length;
+        const mountedIds = new Set(mountedWorlds.map((w) => w?.id).filter(Boolean));
+        for (const requiredWorld of REQUIRED_OFFICIAL_WORLD_IDS) {
+          if (!mountedIds.has(requiredWorld)) {
+            errors.push(`[世界注册] KS_REGISTRY.worldList 缺少必填正式世界 "${requiredWorld}"`);
+          }
+          if (!registrySnapshot.worlds || !registrySnapshot.worlds[requiredWorld]) {
+            errors.push(`[世界注册] KS_REGISTRY.worlds 缺少必填正式世界映射 "${requiredWorld}"`);
+          }
+        }
         const mapAudit = validateWorldMaps(registrySnapshot);
         mapCount = mapAudit.mapCount;
         errors.push(...mapAudit.errors);
       }
 
-      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount}`;
+      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'})`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';
@@ -2454,7 +2639,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       }
       const poolAudit = validateReverseCrossWorldPools(loadedRegistryMod);
       errors.push(...poolAudit.errors);
-      poolSummary = `跨界池 ${poolAudit.worldCount}世界/${poolAudit.checkedItems}项反向零泄漏`;
+      poolSummary = `跨界池 ${poolAudit.worldCount}世界(各含${poolAudit.peerWorldCount}异界角色+奇物)/${poolAudit.checkedItems}项零泄漏`;
     } catch (err) {
       errors.push(`[跨界池加载] 校验反向跨界池失败: ${err.message}`);
     }

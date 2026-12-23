@@ -15,6 +15,8 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 const SP_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'silver-palace', 'characters');
 const EIS_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'eminence-in-shadow', 'characters');
+const EF_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'arknights-endfield', 'characters');
+const MT_CHAR_DIR = path.join(PROJECT_ROOT, 'src', 'worldbook', 'worlds', 'mushoku-tensei', 'characters');
 const WB_MANIFEST_PATH = path.join(PROJECT_ROOT, 'src', 'worldbook', 'manifest.json');
 
 const MUNIN_DETAIL_PATH = path.join(SP_CHAR_DIR, '0220_id220_SP-CHAR-MUNIN-001_雾宁_详.md');
@@ -326,11 +328,15 @@ test('双轨初始装备（轨道 1 — 雾宁/灰姑娘/希德含结构化 YAML
   assert.ok(cid.initialLoadout.素材['高纯度史莱姆核心液'], '希德应解析出素材条目');
 });
 
-test('Stage 2 全量 89 份双世界角色档案批量解析与放宽配对索引（detail || brief）', () => {
+test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索引（detail || brief）', () => {
   const spFiles = fs.readdirSync(SP_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
   const eisFiles = fs.readdirSync(EIS_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
+  const efFiles = fs.readdirSync(EF_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
+  const mtFiles = fs.readdirSync(MT_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
   assert.equal(spFiles.length, 43, '白银之城 characters/ 必须包含精确 43 份档案');
   assert.equal(eisFiles.length, 46, '影之实力者 characters/ 必须包含精确 46 份档案');
+  assert.equal(efFiles.length, 60, '明日方舟：终末地 characters/ 必须包含精确 60 份档案');
+  assert.equal(mtFiles.length, 52, '无职转生 characters/ 必须包含精确 52 份档案');
 
   const allEntries = [];
   let track1Count = 0;
@@ -339,6 +345,8 @@ test('Stage 2 全量 89 份双世界角色档案批量解析与放宽配对索�
   for (const [worldId, dir, files] of [
     ['silver-palace', SP_CHAR_DIR, spFiles],
     ['eminence-in-shadow', EIS_CHAR_DIR, eisFiles],
+    ['arknights-endfield', EF_CHAR_DIR, efFiles],
+    ['mushoku-tensei', MT_CHAR_DIR, mtFiles],
   ]) {
     for (const file of files) {
       const content = fs.readFileSync(path.join(dir, file), 'utf8');
@@ -369,8 +377,8 @@ test('Stage 2 全量 89 份双世界角色档案批量解析与放宽配对索�
     }
   }
 
-  assert.equal(allEntries.length, 89, '全量双世界角色档案总数必须为 89');
-  assert.ok(track1Count >= 10 && track2Count >= 10, `双轨覆盖不足：Track1=${track1Count}, Track2=${track2Count}`);
+  assert.equal(allEntries.length, 201, '全量四世界角色档案总数必须为 201');
+  assert.ok(track1Count >= 40 && track2Count >= 40, `双轨覆盖不足：Track1=${track1Count}, Track2=${track2Count}`);
 
   // Add non-character entry and synthetic brief-only guest to verify relaxed pairing rules
   const nonCharLocation = {
@@ -397,7 +405,17 @@ test('Stage 2 全量 89 份双世界角色档案批量解析与放宽配对索�
 
   const index = buildCharacterPairingIndex([nonCharLocation, ...allEntries, briefOnlySynthetic]);
   assert.equal(index.has('SP-LOC-001'), false, '非角色地点条目不应进入角色配对索引');
-  assert.equal(Object.keys(index).length, 57, '89 份真实角色档案（56 组）+ 1 份合成单略版角色应共索引 57 组');
+  assert.equal(Object.keys(index).length, 113, '201 份真实四世界角色档案（112 组）+ 1 份合成单略版角色应共索引 113 组');
+
+  // Verify new Stage 3 flagship pairings: Endfield Endministrator F/M + Si, Mushoku Rudeus/Sylphy/Paul
+  assert.equal(index.get('EF-CHAR-ENDMIN-F-001')?.canSwitch, true);
+  assert.equal(index.get('EF-CHAR-ENDMIN-M-001')?.canSwitch, true);
+  assert.equal(index.get('EF-CHAR-SI-001')?.canSwitch, true);
+  assert.equal(index.get('MT-CHAR-RUDEUS-001')?.canSwitch, true);
+  assert.equal(index.get('MT-CHAR-RUDEUS-001')?.forms.length, 5);
+  assert.equal(index.get('MT-CHAR-SYLPHY-001')?.canSwitch, true);
+  assert.equal(index.get('MT-CHAR-SYLPHY-001')?.forms.length, 3);
+  assert.equal(index.get('MT-CHAR-PAUL-001')?.canSwitch, true);
 
   // Detail-only character: Captain Kaboom
   const kaboomGroup = index.get('SP-CHAR-KABOOM-001');

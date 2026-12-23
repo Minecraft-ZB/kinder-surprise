@@ -4,6 +4,8 @@
 import { KS_MEDIA_HOSTS } from './media-urls.mjs';
 import { SILVER_PALACE_WORLD } from './worlds/silver-palace.mjs';
 import { EMINENCE_IN_SHADOW_WORLD } from './worlds/eminence-in-shadow.mjs';
+import { ARKNIGHTS_ENDFIELD_WORLD } from './worlds/arknights-endfield.mjs';
+import { MUSHOKU_TENSEI_WORLD } from './worlds/mushoku-tensei.mjs';
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object') return value;
@@ -95,15 +97,41 @@ function normalizeStatusBarConfig(value) {
   };
 }
 
+const OPTIONAL_STAGE3_FIELDS = Object.freeze([
+  'twinRole',
+  'exclusiveTwinId',
+  'firstVisibleChapter',
+  'openingDisplayNameByChapter',
+  'defaultFormByChapter',
+  'spoilerMaskChapters',
+  'spoilerMaskUntilChapter',
+  'openingMask',
+  'openingMaskUntilChapter',
+  'protectedDesireUntilChapter',
+]);
+
+function pickOptionalStage3Fields(primary, fallback = null) {
+  const out = {};
+  for (const key of OPTIONAL_STAGE3_FIELDS) {
+    const val = primary?.[key] !== undefined ? primary[key] : fallback?.[key];
+    if (val !== undefined) {
+      out[key] = clonePlainData(val);
+    }
+  }
+  return out;
+}
+
 const REGISTERED_WORLDS = [
   SILVER_PALACE_WORLD,
   EMINENCE_IN_SHADOW_WORLD,
+  ARKNIGHTS_ENDFIELD_WORLD,
+  MUSHOKU_TENSEI_WORLD,
 ];
 
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.2.5',
+  version: '0.3.0',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -136,6 +164,7 @@ const crossWorldSourcesMap = {};
 for (const world of REGISTERED_WORLDS) {
   const normalizedWorld = {
     ...world,
+    sceneUrls: world.sceneUrls && typeof world.sceneUrls === 'object' ? clonePlainData(world.sceneUrls) : {},
     statusBarConfig: normalizeStatusBarConfig(world.statusBarConfig),
   };
   worldsMap[world.id] = normalizedWorld;
@@ -179,7 +208,7 @@ for (const world of REGISTERED_WORLDS) {
         avatarCrop: normalizeAvatarCrop(ch.avatarCrop),
         ...(starterEquipment !== null ? { starterEquipment } : {}),
         ...(starterBag !== null ? { starterBag } : {}),
-        ...(ch.exclusiveTwinId ? { exclusiveTwinId: ch.exclusiveTwinId } : {}),
+        ...pickOptionalStage3Fields(ch),
       };
       charactersMap[normalized.id] = normalized;
       const bg = normalized.avatarBg || world.themeColor || '#38bdf8';
@@ -225,6 +254,7 @@ for (const world of REGISTERED_WORLDS) {
         buildTags,
         ...(starterEquipment !== null ? { starterEquipment } : {}),
         ...(starterBag !== null ? { starterBag } : {}),
+        ...pickOptionalStage3Fields(p, refChar),
       });
     }
   }
@@ -325,6 +355,7 @@ for (const world of REGISTERED_WORLDS) {
       openingTagline: item.openingTagline ?? ref?.openingTagline ?? '',
       openingSummary: item.openingSummary ?? ref?.openingSummary ?? '',
       phoneGreeting: item.phoneGreeting ?? ref?.phoneGreeting ?? '',
+      ...pickOptionalStage3Fields(item, ref),
       wbProId: item.wbProId ?? ref?.wbProId ?? null,
       wbLiteId: item.wbLiteId ?? ref?.wbLiteId ?? null,
       description: item.description || ref?.summary || '',

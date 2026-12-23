@@ -1,12 +1,12 @@
 (async () => {
   'use strict';
 
-  /* __KS_INJECT_REGISTRY__ */
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_CHAR_PARSER__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
 
-  const VERSION = '0.2.5';
+  const KS_PHONE_VERSION = '0.3.0';
+  const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
   const LLM_TIMEOUT_MS = 35000;
@@ -149,7 +149,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.2.5',
+      version: '0.3.0',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -288,10 +288,25 @@
     desireStages: FALLBACK_DESIRE_STAGES,
   });
 
+  function isAuthoritativeRegistry(cand) {
+    if (!cand || typeof cand !== 'object') return false;
+    const list = cand.worldList || cand.KS_WORLD_LIST;
+    if (Array.isArray(list) && list.length > 0) return true;
+    const worlds = cand.worlds || cand.KS_WORLDS;
+    if (worlds && typeof worlds === 'object' && !Array.isArray(worlds) && Object.keys(worlds).length > 0) return true;
+    return false;
+  }
+
+  function hasAuthoritativeRegistry() {
+    return isAuthoritativeRegistry(HOST.__KS_REGISTRY__)
+      || isAuthoritativeRegistry(globalThis.__KS_REGISTRY__)
+      || (typeof KS_REGISTRY !== 'undefined' && isAuthoritativeRegistry(KS_REGISTRY));
+  }
+
   function getRegistry() {
-    if (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object') return KS_REGISTRY;
-    if (HOST.__KS_REGISTRY__ && typeof HOST.__KS_REGISTRY__ === 'object') return HOST.__KS_REGISTRY__;
-    if (globalThis.__KS_REGISTRY__ && typeof globalThis.__KS_REGISTRY__ === 'object') return globalThis.__KS_REGISTRY__;
+    if (isAuthoritativeRegistry(HOST.__KS_REGISTRY__)) return HOST.__KS_REGISTRY__;
+    if (isAuthoritativeRegistry(globalThis.__KS_REGISTRY__)) return globalThis.__KS_REGISTRY__;
+    if (typeof KS_REGISTRY !== 'undefined' && isAuthoritativeRegistry(KS_REGISTRY)) return KS_REGISTRY;
     return FALLBACK_REGISTRY;
   }
 
@@ -332,11 +347,11 @@
     Object.values(getRegWorldsMap()).forEach(w => {
       const chars = w?.characters;
       if (Array.isArray(chars)) {
-        chars.forEach(c => { if (c?.id && !out[c.id]) out[c.id] = { workId: w.id, ...c }; });
+        chars.forEach(c => { if (c?.id && !out[c.id]) out[c.id] = { workId: w.id, worldId: c.worldId || w.id, ...c }; });
       } else if (chars && typeof chars === 'object') {
         Object.entries(chars).forEach(([k, v]) => {
           if (v && typeof v === 'object' && !out[v.id || k]) {
-            out[v.id || k] = { id: v.id || k, workId: w.id, ...v };
+            out[v.id || k] = { id: v.id || k, workId: w.id, worldId: v.worldId || w.id, ...v };
           }
         });
       }
@@ -579,8 +594,14 @@
   function sanitizePlayerFacingText(raw) {
     const s = safeText(raw).trim();
     if (!s) return '';
-    const cleaned = s
-      .replace(/(?:详略配对|单详条目|多马甲|5★限定|5★|4★|前瞻席位|Route\s*A|\((?:silver-palace|eminence-in-shadow)\))/gi, '')
+    const worldIds = Object.keys(getRegWorldsMap());
+    let cleaned = s
+      .replace(/(?:详略配对|单详条目|多马甲|5★限定|5★|4★|前瞻席位|Route\s*A)/gi, '');
+    if (worldIds.length) {
+      const escapedIds = worldIds.map(id => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      cleaned = cleaned.replace(new RegExp(`\\((?:${escapedIds})\\)`, 'gi'), '');
+    }
+    cleaned = cleaned
       .replace(/[｜|、，,·\s]{2,}/g, ' · ')
       .replace(/^[｜|、，,·\s]+|[｜|、，,·\s]+$/g, '')
       .trim();
@@ -899,8 +920,11 @@
     return s?.控制?.跨作品启用 !== false;
   }
 
-  function getWorldCurrencies(stat = null) {
-    const world = getActiveWorld(stat);
+  function getWorldCurrencies(stat = null, workIdOverride = '') {
+    const worldsMap = getRegWorldsMap();
+    const world = workIdOverride && worldsMap[workIdOverride]
+      ? worldsMap[workIdOverride]
+      : getActiveWorld(stat);
     const cur = world?.currency || FALLBACK_REGISTRY.worlds['silver-palace'].currency;
     const primary = {
       id: 'primary',
@@ -1918,6 +1942,9 @@
           : sanitizePlayerFacingText(info.publicIdentityTag || info.identity || info.faction || ''),
       ).trim();
       entry.tier = safeText(info.tier || '').trim();
+      if (!freeMode && Number.isFinite(Number(info.deadFromChapter)) && Number(info.deadFromChapter) > 0 && getCurrentChapterNum(stat) >= Number(info.deadFromChapter)) {
+        entry.unavailable = true;
+      }
       entry.affection = Number(info.initialAffection ?? 0) || 0;
       entry.affectionStage = affectionStageFor(entry.affection).name;
       entry.trust = Number(info.initialTrust ?? 0) || 0;
@@ -3724,15 +3751,19 @@
   function getRegistryBounties(workId = null) {
     const reg = getRegistry();
     const wId = workId || getActiveWorkId();
-    const world = getRegWorldsMap()[wId];
+    const worldsMap = getRegWorldsMap();
+    const world = worldsMap[wId];
     let list = Array.isArray(world?.bountyPools) ? world.bountyPools : null;
     if (!list) {
       const top = reg.bountyPools || reg.KS_BOUNTY_POOLS;
-      if (Array.isArray(top)) list = top.filter(b => !b.workId || b.workId === wId);
-      else if (top && typeof top === 'object' && Array.isArray(top[wId])) list = top[wId];
+      if (Array.isArray(top)) {
+        list = top.filter(b => (!b.workId && !b.worldId) || b.workId === wId || b.worldId === wId);
+      } else if (top && typeof top === 'object' && Array.isArray(top[wId])) {
+        list = top[wId];
+      }
     }
     if (!list || !list.length) {
-      const fbWorld = FALLBACK_REGISTRY.worlds[wId] || FALLBACK_REGISTRY.worlds['silver-palace'];
+      const fbWorld = FALLBACK_REGISTRY.worlds[wId] || (!world ? FALLBACK_REGISTRY.worlds['silver-palace'] : null);
       list = fbWorld?.bountyPools || [];
     }
     return list;
@@ -4000,11 +4031,18 @@
   function getRegistryGachaPools(workId = null) {
     const reg = getRegistry();
     const wId = workId || getActiveWorkId();
+    const allCharsMap = getRegCharactersMap();
     const pools = [];
     const filterReverseItems = items => (Array.isArray(items) ? items : []).filter(it => {
       if (!it || typeof it !== 'object') return false;
       const origin = safeText(it.originWorldId || it.worldId || it.workId || '').trim();
-      return !origin || origin !== wId;
+      if (origin && origin === wId) return false;
+      const cid = safeText(it.charId || it.targetId || '').trim();
+      if (cid && allCharsMap[cid]) {
+        const chOrigin = safeText(allCharsMap[cid].worldId || allCharsMap[cid].workId || '').trim();
+        if (chOrigin && chOrigin === wId) return false;
+      }
+      return true;
     });
 
     const pushPool = raw => {
@@ -4065,9 +4103,9 @@
       const { chars, curios } = collectReverseCrossWorldSources(wId);
       const otherWorldIds = [...new Set([...chars, ...curios].map(x => x.originWorldId).filter(Boolean))];
       const otherWorldNames = [...new Set([...chars, ...curios].map(x => x.originWorldName).filter(Boolean))];
-      const fallbackOriginId = otherWorldIds[0] || (wId === 'silver-palace' ? 'eminence-in-shadow' : 'silver-palace');
+      const fallbackOriginId = otherWorldIds[0] || Object.keys(getRegWorldsMap()).find(id => id !== wId) || 'cross-world';
       const fallbackOriginName = otherWorldNames[0] || '异界来客';
-      const primaryName = getWorldCurrencies().primary.name;
+      const primaryName = getWorldCurrencies(null, wId).primary.name;
       const voucherFiller = {
         id: `CW-VOUCHER-${fallbackOriginId}`,
         originWorldId: fallbackOriginId,
@@ -4109,13 +4147,27 @@
         items: charUpItems,
       });
 
-      // Pool 2: cross_curio_mixed ("跨界奇物综合池")
+      // Pool 2: cross_curio_mixed ("跨界奇物综合池") — balanced representation across ALL non-active worlds
+      const pickBalancedPerWorld = (items, perWorldCap) => {
+        const counts = new Map();
+        const picked = [];
+        items.forEach(it => {
+          const oid = safeText(it.originWorldId || '').trim() || '_';
+          const n = counts.get(oid) || 0;
+          if (n < perWorldCap) {
+            counts.set(oid, n + 1);
+            picked.push(it);
+          }
+        });
+        return picked;
+      };
       const featuredCurios = ssrCurios.length
         ? ssrCurios
-        : (srCurios.length ? srCurios.slice(0, 2).map(it => ({ ...it, id: `${it.id}-EX`, rarity: 'SSR', quality: '传说' })) : []);
+        : pickBalancedPerWorld(srCurios, 1).map(it => ({ ...it, id: `${it.id}-EX`, rarity: 'SSR', quality: '传说' }));
+      const featuredChars = pickBalancedPerWorld(chars, 2);
       const curioMixedItems = [
         ...featuredCurios,
-        ...chars.slice(0, 4),
+        ...featuredChars,
         ...curios,
         voucherFiller,
       ];
@@ -4137,6 +4189,10 @@
     }
 
     return pools;
+  }
+
+  function getActiveCrossWorldPools(workId = null) {
+    return getRegistryGachaPools(workId);
   }
 
   function getWishStorageKey(pool) {
@@ -7030,11 +7086,31 @@
         }),
       ]);
 
+      const activeW = getActiveWorkId(stat);
+      const worldsMap = getRegWorldsMap();
+      const coveredOriginNames = [...new Set(
+        (Array.isArray(pool.items) ? pool.items : [])
+          .filter(it => it && typeof it === 'object')
+          .map(it => {
+            const oid = safeText(it.originWorldId || it.worldId || it.workId || '').trim();
+            if (!oid || oid === activeW) return '';
+            return safeText(it.originWorldName || worldsMap[oid]?.name || '').trim();
+          })
+          .filter(Boolean),
+      )];
+
       scroll.appendChild(h('div', { className: 'ks-p-card' }, [
         h('div', { className: 'ks-p-row-between' }, [
           h('strong', { text: pool.name, style: { fontSize: '15px' } }),
           h('span', { className: 'ks-p-pill is-accent', text: `${odds.sharedPityEnabled ? '共享' : '独立'}保底 ${odds.currentPity}/${odds.hardPity}` }),
         ]),
+        coveredOriginNames.length
+          ? h('div', {
+            className: 'ks-p-pill is-wide',
+            dataset: { ksCrossWorldCoverage: '1' },
+            text: `当前收录异界：${coveredOriginNames.join(' · ')}（已自动排除本世界）`,
+          })
+          : null,
         h('div', {
           className: 'ks-p-muted',
           dataset: { ksNextOdds: '1' },
@@ -8001,6 +8077,56 @@
     try { removeEl(DOC?.getElementById?.(STYLE_ID)); } catch {}
   }
 
+  // One-shot authoritative KS_REGISTRY readiness handshake (handles arbitrary script boot order)
+  let registryListenerConsumed = false;
+  function registerAuthoritativeRegistryListener() {
+    if (hasAuthoritativeRegistry()) {
+      registryListenerConsumed = true;
+      return false;
+    }
+    const onRegistryReady = reg => {
+      if (isDestroyed || registryListenerConsumed) return;
+      if (reg && !isAuthoritativeRegistry(reg) && !hasAuthoritativeRegistry()) return;
+      registryListenerConsumed = true;
+      fallbackStatCache = null;
+      uiState.gachaPoolId = '';
+      uiState.rateDraft = null;
+      try {
+        const wId = getActiveWorkId();
+        if (phoneState) {
+          const { starterPosts } = getRegistryForumData(wId, false);
+          const existingIds = new Set((phoneState.forum?.posts || []).map(p => p.id));
+          starterPosts.forEach(p => {
+            if (p?.id && !existingIds.has(p.id)) phoneState.forum.posts.push(p);
+          });
+          seedWorldBounties(wId);
+        }
+      } catch {}
+      reconcileStoryTags();
+      emitUnreadIfChanged(true);
+      syncFabOpeningVisibility();
+      if (uiState.open) renderPhone();
+    };
+    try {
+      if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+        HOST.__KS_REGISTRY_LISTENERS__ = [];
+      }
+      HOST.__KS_REGISTRY_LISTENERS__.push(onRegistryReady);
+      disposers.push(() => {
+        registryListenerConsumed = true;
+        try {
+          if (Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+            const idx = HOST.__KS_REGISTRY_LISTENERS__.indexOf(onRegistryReady);
+            if (idx >= 0) HOST.__KS_REGISTRY_LISTENERS__.splice(idx, 1);
+          }
+        } catch {}
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // Bootstrap
   installFetchToolUnwrapBridge();
   loadPhoneState();
@@ -8010,6 +8136,7 @@
   bindRuntimeEvents();
   mountFab();
   emitUnreadIfChanged(true);
+  registerAuthoritativeRegistryListener();
   bootTimers.push(hostSetTimeout(() => { if (!isDestroyed) syncFabOpeningVisibility(); }, 180));
   bootTimers.push(hostSetTimeout(() => { if (!isDestroyed) syncFabOpeningVisibility(); }, 700));
 
@@ -8108,6 +8235,8 @@
     claimBountyReward,
     // App 5: Cross-World Gacha (Reverse Pool + Sleep Toggle + Wish-Track + Shared Pity + 4 Arrival Modes)
     getGachaPools: workId => getRegistryGachaPools(workId),
+    getActiveCrossWorldPools,
+    hasAuthoritativeRegistry,
     isCrossWorldPoolEnabled,
     setCrossWorldPoolEnabled,
     getGachaRates,

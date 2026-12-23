@@ -2159,10 +2159,14 @@ export function compileScriptWithInjections(rawSource, ctx) {
   return out;
 }
 
-export async function runScriptInMockHost(relScriptPath, mockEnv) {
+export async function runScriptInMockHost(relScriptPath, mockEnv, options = {}) {
   const fullPath = path.join(PROJECT_ROOT, relScriptPath);
   const raw = fs.readFileSync(fullPath, 'utf8');
   const ctx = await loadInjectionContext();
+  const isOpeningScript = /(?:^|[\\/])01_ks_opening\.js$/i.test(relScriptPath);
+  if (options.mountRegistry !== false && !isOpeningScript && !mockEnv.HOST.__KS_REGISTRY__) {
+    mockEnv.HOST.__KS_REGISTRY__ = ctx.registrySnapshot;
+  }
   const compiled = compileScriptWithInjections(raw, ctx);
   const vmCtx = vm.createContext(mockEnv.HOST);
   const script = new vm.Script(compiled, { filename: relScriptPath });
@@ -2172,11 +2176,14 @@ export async function runScriptInMockHost(relScriptPath, mockEnv) {
 
 /**
  * Evaluate 03_zod_schema.js inside a mocked Zod + Lodash + Registry context,
- * returning { Schema, registeredSchema, exports }.
+ * returning { Schema, registeredSchema, registeredSchemas, getRegisteredSchema, sandbox }.
+ * Supports Stage 3 single-copy KS_REGISTRY deduplication + out-of-order handshake testing via
+ * options.host and options.mountRegistry (default true).
  */
-export async function loadZodSchemaInMock() {
+export async function loadZodSchemaInMock(options = {}) {
   const fullPath = path.join(PROJECT_ROOT, 'src', 'scripts', '03_zod_schema.js');
   const raw = fs.readFileSync(fullPath, 'utf8');
+  const mountRegistry = options.mountRegistry !== false;
   let registrySnapshot = {};
   const regFile = path.join(PROJECT_ROOT, 'src', 'registry', 'index.mjs');
   if (fs.existsSync(regFile)) {
@@ -2192,10 +2199,18 @@ export async function loadZodSchemaInMock() {
   compiled += '\n;globalThis.__EXPORTED_SCHEMA__ = typeof Schema !== "undefined" ? Schema : null;\n';
 
   let registeredSchema = null;
+  const registeredSchemas = [];
+  const hostObj = options.host || null;
+  if (hostObj && mountRegistry && !hostObj.__KS_REGISTRY__) {
+    hostObj.__KS_REGISTRY__ = registrySnapshot;
+  }
   const sandbox = {
     z: createZodMock(),
     _: createLodashMock(),
-    registerMvuSchema: s => { registeredSchema = s; },
+    registerMvuSchema: s => {
+      registeredSchema = s;
+      registeredSchemas.push(s);
+    },
     $: fn => { if (typeof fn === 'function') fn(); },
     console,
     Object,
@@ -2210,14 +2225,23 @@ export async function loadZodSchemaInMock() {
     Date,
     JSON,
     structuredClone,
-    __KS_REGISTRY__: registrySnapshot,
   };
+  if (hostObj) {
+    sandbox.window = { parent: hostObj };
+    sandbox.parent = hostObj;
+    if (mountRegistry) sandbox.__KS_REGISTRY__ = hostObj.__KS_REGISTRY__ || registrySnapshot;
+  } else if (mountRegistry) {
+    sandbox.__KS_REGISTRY__ = registrySnapshot;
+  }
   sandbox.globalThis = sandbox;
   const vmCtx = vm.createContext(sandbox);
   new vm.Script(compiled, { filename: 'src/scripts/03_zod_schema.js' }).runInContext(vmCtx);
   return {
-    Schema: sandbox.__EXPORTED_SCHEMA__ || registeredSchema,
+    Schema: registeredSchema || sandbox.__EXPORTED_SCHEMA__,
     registeredSchema,
+    registeredSchemas,
+    getRegisteredSchema: () => registeredSchema || sandbox.__EXPORTED_SCHEMA__,
+    sandbox,
     rawSource: raw,
     compiledSource: compiled,
   };

@@ -1,7 +1,53 @@
 import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
 
-/* __KS_INJECT_REGISTRY__ */
-const _KS_REG = typeof KS_REGISTRY !== 'undefined' ? KS_REGISTRY : (globalThis?.__KS_REGISTRY__ || {});
+const KS_SCHEMA_VERSION = '0.3.0';
+
+const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
+  meta: Object.freeze({
+    version: KS_SCHEMA_VERSION,
+    defaultWorldId: 'silver-palace',
+    defaultMoney: 1500,
+  }),
+  currencies: Object.freeze({
+    defaultSpecialBalances: Object.freeze({ cross_beacon: 10 }),
+  }),
+});
+
+const resolveHostRef = () => {
+  try {
+    if (typeof window !== 'undefined' && window) {
+      return window.parent && window.parent !== window ? window.parent : window;
+    }
+  } catch {
+    // ignore cross-origin window.parent access errors
+  }
+  return typeof globalThis !== 'undefined' && globalThis ? globalThis : {};
+};
+
+const HOST = resolveHostRef();
+
+const hasAuthoritativeRegistry = reg => Boolean(
+  reg
+  && typeof reg === 'object'
+  && (
+    (Array.isArray(reg.worldList) && reg.worldList.length > 0)
+    || (reg.worlds && typeof reg.worlds === 'object' && Object.keys(reg.worlds).length > 0)
+  ),
+);
+
+const hasUsableRegistry = reg => Boolean(
+  reg && typeof reg === 'object' && Object.keys(reg).length > 0,
+);
+
+const getRegistry = () => {
+  const hostReg = HOST?.__KS_REGISTRY__;
+  if (hasAuthoritativeRegistry(hostReg)) return hostReg;
+  const globalReg = typeof globalThis !== 'undefined' ? globalThis.__KS_REGISTRY__ : null;
+  if (hasAuthoritativeRegistry(globalReg)) return globalReg;
+  if (hasUsableRegistry(hostReg)) return hostReg;
+  if (hasUsableRegistry(globalReg)) return globalReg;
+  return MINIMAL_FALLBACK_REGISTRY;
+};
 
 const clampNumber = (value, min, max) => (
   typeof _ !== 'undefined' && _ && typeof _.clamp === 'function'
@@ -145,29 +191,48 @@ const VAGUE_ATTITUDE_RE = /(?:普通称呼|熟悉而不过分亲昵的称呼|亲
 const INDETERMINATE_ATTITUDE_RE = /(?:(?:若|如(?:果)?)(?:正文|设定|档案|资料|剧情)?(?:中|里)?(?:已经|已)?(?:出现|存在|有)(?:过)?(?:专属昵称|昵称|亲近称谓|称呼)|(?:正文|设定|档案|资料|剧情)(?:中|里)?(?:已经|已)出现[^；。]{0,24}(?:昵称|称谓|称呼)[^；。]{0,24}(?:则|就|再|才)?(?:使用|改用|采用)|(?:有|出现)(?:专属)?昵称(?:时|后)[^；。]{0,16}(?:使用|改用|采用|称呼)|必要时|视情况|视情形|按需|酌情)/;
 const REDUNDANT_ATTITUDE_NOTE_RE = /[，,](?:不使用|不加|不用|不叫|避免|避开|不以)[^；。]*/g;
 
+const getAffectionStages = () => {
+  const list = getRegistry()?.affectionStages;
+  return Array.isArray(list) && list.length > 0 ? list : AFFECTION_STAGES;
+};
+
+const getTrustStages = () => {
+  const list = getRegistry()?.trustStages;
+  return Array.isArray(list) && list.length > 0 ? list : TRUST_STAGES;
+};
+
+const getDesireStages = () => {
+  const list = getRegistry()?.desireStages;
+  return Array.isArray(list) && list.length > 0 ? list : DESIRE_STAGES;
+};
+
 const affectionStageFor = value => {
+  const stages = getAffectionStages();
   const score = clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100);
-  return AFFECTION_STAGES.findLast(stage => score >= stage.min) ?? AFFECTION_STAGES[5];
+  return stages.findLast(stage => score >= stage.min) ?? stages[Math.min(5, stages.length - 1)] ?? AFFECTION_STAGES[5];
 };
 
 const trustStageFor = value => {
+  const stages = getTrustStages();
   const score = clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100);
-  return TRUST_STAGES.find(stage => score >= stage.min && score <= stage.max) ?? TRUST_STAGES[0];
+  return stages.find(stage => score >= stage.min && score <= stage.max) ?? stages[0] ?? TRUST_STAGES[0];
 };
 
 const desireStageFor = value => {
+  const stages = getDesireStages();
   const score = clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100);
-  return DESIRE_STAGES.find(stage => score >= stage.min && score <= stage.max) ?? DESIRE_STAGES[0];
+  return stages.find(stage => score >= stage.min && score <= stage.max) ?? stages[0] ?? DESIRE_STAGES[0];
 };
 
 const getRegistryCharacter = id => {
   const key = String(id ?? '').trim();
   if (!key) return null;
-  const directMap = _KS_REG?.characters || _KS_REG?.KS_CHARACTERS;
+  const reg = getRegistry();
+  const directMap = reg?.characters || reg?.KS_CHARACTERS;
   if (directMap && typeof directMap === 'object' && directMap[key]) {
     return directMap[key];
   }
-  const worlds = _KS_REG?.worlds || _KS_REG?.KS_WORLDS;
+  const worlds = reg?.worlds || reg?.KS_WORLDS;
   if (worlds && typeof worlds === 'object') {
     for (const world of Object.values(worlds)) {
       if (world?.characters && typeof world.characters === 'object' && world.characters[key]) {
@@ -212,32 +277,49 @@ const COMBAT_TIERS = Object.freeze({
 });
 const COMBAT_TIER_RANKS = Object.freeze(['初阶', '中阶', '高阶', '巅峰']);
 
+const getCombatTiers = () => {
+  const map = getRegistry()?.combatTiers;
+  return map && typeof map === 'object' && !Array.isArray(map) && Object.keys(map).length > 0
+    ? map
+    : COMBAT_TIERS;
+};
+
+const getCombatTierRanks = () => {
+  const list = getRegistry()?.combatTierRanks;
+  return Array.isArray(list) && list.length > 0 ? list : COMBAT_TIER_RANKS;
+};
+
 const withCombatTierRank = (tier, rank = '巅峰') =>
   `${String(tier).replace(/·(?:初阶|中阶|高阶|巅峰)$/, '')}·${rank}`;
 
 const normalizeCombatTier = (value, fallback = 'T6 无战力级·巅峰') => {
+  const tiers = getCombatTiers();
   const text = String(value ?? '').trim();
   const explicit = text.match(/^T([0-7])(?=\s|·|$)/i);
   if (explicit) {
     const rank = text.match(/·(初阶|中阶|高阶|巅峰)/)?.[1] ?? '巅峰';
-    return withCombatTierRank(COMBAT_TIERS[`T${explicit[1]}`], rank);
+    return withCombatTierRank(tiers[`T${explicit[1]}`] ?? COMBAT_TIERS[`T${explicit[1]}`], rank);
   }
   const fallbackTier = String(fallback).match(/T[0-7]/)?.[0] ?? 'T6';
-  return withCombatTierRank(COMBAT_TIERS[fallbackTier] ?? COMBAT_TIERS.T6);
+  return withCombatTierRank(tiers[fallbackTier] ?? COMBAT_TIERS[fallbackTier] ?? COMBAT_TIERS.T6);
 };
 
 const combatTierScore = (value, fallback = 'T6 无战力级·巅峰') => {
+  const ranks = getCombatTierRanks();
   const tier = normalizeCombatTier(value, fallback);
   const base = Number(tier.match(/^T([0-7])/)?.[1] ?? 6);
-  const rank = COMBAT_TIER_RANKS.indexOf(tier.match(/·(初阶|中阶|高阶|巅峰)$/)?.[1] ?? '巅峰');
-  return (7 - base) * COMBAT_TIER_RANKS.length + Math.max(0, rank);
+  const rank = ranks.indexOf(tier.match(/·(初阶|中阶|高阶|巅峰)$/)?.[1] ?? '巅峰');
+  return (7 - base) * ranks.length + Math.max(0, rank);
 };
 
 const combatTierFromScore = score => {
-  const normalized = clampNumber(Math.trunc(Number(score) || 0), 0, 31);
-  const base = 7 - Math.floor(normalized / COMBAT_TIER_RANKS.length);
-  const rank = COMBAT_TIER_RANKS[normalized % COMBAT_TIER_RANKS.length];
-  return withCombatTierRank(COMBAT_TIERS[`T${base}`], rank);
+  const tiers = getCombatTiers();
+  const ranks = getCombatTierRanks();
+  const maxScore = 8 * ranks.length - 1;
+  const normalized = clampNumber(Math.trunc(Number(score) || 0), 0, maxScore);
+  const base = 7 - Math.floor(normalized / ranks.length);
+  const rank = ranks[normalized % ranks.length] ?? '巅峰';
+  return withCombatTierRank(tiers[`T${base}`] ?? COMBAT_TIERS[`T${base}`], rank);
 };
 
 const NON_APPLICABLE_AFFINITY = '不适用';
@@ -454,105 +536,150 @@ const 角色状态 = 角色状态Schema.transform(entry => {
   };
 });
 
-const BaseSchema = z.object({
-  元数据: z.object({
-    schema版本: z.coerce.number().prefault(1),
-    框架: z.string().prefault('kinder-surprise'),
-    卡版本: z.string().prefault('0.2.5'),
-    身份锁定: z.boolean().prefault(false),
-    最后更新: z.string().prefault(''),
-    跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
-  }).prefault({}),
-  身份: z.object({
-    姓名: z.string().prefault(''),
-    性别与代词: z.string().prefault('男'),
-    年龄或外观年龄: z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 18, 0, 9999)).prefault(18),
-    性格: z.string().prefault(''),
-    种族或出身: z.string().prefault(''),
-    语言口音与称呼偏好: z.string().prefault(''),
-    身份来历: z.string().prefault('原作世界本地人'),
-    阵营: z.string().prefault(''),
-    生死状态: z.string().prefault('存活'),
-    所在地点: z.string().prefault('白银城-浮行之宫-授勋大厅'),
-    当前目标: z.string().prefault(''),
-    开局设定摘要: z.string().prefault(''),
-    外观与衣着,
-    已知信息: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
-    当前关系标签: z.record(z.string(), z.boolean()).prefault({}),
-  }).prefault({}),
-  世界: z.object({
-    作品ID: z.string().trim().min(1).prefault('silver-palace'),
-    大版本: z.string().prefault('白银之城'),
-    小版本: z.string().prefault('白银之城 / 公测 1.0'),
-    章节号: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 1), 0, 999)).prefault(1),
-    章节名: z.string().prefault('序章 浮行之宫授勋遇袭案'),
-    地点: z.object({
-      id: z.string().prefault('SP-LOC-001'),
-      显示名: z.string().prefault('白银城-浮行之宫-授勋大厅'),
+const resolveDefaultMoney = (reg = getRegistry()) => {
+  const raw = Number(reg?.meta?.defaultMoney);
+  return Number.isFinite(raw) && raw >= 0 ? clampNumber(Math.round(raw), 0, 999999999) : 1500;
+};
+
+const resolveDefaultWorldMeta = (reg = getRegistry()) => {
+  const worldId = String(reg?.meta?.defaultWorldId ?? '').trim() || 'silver-palace';
+  const world = reg?.worlds?.[worldId]
+    || (Array.isArray(reg?.worldList) ? reg.worldList.find(w => w?.id === worldId) : null)
+    || null;
+  const chapter1 = Array.isArray(world?.chapters) ? (world.chapters[0] || null) : null;
+  const locId = String(chapter1?.defaultLocation?.id || world?.defaultLocation?.id || 'SP-LOC-001').trim() || 'SP-LOC-001';
+  const locName = String(chapter1?.defaultLocation?.name || world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅').trim() || '白银城-浮行之宫-授勋大厅';
+  return {
+    worldId,
+    worldName: String(world?.name || '白银之城').trim() || '白银之城',
+    worldVersion: String(world?.version || '白银之城 / 公测 1.0').trim() || '白银之城 / 公测 1.0',
+    chapterNum: Number.isFinite(Number(chapter1?.num)) ? clampNumber(Math.trunc(Number(chapter1.num)), 0, 999) : 1,
+    chapterName: String(chapter1?.title || '序章 浮行之宫授勋遇袭案').trim() || '序章 浮行之宫授勋遇袭案',
+    locId,
+    locName,
+    defaultTime: String(world?.defaultTime || '0001-01-01 08:00').trim() || '0001-01-01 08:00',
+  };
+};
+
+const resolveDefaultSpecialBalances = (reg = getRegistry()) => {
+  const src = reg?.currencies?.defaultSpecialBalances;
+  const out = { cross_beacon: 10 };
+  if (src && typeof src === 'object' && !Array.isArray(src)) {
+    for (const [key, val] of Object.entries(src)) {
+      const id = String(key ?? '').trim();
+      if (!id) continue;
+      const num = Number(val);
+      out[id] = Number.isFinite(num) ? clampNumber(Math.round(num), 0, 999999999) : 0;
+    }
+  }
+  if (out.cross_beacon === undefined) out.cross_beacon = 10;
+  return out;
+};
+
+const buildBaseSchema = (reg = getRegistry()) => {
+  const worldMeta = resolveDefaultWorldMeta(reg);
+  const defaultMoney = resolveDefaultMoney(reg);
+  const defaultSpecialBalances = resolveDefaultSpecialBalances(reg);
+  return z.object({
+    元数据: z.object({
+      schema版本: z.coerce.number().prefault(1),
+      框架: z.string().prefault('kinder-surprise'),
+      卡版本: z.string().prefault('0.3.0'),
+      身份锁定: z.boolean().prefault(false),
+      最后更新: z.string().prefault(''),
+      跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
     }).prefault({}),
-    时间点: z.string().prefault('0001-01-01 08:00'),
-    模式: z.enum(['主线', '自由探索', '后日谈', '自由模式', '性爱场景']).prefault('主线'),
-  }).prefault({}),
-  剧情状态: z.object({
-    长期目标: z.string().prefault(''),
-    当前事件: z.string().prefault(''),
-    当前节点: z.string().prefault(''),
-    下一节点: z.string().prefault(''),
-    上一事件: z.string().prefault(''),
-    上一节点: z.string().prefault(''),
-    终止条件: z.string().prefault(''),
-    章节可推进: 布尔值.prefault(false),
-    章节推进依据: z.string().prefault(''),
-    待处理事件: z.record(z.string(), z.union([z.boolean(), z.string()])).prefault({}),
-    已完成角色事件: z.record(z.string(), 布尔值).prefault({}),
-    剧情触发器: z.record(z.string(), 剧情触发器条目).prefault({}),
-  }).prefault({}),
-  角色状态: z.record(z.string(), 角色状态).prefault({}),
-  持有: z.object({
-    金钱: 资金值.prefault(1500),
-    多币种: z.record(z.string(), 资金值).prefault({ cross_beacon: 10 }),
-    资产: z.record(z.string(), 不动产资产条目).prefault({}),
-    装备: z.record(z.string(), 持有条目).prefault({}),
-    背包: z.record(z.string(), 持有条目).prefault({}),
-    素材: z.record(z.string(), 持有条目).prefault({}),
-    // Only active player debits. This map is never exposed to the story model.
-    _终端托管: z.record(z.string(), z.object({
-      chatKey: z.string(),
-      messageId: z.string(),
-      toId: z.string(),
-      toName: z.string(),
-      currencyId: z.string().trim().min(1),
-      amount: z.number().int().positive().max(999999999),
-      note: z.string(),
-      createdAt: z.string(),
-    })).optional(),
-    _收支账本: z.array(z.string()).transform(list => list.slice(-10)).prefault([]),
-  }).prefault({}),
-  能力: z.object({
-    能力条目: z.record(z.string(), 能力条目).prefault({}),
-    当前限制: z.record(z.string(), z.boolean()).prefault({}),
-  }).prefault({}),
-  世界线: z.object({
-    原著主角处理模式: z.enum(['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']).prefault('存在且顶替'),
-    是否是原著主角: z.boolean().prefault(false),
-    扮演原著主角ID: z.string().prefault(''),
-    关键事件承担者: z.string().prefault('玩家'),
-    已发生世界线变化: z.record(z.string(), z.string()).prefault({}),
-    排除角色ID列表: z.array(z.string()).prefault([]),
-    排除后主线交接策略: z.enum(['平滑交棒', '自由蝴蝶效应']).prefault('平滑交棒'),
-  }).prefault({}),
-  控制: z.object({
-    详细角色上限: z.coerce.number().transform(value => clampNumber(Math.round(Number.isFinite(Number(value)) ? Number(value) : 3), 1, 8)).prefault(3),
-    自由模式: z.boolean().prefault(false),
-    散落地点: z.record(z.string(), z.string()).prefault({}),
-    自由探索模式: z.boolean().prefault(false),
-    后日谈模式: z.boolean().prefault(false),
-    世界书条目覆盖: z.record(z.string(), z.string()).prefault({}),
-    手动固定详细角色: z.record(z.string(), z.boolean()).prefault({}),
-    跨作品启用: z.boolean().prefault(true),
-    特殊角色情欲保护: z.boolean().prefault(true),
-  }).prefault({}),
-});
+    身份: z.object({
+      姓名: z.string().prefault(''),
+      性别与代词: z.string().prefault('男'),
+      年龄或外观年龄: z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 18, 0, 9999)).prefault(18),
+      性格: z.string().prefault(''),
+      种族或出身: z.string().prefault(''),
+      语言口音与称呼偏好: z.string().prefault(''),
+      身份来历: z.string().prefault('原作世界本地人'),
+      阵营: z.string().prefault(''),
+      生死状态: z.string().prefault('存活'),
+      所在地点: z.string().prefault(worldMeta.locName),
+      当前目标: z.string().prefault(''),
+      开局设定摘要: z.string().prefault(''),
+      外观与衣着,
+      已知信息: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
+      当前关系标签: z.record(z.string(), z.boolean()).prefault({}),
+    }).prefault({}),
+    世界: z.object({
+      作品ID: z.string().trim().min(1).prefault(worldMeta.worldId),
+      大版本: z.string().prefault(worldMeta.worldName),
+      小版本: z.string().prefault(worldMeta.worldVersion),
+      章节号: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : worldMeta.chapterNum), 0, 999)).prefault(worldMeta.chapterNum),
+      章节名: z.string().prefault(worldMeta.chapterName),
+      地点: z.object({
+        id: z.string().prefault(worldMeta.locId),
+        显示名: z.string().prefault(worldMeta.locName),
+      }).prefault({}),
+      时间点: z.string().prefault(worldMeta.defaultTime),
+      模式: z.enum(['主线', '自由探索', '后日谈', '自由模式', '性爱场景']).prefault('主线'),
+    }).prefault({}),
+    剧情状态: z.object({
+      长期目标: z.string().prefault(''),
+      当前事件: z.string().prefault(''),
+      当前节点: z.string().prefault(''),
+      下一节点: z.string().prefault(''),
+      上一事件: z.string().prefault(''),
+      上一节点: z.string().prefault(''),
+      终止条件: z.string().prefault(''),
+      章节可推进: 布尔值.prefault(false),
+      章节推进依据: z.string().prefault(''),
+      待处理事件: z.record(z.string(), z.union([z.boolean(), z.string()])).prefault({}),
+      已完成角色事件: z.record(z.string(), 布尔值).prefault({}),
+      剧情触发器: z.record(z.string(), 剧情触发器条目).prefault({}),
+    }).prefault({}),
+    角色状态: z.record(z.string(), 角色状态).prefault({}),
+    持有: z.object({
+      金钱: 资金值.prefault(defaultMoney),
+      多币种: z.record(z.string(), 资金值).prefault(defaultSpecialBalances),
+      资产: z.record(z.string(), 不动产资产条目).prefault({}),
+      装备: z.record(z.string(), 持有条目).prefault({}),
+      背包: z.record(z.string(), 持有条目).prefault({}),
+      素材: z.record(z.string(), 持有条目).prefault({}),
+      // Only active player debits. This map is never exposed to the story model.
+      _终端托管: z.record(z.string(), z.object({
+        chatKey: z.string(),
+        messageId: z.string(),
+        toId: z.string(),
+        toName: z.string(),
+        currencyId: z.string().trim().min(1),
+        amount: z.number().int().positive().max(999999999),
+        note: z.string(),
+        createdAt: z.string(),
+      })).optional(),
+      _收支账本: z.array(z.string()).transform(list => list.slice(-10)).prefault([]),
+    }).prefault({}),
+    能力: z.object({
+      能力条目: z.record(z.string(), 能力条目).prefault({}),
+      当前限制: z.record(z.string(), z.boolean()).prefault({}),
+    }).prefault({}),
+    世界线: z.object({
+      原著主角处理模式: z.enum(['存在且顶替', '扮演原著主角', '存在且不顶替', '不存在']).prefault('存在且顶替'),
+      是否是原著主角: z.boolean().prefault(false),
+      扮演原著主角ID: z.string().prefault(''),
+      关键事件承担者: z.string().prefault('玩家'),
+      已发生世界线变化: z.record(z.string(), z.string()).prefault({}),
+      排除角色ID列表: z.array(z.string()).prefault([]),
+      排除后主线交接策略: z.enum(['平滑交棒', '自由蝴蝶效应']).prefault('平滑交棒'),
+    }).prefault({}),
+    控制: z.object({
+      详细角色上限: z.coerce.number().transform(value => clampNumber(Math.round(Number.isFinite(Number(value)) ? Number(value) : 3), 1, 8)).prefault(3),
+      自由模式: z.boolean().prefault(false),
+      散落地点: z.record(z.string(), z.string()).prefault({}),
+      自由探索模式: z.boolean().prefault(false),
+      后日谈模式: z.boolean().prefault(false),
+      世界书条目覆盖: z.record(z.string(), z.string()).prefault({}),
+      手动固定详细角色: z.record(z.string(), z.boolean()).prefault({}),
+      跨作品启用: z.boolean().prefault(true),
+      特殊角色情欲保护: z.boolean().prefault(true),
+    }).prefault({}),
+  });
+};
 
 const finalizeState = state => {
   if (state.控制.自由模式 || state.世界.模式 === '自由模式') {
@@ -625,15 +752,51 @@ const finalizeState = state => {
   return state;
 };
 
-export const Schema = z.preprocess(
+const createMvuSchema = (reg = getRegistry()) => z.preprocess(
   value => (!value || typeof value !== 'object' || Array.isArray(value) ? {} : value),
-  BaseSchema,
+  buildBaseSchema(reg),
 ).transform(finalizeState);
+
+const initialRegistry = getRegistry();
+const initialHadAuthoritative = hasAuthoritativeRegistry(initialRegistry);
+
+export const Schema = createMvuSchema(initialRegistry);
+
+let activeSchema = Schema;
+let domReadyFired = false;
+let registryRefreshApplied = initialHadAuthoritative;
+
+const registerActiveSchema = () => {
+  if (typeof registerMvuSchema === 'function') {
+    registerMvuSchema(activeSchema);
+  }
+};
+
+const refreshSchemaOnRegistryReady = incomingReg => {
+  if (registryRefreshApplied) return;
+  const reg = hasAuthoritativeRegistry(incomingReg) ? incomingReg : getRegistry();
+  if (!hasAuthoritativeRegistry(reg)) return;
+  registryRefreshApplied = true;
+  activeSchema = createMvuSchema(reg);
+  if (domReadyFired) {
+    registerActiveSchema();
+  }
+};
+
+if (!initialHadAuthoritative && HOST && typeof HOST === 'object') {
+  if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+    HOST.__KS_REGISTRY_LISTENERS__ = [];
+  }
+  HOST.__KS_REGISTRY_LISTENERS__.push(refreshSchemaOnRegistryReady);
+}
 
 if (typeof $ === 'function') {
   $(() => {
-    if (typeof registerMvuSchema === 'function') {
-      registerMvuSchema(Schema);
+    domReadyFired = true;
+    if (!registryRefreshApplied && hasAuthoritativeRegistry(getRegistry())) {
+      registryRefreshApplied = true;
+      activeSchema = createMvuSchema(getRegistry());
     }
+    registerActiveSchema();
   });
 }

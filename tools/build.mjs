@@ -1,8 +1,8 @@
 /**
- * KinderSurprise（健达奇趣蛋）无损源码打包器（纯 Node.js ESM，零第三方依赖）。
+ * KinderSurprise（多世界角色卡框架）无损源码打包器（纯 Node.js ESM，零第三方依赖）。
  * - 读取 src/ 4 个 manifest 及全部外部引用文件（禁止路径逃逸出 src/）
  * - 构建期单一真源注入：
- *   - `/* __KS_INJECT_REGISTRY__ *\/` -> `const KS_REGISTRY = Object.freeze(<JSON>);`
+ *   - `/* __KS_INJECT_REGISTRY__ *\/` -> `const KS_REGISTRY = Object.freeze(<JSON>);`（强制仅允许 scripts/01_ks_opening.js 单份共享注入）
  *   - `/* __KS_INJECT_MVU_BRIDGE__ *\/` -> `src/scripts/shared/mvu-bridge.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_CHAR_PARSER__ *\/` -> `src/scripts/shared/character-parser.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_MEDIA_HELPER__ *\/` -> `src/scripts/shared/media-helper.js`（剥离顶层 export）
@@ -460,6 +460,7 @@ function buildTavernHelper(srcDir, injectionContext) {
   const seenFiles = new Set();
   const builtScripts = [];
   const injectedScripts = [];
+  const registryInjectedScripts = [];
 
   for (let i = 0; i < manifest.scripts.length; i++) {
     const script = manifest.scripts[i];
@@ -491,6 +492,16 @@ function buildTavernHelper(srcDir, injectionContext) {
     seenFiles.add(absFile);
 
     const rawContent = fs.readFileSync(absFile, 'utf8');
+    INJECT_PATTERNS.registry.lastIndex = 0;
+    const registryMatches = rawContent.match(INJECT_PATTERNS.registry);
+    if (registryMatches && registryMatches.length > 0) {
+      registryInjectedScripts.push({
+        name: script.name || script.contentFile,
+        contentFile: script.contentFile,
+        occurrences: registryMatches.length,
+      });
+    }
+
     const content = compileScriptContent(rawContent, injectionContext);
     if (content !== rawContent) {
       injectedScripts.push(script.name || script.contentFile);
@@ -505,6 +516,38 @@ function buildTavernHelper(srcDir, injectionContext) {
     builtScripts.push(assembled);
   }
 
+  // Shift-Left 单份共享注册表硬门禁：全卡仅允许恰好 1 份脚本（01_ks_opening.js）注入 KS_REGISTRY，永久防止多份拷贝体积回潮
+  if (registryInjectedScripts.length === 0) {
+    throw new Error(
+      '[KS_REGISTRY单份去重门禁] 未检测到任何脚本包含 /* __KS_INJECT_REGISTRY__ */ 占位符，必须仅由 scripts/01_ks_opening.js 唯一注入'
+    );
+  }
+  if (registryInjectedScripts.length !== 1) {
+    const offending = registryInjectedScripts
+      .map((s) => `${s.contentFile} (${s.name}, ${s.occurrences}处)`)
+      .join(', ');
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] 检测到 ${registryInjectedScripts.length} 份脚本重复注入 /* __KS_INJECT_REGISTRY__ */（仅允许 01_ks_opening.js 唯一注入以防体积回潮）: ${offending}`
+    );
+  }
+  const registryOwner = registryInjectedScripts[0];
+  if (path.posix.basename(registryOwner.contentFile) !== '01_ks_opening.js') {
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] 唯一注入 /* __KS_INJECT_REGISTRY__ */ 的脚本必须为 scripts/01_ks_opening.js，实际为 ${registryOwner.contentFile} (${registryOwner.name})`
+    );
+  }
+  if (registryOwner.occurrences !== 1) {
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] ${registryOwner.contentFile} 内 /* __KS_INJECT_REGISTRY__ */ 应恰好出现 1 次，实际出现 ${registryOwner.occurrences} 次`
+    );
+  }
+
+  const registryJsonBytes = Buffer.byteLength(
+    JSON.stringify(injectionContext.registrySnapshot ?? {}),
+    'utf8'
+  );
+  const savedBytesVs4Copies = registryJsonBytes * 3;
+
   return {
     tavernHelper: assembleOrderedObject(
       {
@@ -515,6 +558,14 @@ function buildTavernHelper(srcDir, injectionContext) {
       'tavern_helper'
     ),
     injectedScripts,
+    registryInjection: {
+      ownerScript: registryOwner.contentFile,
+      ownerName: registryOwner.name,
+      scriptCount: registryInjectedScripts.length,
+      occurrences: registryOwner.occurrences,
+      jsonBytes: registryJsonBytes,
+      savedBytesVs4Copies,
+    },
   };
 }
 
@@ -559,7 +610,7 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
   const injectionContext = await loadInjectionContext(srcDir);
   const characterBook = buildWorldbook(srcDir);
   const regexScripts = buildRegexScripts(srcDir);
-  const { tavernHelper, injectedScripts } = buildTavernHelper(srcDir, injectionContext);
+  const { tavernHelper, injectedScripts, registryInjection } = buildTavernHelper(srcDir, injectionContext);
 
   const extensions = assembleOrderedObject(
     {
@@ -599,6 +650,7 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
       tavernHelperScripts: tavernHelper.scripts.length,
       textFileKeys: Object.keys(loadedTextFiles),
       injectedScripts,
+      registryInjection,
     },
   };
 }
@@ -700,6 +752,12 @@ if (isCliEntry) {
     console.log(`  - 世界书条目: ${result.stats.worldbookEntries}`);
     console.log(`  - 正则脚本:   ${result.stats.regexScripts}`);
     console.log(`  - 助手脚本:   ${result.stats.tavernHelperScripts}（已注入单一真源: ${result.stats.injectedScripts.join(', ') || '无'}）`);
+    if (result.stats.registryInjection) {
+      const regInfo = result.stats.registryInjection;
+      console.log(
+        `  - 注册表单份: ${regInfo.ownerScript} (${regInfo.jsonBytes.toLocaleString('en-US')} bytes，相比 4 份重复拷贝节省 ${regInfo.savedBytesVs4Copies.toLocaleString('en-US')} bytes)`
+      );
+    }
     console.log(`  - 输出 JSON:  dist/${result.dist.jsonName} (${result.dist.jsonBytes.toLocaleString('en-US')} bytes, SHA-256: ${result.dist.jsonSha256})`);
     console.log(`  - 输出 PNG:   dist/${result.dist.pngName} (${result.dist.pngBytes.toLocaleString('en-US')} bytes, chunks: ${result.dist.pngChunkCount}, SHA-256: ${result.dist.pngSha256})`);
   } catch (err) {

@@ -10,7 +10,7 @@ const TESTS_DIR = path.join(__dirname, 'tests');
 const SUITES = [
   {
     id: 'character-parser',
-    label: '角色标准格式 v1 解析器（89 份双世界档案全检）',
+    label: '角色标准格式 v1 解析器（201 份四世界档案全检）',
     file: path.join(TESTS_DIR, 'test-character-parser.mjs'),
   },
   {
@@ -30,7 +30,7 @@ const SUITES = [
   },
   {
     id: 'regex-and-security',
-    label: '12 条局部正则、ReDoS 基准与 Stage 2 安全门',
+    label: '12 条局部正则、ReDoS 基准与 Stage 3 四世界安全门',
     file: path.join(TESTS_DIR, 'test-regex-and-security.mjs'),
   },
 ];
@@ -86,7 +86,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.2.5）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.0）');
   console.log('====================================================================');
 
   const results = [];

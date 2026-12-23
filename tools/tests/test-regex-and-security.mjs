@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { assembleCardFromSrc } from '../build.mjs';
 import {
   PRIMARY_MEDIA_URL_RE,
+  validateSingleRegistryInjection,
   validateStage2MediaUrls,
   validateReverseCrossWorldPools,
   validateWorldbookEntryKeys,
@@ -117,7 +118,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、148 条世界书、v0.2.5 版本、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.0 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -129,11 +130,30 @@ test('正则清单与打包产物校验：精确 12 条局部正则、148 条世
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.2.5');
+  assert.equal(card?.data?.character_version, '0.3.0');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
-  assert.equal(wbEntries.length, 148, 'Stage 2.5 组装产出的世界书必须精确包含 148 条条目');
+  assert.equal(wbEntries.length, 320, 'Stage 3 四世界组装产出的世界书必须精确包含 320 条条目');
+
+  // Stage 3 Shift-Left Gate: Single-copy KS_REGISTRY deduplication across all 5 compiled tavern_helper scripts!
+  const scriptsManifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'scripts', 'manifest.json'), 'utf8'));
+  const compiledScripts = Array.isArray(card?.data?.extensions?.tavern_helper?.scripts)
+    ? card.data.extensions.tavern_helper.scripts
+    : [];
+  assert.equal(compiledScripts.length, 5, '组装产出必须包含 5 份助手脚本');
+
+  const regMatches = compiledScripts.map((s, idx) => ({
+    idx,
+    name: s.name,
+    file: scriptsManifest.scripts?.[idx]?.contentFile || '',
+    count: (String(s.content || '').match(/const\s+KS_REGISTRY\s*=\s*Object\.freeze\(/g) || []).length,
+  }));
+  const totalRegCopies = regMatches.reduce((acc, r) => acc + r.count, 0);
+  assert.equal(totalRegCopies, 1, `Stage 3 单份去重红线：5 份编译脚本中 const KS_REGISTRY = Object.freeze( 必须精确出现 1 次，实际 ${totalRegCopies} 次`);
+  assert.equal(regMatches.find(r => r.count === 1)?.file, 'scripts/01_ks_opening.js', '唯一嵌入 KS_REGISTRY 的脚本必须是 scripts/01_ks_opening.js');
+  const dedupGate = validateSingleRegistryInjection(compiledScripts, scriptsManifest);
+  assert.deepEqual(dedupGate.errors, [], `validateSingleRegistryInjection 报错：${dedupGate.errors.join('; ')}`);
 });
 
 test('正则 #0~#4 与 UI-06/UI-11/UI-12：状态栏模板、流式/闭合变量美化、零裸 CSS 前缀与移动端排版加固', () => {
@@ -418,12 +438,12 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
   assert.deepEqual(validateWorldbookEntryKeys(goodRegexKey), [], 'AI-01: 正则词边界 /\\bNu\\b/ 与无歧义多字词应通过校验');
 
   const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
-  assert.equal(manifest.entries.length, 148, 'src/worldbook/manifest.json 必须精确包含 148 条条目');
+  assert.equal(manifest.entries.length, 320, 'src/worldbook/manifest.json 必须精确包含 320 条四世界条目');
   const keyViolations = [];
   for (const entry of manifest.entries) {
     keyViolations.push(...validateWorldbookEntryKeys(entry));
   }
-  assert.deepEqual(keyViolations, [], `AI-01: 148 条世界书关键词存在违规：\n${keyViolations.join('\n')}`);
+  assert.deepEqual(keyViolations, [], `AI-01: 320 条世界书关键词存在违规：\n${keyViolations.join('\n')}`);
 
   const nuEntries = manifest.entries.filter(e => e.id === 348 || e.id === 349);
   assert.equal(nuEntries.length, 2);
@@ -436,6 +456,24 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
     );
     assert.ok(matchWorldbookEntryKeys(nuEntry, '妮可莱塔提交了情报').length >= 1, `uid:${nuEntry.id} 应命中「妮可莱塔」`);
     assert.ok(matchWorldbookEntryKeys(nuEntry, 'Agent Nu reported back.').length >= 1, `uid:${nuEntry.id} 应命中 /\\bNu\\b/`);
+  }
+
+  // Stage 3 Shift-Left AI-01: Endfield single-char codename 「祀」 (EF-CHAR-SI-001, uid 482/483) zero false triggers!
+  const siEntries = manifest.entries.filter(e => e.id === 482 || e.id === 483);
+  assert.equal(siEntries.length, 2, 'manifest.json 应包含终末地干员祀的详/略 2 条记录（482/483）');
+  const siFalseTriggerText = '萨米祭祀仪式与古老宗祠祭祀正在举行，请打开 SillyTavern 检查 simple signal silicon site 站点配置。';
+  for (const siEntry of siEntries) {
+    assert.equal(siEntry.keys.includes('祀'), false, `Stage 3 AI-01: uid:${siEntry.id} 严禁包含裸单字主关键词「祀」`);
+    assert.equal(siEntry.keys.includes('Si'), false, `Stage 3 AI-01: uid:${siEntry.id} 严禁包含裸两字母主关键词「Si」`);
+    assert.equal(siEntry.selective, false, `Stage 3 AI-01: uid:${siEntry.id} 使用无歧义触发词应设 selective: false`);
+    assert.deepEqual(
+      matchWorldbookEntryKeys(siEntry, siFalseTriggerText),
+      [],
+      `Stage 3 AI-01: uid:${siEntry.id} 面对「萨米祭祀仪式」/「SillyTavern」必须 0 误触发！`,
+    );
+    assert.ok(matchWorldbookEntryKeys(siEntry, '干员祀在门廊微笑迎客').length >= 1, `uid:${siEntry.id} 应准确命中「干员祀」`);
+    assert.ok(matchWorldbookEntryKeys(siEntry, '缘缘庄掌柜端来了热茶').length >= 1, `uid:${siEntry.id} 应准确命中「缘缘庄掌柜」`);
+    assert.ok(matchWorldbookEntryKeys(siEntry, 'Operator Si stepped forward.').length >= 1, `uid:${siEntry.id} 应准确命中 /\\bSi\\b/`);
   }
 
   // 2. AI-03: validatePlayerFacingRegistryCopy negative proofs + live KS_REGISTRY 0-error check
@@ -564,9 +602,9 @@ test('Stage 2.8 (v0.2.4) 0003 核心主持规则动态世界线剔除 EJS：空�
   assert.ok(outButterfly.includes('【世界线交接策略：自由蝴蝶效应】'), '应输出自由蝴蝶效应策略行');
 });
 
-test('Stage 2.7 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇趣/demo-hub/DEMO-/银镑 残留、55/55 双域名媒体与 00_mvu_loader 单源铁律', async () => {
+test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇趣/demo-hub/DEMO-/银镑 残留、120/120 四世界双域名媒体与 00_mvu_loader 单源铁律', async () => {
   const allSrcFiles = walkTextFiles(SRC_DIR);
-  assert.ok(allSrcFiles.length >= 160, `应扫描 src/ 下全部文本源文件，实际 ${allSrcFiles.length} 个`);
+  assert.ok(allSrcFiles.length >= 340, `应扫描 src/ 下全部四世界文本源文件，实际 ${allSrcFiles.length} 个`);
 
   // 1. Single-source MVU loader iron rule
   const loaderSrc = fs.readFileSync(path.join(SRC_DIR, 'scripts', '00_mvu_loader.js'), 'utf8').trim();
@@ -610,12 +648,12 @@ test('Stage 2.7 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇
   assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
   assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
 
-  // 4. Stage 2 Media URL registry: exact 55/55 valid primary URLs + validateStage2MediaUrls + validateReverseCrossWorldPools
+  // 4. Stage 3 Media URL registry: exact 120/120 valid primary URLs across all 4 worlds + validateReverseCrossWorldPools
   const mediaRes = validateStage2MediaUrls(mediaMod);
   assert.deepEqual(mediaRes.errors, [], `validateStage2MediaUrls 报错：${mediaRes.errors.join('; ')}`);
-  assert.equal(mediaRes.totalCount, 55, 'Stage 2 媒体注册表必须精确包含 55 条有效图床链接（48 立绘 + 7 场景）');
-  assert.equal(mediaRes.portraitCount, 48, 'Stage 2 立绘总数必须为 48');
-  assert.equal(mediaRes.sceneCount, 7, 'Stage 2 场景图总数必须为 7');
+  assert.equal(mediaRes.totalCount, 120, 'Stage 3 四世界媒体注册表必须精确包含 120 条有效图床链接（106 立绘 + 14 场景）');
+  assert.equal(mediaRes.portraitCount, 106, 'Stage 3 立绘总数必须为 106');
+  assert.equal(mediaRes.sceneCount, 14, 'Stage 3 场景图总数必须为 14');
 
   for (const worldGroup of Object.values(mediaMod.KS_MEDIA_URLS)) {
     for (const url of Object.values(worldGroup.portraits || {})) {
