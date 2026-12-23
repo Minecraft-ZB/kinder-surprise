@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.2',
+      卡版本: '0.3.3',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2015,7 +2015,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2254,7 +2254,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -3019,7 +3019,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3652,7 +3652,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.2');
+    assert.equal(api.version, '0.3.3');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 

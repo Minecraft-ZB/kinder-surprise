@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.2',
+      卡版本: '0.3.3',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.2');
+    assert.equal(phone.version, '0.3.3');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -541,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.2');
+    assert.equal(phone.version, '0.3.3');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -750,7 +750,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 4): 650ms 长按防误触转账、�
   }
 });
 
-test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持久化 与 4 模式独立 LLM 驱动', async () => {
+test('04_ks_phone.js (Stage 1.5 -> v0.3.3): 统一自由桌面持久化/旧风车拦截 与 4 模式独立 LLM 驱动', async () => {
   const env = createMockHost({
     initialMvuData: { stat_data: makePhoneBaseStatData() },
   });
@@ -767,19 +767,21 @@ test('04_ks_phone.js (Stage 1.5 Deliverables 5 & 6): 自由/风车双桌面持�
     // 1. Legacy 'host' migrated -> 'raw_main'
     assert.equal(phone.getSettings().llmMode, 'raw_main', '旧版 host 模式必须自动迁移为 raw_main');
 
-    // 2. Dual Desktop: Windmill mode renders 8 symmetric blades & persists; Free-Drag reorder persists & resets
+    // 2. Unified Free Desktop (v0.3.3): windmill rejected without mutating 'free'; Free-Drag reorder persists & resets
     phone.open();
     phone.switchApp('home');
     const wmRes = phone.setDesktopMode('windmill');
-    assert.equal(wmRes.ok, true);
-    assert.equal(phone.getState().desktopMode, 'windmill');
-    const blades = env.document.querySelectorAll('.ks-p-windmill-blade');
-    assert.equal(blades.length, 8, 'Stage 3.1: 风车桌面必须渲染全部 8 枚对称 45° 应用叶片按钮');
+    assert.equal(wmRes.ok, false, 'v0.3.3: setDesktopMode("windmill") 必须返回 ok:false');
+    assert.equal(wmRes.error, '风车桌面已移除，当前统一使用自由桌面');
+    assert.equal(phone.getState().desktopMode, 'free', '拒绝 windmill 后 desktopMode 必须保持 free');
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-blade').length, 0, 'v0.3.3: 主屏严禁渲染风车叶片');
 
     phone.reloadState();
-    assert.equal(phone.getState().desktopMode, 'windmill', '风车桌面模式必须持久化保留');
+    assert.equal(phone.getState().desktopMode, 'free', 'reloadState() 后桌面模式必须恒为 free');
 
-    phone.setDesktopMode('free');
+    const freeRes = phone.setDesktopMode('free');
+    assert.equal(freeRes.ok, true);
+    assert.equal(freeRes.desktopMode, 'free');
     const layoutBefore = [...phone.getState().desktopLayout.appOrder];
     phone.moveDesktopApp('gacha', 0);
     const layoutMoved = [...phone.getState().desktopLayout.appOrder];
@@ -1054,7 +1056,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.2');
+    assert.equal(phone.version, '0.3.3');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1183,7 +1185,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.2');
+      assert.equal(phone.version, '0.3.3');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1403,11 +1405,15 @@ test('04_ks_phone.js (Stage 3.1 v0.3.1): 旧 7 应用迁移至 8 应用 4+4 网�
       '迁移必须完整保留原 7 应用顺序并将 wallet 补入第 8 槽',
     );
 
-    // 8-blade windmill renders 8 blades
+    // Unified 8-app (4+4) free desktop renders with sleek single-line toolbar & ZERO windmill nodes!
     phone.open();
-    phone.setDesktopMode('windmill');
     phone.switchApp('home');
-    assert.equal(env.document.querySelectorAll('.ks-p-windmill-blade').length, 8, '风车桌面必须渲染 8 枚叶片');
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-stage').length, 0);
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-blade').length, 0);
+    const homeBar = env.document.querySelector('[data-ks-home-toolbar="1"]');
+    assert.ok(homeBar, 'v0.3.3: 主屏必须渲染极简单行工具栏 [data-ks-home-toolbar="1"]');
+    assert.ok(homeBar.textContent.includes('排序') && homeBar.textContent.includes('重置'), '主屏工具栏必须保留「排序」与「重置」按钮');
+    assert.equal(homeBar.textContent.includes('风车'), false, '主屏工具栏严禁残留「风车」文案');
 
     // Open Wallet App -> test ALL 4 sub-tabs ('overview', 'assets', 'ledger', 'guide')!
     phone.switchApp('wallet');
@@ -1645,17 +1651,18 @@ test('04_ks_phone.js (Stage 3.1 Round 2 S31-P1 & S31-P2): 钱包送礼按世界�
     assert.equal(ch6Targets.includes('MT-CHAR-PAUL-001'), false, '无职 Ch6 送礼目标列表必须过滤已故角色保罗');
 
     // --------------------------------------------------------------------------
-    // Sub-case C: S31-P2-WINDMILL-HUB-TRUNCATE — Full 6-char hub title on 8-blade windmill!
+    // Sub-case C: v0.3.3 Round 2 (V033-UI-04) — Statusbar keeps 6-char terminal title; Home toolbar displays page state (0 duplicate badge, 0 windmill DOM)!
     // --------------------------------------------------------------------------
-    phoneEis.setDesktopMode('windmill');
     phoneEis.switchApp('home');
     await flushMicrotasks(4);
-    const mtHubTitle = envEis.document.querySelector('[data-ks-windmill-hub-title="1"]');
-    assert.ok(mtHubTitle, '风车中心毂必须渲染 [data-ks-windmill-hub-title="1"]');
-    assert.equal(mtHubTitle.textContent, '魔导通讯水晶', 'S31-P2: 无职转生 6 字终端名「魔导通讯水晶」必须完整展示，严禁 5 字截断');
-    assert.equal(mtHubTitle.classList.contains('is-compact'), true, '6 字终端名应启用 .is-compact 紧凑双行排版');
+    assert.equal(envEis.document.querySelectorAll('.ks-p-windmill-stage').length, 0, 'v0.3.3: 主屏严禁存在 .ks-p-windmill-stage');
+    assert.equal(envEis.document.querySelector('[data-ks-windmill-hub-title="1"]'), null, 'v0.3.3: 主屏严禁残留旧风车中心毂节点');
+    const mtStatusBar = envEis.document.querySelector('.ks-p-statusbar');
+    const mtHomePageLabel = envEis.document.querySelector('[data-ks-home-toolbar="1"] [data-ks-home-page-label="1"]');
+    assert.ok(mtStatusBar && mtStatusBar.textContent.includes('魔导通讯水晶'), 'v0.3.3: 无职转生顶栏状态条必须完整展示「魔导通讯水晶」');
+    assert.ok(mtHomePageLabel && /自由桌面\s*·\s*(?:第 1 页|全部应用)/.test(mtHomePageLabel.textContent), `v0.3.3: 主屏单行工具栏左侧应展示桌面页态而非重复终端名，实际：${mtHomePageLabel?.textContent}`);
 
-    // Verify Endfield 6-char hub title 「帝江通讯终端」 too!
+    // Verify Endfield 6-char terminal title 「帝江通讯终端」 in status bar & page state in toolbar!
     const efHubStat = structuredClone(mtCh4Stat);
     efHubStat.世界.作品ID = 'arknights-endfield';
     efHubStat.世界.大版本 = '明日方舟：终末地';
@@ -1664,8 +1671,10 @@ test('04_ks_phone.js (Stage 3.1 Round 2 S31-P1 & S31-P2): 钱包送礼按世界�
     envEis.stContext.eventSource.emit('chat_id_changed', 's31-hub-ef');
     phoneEis.switchApp('home');
     await flushMicrotasks(4);
-    const efHubTitle = envEis.document.querySelector('[data-ks-windmill-hub-title="1"]');
-    assert.equal(efHubTitle?.textContent, '帝江通讯终端', 'S31-P2: 终末地 6 字终端名「帝江通讯终端」必须完整展示，严禁截断');
+    const efStatusBar = envEis.document.querySelector('.ks-p-statusbar');
+    const efHomePageLabel = envEis.document.querySelector('[data-ks-home-toolbar="1"] [data-ks-home-page-label="1"]');
+    assert.ok(efStatusBar && efStatusBar.textContent.includes('帝江通讯终端'), 'v0.3.3: 终末地顶栏状态条必须完整展示「帝江通讯终端」');
+    assert.equal(efHomePageLabel?.textContent.includes('帝江通讯终端'), false, 'V033-UI-04: 主屏工具栏左侧严禁与顶栏重复展示终端名');
     assert.equal(envEis.document._innerHtmlWriteCount, 0);
   } finally {
     envEis.HOST.__KS_PHONE__?.destroy?.();
@@ -1876,6 +1885,291 @@ test('04_ks_phone.js (Stage 3.1 Round 2 V031-AI-01 & P1-UX-31-01): firstVisibleC
       env.document.querySelector('[data-ks-gift-target="1"] option[value="MT-CHAR-LUCIE-001"]'),
       'V031-AI-01: 无职 Ch4 自由模式钱包送礼下拉应包含 MT-CHAR-LUCIE-001',
     );
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM/0 CSS/0 残留文案、单行工具栏、壁纸与设置页无风车、双源老存档自动归一 free、8 应用排序分页完整与 setDesktopMode 契约）', async () => {
+  // 1. Static source CSS guard: 0 .ks-p-windmill- CSS rules in 04_ks_phone.js
+  assert.equal(/\.ks-p-windmill-/i.test(PHONE_SOURCE), false, 'v0.3.3: 04_ks_phone.js 源码严禁残留任何 .ks-p-windmill- CSS 规则');
+  assert.equal(/ks-p-windmill-spin|ks-p-windmill-counter/i.test(PHONE_SOURCE), false, 'v0.3.3: 04_ks_phone.js 源码严禁残留风车动画 @keyframes');
+
+  // 2. Dual-source legacy save compatibility: pre-seed desktopMode: 'windmill' in BOTH localStorage AND chatMetadata!
+  const legacyOrder = ['wallet', 'messages', 'contacts', 'forum', 'bounty', 'gacha', 'wallpaper', 'settings'];
+  const env = createMockHost({
+    initialMvuData: { stat_data: makePhoneBaseStatData() },
+    chatMetadata: {
+      world_info: 'KinderSurprise',
+      chat_id: 'v033-legacy-windmill-chat',
+      ks_phone_state: {
+        schemaVersion: 1,
+        desktopLayout: {
+          desktopMode: 'windmill',
+          enablePagination: true,
+          appOrder: legacyOrder,
+        },
+      },
+    },
+  });
+  env.HOST.localStorage.setItem(
+    'kinder-surprise:phone:wallpaper:v1',
+    JSON.stringify({
+      presetId: 'aurora-glass',
+      desktopLayout: {
+        desktopMode: 'windmill',
+        enablePagination: true,
+        appOrder: legacyOrder,
+      },
+    }),
+  );
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.3.3');
+
+    // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
+    assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
+    assert.equal(phone.getState().desktopLayout.desktopMode, 'free');
+    assert.deepEqual([...phone.getState().desktopLayout.appOrder], legacyOrder, '归一化时必须完整保留 8 应用排序');
+
+    // reloadState() also keeps normalized 'free'
+    phone.reloadState();
+    assert.equal(phone.getState().desktopMode, 'free', 'reloadState() 后仍必须恒为 "free"');
+
+    // Injected <style> has ZERO .ks-p-windmill- rules
+    phone.open();
+    phone.switchApp('home');
+    await flushMicrotasks(4);
+    const styleEl = env.document.getElementById('ks-phone-style')
+      || env.document.querySelectorAll('style').find(s => (s.textContent || '').includes('ks-p-device'));
+    assert.ok(styleEl, '应注入小手机全局 <style>');
+    assert.equal(/\.ks-p-windmill-/i.test(styleEl.textContent || ''), false, 'v0.3.3: 注入的 <style> 必须 0 处 .ks-p-windmill- CSS');
+
+    // 3. Home screen: 0 windmill nodes, sleek single-line toolbar with contextual page state + ⇅ 排序 + ↺ 重置, 0 风车桌面/缓慢旋转 copy
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-stage').length, 0);
+    assert.equal(env.document.querySelectorAll('.ks-p-windmill-blade').length, 0);
+    assert.equal(env.document.querySelectorAll('[data-ks-desktop-mode-btn="windmill"]').length, 0);
+    const statusBar = env.document.querySelector('.ks-p-statusbar');
+    assert.ok(statusBar && statusBar.textContent.includes('白银讯机'), '顶栏状态条应完整保留当前世界终端名「白银讯机」');
+    const toolbar = env.document.querySelector('[data-ks-home-toolbar="1"]');
+    assert.ok(toolbar, '主屏必须渲染单行工具栏 [data-ks-home-toolbar="1"]');
+    const pageLabelEl = toolbar.querySelector('[data-ks-home-page-label="1"]');
+    assert.equal(pageLabelEl?.textContent, '自由桌面 · 第 1 页', 'V033-UI-04: 分页开启时主屏工具栏左侧应显示「自由桌面 · 第 1 页」');
+    const toolbarText = toolbar.textContent || '';
+    assert.ok(toolbarText.includes('⇅ 排序') && toolbarText.includes('↺ 重置'), `单行工具栏右侧必须保留「⇅ 排序」与「↺ 重置」，实际：${toolbarText}`);
+    assert.equal(toolbarText.includes('风车桌面'), false, '主屏工具栏严禁出现「风车桌面」');
+    assert.equal(toolbarText.includes('缓慢旋转'), false, '主屏工具栏严禁出现「缓慢旋转」');
+    const homeFullText = env.document.body.textContent || '';
+    assert.equal(homeFullText.includes('风车桌面'), false);
+    assert.equal(homeFullText.includes('缓慢旋转'), false);
+
+    // Switch to page 2 -> [data-ks-home-page-label="1"] switches to 「自由桌面 · 第 2 页」
+    phone.setDesktopPage(1);
+    await flushMicrotasks(2);
+    assert.equal(
+      env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent,
+      '自由桌面 · 第 2 页',
+      'V033-UI-04: 切换至第 2 页后工具栏页态必须同步更新为「自由桌面 · 第 2 页」',
+    );
+    phone.setDesktopPage(0);
+
+    // 4. Wallpaper app (`桌面布局设置`) & Settings app: ZERO 风车桌面, full 8-app reorder / pagination / reset preserved!
+    phone.switchApp('wallpaper');
+    await flushMicrotasks(4);
+    const wallpaperText = env.document.body.textContent || '';
+    assert.ok(wallpaperText.includes('桌面布局设置'), '壁纸页桌面布局卡片标题必须更新为「桌面布局设置」');
+    assert.equal(wallpaperText.includes('双形态桌面模式'), false, '壁纸页严禁残留旧标题「双形态桌面模式」');
+    assert.equal(wallpaperText.includes('风车桌面'), false, '壁纸页严禁残留「风车桌面」按钮或文案');
+    assert.equal(env.document.querySelectorAll('[data-ks-desktop-mode-btn="windmill"]').length, 0);
+    assert.ok(wallpaperText.includes('↺ 重置默认布局'), '壁纸页必须保留「↺ 重置默认布局」按钮');
+    assert.ok(wallpaperText.includes('启用双页分页（关闭则全部应用合一页）'), '壁纸页必须保留双页分页开关');
+    assert.ok(wallpaperText.includes('↑') && wallpaperText.includes('↓') && wallpaperText.includes('第 1 页') && wallpaperText.includes('第 2 页'), '壁纸页必须完整保留 ↑ / ↓ / 第 1 页 / 第 2 页 排布控制');
+
+    // Toggle pagination off -> all 8 apps render cleanly on single free-desktop page (4+4 grid)!
+    const pageToggle = env.document.querySelector('input[type="checkbox"]');
+    assert.ok(pageToggle, '应存在双页分页复选框');
+    pageToggle.checked = false;
+    pageToggle.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    phone.switchApp('home');
+    await flushMicrotasks(4);
+    assert.equal(env.document.querySelectorAll('.ks-p-app-grid .ks-p-app-tile').length, 8, '关闭分页后自由桌面主网格必须一次性完整展示全部 8 枚应用图标');
+
+    // Settings app also has ZERO 风车桌面 button/text
+    phone.switchApp('settings');
+    await flushMicrotasks(4);
+    const settingsText = env.document.body.textContent || '';
+    assert.equal(settingsText.includes('风车桌面'), false, '设置页严禁残留「风车桌面」按钮或文案');
+    assert.equal(env.document.querySelectorAll('[data-ks-desktop-mode-btn="windmill"]').length, 0);
+
+    // 5. setDesktopMode API contract
+    const okFree = phone.setDesktopMode('free');
+    assert.equal(okFree.ok, true);
+    assert.equal(okFree.desktopMode, 'free');
+    const badWm = phone.setDesktopMode('windmill');
+    assert.equal(badWm.ok, false);
+    assert.equal(badWm.error, '风车桌面已移除，当前统一使用自由桌面');
+    assert.equal(phone.getState().desktopMode, 'free', '调用 setDesktopMode("windmill") 绝不能污染当前 "free" 状态');
+    const badOther = phone.setDesktopMode('radial');
+    assert.equal(badOther.ok, false);
+    assert.equal(phone.getState().desktopMode, 'free');
+
+    // resetDesktopLayout keeps desktopMode === 'free' and restores default 8-app order
+    phone.resetDesktopLayout();
+    assert.equal(phone.getState().desktopMode, 'free');
+    assert.equal(phone.getState().desktopLayout.appOrder.length, 8);
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.3 Round 2 Shift-Left): 清零「双桌面」/IDB/接口黑话 + 本地壁纸可见选图钮 + 360px 复选框同行 + 主动来信名单防跨界与未来剧透 + 工具栏三态页标', async () => {
+  // 1. V033-UI-01 / P1-UX-33-01: Zero residual 「双桌面」 across entire 04_ks_phone.js!
+  assert.equal(PHONE_SOURCE.includes('双桌面'), false, 'V033-UI-01: 04_ks_phone.js 全文件严禁残留任何「双桌面」旧文案');
+
+  // 2. Silver Palace Ch1 with 1 enlisted cross-world guest (EIS-CHAR-ALPHA-001) + 1 existing private chat (EF-CHAR-PERLICA-001)
+  const spCh1Stat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 1,
+      章节名: '序章 浮行之宫授勋遇袭案',
+      地点: { id: 'SP-LOC-001', 显示名: '白银城-浮行之宫' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+      'EIS-CHAR-ALPHA-001': { 显示名: '阿尔法', 当前在场: true, 好感度: 40, 信任度: 45, 情欲度: 0, 已知信息: {} },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spCh1Stat) },
+    chatMetadata: {
+      world_info: 'KinderSurprise',
+      chat_id: 'v033-r2-sp-ch1',
+      ks_phone_state: {
+        schemaVersion: 1,
+        chats: {
+          'EF-CHAR-PERLICA-001': {
+            messages: [{ id: 'm1', sender: 'npc', senderName: '佩丽卡', text: '跨界通讯连通。', ts: 1 }],
+          },
+        },
+      },
+    },
+  });
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(typeof phone.getProactiveSettingsContacts, 'function', 'HOST.__KS_PHONE__ 必须导出 getProactiveSettingsContacts()');
+    phone.open();
+
+    // A. V033-UI-04 / P2-UX-33-02: 3-state home toolbar page label (第 1 页 -> 第 2 页 -> 全部应用) while status bar keeps terminal name
+    phone.switchApp('home');
+    await flushMicrotasks(4);
+    assert.ok(env.document.querySelector('.ks-p-statusbar')?.textContent.includes('白银讯机'));
+    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 第 1 页');
+    phone.setDesktopPage(1);
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 第 2 页');
+
+    // B. P1-UX-33-02 & V033-UI-01: Wallpaper app header 「壁纸与桌面」, footer 「━━ 返回桌面 ━━」, visible local picker button + hidden file input + zero 「IDB」 jargon!
+    phone.switchApp('wallpaper');
+    await flushMicrotasks(4);
+    const wpText = env.document.body.textContent || '';
+    assert.ok(wpText.includes('壁纸与桌面'), 'V033-UI-01: 壁纸页标题必须为「壁纸与桌面」');
+    assert.equal(wpText.includes('双桌面'), false, 'V033-UI-01: 壁纸页及底栏严禁出现「双桌面」');
+    assert.ok(env.document.querySelector('.ks-p-footer-nav')?.textContent.includes('━━ 返回桌面 ━━'), 'V033-UI-01: 子应用底栏返回按钮必须为「━━ 返回桌面 ━━」');
+    assert.ok(wpText.includes('离线保存在当前浏览器，无外链'), 'P1-UX-33-02: 本地壁纸卡片必须改用大白话「离线保存在当前浏览器，无外链」');
+    assert.equal(/\bIDB\b/.test(wpText), false, 'P1-UX-33-02: 壁纸页玩家面严禁暴露开发缩写 IDB');
+
+    const fileInput = env.document.querySelector('[data-ks-wallpaper-file-input="1"]');
+    const pickBtn = env.document.querySelector('[data-ks-action="pick-local-wallpaper"]');
+    const wpStatus = env.document.querySelector('[data-ks-wallpaper-status="1"]');
+    assert.ok(fileInput && fileInput.style.display === 'none', 'P1-UX-33-02: 原始文件框必须隐藏 (display:none) 免疫酒馆样式吞没');
+    assert.ok(pickBtn && pickBtn.textContent.includes('本地壁纸'), 'P1-UX-33-02: 必须渲染肉眼可见的样式化按钮 [data-ks-action="pick-local-wallpaper"]');
+    assert.ok(wpStatus && wpStatus.textContent.trim().length > 0, 'P1-UX-33-02: 必须渲染 [data-ks-wallpaper-status="1"] 壁纸状态提示');
+    let fileInputClicks = 0;
+    const origClick = fileInput.click.bind(fileInput);
+    fileInput.click = () => { fileInputClicks += 1; return origClick(); };
+    pickBtn.click();
+    assert.equal(fileInputClicks, 1, 'P1-UX-33-02: 点击 [data-ks-action="pick-local-wallpaper"] 必须转发触发隐藏文件框 click()');
+
+    // Toggle pagination off in wallpaper -> Home page label becomes 「自由桌面 · 全部应用」!
+    const pageCheckbox = env.document.querySelector('input[type="checkbox"]');
+    pageCheckbox.checked = false;
+    pageCheckbox.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    phone.switchApp('home');
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-home-page-label="1"]')?.textContent, '自由桌面 · 全部应用', 'V033-UI-04: 关闭分页后主屏工具栏页态必须显示「自由桌面 · 全部应用」');
+
+    // C. V033-UI-02 / V033-UI-03 / P2-UX-33-03: Settings app proactive contacts layout + spoiler/world filter + zero TavernHelper jargon!
+    phone.switchApp('settings');
+    await flushMicrotasks(4);
+    const setText = env.document.body.textContent || '';
+    assert.equal(setText.includes('双桌面'), false);
+    assert.ok(env.document.querySelector('.ks-p-footer-nav')?.textContent.includes('━━ 返回桌面 ━━'));
+    assert.equal(/TavernHelper\.generate/i.test(setText), false, 'P2-UX-33-03: 设置页 AI 模式说明严禁暴露 TavernHelper.generateRaw / TavernHelper.generate 术语');
+
+    // V033-UI-02: Every proactive contact checkbox <label> enforces nowrap + flex-start, checkbox flexShrink:'0', span minWidth:'0' + overflowWrap:'anywhere'
+    const contactListBox = env.document.querySelector('[data-ks-proactive-contact-list="1"]');
+    assert.ok(contactListBox, '设置页必须渲染 [data-ks-proactive-contact-list="1"]');
+    const contactRows = contactListBox.querySelectorAll('label[data-ks-proactive-contact-id]');
+    assert.ok(contactRows.length >= 3, '白银 Ch1 主动来信名单应列出本世界与已入局跨界角色');
+    for (const row of contactRows) {
+      assert.equal(row.style.flexWrap, 'nowrap', 'V033-UI-02: 联系人勾选行 <label> 必须强制 flexWrap: nowrap 防 360px 断行');
+      assert.equal(row.style.alignItems, 'flex-start', 'V033-UI-02: 联系人勾选行 <label> 必须 alignItems: flex-start');
+      const cb = row.querySelector('input[type="checkbox"]');
+      const sp = row.querySelector('span');
+      assert.equal(cb?.style.flexShrink, '0', 'V033-UI-02: 复选框必须 flexShrink: 0');
+      assert.equal(sp?.style.minWidth, '0', 'V033-UI-02: 文本 <span> 必须 minWidth: 0');
+      assert.equal(sp?.style.overflowWrap, 'anywhere', 'V033-UI-02: 文本 <span> 必须 overflowWrap: anywhere');
+    }
+
+    // V033-UI-03 (Silver Palace Ch1): 0 unvisited Mushoku spoilers (露西 / 塞妮丝), while enlisted Alpha & chatted Perlica ARE allowed!
+    const spProactiveIds = phone.getProactiveSettingsContacts(spCh1Stat).map(c => c.id);
+    assert.ok(spProactiveIds.includes('SP-CHAR-MUNIN-001'), '白银 Ch1 主动来信名单应包含本世界角色雾宁');
+    assert.ok(spProactiveIds.includes('EIS-CHAR-ALPHA-001'), 'V033-UI-03: 已真实进入 stat.角色状态 的跨界角色阿尔法应允许出现在名单中');
+    assert.ok(spProactiveIds.includes('EF-CHAR-PERLICA-001'), 'V033-UI-03: 已有私聊记录的跨界角色佩丽卡应允许出现在名单中');
+    assert.equal(spProactiveIds.includes('MT-CHAR-LUCIE-001'), false, 'V033-UI-03: 白银 Ch1 严禁泄露未入局的无职未来角色露西 (MT-CHAR-LUCIE-001)');
+    assert.equal(spProactiveIds.includes('MT-CHAR-ZENITH-001'), false, 'V033-UI-03: 白银 Ch1 严禁泄露未入局的无职角色塞妮丝 (MT-CHAR-ZENITH-001)');
+    const listTextSp = contactListBox.textContent || '';
+    assert.equal(listTextSp.includes('露西'), false, 'V033-UI-03: 白银 Ch1 设置页 DOM 严禁出现「露西」');
+    assert.equal(listTextSp.includes('塞妮丝'), false, 'V033-UI-03: 白银 Ch1 设置页 DOM 严禁出现「塞妮丝」');
+
+    // V033-UI-03 (Mushoku Ch4 Mainline): unborn Lucie filtered out & Fitz mask preserved (0 希露菲)!
+    const mtCh4Stat = makePhoneBaseStatData({
+      世界: {
+        作品ID: 'mushoku-tensei',
+        大版本: '无职转生',
+        小版本: '无职转生 / LN V01–V26',
+        章节号: 4,
+        章节名: '第四章 拉诺亚魔法大学篇',
+        地点: { id: 'MT-LOC-004', 显示名: '拉诺亚魔法大学' },
+        时间点: '甲龙历422年 · 冬 11:00',
+        模式: '主线',
+      },
+      控制: { 自由模式: false, 剧情锁定: false, 特殊角色情欲保护: true, 性爱场景: false },
+      角色状态: {
+        'MT-CHAR-SYLPHY-001': { 显示名: '希露菲叶特', 当前形态: '菲兹学长', 当前在场: true, 好感度: 45, 信任度: 50, 情欲度: 0, 已知信息: {} },
+      },
+    });
+    const mtCh4Contacts = phone.getProactiveSettingsContacts(mtCh4Stat);
+    assert.equal(mtCh4Contacts.some(c => c.id === 'MT-CHAR-LUCIE-001'), false, 'V033-UI-03: 无职 Ch4 主线主动来信名单严禁包含未出生露西');
+    const fitzEntry = mtCh4Contacts.find(c => c.id === 'MT-CHAR-SYLPHY-001');
+    assert.ok(fitzEntry && fitzEntry.name.includes('菲兹'), `V033-UI-03: 无职 Ch4 主动来信名单必须以菲兹学长遮罩展示，实际：${fitzEntry?.name}`);
+    assert.equal(fitzEntry.name.includes('希露菲'), false, 'V033-UI-03: 无职 Ch4 主动来信名单严禁泄露「希露菲」真名');
+
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_PHONE__?.destroy?.();

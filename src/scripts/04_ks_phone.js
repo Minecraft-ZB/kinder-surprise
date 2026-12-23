@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.2';
+  const KS_PHONE_VERSION = '0.3.3';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -150,7 +150,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.2',
+      version: '0.3.3',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -1876,7 +1876,7 @@
       order.push(a.id);
     });
     return {
-      desktopMode: 'free', // 'free' | 'windmill'
+      desktopMode: 'free',
       defaultPage: 0,
       page2Enabled: true,
       appPages: pages,
@@ -1912,9 +1912,7 @@
           if (parsed.mode === 'custom' || parsed.mode === 'preset') base.mode = parsed.mode;
           if (WALLPAPER_PRESETS.some(p => p.id === parsed.presetId)) base.presetId = parsed.presetId;
           if (parsed.desktopLayout && typeof parsed.desktopLayout === 'object') {
-            if (parsed.desktopLayout.desktopMode === 'windmill' || parsed.desktopLayout.desktopMode === 'free') {
-              base.desktopLayout.desktopMode = parsed.desktopLayout.desktopMode;
-            }
+            base.desktopLayout.desktopMode = 'free';
             base.desktopLayout.defaultPage = parsed.desktopLayout.defaultPage === 1 ? 1 : 0;
             base.desktopLayout.page2Enabled = parsed.desktopLayout.page2Enabled !== false;
             base.desktopLayout.appOrder = normalizeAppOrder(parsed.desktopLayout.appOrder);
@@ -1934,6 +1932,9 @@
   let wallpaperPrefs = loadWallpaperPrefs();
 
   function saveWallpaperPrefs() {
+    if (wallpaperPrefs.desktopLayout && typeof wallpaperPrefs.desktopLayout === 'object') {
+      wallpaperPrefs.desktopLayout.desktopMode = 'free';
+    }
     const serializable = {
       mode: wallpaperPrefs.mode,
       presetId: wallpaperPrefs.presetId,
@@ -2133,16 +2134,17 @@
     } else {
       phoneState = base;
     }
-    // Sync desktop layout if persisted in state
+    // Sync desktop layout if persisted in state (normalize legacy modes silently to 'free')
     if (phoneState.desktopLayout && typeof phoneState.desktopLayout === 'object') {
       const defLayout = defaultDesktopLayout();
       wallpaperPrefs.desktopLayout = {
         ...defLayout,
         ...phoneState.desktopLayout,
-        desktopMode: phoneState.desktopLayout.desktopMode === 'windmill' ? 'windmill' : (wallpaperPrefs.desktopLayout.desktopMode || 'free'),
+        desktopMode: 'free',
         appOrder: normalizeAppOrder(phoneState.desktopLayout.appOrder || wallpaperPrefs.desktopLayout.appOrder),
         appPages: { ...defLayout.appPages, ...(phoneState.desktopLayout.appPages || {}) },
       };
+      phoneState.desktopLayout = deepClone(wallpaperPrefs.desktopLayout);
     }
     seedWorldForumData();
     seedWorldBounties();
@@ -6325,52 +6327,6 @@
   display: flex; justify-content: center; padding: 6px; background: rgba(15,23,42,0.92);
   border-top: 1px solid rgba(148,163,184,0.14); flex-shrink: 0;
 }
-#${OVERLAY_ID} .ks-p-windmill-wrap {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  flex: 1; min-height: 320px; width: 100%; overflow: hidden;
-}
-#${OVERLAY_ID} .ks-p-windmill-stage {
-  position: relative; width: min(320px, calc(100vw - 24px)); height: min(320px, calc(100vw - 24px));
-  max-width: 320px; max-height: 320px; margin: 0 auto;
-  border-radius: 50%; border: 1px dashed rgba(56,189,248,0.28);
-  background: radial-gradient(circle, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0.15) 70%, transparent 100%);
-}
-@keyframes ks-p-windmill-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@keyframes ks-p-windmill-counter { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(-360deg); } }
-#${OVERLAY_ID} .ks-p-windmill-ring {
-  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-}
-#${OVERLAY_ID} .ks-p-windmill-ring.is-spinning { animation: ks-p-windmill-spin 42s linear infinite; }
-#${OVERLAY_ID} .ks-p-windmill-hub {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 78px; height: 78px; border-radius: 50%; z-index: 4;
-  background: rgba(15,23,42,0.92); border: 1px solid rgba(56,189,248,0.55);
-  box-shadow: 0 0 24px rgba(56,189,248,0.28);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  text-align: center; padding: 4px; cursor: pointer; color: #f8fafc; overflow: hidden;
-}
-#${OVERLAY_ID} .ks-p-windmill-hub-title {
-  font-size: 11px; font-weight: 700; line-height: 1.2; color: #f8fafc;
-  max-width: 56px; text-align: center; word-break: break-all; overflow-wrap: anywhere;
-}
-#${OVERLAY_ID} .ks-p-windmill-hub-title.is-compact {
-  font-size: 10px; line-height: 1.18; max-width: 34px;
-}
-#${OVERLAY_ID} .ks-p-windmill-blade {
-  position: absolute; transform: translate(-50%, -50%);
-  width: 60px; min-width: 54px; min-height: 56px; padding: 2px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  border: none; background: transparent; color: #f8fafc; cursor: pointer; z-index: 3;
-}
-#${OVERLAY_ID} .ks-p-windmill-ring.is-spinning .ks-p-windmill-blade {
-  animation: ks-p-windmill-counter 42s linear infinite;
-}
-#${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-icon {
-  width: 40px; height: 40px; border-radius: 13px; font-size: 18px;
-}
-#${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-label {
-  font-size: 10px; max-width: 60px;
-}
 #${OVERLAY_ID} .ks-p-wallet-metric {
   display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
   border-radius: 10px; background: rgba(15,23,42,0.62); border: 1px solid rgba(148,163,184,0.18);
@@ -6393,12 +6349,6 @@
   display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px;
   border-radius: 10px; background: rgba(15,23,42,0.58); border: 1px solid rgba(148,163,184,0.14);
   font-size: 12px; line-height: 1.4; word-break: break-word;
-}
-@media (prefers-reduced-motion: reduce) {
-  #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning,
-  #${OVERLAY_ID} .ks-p-windmill-ring.is-spinning .ks-p-windmill-blade {
-    animation: none !important;
-  }
 }
 #${OVERLAY_ID} .ks-p-app-tile.is-dragging {
   outline: 2px dashed #38bdf8; border-radius: 14px; background: rgba(56,189,248,0.14);
@@ -6438,13 +6388,6 @@
   #${OVERLAY_ID} .ks-p-statusbar .ks-p-pill { max-width: 112px; padding: 2px 7px; font-size: 10px; }
   #${OVERLAY_ID} .ks-p-app-icon { width: 48px; height: 48px; font-size: 21px; }
   #${OVERLAY_ID} .ks-p-app-label { font-size: 10.5px; max-width: 74px; }
-  #${OVERLAY_ID} .ks-p-windmill-stage { width: 308px; height: 308px; }
-  #${OVERLAY_ID} .ks-p-windmill-hub { width: 72px; height: 72px; padding: 3px; }
-  #${OVERLAY_ID} .ks-p-windmill-hub-title { font-size: 10px; max-width: 50px; }
-  #${OVERLAY_ID} .ks-p-windmill-hub-title.is-compact { font-size: 9.5px; max-width: 32px; }
-  #${OVERLAY_ID} .ks-p-windmill-blade { width: 56px; min-width: 50px; min-height: 52px; }
-  #${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-icon { width: 38px; height: 38px; font-size: 17px; }
-  #${OVERLAY_ID} .ks-p-windmill-blade .ks-p-app-label { font-size: 9.5px; max-width: 56px; }
 }
 `;
   }
@@ -6470,7 +6413,6 @@
     desktopPage: wallpaperPrefs.desktopLayout.defaultPage || 0,
     freeDragEditMode: false,
     draggingAppId: '',
-    windmillSpinning: false,
     walletTab: 'overview', // 'overview' | 'assets' | 'ledger' | 'guide'
     exchangeFromId: 'primary',
     exchangeToId: 'standard_credit',
@@ -6617,11 +6559,11 @@
       ? h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color, color: app.color } }, [createWalletSvgIcon()])
       : h('div', { className: 'ks-p-app-icon', style: { borderColor: app.color }, text: app.icon });
     const btn = h('button', {
-      className: `${opts.windmill ? 'ks-p-windmill-blade' : 'ks-p-app-tile'}${isDragging ? ' is-dragging' : ''}`,
+      className: `ks-p-app-tile${isDragging ? ' is-dragging' : ''}`,
       title: disp.name,
       draggable: opts.draggable ? 'true' : undefined,
       style: opts.style || undefined,
-      dataset: { ksApp: app.id, ksDesktopTile: opts.windmill ? 'windmill' : 'free' },
+      dataset: { ksApp: app.id, ksDesktopTile: 'free' },
       onClick: () => {
         if (opts.draggable && uiState.draggingAppId && uiState.draggingAppId !== app.id) {
           const order = normalizeAppOrder(wallpaperPrefs.desktopLayout.appOrder);
@@ -6644,7 +6586,7 @@
       },
     }, [
       iconBox,
-      h('span', { className: 'ks-p-app-label', text: opts.windmill && disp.short.length > 4 ? '钱包' : disp.short }),
+      h('span', { className: 'ks-p-app-label', text: disp.short }),
       badge,
     ]);
 
@@ -6692,7 +6634,7 @@
     const unread = getUnreadCount();
     const world = getActiveWorld(stat);
     const { specials } = getWorldCurrencies(stat);
-    const desktopMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
+    const desktopMode = 'free';
     const page2Enabled = wallpaperPrefs.desktopLayout.page2Enabled !== false;
     const activePage = page2Enabled ? (uiState.desktopPage === 1 ? 1 : 0) : 0;
     const appPages = wallpaperPrefs.desktopLayout.appPages || {};
@@ -6704,43 +6646,32 @@
     });
     applyWallpaperStyle(homeEl);
 
-    // Top mode switch bar
-    const modeBar = h('div', { className: 'ks-p-row-between' }, [
-      h('div', { className: 'ks-p-tabs' }, [
+    // Sleek single-line home toolbar (contextual page label avoids repeating status-bar terminal badge)
+    const toolbarLabel = page2Enabled
+      ? `自由桌面 · 第 ${activePage + 1} 页`
+      : '自由桌面 · 全部应用';
+    const toolbar = h('div', { className: 'ks-p-row-between', dataset: { ksHomeToolbar: '1' } }, [
+      h('span', {
+        className: 'ks-p-pill',
+        dataset: { ksHomePageLabel: '1' },
+        text: toolbarLabel,
+        style: { maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      }),
+      h('div', { className: 'ks-p-row' }, [
         h('button', {
-          className: `ks-p-tab${desktopMode === 'free' ? ' is-active' : ''}`,
-          dataset: { ksDesktopModeBtn: 'free' },
-          text: '自由桌面',
-          onClick: () => setDesktopMode('free'),
+          className: 'ks-p-icon-btn',
+          text: uiState.freeDragEditMode ? '✓ 完成' : '⇅ 排序',
+          title: '开启拖拽/方向键重排应用图标',
+          onClick: () => { uiState.freeDragEditMode = !uiState.freeDragEditMode; uiState.draggingAppId = ''; renderPhone(); },
         }),
         h('button', {
-          className: `ks-p-tab${desktopMode === 'windmill' ? ' is-active' : ''}`,
-          dataset: { ksDesktopModeBtn: 'windmill' },
-          text: '🎡 风车桌面',
-          onClick: () => setDesktopMode('windmill'),
+          className: 'ks-p-icon-btn',
+          dataset: { ksAction: 'reset-desktop-layout' },
+          text: '↺ 重置',
+          title: '重置默认布局',
+          onClick: () => { resetDesktopLayout(); showToast('已重置默认桌面布局'); },
         }),
       ]),
-      desktopMode === 'free'
-        ? h('div', { className: 'ks-p-row' }, [
-          h('button', {
-            className: `ks-p-icon-btn`,
-            text: uiState.freeDragEditMode ? '✓ 完成' : '⇅ 排序',
-            title: '开启拖拽/方向键重排应用图标',
-            onClick: () => { uiState.freeDragEditMode = !uiState.freeDragEditMode; uiState.draggingAppId = ''; renderPhone(); },
-          }),
-          h('button', {
-            className: 'ks-p-icon-btn',
-            dataset: { ksAction: 'reset-desktop-layout' },
-            text: '↺ 重置',
-            title: '重置默认布局',
-            onClick: () => { resetDesktopLayout(); showToast('已重置默认桌面布局'); },
-          }),
-        ])
-        : h('button', {
-          className: 'ks-p-icon-btn',
-          text: uiState.windmillSpinning ? '⏸ 暂停旋转' : '↻ 缓慢旋转',
-          onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
-        }),
     ]);
 
     const dockIds = ['messages', 'contacts', 'wallet', 'settings'];
@@ -6748,42 +6679,6 @@
       const app = APP_CATALOG.find(a => a.id === id);
       return app ? renderAppTile(app, unread, { stat }) : null;
     }));
-
-    if (desktopMode === 'windmill') {
-      // Symmetric 8-blade 45-degree Windmill Desktop (320px/308px stage, radiusPct 37.5 -> >=23px clearance at 360px/390px/1440px!)
-      const radiusPct = 37.5;
-      const blades = orderedApps.map((app, i) => {
-        const rad = ((-90 + i * (360 / orderedApps.length)) * Math.PI) / 180;
-        const leftPct = Number((50 + radiusPct * Math.cos(rad)).toFixed(2));
-        const topPct = Number((50 + radiusPct * Math.sin(rad)).toFixed(2));
-        return renderAppTile(app, unread, {
-          stat,
-          windmill: true,
-          style: { left: `${leftPct}%`, top: `${topPct}%` },
-        });
-      });
-      const hubTitleText = getTerminalTitle(stat);
-      const hub = h('button', {
-        className: 'ks-p-windmill-hub',
-        title: `${hubTitleText} · 点击切换风车旋转`,
-        onClick: () => { uiState.windmillSpinning = !uiState.windmillSpinning; renderPhone(); },
-      }, [
-        h('strong', {
-          className: `ks-p-windmill-hub-title${hubTitleText.length >= 5 ? ' is-compact' : ''}`,
-          dataset: { ksWindmillHubTitle: '1' },
-          text: hubTitleText,
-        }),
-        h('span', { className: 'ks-p-muted', text: formatShortClock(getGameTimeLabel(stat)), style: { fontSize: '10px', lineHeight: '1.1' } }),
-      ]);
-      const stage = h('div', { className: 'ks-p-windmill-stage', dataset: { ksWindmillStage: '1' } }, [
-        h('div', { className: `ks-p-windmill-ring${uiState.windmillSpinning ? ' is-spinning' : ''}` }, blades),
-        hub,
-      ]);
-      homeEl.appendChild(modeBar);
-      homeEl.appendChild(h('div', { className: 'ks-p-windmill-wrap' }, [stage]));
-      homeEl.appendChild(dock);
-      return homeEl;
-    }
 
     // Free-Drag Desktop (Dual Pages + Drag/Touch/Keyboard Reorder)
     let swipeStartX = 0;
@@ -6832,7 +6727,7 @@
       ])
       : null;
 
-    homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [modeBar, topWidget, grid]));
+    homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [toolbar, topWidget, grid]));
     homeEl.appendChild(h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } }, [pager, dock]));
     return homeEl;
   }
@@ -6852,12 +6747,35 @@
     ]);
   }
 
+  function getProactiveSettingsContacts(statOverride = null) {
+    const stat = statOverride || getLiveStatData();
+    const activeW = getActiveWorkId(stat);
+    const mvuRoles = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
+    const dmChats = phoneState?.chats && typeof phoneState.chats === 'object' ? phoneState.chats : {};
+    const excludedSet = getExcludedIdSet(stat);
+    return getMergedContacts(stat).filter(c => {
+      if (!c || !c.id) return false;
+      if (excludedSet.has(c.id)) return false;
+      if (c.notYetIntroduced || c.unavailable) return false;
+      const cWorld = safeText(c.worldId || c.workId || '').trim();
+      const inActiveWorld = Boolean(cWorld && cWorld === activeW);
+      const inCurrentSaveMvu = Boolean(c.inMvu || Object.prototype.hasOwnProperty.call(mvuRoles, c.id));
+      const chatRec = dmChats[c.id];
+      const hasExistingChat = Boolean(chatRec && Array.isArray(chatRec.messages) && chatRec.messages.length > 0);
+      return inActiveWorld || inCurrentSaveMvu || hasExistingChat;
+    });
+  }
+
   // Shared Proactive Incoming Messaging Rules Card (rendered in BOTH Messages & Settings)
   function renderProactiveSettingsCard(stat) {
     const cfg = getProactiveSettings();
-    const contacts = getMergedContacts(stat);
+    const contacts = getProactiveSettingsContacts(stat);
     const searchQ = safeText(uiState.proactiveContactSearch || '').trim().toLowerCase();
-    const filteredContacts = contacts.filter(c => !searchQ || `${c.name} ${c.faction} ${c.id}`.toLowerCase().includes(searchQ));
+    const filteredContacts = contacts.filter(c => {
+      if (!searchQ) return true;
+      const safeSub = sanitizeGiftTargetSubLabel(c.identity || c.faction, c);
+      return `${c.name} ${safeSub} ${c.id}`.toLowerCase().includes(searchQ);
+    });
     const filterSet = new Set(cfg.contactFilterIds || []);
 
     return h('div', { className: 'ks-p-card', dataset: { ksProactivePanel: '1' } }, [
@@ -6950,21 +6868,36 @@
         value: uiState.proactiveContactSearch,
         onInput: e => { uiState.proactiveContactSearch = e.target.value; renderPhone(); },
       }),
-      h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' } },
-        filteredContacts.map(c => h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '12px' } }, [
-          h('input', {
-            type: 'checkbox',
-            checked: filterSet.has(c.id),
-            onChange: e => {
-              const nextSet = new Set(cfg.contactFilterIds || []);
-              if (e.target.checked) nextSet.add(c.id);
-              else nextSet.delete(c.id);
-              saveProactiveSettings({ contactFilterIds: [...nextSet] });
-            },
-          }),
-          h('span', { text: `${c.name}${c.faction ? `（${c.faction}）` : ''}` }),
-        ])),
-      ),
+      h('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' },
+        dataset: { ksProactiveContactList: '1' },
+      },
+      filteredContacts.length
+        ? filteredContacts.map(c => {
+          const safeSub = sanitizeGiftTargetSubLabel(c.identity || c.faction, c);
+          return h('label', {
+            className: 'ks-p-row',
+            dataset: { ksProactiveContactId: c.id },
+            style: { cursor: 'pointer', fontSize: '12px', flexWrap: 'nowrap', alignItems: 'flex-start' },
+          }, [
+            h('input', {
+              type: 'checkbox',
+              checked: filterSet.has(c.id),
+              style: { flexShrink: '0', marginTop: '2px' },
+              onChange: e => {
+                const nextSet = new Set(cfg.contactFilterIds || []);
+                if (e.target.checked) nextSet.add(c.id);
+                else nextSet.delete(c.id);
+                saveProactiveSettings({ contactFilterIds: [...nextSet] });
+              },
+            }),
+            h('span', {
+              style: { minWidth: '0', flex: '1 1 auto', overflowWrap: 'anywhere', lineHeight: '1.35' },
+              text: safeSub ? `${c.name}（${safeSub}）` : c.name,
+            }),
+          ]);
+        })
+        : [h('div', { className: 'ks-p-muted', text: '当前世界暂无可匹配的活跃联系人。' })]),
     ]);
   }
 
@@ -8191,11 +8124,12 @@
       })),
     ]));
 
-    // Local file upload to IndexedDB
+    // Local file upload stored offline in current browser
     const fileInput = h('input', {
       type: 'file',
-      accept: 'image/png,image/jpeg,image/webp,image/gif',
-      className: 'ks-p-input',
+      accept: 'image/*',
+      dataset: { ksWallpaperFileInput: '1' },
+      style: { display: 'none' },
       onChange: async e => {
         const file = e.target?.files?.[0];
         if (!file) return;
@@ -8219,55 +8153,62 @@
           wallpaperPrefs.mode = 'custom';
           wallpaperPrefs.customPreviewUrl = dataUrl;
           saveWallpaperPrefs();
-          showToast('已保存自定义本地壁纸（IDB 本地存储）');
+          showToast('已保存本地自定义壁纸（离线保存在当前浏览器）');
           renderPhone();
         };
         reader.readAsDataURL(file);
       },
     });
 
-    scroll.appendChild(h('div', { className: 'ks-p-card' }, [
-      h('strong', { text: '本地自定义壁纸（仅存本机 IDB，无外链）' }),
+    const isCustomWallpaper = wallpaperPrefs.mode === 'custom' && Boolean(wallpaperPrefs.customPreviewUrl);
+    scroll.appendChild(h('div', { className: 'ks-p-card', dataset: { ksCustomWallpaperCard: '1' } }, [
+      h('strong', { text: '本地自定义壁纸（离线保存在当前浏览器，无外链）' }),
+      h('div', {
+        className: 'ks-p-muted',
+        dataset: { ksWallpaperStatus: '1' },
+        text: isCustomWallpaper
+          ? '当前：已启用本地自定义壁纸（支持 PNG/JPG/WEBP/GIF，最大 4MB）'
+          : '当前：使用预设壁纸（支持上传 PNG/JPG/WEBP/GIF，最大 4MB）',
+      }),
       fileInput,
-      wallpaperPrefs.mode === 'custom'
-        ? h('button', {
-          className: 'ks-p-btn is-danger',
-          text: '清除自定义壁纸',
-          onClick: async () => {
-            await deleteVisualAsset(wallpaperPrefs.customKey);
-            wallpaperPrefs.mode = 'preset';
-            wallpaperPrefs.customPreviewUrl = '';
-            saveWallpaperPrefs();
-            showToast('已恢复默认预设壁纸');
-            renderPhone();
+      h('div', { className: 'ks-p-row', style: { gap: '8px' } }, [
+        h('button', {
+          className: 'ks-p-btn',
+          dataset: { ksAction: 'pick-local-wallpaper' },
+          text: isCustomWallpaper ? '🖼 更换本地壁纸' : '🖼 选择本地壁纸',
+          onClick: () => {
+            try { fileInput.value = ''; } catch {}
+            fileInput.click?.();
           },
-        })
-        : null,
+        }),
+        wallpaperPrefs.mode === 'custom'
+          ? h('button', {
+            className: 'ks-p-btn is-danger',
+            dataset: { ksAction: 'clear-local-wallpaper' },
+            text: '清除壁纸',
+            onClick: async () => {
+              await deleteVisualAsset(wallpaperPrefs.customKey);
+              wallpaperPrefs.mode = 'preset';
+              wallpaperPrefs.customPreviewUrl = '';
+              saveWallpaperPrefs();
+              showToast('已恢复默认预设壁纸');
+              renderPhone();
+            },
+          })
+          : null,
+      ]),
     ]));
 
-    // Dual Desktop Mode + Layout Customization
+    // Desktop Layout Customization
     const page2Enabled = wallpaperPrefs.desktopLayout.page2Enabled !== false;
-    const desktopMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
     scroll.appendChild(h('div', { className: 'ks-p-card' }, [
       h('div', { className: 'ks-p-row-between' }, [
-        h('strong', { text: '双形态桌面模式' }),
+        h('strong', { text: '桌面布局设置' }),
         h('button', {
           className: 'ks-p-btn is-ghost',
           dataset: { ksAction: 'reset-desktop-layout' },
           text: '↺ 重置默认布局',
           onClick: () => { resetDesktopLayout(); showToast('已恢复默认桌面布局'); },
-        }),
-      ]),
-      h('div', { className: 'ks-p-tabs' }, [
-        h('button', {
-          className: `ks-p-tab${desktopMode === 'free' ? ' is-active' : ''}`,
-          text: '自由桌面（拖拽/按键重排）',
-          onClick: () => { setDesktopMode('free'); showToast('已切换至自由桌面'); },
-        }),
-        h('button', {
-          className: `ks-p-tab${desktopMode === 'windmill' ? ' is-active' : ''}`,
-          text: '🎡 风车桌面（径向旋转）',
-          onClick: () => { setDesktopMode('windmill'); showToast('已切换至风车桌面'); },
         }),
       ]),
       h('label', { className: 'ks-p-row', style: { cursor: 'pointer', fontSize: '13px' } }, [
@@ -8281,7 +8222,7 @@
             renderPhone();
           },
         }),
-        h('span', { text: '自由桌面启用双页分页（关闭则全部应用合一页）' }),
+        h('span', { text: '启用双页分页（关闭则全部应用合一页）' }),
       ]),
       ...getOrderedApps().map(app => {
         const disp = getAppDisplayMeta(app);
@@ -8307,7 +8248,7 @@
     ]));
 
     return h('div', { style: { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' } }, [
-      renderAppHeader('壁纸与双桌面'),
+      renderAppHeader('壁纸与桌面'),
       scroll,
     ]);
   }
@@ -8766,8 +8707,8 @@
     let keyDraft = phoneSettings.customApiKey || '';
 
     const modeDesc = {
-      raw_main: '通过 TavernHelper.generateRaw 直连主接口，跳过主线冗长预设，响应快、省 Token。',
-      preset_main: '通过 TavernHelper.generate 调用指定（或当前激活）的酒馆预设进行生成。',
+      raw_main: '直连当前主接口（轻量模式），跳过主线冗长预设，响应快、省 Token。',
+      preset_main: '按指定酒馆预设生成（未指定时自动跟随当前激活的酒馆预设）。',
       custom_api: '使用 OpenAI 兼容副 API 独立驱动终端回复，不影响主线上下文。',
       offline: '零外部网络请求，使用内置角色模板即时回复，适合断网体验或自动化测试。',
     };
@@ -9003,7 +8944,7 @@
       ? h('div', { className: 'ks-p-footer-nav' }, [
         h('button', {
           className: 'ks-p-icon-btn',
-          text: '━━ 返回双桌面 ━━',
+          text: '━━ 返回桌面 ━━',
           onClick: () => switchApp('home'),
         }),
       ])
@@ -9154,14 +9095,15 @@
   }
 
   function setDesktopMode(mode) {
-    const next = mode === 'windmill' ? 'windmill' : (mode === 'free' ? 'free' : '');
-    if (!next) return { ok: false, error: `不支持的桌面模式：${mode}` };
-    wallpaperPrefs.desktopLayout.desktopMode = next;
+    if (mode !== 'free') {
+      return { ok: false, error: '风车桌面已移除，当前统一使用自由桌面' };
+    }
+    wallpaperPrefs.desktopLayout.desktopMode = 'free';
     uiState.freeDragEditMode = false;
     uiState.draggingAppId = '';
     saveWallpaperPrefs();
     if (uiState.open) renderPhone();
-    return { ok: true, desktopMode: next };
+    return { ok: true, desktopMode: 'free' };
   }
 
   function moveDesktopApp(appId, directionOrIndex) {
@@ -9188,9 +9130,8 @@
   }
 
   function resetDesktopLayout() {
-    const keepMode = wallpaperPrefs.desktopLayout.desktopMode === 'windmill' ? 'windmill' : 'free';
     const def = defaultDesktopLayout();
-    def.desktopMode = keepMode;
+    def.desktopMode = 'free';
     wallpaperPrefs.desktopLayout = def;
     uiState.desktopPage = 0;
     uiState.freeDragEditMode = false;
@@ -9293,7 +9234,7 @@
             openPhone(map[v] || 'home');
             return '';
           },
-          helpString: '打开或切换多世界便携通讯终端（消息/通讯录/钱包与账单/论坛/委托/跨界结缘/双桌面/AI设置）',
+          helpString: '打开或切换多世界便携通讯终端（消息/通讯录/钱包与账单/论坛/委托/跨界结缘/桌面/AI设置）',
         }));
       }
     } catch {}
@@ -9619,7 +9560,7 @@
         activeApp: uiState.activeApp,
         walletTab: uiState.walletTab,
         desktopPage: uiState.desktopPage,
-        desktopMode: wallpaperPrefs.desktopLayout.desktopMode,
+        desktopMode: 'free',
         desktopLayout: deepClone(wallpaperPrefs.desktopLayout),
         terminalTitle: getTerminalTitle(),
         crossWorldEnabled: isCrossWorldPoolEnabled(),
@@ -9661,6 +9602,7 @@
     getUnlockedFormsForChar,
     triggerProactiveMessage,
     getProactiveSettings,
+    getProactiveSettingsContacts,
     saveProactiveSettings,
     evaluateProactiveEligibility,
     pruneStaleProactiveMessages,
@@ -9709,7 +9651,7 @@
     performGachaPull,
     deployCrossWorldCharacter,
     deployGachaCharacter,
-    // App 6: Wallpaper & Dual Desktop (Free-Drag + Windmill)
+    // App 6: Wallpaper & Dual Desktop (Free-Drag)
     getTerminalTitle,
     getWallpapers: () => WALLPAPER_PRESETS,
     setWallpaper,

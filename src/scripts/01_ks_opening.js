@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.2';
+  const KS_OPENING_VERSION = '0.3.3';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;

@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.2';
+  const KS_CONSOLE_VERSION = '0.3.3';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -131,7 +131,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.2',
+        version: '0.3.3',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
