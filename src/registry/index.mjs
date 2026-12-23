@@ -57,6 +57,83 @@ function normalizeAvatarCrop(value) {
   return value === 'splash' ? 'splash' : (value === 'fullbody' ? 'fullbody' : 'headshot');
 }
 
+function normalizePortraitKind(value, avatarCrop) {
+  if (value === 'standing' || value === 'headshot' || value === 'splash') return value;
+  const crop = normalizeAvatarCrop(avatarCrop);
+  if (crop === 'splash') return 'splash';
+  if (crop === 'fullbody') return 'standing';
+  return 'headshot';
+}
+
+function normalizeUrlString(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeStringMap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    const trimmed = normalizeUrlString(v);
+    if (trimmed) out[k] = trimmed;
+  }
+  return out;
+}
+
+function resolveSplitVisualFields(entry, ref = null) {
+  const avatarCrop = normalizeAvatarCrop(entry?.avatarCrop || ref?.avatarCrop);
+  const rawAvatarUrl = normalizeUrlString(entry?.avatarUrl);
+  const rawPortraitUrl = normalizeUrlString(entry?.portraitUrl);
+  const refHasSplit = Boolean(ref && ref.avatarUrl && ref.portraitUrl && ref.avatarUrl !== ref.portraitUrl);
+  const isLegacyUnSplitRefCopy = Boolean(
+    refHasSplit
+    && !rawAvatarUrl
+    && (!rawPortraitUrl || rawPortraitUrl === ref.avatarUrl),
+  );
+
+  let avatarUrl = '';
+  let portraitUrl = '';
+  let portraitKind = '';
+
+  if (isLegacyUnSplitRefCopy) {
+    avatarUrl = ref.avatarUrl;
+    portraitUrl = ref.portraitUrl;
+    portraitKind = normalizePortraitKind(entry?.portraitKind ?? ref.portraitKind, avatarCrop);
+  } else {
+    const hasCustomPortraitOverride = Boolean(
+      ref
+      && rawPortraitUrl
+      && rawPortraitUrl !== ref.portraitUrl
+      && rawPortraitUrl !== ref.avatarUrl,
+    );
+    portraitUrl = rawPortraitUrl || ref?.portraitUrl || rawAvatarUrl || ref?.avatarUrl || '';
+    avatarUrl = rawAvatarUrl
+      || (hasCustomPortraitOverride ? rawPortraitUrl : '')
+      || ref?.avatarUrl
+      || portraitUrl
+      || '';
+    portraitKind = normalizePortraitKind(
+      entry?.portraitKind ?? (hasCustomPortraitOverride ? undefined : ref?.portraitKind),
+      avatarCrop,
+    );
+  }
+
+  const formPortraits = entry?.formPortraits && typeof entry.formPortraits === 'object'
+    ? normalizeStringMap(entry.formPortraits)
+    : (ref?.formPortraits ? { ...ref.formPortraits } : {});
+  const formAvatars = entry?.formAvatars && typeof entry.formAvatars === 'object'
+    ? normalizeStringMap(entry.formAvatars)
+    : (ref?.formAvatars ? { ...ref.formAvatars } : {});
+
+  return {
+    avatarUrl,
+    portraitUrl,
+    formAvatars,
+    formPortraits,
+    portraitKind,
+    avatarCrop,
+  };
+}
+
 function normalizeOptionalNumberMap(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out = {};
@@ -130,7 +207,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.5',
+  version: '0.3.6',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -182,24 +259,7 @@ for (const world of REGISTERED_WORLDS) {
       defaultMoney: resolvedDefaultMoney,
     }
     : world.currency;
-  const normalizedWorld = {
-    ...world,
-    defaultMoney: resolvedDefaultMoney,
-    currency: normalizedCurrency,
-    sceneUrls: world.sceneUrls && typeof world.sceneUrls === 'object' ? clonePlainData(world.sceneUrls) : {},
-    statusBarConfig: normalizeStatusBarConfig(world.statusBarConfig),
-  };
-  worldsMap[world.id] = normalizedWorld;
-  normalizedWorldList.push(normalizedWorld);
-
-  if (Array.isArray(world.maps)) {
-    for (const m of world.maps) {
-      if (m && typeof m === 'object' && m.id) {
-        mapsMap[m.id] = { ...m, worldId: m.worldId || world.id };
-      }
-    }
-  }
-
+  const normalizedWorldChars = [];
   if (Array.isArray(world.characters)) {
     for (const ch of world.characters) {
       const buildTags = Array.isArray(ch.buildTags) ? [...ch.buildTags] : [];
@@ -209,11 +269,15 @@ for (const world of REGISTERED_WORLDS) {
         : [];
       const starterEquipment = normalizeStarterContainer(ch.starterEquipment);
       const starterBag = normalizeStarterContainer(ch.starterBag);
+      const visual = resolveSplitVisualFields(ch);
       const normalized = {
         ...ch,
         worldId: ch.worldId || world.id,
-        portraitUrl: ch.portraitUrl || '',
-        formPortraits: ch.formPortraits && typeof ch.formPortraits === 'object' ? { ...ch.formPortraits } : {},
+        avatarUrl: visual.avatarUrl,
+        portraitUrl: visual.portraitUrl,
+        formAvatars: visual.formAvatars,
+        formPortraits: visual.formPortraits,
+        portraitKind: visual.portraitKind,
         forms: Array.isArray(ch.forms) ? [...ch.forms] : [],
         defaultForm: ch.defaultForm || '',
         roleTags,
@@ -227,12 +291,13 @@ for (const world of REGISTERED_WORLDS) {
         formUnlockChapters: normalizeOptionalNumberMap(ch.formUnlockChapters),
         presenceByChapter: normalizeOptionalBoolMap(ch.presenceByChapter),
         deadFromChapter: normalizeDeadFromChapter(ch.deadFromChapter),
-        avatarCrop: normalizeAvatarCrop(ch.avatarCrop),
+        avatarCrop: visual.avatarCrop,
         ...(starterEquipment !== null ? { starterEquipment } : {}),
         ...(starterBag !== null ? { starterBag } : {}),
         ...pickOptionalStage3Fields(ch),
       };
       charactersMap[normalized.id] = normalized;
+      normalizedWorldChars.push(normalized);
       const bg = normalized.avatarBg || world.themeColor || '#38bdf8';
       const accent = world.accentColor || '#f59e0b';
       const monogram = normalized.monogram || String(normalized.displayName || normalized.name || '?').slice(0, 1);
@@ -246,6 +311,7 @@ for (const world of REGISTERED_WORLDS) {
     }
   }
 
+  const normalizedWorldProtags = [];
   if (Array.isArray(world.protagonists)) {
     for (const p of world.protagonists) {
       const refChar = p.charId ? charactersMap[p.charId] : null;
@@ -254,9 +320,15 @@ for (const world of REGISTERED_WORLDS) {
         : (Array.isArray(refChar?.buildTags) ? [...refChar.buildTags] : []);
       const starterEquipment = normalizeStarterContainer(p.starterEquipment ?? refChar?.starterEquipment);
       const starterBag = normalizeStarterContainer(p.starterBag ?? refChar?.starterBag);
-      protagonistsList.push({
+      const visual = resolveSplitVisualFields(p, refChar);
+      const normalizedProtag = {
         ...p,
         worldId: p.worldId || world.id,
+        avatarUrl: visual.avatarUrl,
+        portraitUrl: visual.portraitUrl,
+        formAvatars: visual.formAvatars,
+        formPortraits: visual.formPortraits,
+        portraitKind: visual.portraitKind,
         publicCodename: p.publicCodename ?? refChar?.publicCodename ?? '',
         publicIdentityTag: p.publicIdentityTag ?? refChar?.publicIdentityTag ?? '',
         openingDisplayName: p.openingDisplayName ?? refChar?.openingDisplayName ?? '',
@@ -272,12 +344,34 @@ for (const world of REGISTERED_WORLDS) {
         deadFromChapter: p.deadFromChapter !== undefined
           ? normalizeDeadFromChapter(p.deadFromChapter)
           : (refChar ? refChar.deadFromChapter : null),
-        avatarCrop: normalizeAvatarCrop(p.avatarCrop || refChar?.avatarCrop),
+        avatarCrop: visual.avatarCrop,
         buildTags,
         ...(starterEquipment !== null ? { starterEquipment } : {}),
         ...(starterBag !== null ? { starterBag } : {}),
         ...pickOptionalStage3Fields(p, refChar),
-      });
+      };
+      protagonistsList.push(normalizedProtag);
+      normalizedWorldProtags.push(normalizedProtag);
+    }
+  }
+
+  const normalizedWorld = {
+    ...world,
+    defaultMoney: resolvedDefaultMoney,
+    currency: normalizedCurrency,
+    sceneUrls: world.sceneUrls && typeof world.sceneUrls === 'object' ? clonePlainData(world.sceneUrls) : {},
+    statusBarConfig: normalizeStatusBarConfig(world.statusBarConfig),
+    characters: normalizedWorldChars,
+    protagonists: normalizedWorldProtags,
+  };
+  worldsMap[world.id] = normalizedWorld;
+  normalizedWorldList.push(normalizedWorld);
+
+  if (Array.isArray(world.maps)) {
+    for (const m of world.maps) {
+      if (m && typeof m === 'object' && m.id) {
+        mapsMap[m.id] = { ...m, worldId: m.worldId || world.id };
+      }
     }
   }
 
@@ -347,9 +441,7 @@ for (const world of REGISTERED_WORLDS) {
     const forms = Array.isArray(item.forms)
       ? [...item.forms]
       : (Array.isArray(ref?.forms) ? [...ref.forms] : []);
-    const formPortraits = item.formPortraits && typeof item.formPortraits === 'object'
-      ? { ...item.formPortraits }
-      : (ref?.formPortraits && typeof ref.formPortraits === 'object' ? { ...ref.formPortraits } : {});
+    const visual = resolveSplitVisualFields(item, ref);
     return {
       ...item,
       id: item.id || `CROSS-${charId}`,
@@ -366,12 +458,15 @@ for (const world of REGISTERED_WORLDS) {
       multiForm: typeof item.multiForm === 'boolean' ? item.multiForm : Boolean(ref?.multiForm || forms.length > 1),
       defaultForm: item.defaultForm || ref?.defaultForm || (forms[0] || ''),
       forms,
-      formPortraits,
+      formAvatars: visual.formAvatars,
+      formPortraits: visual.formPortraits,
       formUnlockChapters: item.formUnlockChapters
         ? normalizeOptionalNumberMap(item.formUnlockChapters)
         : (ref ? { ...ref.formUnlockChapters } : {}),
-      portraitUrl: item.portraitUrl || ref?.portraitUrl || '',
-      avatarCrop: normalizeAvatarCrop(item.avatarCrop || ref?.avatarCrop),
+      avatarUrl: visual.avatarUrl,
+      portraitUrl: visual.portraitUrl,
+      portraitKind: visual.portraitKind,
+      avatarCrop: visual.avatarCrop,
       publicCodename: item.publicCodename ?? ref?.publicCodename ?? '',
       publicIdentityTag: item.publicIdentityTag ?? ref?.publicIdentityTag ?? '',
       openingDisplayName: item.openingDisplayName ?? ref?.openingDisplayName ?? '',

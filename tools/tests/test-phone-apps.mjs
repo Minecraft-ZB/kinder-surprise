@@ -23,7 +23,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.5',
+      卡版本: '0.3.6',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -216,7 +216,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -541,7 +541,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -1056,7 +1056,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1185,7 +1185,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.5');
+      assert.equal(phone.version, '0.3.6');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1930,7 +1930,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -2219,7 +2219,7 @@ test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
     phone.open();
 
     // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
@@ -2882,7 +2882,7 @@ test('04_ks_phone.js (Stage v0.3.5 Shift-Left 永久回归): 方案 2 零情欲�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.5');
+    assert.equal(phone.version, '0.3.6');
     phone.open();
     await flushMicrotasks(4);
 
@@ -3135,5 +3135,207 @@ test('04_ks_phone.js (Stage v0.3.5 Round 2 Shift-Left 回归): A-P1-02 空 stat_
   } finally {
     envCap.HOST.__KS_PHONE__?.destroy?.();
     envCap.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.6 Shift-Left 永久回归): 通讯录/消息头像与档案大图/抽卡立绘分家 及白银 Ch2 严禁泄露 Z7sas7Ce310l.webp', async () => {
+  const spCh2 = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+      'SP-CHAR-CINDERELLA-001': {
+        显示名: '厄什栗',
+        当前形态: '厄什栗',
+        可用形态: ['厄什栗'],
+        当前在场: true,
+        好感度: 20,
+        信任度: 25,
+        情欲度: 0,
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(spCh2) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-phone-split' },
+  });
+  env.stContext.chatId = 'v036-phone-split';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.3.6');
+    phone.open();
+
+    // 1. Munin avatar vs portrait split
+    const muninAvt = phone.resolveDualDomainAvatarUrl('SP-CHAR-MUNIN-001');
+    const muninPrt = phone.resolveDualDomainPortraitUrl('SP-CHAR-MUNIN-001');
+    assert.ok(muninAvt && muninPrt && muninAvt !== muninPrt, 'v0.3.6: 便携终端雾宁 avatarUrl 与 portraitUrl 必须分家');
+    assert.ok(muninPrt.includes('WfMpe19K2BIp.webp'), `雾宁立绘应指向 WfMpe19K2BIp.webp，实际：${muninPrt}`);
+
+    // 2. Ch2 Mainline spoiler lock on SP-CHAR-CINDERELLA-001: NEVER exposes Z7sas7Ce310l.webp across resolvers, contacts list, or detail portrait!
+    const cindCh2Prt = phone.resolveDualDomainPortraitUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    const cindCh2Avt = phone.resolveDualDomainAvatarUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    assert.ok(cindCh2Prt.includes('bLXGUXqXIrLD.webp'), `白银 Ch2 小手机必须锁定厄什栗立绘 bLXGUXqXIrLD.webp，实际：${cindCh2Prt}`);
+    assert.equal(cindCh2Prt.includes('Z7sas7Ce310l.webp'), false, '白银 Ch2 小手机严禁返回 Z7sas7Ce310l.webp');
+    assert.equal(cindCh2Avt.includes('Z7sas7Ce310l.webp'), false);
+
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const cindCard = env.document.querySelector('[data-ks-contact-card="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindCard, '通讯录应渲染 SP-CHAR-CINDERELLA-001');
+    const inspectBtn = cindCard.querySelectorAll('button').find(b => (b.textContent || '').includes('档案'));
+    inspectBtn.click();
+    await flushMicrotasks(2);
+    for (const img of env.document.querySelectorAll('#ks-phone-overlay img')) {
+      assert.equal(String(img.src || '').includes('Z7sas7Ce310l.webp'), false, `Ch2 档案详情页严禁暴露 Z7sas7Ce310l.webp，命中：${img.src}`);
+    }
+    const detailStageImg = env.document.querySelector('[data-ks-contact-portrait] img');
+    if (detailStageImg) {
+      assert.ok(String(detailStageImg.src || '').includes('bLXGUXqXIrLD.webp'), `Ch2 档案详情大图应展示厄什栗立绘，实际：${detailStageImg.src}`);
+    }
+
+    // 3. Ch3 unlock -> 灰姑娘 switches portrait to Z7sas7Ce310l.webp AND avatar to JT1iXzWhmQbk.webp (avatarUrl !== portraitUrl)!
+    const spCh3 = structuredClone(spCh2);
+    spCh3.世界.章节号 = 3;
+    env.chatMetadata.chat_id = 'v036-phone-split-ch3';
+    env.stContext.chatId = 'v036-phone-split-ch3';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: spCh3 }, { type: 'message', message_id: 0 });
+    env.stContext.eventSource.emit('chat_id_changed', 'v036-phone-split-ch3');
+    await flushMicrotasks(4);
+    assert.ok(cindCh2Avt.includes('bLXGUXqXIrLD.webp'), `R2-P1-03: Ch2 掩码态厄什栗小头像应为 bLXGUXqXIrLD.webp，实际：${cindCh2Avt}`);
+    const cindCh3Prt = phone.resolveDualDomainPortraitUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    const cindCh3Avt = phone.resolveDualDomainAvatarUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    assert.ok(cindCh3Prt.includes('Z7sas7Ce310l.webp'), 'Ch3 解锁后灰姑娘立绘应切换至 Z7sas7Ce310l.webp');
+    assert.ok(cindCh3Avt.includes('JT1iXzWhmQbk.webp'), `R2-P1-03: Ch3 解锁后灰姑娘小头像应切为 JT1iXzWhmQbk.webp，实际：${cindCh3Avt}`);
+    assert.notEqual(cindCh3Avt, cindCh3Prt, '灰姑娘形态下小头像与高清立绘必须分家');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.6 Round 2 Shift-Left 回归): R2-P1-01 Ch2 脏档强锁厄什栗与同局切自由/推 Ch3 解封、R2-P1-03 竖版小头像 fullbody 特写 与 #856 v036-A-P2-1 档案立绘环境光虚化与灯箱', async () => {
+  // 1. R2-P1-01 dirty Ch2 save: even if MVU contains 当前形态:'灰姑娘' & 可用形态:['厄什栗','灰姑娘'], Phone Ch2 Mainline MUST clamp to 厄什栗 (ZERO Z7sas7Ce310l.webp)!
+  const dirtyCh2 = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '菲莉亚娜3年 · 秋 09:00',
+      模式: '主线',
+    },
+    控制: { 自由模式: false, 跨作品启用: true },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+      'SP-CHAR-CINDERELLA-001': {
+        显示名: '厄什栗',
+        当前形态: '灰姑娘',
+        可用形态: ['厄什栗', '灰姑娘'],
+        当前在场: true,
+        好感度: 20,
+        信任度: 25,
+        情欲度: 0,
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { stat_data: structuredClone(dirtyCh2) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-r2-phone-dirty' },
+  });
+  env.stContext.chatId = 'v036-r2-phone-dirty';
+
+  try {
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    phone.open();
+
+    // Dirty Ch2 save MUST still clamp portrait & avatar to 厄什栗 (ZERO Z7sas7Ce310l.webp!)
+    const dirtyPrt = phone.resolveDualDomainPortraitUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    const dirtyAvt = phone.resolveDualDomainAvatarUrl('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    assert.ok(dirtyPrt.includes('bLXGUXqXIrLD.webp'), `R2-P1-01: Ch2 脏档小手机必须强锁厄什栗立绘 bLXGUXqXIrLD.webp，实际：${dirtyPrt}`);
+    assert.equal(dirtyPrt.includes('Z7sas7Ce310l.webp'), false, 'R2-P1-01: Ch2 脏档小手机严禁泄露 Z7sas7Ce310l.webp');
+    assert.ok(dirtyAvt.includes('bLXGUXqXIrLD.webp'), `R2-P1-03: Ch2 厄什栗小头像应走 bLXGUXqXIrLD.webp，实际：${dirtyAvt}`);
+
+    // R2-P1-03: Ch2 Contacts card avatar carries data-ks-crop="fullbody" + data-ks-avatar-standing="1"
+    phone.switchApp('contacts');
+    await flushMicrotasks(4);
+    const cindCard = env.document.querySelector('[data-ks-contact-card="SP-CHAR-CINDERELLA-001"]');
+    assert.ok(cindCard, '通讯录应渲染 SP-CHAR-CINDERELLA-001');
+    const cindAvtImg = cindCard.querySelector('img');
+    assert.ok(cindAvtImg && String(cindAvtImg.src || '').includes('bLXGUXqXIrLD.webp'), 'Ch2 通讯录厄什栗头像应加载 bLXGUXqXIrLD.webp');
+    assert.equal(cindAvtImg.getAttribute('data-ks-crop'), 'fullbody', 'R2-P1-03: 通讯录竖版小头像必须设 data-ks-crop="fullbody"');
+    assert.equal(cindAvtImg.getAttribute('data-ks-avatar-standing'), '1', 'R2-P1-03: 通讯录竖版小头像必须设 data-ks-avatar-standing="1"');
+
+    // #856 [v036-A-P2-1]: Layout A contact portrait stage CSS (ambient blur + feather mask) & click-to-lightbox closure!
+    const phoneCss = env.document.getElementById('ks-phone-style')?.textContent || '';
+    assert.ok(
+      phoneCss.includes('--ks-contact-portrait-bg') && /blur\(18px\)/i.test(phoneCss) && /mask-image\s*:\s*linear-gradient/i.test(phoneCss),
+      '#856 v036-A-P2-1: #ks-phone-style 必须包含档案立绘环境虚化 --ks-contact-portrait-bg (blur 18px) 与左右柔边 mask-image',
+    );
+    const muninCard = env.document.querySelector('[data-ks-contact-card="SP-CHAR-MUNIN-001"]');
+    muninCard.querySelectorAll('button').find(b => (b.textContent || '').includes('档案')).click();
+    await flushMicrotasks(2);
+    const stageEl = env.document.querySelector('[data-ks-contact-portrait]');
+    assert.ok(stageEl, '#856 v036-A-P2-1: 雾宁档案详情页必须渲染立绘舞台 [data-ks-contact-portrait]');
+    assert.ok(
+      String(stageEl.style.getPropertyValue?.('--ks-contact-portrait-bg') || stageEl.style['--ks-contact-portrait-bg'] || '').includes('WfMpe19K2BIp.webp'),
+      '#856 v036-A-P2-1: 档案立绘舞台必须写入 --ks-contact-portrait-bg 模糊底变量',
+    );
+    stageEl.click();
+    await flushMicrotasks(2);
+    const lightbox = env.document.querySelector('[data-ks-phone-lightbox="1"]');
+    assert.ok(lightbox, '#856 v036-A-P2-1: 点击档案立绘舞台必须弹出灯箱 [data-ks-phone-lightbox="1"]');
+    assert.equal(lightbox.getAttribute('role'), 'dialog');
+    assert.equal(lightbox.getAttribute('aria-modal'), 'true');
+    assert.ok(String(lightbox.querySelector('img')?.src || '').includes('WfMpe19K2BIp.webp'), '灯箱大图应加载雾宁完整立绘 WfMpe19K2BIp.webp');
+
+    // Switching app cleans up lightbox cleanly!
+    phone.switchApp('home');
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-phone-lightbox="1"]'), null, '切出应用后灯箱必须自动销毁');
+
+    // 2. R2-P1-01 Mid-chat unlock on frozen ['厄什栗'] -> toggle Free Mode AND advance to Ch3 both unlock ['厄什栗', '灰姑娘']!
+    const frozenStat = structuredClone(dirtyCh2);
+    frozenStat.角色状态['SP-CHAR-CINDERELLA-001'].当前形态 = '厄什栗';
+    frozenStat.角色状态['SP-CHAR-CINDERELLA-001'].可用形态 = ['厄什栗'];
+    await env.HOST.Mvu.replaceMvuData({ stat_data: frozenStat }, { type: 'message', message_id: 0 });
+    const cCh2 = phone.getContacts().find(c => c.id === 'SP-CHAR-CINDERELLA-001');
+    assert.equal(cCh2.forms.includes('灰姑娘'), false, 'Ch2 冻结态通讯录角色 forms 不得含灰姑娘');
+
+    const freeUnlockStat = structuredClone(frozenStat);
+    freeUnlockStat.控制.自由模式 = true;
+    freeUnlockStat.世界.模式 = '自由模式';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: freeUnlockStat }, { type: 'message', message_id: 0 });
+    const cFree = phone.getContacts().find(c => c.id === 'SP-CHAR-CINDERELLA-001');
+    assert.ok(cFree.forms.includes('灰姑娘') && cFree.multiForm === true, `R2-P1-01: 同局切自由模式后小手机通讯录必须自动解封灰姑娘，实际：${JSON.stringify(cFree.forms)}`);
+
+    const ch3UnlockStat = structuredClone(frozenStat);
+    ch3UnlockStat.世界.章节号 = 3;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: ch3UnlockStat }, { type: 'message', message_id: 0 });
+    const cCh3 = phone.getContacts().find(c => c.id === 'SP-CHAR-CINDERELLA-001');
+    assert.ok(cCh3.forms.includes('灰姑娘') && cCh3.multiForm === true, `R2-P1-01: 同局推进至 Ch3 后小手机通讯录必须自动解封灰姑娘，实际：${JSON.stringify(cCh3.forms)}`);
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });

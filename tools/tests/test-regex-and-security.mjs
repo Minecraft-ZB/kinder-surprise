@@ -8,6 +8,7 @@ import {
   PRIMARY_MEDIA_URL_RE,
   validateSingleRegistryInjection,
   validateStage2MediaUrls,
+  validateRegistryCharacterVisuals,
   validateReverseCrossWorldPools,
   validateWorldbookEntryKeys,
   validatePlayerFacingRegistryCopy,
@@ -118,7 +119,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.5 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.6 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -130,7 +131,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.5');
+  assert.equal(card?.data?.character_version, '0.3.6');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -652,11 +653,11 @@ test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇�
   assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
   assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
 
-  // 4. Stage 3 Media URL registry: exact 120/120 valid primary URLs across all 4 worlds + validateReverseCrossWorldPools
+  // 4. Stage 3 / v0.3.6 Media URL registry: exact 123/123 valid primary URLs across all 4 worlds (109 portraits incl. 3 SP pilots + 14 scenes)
   const mediaRes = validateStage2MediaUrls(mediaMod);
   assert.deepEqual(mediaRes.errors, [], `validateStage2MediaUrls 报错：${mediaRes.errors.join('; ')}`);
-  assert.equal(mediaRes.totalCount, 120, 'Stage 3 四世界媒体注册表必须精确包含 120 条有效图床链接（106 立绘 + 14 场景）');
-  assert.equal(mediaRes.portraitCount, 106, 'Stage 3 立绘总数必须为 106');
+  assert.equal(mediaRes.totalCount, 123, 'v0.3.6 四世界媒体注册表必须精确包含 123 条有效图床链接（109 立绘 + 14 场景）');
+  assert.equal(mediaRes.portraitCount, 109, 'v0.3.6 立绘总数必须为 109（含 3 张白银试点精绘）');
   assert.equal(mediaRes.sceneCount, 14, 'Stage 3 场景图总数必须为 14');
 
   for (const worldGroup of Object.values(mediaMod.KS_MEDIA_URLS)) {
@@ -962,5 +963,31 @@ test('Stage v0.3.5 世界书解冻治理永久护栏（方案 2 全 320 条清�
   } finally {
     globalThis.SillyTavern = savedGlobalST;
     globalThis.__KS_REGISTRY__ = savedGlobalReg;
+  }
+});
+
+test('Stage v0.3.6 Gate H 永久回归: validateRegistryCharacterVisuals 放行真实 v0.3.6 快照并精准拦截非法 portraitKind 与非白名单 URL', () => {
+  const snapshot = registryMod.getCompiledRegistrySnapshot();
+  const okRes = validateRegistryCharacterVisuals(snapshot);
+  assert.deepEqual(okRes.errors, [], `真实 v0.3.6 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
+  assert.equal(okRes.checkedCharacters, 112, '应校验全部 112 名角色');
+  assert.ok(okRes.splitAvatarPortraitCount >= 2, `至少应检出 2 名头像/立绘分家角色（雾宁/灰姑娘），实际：${okRes.splitAvatarPortraitCount}`);
+
+  // Negative 1: Illegal portraitKind ('banner') must be rejected!
+  const badKindSnap = structuredClone(snapshot);
+  badKindSnap.characters['SP-CHAR-MUNIN-001'].portraitKind = 'banner';
+  const badKindRes = validateRegistryCharacterVisuals(badKindSnap);
+  assert.ok(badKindRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非法 portraitKind="banner"');
+
+  // Negative 2: Non-whitelist URL in avatarUrl / portraitUrl / formPortraits must be rejected!
+  for (const mutate of [
+    s => { s.characters['SP-CHAR-MUNIN-001'].avatarUrl = 'https://evil.example.com/bad-avt.png'; },
+    s => { s.characters['SP-CHAR-MUNIN-001'].portraitUrl = 'https://evil.example.com/bad-prt.png'; },
+    s => { s.characters['SP-CHAR-CINDERELLA-001'].formPortraits['灰姑娘'] = 'https://evil.example.com/bad-form.png'; },
+  ]) {
+    const badUrlSnap = structuredClone(snapshot);
+    mutate(badUrlSnap);
+    const badUrlRes = validateRegistryCharacterVisuals(badUrlSnap);
+    assert.ok(badUrlRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非白名单外链 URL');
   }
 });

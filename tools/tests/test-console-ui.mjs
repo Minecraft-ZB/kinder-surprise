@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.5',
+      卡版本: '0.3.6',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2030,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -3044,7 +3044,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3677,7 +3677,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3924,7 +3924,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4308,7 +4308,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.5');
+    assert.equal(api.version, '0.3.6');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4435,5 +4435,251 @@ test('02_ks_console.js (Stage v0.3.5 Round 2 Shift-Left 回归): A-P1-01 情欲�
   } finally {
     envEmpty.HOST.__KS_CONSOLE__?.destroy?.();
     envEmpty.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.6 Shift-Left 永久回归): 头像/立绘分家、resolveRoleVisual 厄什栗↔灰姑娘精准切换、Ch2 严禁泄露 Z7sas7Ce310l.webp、布局 A 双写 CSS 与视觉台独立重置 avatar/portrait', async () => {
+  // 1. Layout A dual-written CSS in BOTH status-bar-shell.html AND injected #ks-console-style (.ks-* + .custom-ks-*)
+  for (const [label, css] of [['status-bar-shell.html', STATUS_SHELL_HTML]]) {
+    assert.ok(css.includes('.ks-status-root') && css.includes('.custom-ks-status-root'), `${label} 必须双写 .ks-status-root 与 .custom-ks-status-root`);
+    assert.ok(css.includes('feathered-contain'), `${label} 必须声明 Layout A feathered-contain 规则`);
+    assert.ok(/object-fit\s*:\s*contain/i.test(css), `${label} 必须包含 object-fit: contain`);
+    assert.ok(/mask-image\s*:\s*linear-gradient/i.test(css), `${label} 必须包含柔边 mask-image`);
+    assert.ok(css.includes('--ks-portrait-edge-bg') && /blur\(22px\)/i.test(css), `${label} 必须包含同源模糊暗底 --ks-portrait-edge-bg 与 blur(22px)`);
+    assert.ok(/\[data-ui-visible="false"\]/.test(css) && /min-height\s*:\s*480px/i.test(css), `${label} 必须包含纯赏图无裁切拉高规则 (480px)`);
+  }
+
+  // 2. Runtime Silver Palace Ch2 spoiler lock -> Ch3 厄什栗 -> 灰姑娘 -> 厄什栗 + Visuals Console independent avatar/portrait custom & reset!
+  const spStat = buildInitialStatData();
+  spStat.世界 = {
+    作品ID: 'silver-palace',
+    大版本: '白银之城',
+    小版本: '白银之城',
+    章节号: 2,
+    章节名: '第一章 · 焚尽灰姑娘',
+    地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+    时间点: '菲莉亚娜3年 · 秋 09:00',
+    模式: '主线',
+  };
+  spStat.角色状态 = {
+    'SP-CHAR-MUNIN-001': makeRoleStub({ 显示名: '雾宁', 当前在场: true, 初始装备已载入: true }),
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({
+      显示名: '厄什栗',
+      当前形态: '灰姑娘', // Deliberately test spoiler-lock clamp in Ch2 Mainline!
+      可用形态: ['厄什栗', '灰姑娘'],
+      多形态支持: true,
+      当前在场: true,
+      初始装备已载入: true,
+    }),
+  };
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([220, 224]),
+    initialMvuData: { stat_data: structuredClone(spStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-console-split' },
+  });
+  try {
+    mountHtml(env.document.body, STATUS_SHELL_HTML);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.6');
+    assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
+
+    // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
+    const styleCss = env.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(styleCss.includes('.ks-status-root') && styleCss.includes('.custom-ks-status-root'), '#ks-console-style 必须双写 .ks-* 与 .custom-ks-*');
+    assert.ok(styleCss.includes('feathered-contain') && /object-fit\s*:\s*contain/i.test(styleCss) && /mask-image\s*:\s*linear-gradient/i.test(styleCss), '#ks-console-style 必须镜像布局 A 柔边 contain 规则');
+    assert.ok(styleCss.includes('--ks-portrait-edge-bg') && /blur\(22px\)/i.test(styleCss) && /\[data-ui-visible="false"\]/.test(styleCss), '#ks-console-style 必须镜像同源模糊暗底与纯赏图无裁切规则');
+
+    // Munin avatar !== portrait, portraitKind === 'standing'
+    const muninVis = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
+    assert.notEqual(muninVis.avatarUrl, muninVis.portraitUrl, 'v0.3.6: 雾宁 resolveRoleVisual 头像与立绘必须分家');
+    assert.ok(muninVis.portraitUrl.includes('WfMpe19K2BIp.webp'), `雾宁立绘应为 WfMpe19K2BIp.webp，实际：${muninVis.portraitUrl}`);
+    assert.equal(muninVis.portraitKind, 'standing');
+
+    // Ch2 Mainline spoiler lock on SP-CHAR-CINDERELLA-001: hides 灰姑娘 form & NEVER exposes Z7sas7Ce310l.webp!
+    const cindCh2Vis = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '灰姑娘');
+    assert.ok(cindCh2Vis.portraitUrl.includes('bLXGUXqXIrLD.webp'), `Ch2 剧透遮罩期必须锁定厄什栗立绘 bLXGUXqXIrLD.webp，实际：${cindCh2Vis.portraitUrl}`);
+    assert.equal(cindCh2Vis.portraitUrl.includes('Z7sas7Ce310l.webp'), false, 'Ch2 剧透遮罩期严禁返回灰姑娘高幕立绘 Z7sas7Ce310l.webp');
+    assert.ok(cindCh2Vis.avatarUrl.includes('bLXGUXqXIrLD.webp'), `R2-P1-03: Ch2 掩码态厄什栗小头像应走 formAvatars["厄什栗"] (bLXGUXqXIrLD.webp)，实际：${cindCh2Vis.avatarUrl}`);
+    assert.equal(cindCh2Vis.avatarCrop, 'fullbody', 'R2-P1-03: 竖版立绘小头像必须自动设为 fullbody 面部裁切');
+
+    const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+    root.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    assert.equal(root.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]'), null, 'Ch2 剧透遮罩期必须隐藏灰姑娘形态切换按钮');
+    for (const img of root.querySelectorAll('img')) {
+      assert.equal(String(img.src || '').includes('Z7sas7Ce310l.webp'), false, `Ch2 状态栏 DOM 严禁暴露 Z7sas7Ce310l.webp，命中：${img.src}`);
+    }
+
+    // Advance to Ch3 -> 厄什栗 -> 灰姑娘 -> 厄什栗 switches portraitUrl & formAvatars cleanly!
+    const ch3Stat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
+    ch3Stat.世界.章节号 = 3;
+    ch3Stat.角色状态['SP-CHAR-CINDERELLA-001'].当前形态 = '厄什栗';
+    await env.HOST.Mvu.replaceMvuData({ stat_data: ch3Stat }, { type: 'message', message_id: 0 });
+    const vAshley = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '厄什栗');
+    assert.ok(vAshley.portraitUrl.includes('bLXGUXqXIrLD.webp') && vAshley.avatarUrl.includes('bLXGUXqXIrLD.webp') && vAshley.avatarCrop === 'fullbody');
+
+    await api.switchCharacterForm('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    const vCind = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '灰姑娘');
+    assert.ok(vCind.portraitUrl.includes('Z7sas7Ce310l.webp'), `Ch3 切换为「灰姑娘」后 portraitUrl 必须切换至 Z7sas7Ce310l.webp，实际：${vCind.portraitUrl}`);
+    assert.ok(vCind.avatarUrl.includes('JT1iXzWhmQbk.webp'), `R2-P1-03: 切换为「灰姑娘」后小头像应切为 JT1iXzWhmQbk.webp，实际：${vCind.avatarUrl}`);
+    assert.notEqual(vCind.avatarUrl, vCind.portraitUrl, '灰姑娘形态下 avatarUrl 与 portraitUrl 必须分家');
+    assert.equal(vCind.avatarCrop, 'headshot', 'R2-P1-03: 灰姑娘 600x600 头像应自动恢复 headshot');
+
+    await api.switchCharacterForm('SP-CHAR-CINDERELLA-001', '厄什栗');
+    const vBack = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '厄什栗');
+    assert.ok(vBack.portraitUrl.includes('bLXGUXqXIrLD.webp') && vBack.avatarUrl.includes('bLXGUXqXIrLD.webp') && vBack.avatarCrop === 'fullbody', '切回「厄什栗」后立绘与头像裁切必须精确恢复');
+
+    // Visuals Console: independent custom avatar vs portrait & independent resets NEVER clobber each other!
+    api.openVisualsConsole();
+    await flushMicrotasks(6);
+    assert.ok(env.document.querySelector('[data-ks-visual-slot="portrait"]'), '视觉控制台必须渲染独立「立绘」槽位 [data-ks-visual-slot="portrait"]');
+    assert.ok(env.document.querySelector('[data-ks-visual-slot="avatar"]'), '视觉控制台必须渲染独立「头像」槽位 [data-ks-visual-slot="avatar"]');
+    api.closeOverlay();
+
+    const customAvt = 'https://pic.91qubaobao.com/i/customAvt01.webp';
+    const customPrt = 'https://pic.91qubaobao.com/i/customPrt01.webp';
+    assert.equal(api.setCustomVisualUrl('avatar', customAvt, 'SP-CHAR-MUNIN-001').ok, true);
+    assert.equal(api.setCustomVisualUrl('portrait', customPrt, 'SP-CHAR-MUNIN-001').ok, true);
+    let mNow = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
+    assert.equal(mNow.avatarUrl, customAvt, '自定义头像应独立生效');
+    assert.equal(mNow.portraitUrl, customPrt, '自定义立绘应独立生效');
+
+    // Reset ONLY avatar -> portrait MUST remain customPrt!
+    assert.equal(api.setCustomVisualUrl('avatar', '', 'SP-CHAR-MUNIN-001').ok, true);
+    mNow = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
+    assert.equal(mNow.avatarUrl, muninVis.avatarUrl, '独立重置头像应恢复雾宁内置头像');
+    assert.equal(mNow.portraitUrl, customPrt, '独立重置头像严禁踩踏自定义立绘');
+
+    // Re-set avatar, then reset ONLY portrait -> avatar MUST remain customAvt!
+    assert.equal(api.setCustomVisualUrl('avatar', customAvt, 'SP-CHAR-MUNIN-001').ok, true);
+    assert.equal(api.setCustomVisualUrl('portrait', '', 'SP-CHAR-MUNIN-001').ok, true);
+    mNow = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
+    assert.equal(mNow.portraitUrl, muninVis.portraitUrl, '独立重置立绘应恢复雾宁内置立绘');
+    assert.equal(mNow.avatarUrl, customAvt, '独立重置立绘严禁踩踏自定义头像');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.6 Round 2 Shift-Left 回归): R2-P1-01 冻结旧档同局切自由/跳 Ch3 解封灰姑娘与 Ch2 禁切、R2-P1-02 390px 锁底与单色 ⤢ 放大、#859 A-P2-01 控制字符拦截与 #860 A-P2-01 去重', async () => {
+  // 1. R2-P1-02 & #858 P2-3 static template checks on status-bar-shell.html
+  assert.ok(STATUS_SHELL_HTML.includes('⤢ 放大'), '#858 P2-3: 纯赏图放大按钮必须使用单色符号「⤢ 放大」');
+  assert.equal(STATUS_SHELL_HTML.includes('🔍 放大'), false, '#858 P2-3: 纯赏图放大按钮严禁残存彩色 emoji「🔍 放大」');
+  assert.ok(
+    /calc\(100dvh\s*-\s*210px\)/i.test(STATUS_SHELL_HTML) && /text-overflow\s*:\s*ellipsis/i.test(STATUS_SHELL_HTML),
+    'R2-P1-02: status-bar-shell.html 必须包含 @media (max-width:480px) Flexbox 锁底 calc(100dvh - 210px) 与时间行单行省略规则',
+  );
+
+  // 2. R2-P1-01 Case A: Frozen Ch2 ['厄什栗'] -> Ch2 switchCharacterForm('灰姑娘') REJECTED -> toggleFreeMode(true) IMMEDIATELY unlocks ['厄什栗', '灰姑娘']!
+  const makeFrozenCh2 = () => {
+    const s = buildInitialStatData();
+    s.世界 = {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+      时间点: '三年前 · 浮行之宫授勋日 19:30',
+      模式: '主线',
+    };
+    s.控制.自由模式 = false;
+    s.角色状态 = {
+      'SP-CHAR-CINDERELLA-001': makeRoleStub({
+        显示名: '厄什栗',
+        当前形态: '厄什栗',
+        可用形态: ['厄什栗'],
+        多形态支持: false,
+        当前在场: true,
+        初始装备已载入: true,
+      }),
+    };
+    return s;
+  };
+
+  const envA = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([224]),
+    initialMvuData: { stat_data: makeFrozenCh2() },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-r2-console-free-unlock' },
+  });
+  try {
+    mountHtml(envA.document.body, STATUS_SHELL_HTML);
+    envA.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envA);
+    await flushMicrotasks(8);
+    const apiA = envA.HOST.__KS_CONSOLE__;
+
+    // R2-P1-02 mirrored CSS in #ks-console-style
+    const consoleCss = envA.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(/calc\(100dvh\s*-\s*210px\)/i.test(consoleCss), 'R2-P1-02: #ks-console-style 必须双写镜像 calc(100dvh - 210px) Flexbox 锁底规则');
+    assert.ok(consoleCss.includes('.custom-ks-status-time') && /text-overflow\s*:\s*ellipsis/i.test(consoleCss), 'R2-P1-02: #ks-console-style 必须镜像时间行单行省略规则');
+
+    // Ch2 Mainline: switchCharacterForm('灰姑娘') MUST be rejected with ZERO MVU mutation!
+    const denied = await apiA.switchCharacterForm('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    assert.equal(denied.ok, false, 'R2-P1-01: 白银 Ch2 主线剧透期调用 switchCharacterForm("灰姑娘") 必须拒绝');
+    assert.equal(
+      envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'].当前形态,
+      '厄什栗',
+      'R2-P1-01: 被拒绝后 MVU 当前形态严禁被篡改',
+    );
+
+    // Same-chat toggleFreeMode(true) -> IMMEDIATELY unlocks ['厄什栗', '灰姑娘']!
+    await apiA.toggleFreeMode(true);
+    await flushMicrotasks(4);
+    const afterFree = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'];
+    assert.ok(Array.isArray(afterFree.可用形态) && afterFree.可用形态.includes('灰姑娘'), `R2-P1-01: 同局 toggleFreeMode(true) 必须立即解封「灰姑娘」到 可用形态，实际：${JSON.stringify(afterFree.可用形态)}`);
+    assert.equal(afterFree.多形态支持, true);
+    const rootA = envA.document.querySelector('.ks-status-root[data-ks-status="1"]');
+    apiA.hydrateStatusBar(rootA);
+    rootA.querySelector('[data-ks-tab="roles"]').click();
+    assert.ok(rootA.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]'), 'R2-P1-01: 解封后状态栏形态栏必须立即渲染「灰姑娘」按钮');
+    const swFree = await apiA.switchCharacterForm('SP-CHAR-CINDERELLA-001', '灰姑娘');
+    assert.equal(swFree.ok, true, 'R2-P1-01: 切入自由模式后 switchCharacterForm("灰姑娘") 必须放行');
+
+    // #859 A-P2-01: normalizeCustomImageUrl rejects ASCII control chars (\x00, \x07)
+    assert.equal(apiA.normalizeCustomImageUrl('https://pic.91qubaobao.com/i/a\x00b.webp').ok, false, '#859 A-P2-01: 必须拦截含 \\x00 控制字符的图片链接');
+    assert.equal(apiA.normalizeCustomImageUrl('https://pic.91qubaobao.com/i/a\x07b.webp').ok, false, '#859 A-P2-01: 必须拦截含 \\x07 控制字符的图片链接');
+
+    // #860 A-P2-01: dedupeRoleHeaderMeta drops contained faction segment duplication (数探事务所)
+    const dedupSp = apiA.dedupeRoleHeaderMeta({
+      displayName: '厄什栗',
+      codename: '事务所文书助手',
+      identityTag: '莫格街数探事务所',
+      faction: '数探事务所',
+      origin: '砾区',
+    });
+    const combinedHead = [dedupSp.headerCodename, dedupSp.headerRoleTag, dedupSp.subtitle].filter(Boolean).join(' | ');
+    assert.equal((combinedHead.match(/数探事务所/g) || []).length, 1, `#860 A-P2-01: 头卡「数探事务所」仅可出现 1 次，实际：${combinedHead}`);
+    assert.equal(envA.document._innerHtmlWriteCount, 0);
+  } finally {
+    envA.HOST.__KS_CONSOLE__?.destroy?.();
+    envA.cleanupAllTimers();
+  }
+
+  // 3. R2-P1-01 Case B: Frozen Ch2 ['厄什栗'] -> jumpToChapter('silver-palace', 3) IMMEDIATELY unlocks ['厄什栗', '灰姑娘']!
+  const envB = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([224]),
+    initialMvuData: { stat_data: makeFrozenCh2() },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-r2-console-ch3-unlock' },
+  });
+  try {
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envB);
+    await flushMicrotasks(8);
+    const apiB = envB.HOST.__KS_CONSOLE__;
+    await apiB.jumpToChapter('silver-palace', 3);
+    await flushMicrotasks(4);
+    const afterCh3 = envB.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data.角色状态['SP-CHAR-CINDERELLA-001'];
+    assert.ok(Array.isArray(afterCh3.可用形态) && afterCh3.可用形态.includes('灰姑娘'), `R2-P1-01: jumpToChapter("silver-palace", 3) 必须立即解封「灰姑娘」，实际：${JSON.stringify(afterCh3.可用形态)}`);
+    assert.equal((await apiB.switchCharacterForm('SP-CHAR-CINDERELLA-001', '灰姑娘')).ok, true, '跳 Ch3 后 switchCharacterForm("灰姑娘") 必须成功');
+  } finally {
+    envB.HOST.__KS_CONSOLE__?.destroy?.();
+    envB.cleanupAllTimers();
   }
 });

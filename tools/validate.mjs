@@ -8,7 +8,7 @@
  *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具 & 0003 世界线剔除 0 开销夹具）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
  *   Gate G: 去「奇趣」/Demo 清零与玩家面防剧透去行话门禁（全量 src/ 与组装卡 JSON 零「奇趣」/demo-hub/DEMO-* + 玩家面注册表零作者行话与剧透词）
- *   Gate H: Stage 3 四世界双域图床与反向跨界池门禁（4 世界 120 条注册图床 URL 规范唯一 + 4 世界反向跨界结缘池零本世界泄漏且其余 3 世界均贡献角色与奇物）
+ *   Gate H: 双域图床、角色头像/立绘分家与反向跨界池门禁（>=120 条双域唯一图床 URL + 全角色 avatarUrl/portraitUrl/formAvatars/formPortraits 白名单与 portraitKind 枚举校验 + 4 世界反向跨界结缘池零本世界泄漏）
  */
 
 import fs from 'node:fs';
@@ -42,6 +42,9 @@ const XENOBLADE_LEFTOVERS = [
 
 export const PRIMARY_MEDIA_URL_RE = /^https:\/\/pic\.91qubaobao\.com\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
 export const APPROVED_MEDIA_URL_RE = /^https:\/\/(?:pic\.91qubaobao\.com|img\.ghuaoi\.cc\.cd)\/i\/[A-Za-z0-9_-]+\.(?:png|jpg|jpeg|webp|gif)$/i;
+
+export const ALLOWED_PORTRAIT_KINDS = Object.freeze(['standing', 'headshot', 'splash']);
+const ALLOWED_PORTRAIT_KIND_SET = new Set(ALLOWED_PORTRAIT_KINDS);
 
 export const REQUIRED_OFFICIAL_WORLD_IDS = Object.freeze([
   'silver-palace',
@@ -1268,6 +1271,133 @@ export function validateStage2MediaUrls(mediaMod) {
 export const validateMediaUrls = validateStage2MediaUrls;
 
 /**
+ * 校验 KS_REGISTRY 中所有角色、主角预设与跨界池角色的头像/立绘分家字段：
+ * - avatarUrl / portraitUrl / formAvatars[*] / formPortraits[*] 凡非空均必须符合双域图床白名单（APPROVED_MEDIA_URL_RE）；
+ * - portraitKind 仅允许 'standing' | 'headshot' | 'splash'。
+ * @param {object} registrySnapshot
+ */
+export function validateRegistryCharacterVisuals(registrySnapshot) {
+  const errors = [];
+  let checkedCharacters = 0;
+  let checkedUrls = 0;
+  let standingCount = 0;
+  let splitAvatarPortraitCount = 0;
+
+  if (!registrySnapshot || typeof registrySnapshot !== 'object') {
+    errors.push('[角色视觉] KS_REGISTRY 快照缺失或非法');
+    return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount };
+  }
+
+  const checkUrlField = (ctx, value) => {
+    if (value === undefined || value === null || value === '') return '';
+    if (typeof value !== 'string') {
+      errors.push(`[角色视觉] ${ctx} 必须为字符串 URL，实际类型: ${typeof value}`);
+      return '';
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    checkedUrls++;
+    if (!APPROVED_MEDIA_URL_RE.test(trimmed)) {
+      errors.push(
+        `[角色视觉] ${ctx} 不符合双域图床白名单 (pic.91qubaobao.com / img.ghuaoi.cc.cd /i/*): ${JSON.stringify(value)}`
+      );
+    }
+    return trimmed;
+  };
+
+  const checkFormUrlMap = (ctx, mapObj) => {
+    if (mapObj === undefined || mapObj === null) return;
+    if (typeof mapObj !== 'object' || Array.isArray(mapObj)) {
+      errors.push(`[角色视觉] ${ctx} 必须为普通对象映射`);
+      return;
+    }
+    for (const [formName, urlVal] of Object.entries(mapObj)) {
+      checkUrlField(`${ctx}[${JSON.stringify(formName)}]`, urlVal);
+    }
+  };
+
+  const checkCharacterRecord = (ctx, ch, { requireKind = true, countAsChar = true } = {}) => {
+    if (!ch || typeof ch !== 'object') {
+      errors.push(`[角色视觉] ${ctx} 必须为对象`);
+      return;
+    }
+    if (countAsChar) checkedCharacters++;
+
+    const av = checkUrlField(`${ctx}.avatarUrl`, ch.avatarUrl);
+    const pt = checkUrlField(`${ctx}.portraitUrl`, ch.portraitUrl);
+    checkFormUrlMap(`${ctx}.formAvatars`, ch.formAvatars);
+    checkFormUrlMap(`${ctx}.formPortraits`, ch.formPortraits);
+
+    if (countAsChar && av && pt && av !== pt) {
+      splitAvatarPortraitCount++;
+    }
+
+    const kind = ch.portraitKind;
+    if (kind === undefined || kind === null || kind === '') {
+      if (requireKind) {
+        errors.push(`[角色视觉] ${ctx} 缺少必填字段 portraitKind（仅允许 ${ALLOWED_PORTRAIT_KINDS.join(' | ')}）`);
+      }
+    } else if (typeof kind !== 'string' || !ALLOWED_PORTRAIT_KIND_SET.has(kind)) {
+      errors.push(
+        `[角色视觉] ${ctx}.portraitKind 非法: ${JSON.stringify(kind)}（仅允许 ${ALLOWED_PORTRAIT_KINDS.join(' | ')}）`
+      );
+    } else if (countAsChar && kind === 'standing') {
+      standingCount++;
+    }
+  };
+
+  const seenWorldCharIds = new Set();
+  const worldList = Array.isArray(registrySnapshot.worldList) ? registrySnapshot.worldList : [];
+  for (let wi = 0; wi < worldList.length; wi++) {
+    const world = worldList[wi];
+    const wId = world?.id || `worldList[${wi}]`;
+
+    const chars = Array.isArray(world?.characters) ? world.characters : [];
+    for (let ci = 0; ci < chars.length; ci++) {
+      const ch = chars[ci];
+      const cid = ch?.id || `characters[${ci}]`;
+      seenWorldCharIds.add(cid);
+      checkCharacterRecord(`worlds.${wId}.characters.${cid}`, ch, { requireKind: true, countAsChar: true });
+    }
+
+    const protagonists = Array.isArray(world?.protagonists) ? world.protagonists : [];
+    for (let pi = 0; pi < protagonists.length; pi++) {
+      const pro = protagonists[pi];
+      const pid = pro?.id || pro?.charId || `protagonists[${pi}]`;
+      checkCharacterRecord(`worlds.${wId}.protagonists.${pid}`, pro, {
+        requireKind: Boolean(pro?.charId),
+        countAsChar: false,
+      });
+    }
+  }
+
+  if (registrySnapshot.characters && typeof registrySnapshot.characters === 'object') {
+    for (const [cid, ch] of Object.entries(registrySnapshot.characters)) {
+      checkCharacterRecord(`characters.${cid}`, ch, {
+        requireKind: true,
+        countAsChar: !seenWorldCharIds.has(cid),
+      });
+    }
+  }
+
+  if (registrySnapshot.crossWorldSources && typeof registrySnapshot.crossWorldSources === 'object') {
+    for (const [wId, src] of Object.entries(registrySnapshot.crossWorldSources)) {
+      const cwChars = Array.isArray(src?.characters) ? src.characters : [];
+      for (let ci = 0; ci < cwChars.length; ci++) {
+        const ch = cwChars[ci];
+        const cid = ch?.charId || ch?.id || `characters[${ci}]`;
+        checkCharacterRecord(`crossWorldSources.${wId}.characters.${cid}`, ch, {
+          requireKind: true,
+          countAsChar: false,
+        });
+      }
+    }
+  }
+
+  return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount };
+}
+
+/**
  * 校验 Stage 3 四世界反向跨界池静态约束：
  * - 注册表必须挂载全部 4 部正式世界（silver-palace / eminence-in-shadow / arknights-endfield / mushoku-tensei）；
  * - 对每一部世界 w 调用 buildReverseCrossWorldPools(w, registry)：0 条 originWorldId === w 泄漏，且其余 3 部世界均真实贡献角色与奇物。
@@ -1404,7 +1534,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.5') {
+function createIdleWorldStatData(cardVersion = '0.3.6') {
   return {
     元数据: {
       schema版本: 1,
@@ -1578,7 +1708,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.5';
+  let resolvedCardVersion = '0.3.6';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -2843,10 +2973,11 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     });
   }
 
-  // ==================== Gate H: Stage 2 Media URL & Reverse Cross-World Pool Gate ====================
+  // ==================== Gate H: Media URLs, Character Avatar/Portrait Split & Reverse Cross-World Pool Gate ====================
   {
     const errors = [];
     let mediaSummary = '未加载';
+    let visualSummary = '未加载';
     let poolSummary = '未加载';
 
     try {
@@ -2868,18 +2999,25 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         const registryPath = path.join(srcDir, 'registry', 'index.mjs');
         loadedRegistryMod = await import(pathToFileURL(registryPath).href);
       }
+      const regSnap = typeof loadedRegistryMod?.getCompiledRegistrySnapshot === 'function'
+        ? loadedRegistryMod.getCompiledRegistrySnapshot()
+        : loadedRegistryMod?.KS_REGISTRY;
+      const visualAudit = validateRegistryCharacterVisuals(regSnap);
+      errors.push(...visualAudit.errors);
+      visualSummary = `视觉 ${visualAudit.checkedCharacters}角色/${visualAudit.checkedUrls}链(分家${visualAudit.splitAvatarPortraitCount})`;
+
       const poolAudit = validateReverseCrossWorldPools(loadedRegistryMod);
       errors.push(...poolAudit.errors);
       poolSummary = `跨界池 ${poolAudit.worldCount}世界(各含${poolAudit.peerWorldCount}异界角色+奇物)/${poolAudit.checkedItems}项零泄漏`;
     } catch (err) {
-      errors.push(`[跨界池加载] 校验反向跨界池失败: ${err.message}`);
+      errors.push(`[跨界池加载] 校验角色视觉或反向跨界池失败: ${err.message}`);
     }
 
     gates.push({
       id: 'Gate H',
       name: '双域图床与反向跨界池门禁',
       passed: errors.length === 0,
-      summary: `${mediaSummary} | ${poolSummary}`,
+      summary: `${mediaSummary} | ${visualSummary} | ${poolSummary}`,
       errors,
     });
   }

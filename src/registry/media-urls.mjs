@@ -32,6 +32,10 @@ export const KS_MEDIA_URLS = Object.freeze({
       '20-lorin.webp': 'https://pic.91qubaobao.com/i/YhD50YptFMYC.webp',
       '21-skink.webp': 'https://pic.91qubaobao.com/i/Hlj6cEjX1aRr.webp',
       '22-susan.webp': 'https://pic.91qubaobao.com/i/eTTI9NTNM8Oj.webp',
+      // v0.3.6 白银之城试点精绘立绘（1024x1536 standing，便于后续全套终版原地替换）
+      'pilot-01-munin-standing.webp': 'https://pic.91qubaobao.com/i/WfMpe19K2BIp.webp',
+      'pilot-03a-ashley-standing.webp': 'https://pic.91qubaobao.com/i/bLXGUXqXIrLD.webp',
+      'pilot-03b-cinderella-standing.webp': 'https://pic.91qubaobao.com/i/Z7sas7Ce310l.webp',
     }),
     scenes: Object.freeze({
       'scene-01-launch-key-visual.jpg': 'https://pic.91qubaobao.com/i/yuB0ayEtWPKb.jpg',

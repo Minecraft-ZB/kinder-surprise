@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.5';
+  const KS_CONSOLE_VERSION = '0.3.6';
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -131,7 +131,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.5',
+        version: '0.3.6',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -935,6 +935,76 @@
     return stripped || cleanInWorld(text);
   }
 
+  function collectMergedRawForms(charId, rec = null, profile = null) {
+    const id = safeText(charId).trim();
+    const regChar = id ? REG.characters?.[id] : null;
+    const resolvedProfile = profile || (id ? parsedCharactersById.get(id) : null);
+    const merged = [];
+    const seen = new Set();
+    const pushList = arr => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(item => {
+        const clean = safeText(item).trim();
+        if (!clean || seen.has(clean)) return;
+        seen.add(clean);
+        merged.push(clean);
+      });
+    };
+    pushList(regChar?.forms);
+    pushList(resolvedProfile?.forms);
+    pushList(rec?.可用形态);
+    return merged;
+  }
+
+  function syncUnlockedCharacterFormsInPlace(stat) {
+    if (!stat || typeof stat !== 'object' || !stat.角色状态 || typeof stat.角色状态 !== 'object') return false;
+    let mutated = false;
+    Object.entries(stat.角色状态).forEach(([charId, rec]) => {
+      if (!isSafeKey(charId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+      const profile = parsedCharactersById.get(charId) || null;
+      const regChar = REG.characters?.[charId] || null;
+      const mergedRawForms = collectMergedRawForms(charId, rec, profile);
+      if (!mergedRawForms.length) return;
+      const fallbackCur = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+      const unlockedForms = filterUnlockedForms(charId, mergedRawForms, stat, fallbackCur);
+      if (!unlockedForms.length) return;
+
+      const prevForms = Array.isArray(rec.可用形态)
+        ? rec.可用形态.map(f => safeText(f).trim()).filter(Boolean)
+        : [];
+      let nextForms = [];
+      if (prevForms.length === 0) {
+        nextForms = [...unlockedForms];
+      } else {
+        const seen = new Set();
+        const pushUnique = f => {
+          if (!f || seen.has(f)) return;
+          seen.add(f);
+          nextForms.push(f);
+        };
+        prevForms.forEach(pushUnique);
+        unlockedForms.forEach(pushUnique);
+      }
+      if (
+        nextForms.length !== prevForms.length
+        || nextForms.some((f, idx) => f !== prevForms[idx])
+      ) {
+        rec.可用形态 = nextForms;
+        mutated = true;
+      }
+      if (!safeText(rec.当前形态).trim()) {
+        rec.当前形态 = unlockedForms[0] || mergedRawForms[0];
+        mutated = true;
+      }
+      const nextMulti = unlockedForms.length > 1 || nextForms.length > 1;
+      if (rec.多形态支持 !== nextMulti) {
+        rec.多形态支持 = nextMulti;
+        mutated = true;
+      }
+    });
+    return mutated;
+  }
+
   function filterUnlockedForms(charId, rawForms, state, currentForm = '') {
     const forms = Array.isArray(rawForms) ? rawForms.map(f => safeText(f).trim()).filter(Boolean) : [];
     if (forms.length <= 1) return forms;
@@ -964,10 +1034,10 @@
       let chosen = '';
       if (defaultByCh && forms.includes(defaultByCh)) {
         chosen = defaultByCh;
-      } else if (cur && forms.includes(cur)) {
-        chosen = cur;
       } else if (maskedDefault && forms.includes(maskedDefault)) {
         chosen = maskedDefault;
+      } else if (cur && forms.includes(cur)) {
+        chosen = cur;
       } else {
         chosen = maskedDefault || forms[0];
       }
@@ -2190,15 +2260,32 @@
       fillIfEmpty(record, '_战斗力', profile.powerTier);
     }
 
-    // Multi-form metadata (canonical display names — D-07 + Mainline formUnlockChapters spoiler guard!)
-    if (profile.forms.length > 0) {
-      const visibleForms = filterUnlockedForms(charId, profile.forms, effectiveState, record.当前形态 || profile.defaultForm);
-      if (!Array.isArray(record.可用形态) || record.可用形态.length === 0) {
+    // Multi-form metadata (canonical display names — D-07 + Mainline formUnlockChapters spoiler guard + R2-P1-01 union merge!)
+    const mergedRawForms = collectMergedRawForms(charId, record, profile);
+    if (mergedRawForms.length > 0) {
+      const visibleForms = filterUnlockedForms(charId, mergedRawForms, effectiveState, record.当前形态 || profile.defaultForm);
+      const prevForms = Array.isArray(record.可用形态)
+        ? record.可用形态.map(f => safeText(f).trim()).filter(Boolean)
+        : [];
+      if (prevForms.length === 0) {
         record.可用形态 = [...visibleForms];
         mutated = true;
+      } else {
+        const nextForms = [...prevForms];
+        let added = false;
+        visibleForms.forEach(f => {
+          if (f && !nextForms.includes(f)) {
+            nextForms.push(f);
+            added = true;
+          }
+        });
+        if (added) {
+          record.可用形态 = nextForms;
+          mutated = true;
+        }
       }
       if (!safeText(record.当前形态).trim()) {
-        record.当前形态 = visibleForms[0] || profile.defaultForm || profile.forms[0];
+        record.当前形态 = visibleForms[0] || profile.defaultForm || mergedRawForms[0];
         mutated = true;
       }
       if (visibleForms.length > 1 && record.多形态支持 !== true) {
@@ -2945,7 +3032,22 @@
     return backup;
   }
 
-  async function jumpToChapter({ workId, chapter, chapterTitle, location } = {}) {
+  async function jumpToChapter(arg0 = {}, arg1 = undefined, arg2 = undefined, arg3 = undefined) {
+    let opts = {};
+    if (typeof arg0 === 'string') {
+      const rawStr = arg0.trim();
+      const chMatch = rawStr.match(/^[A-Z]+-C(\d+)/i);
+      if (arg1 !== undefined && Number.isFinite(Number(arg1))) {
+        opts = { workId: rawStr, chapter: Number(arg1), chapterTitle: arg2, location: arg3 };
+      } else if (chMatch) {
+        opts = { chapter: Number(chMatch[1]), chapterTitle: arg1, location: arg2 };
+      } else {
+        opts = { workId: rawStr, chapter: arg1, chapterTitle: arg2, location: arg3 };
+      }
+    } else if (arg0 && typeof arg0 === 'object') {
+      opts = arg0;
+    }
+    const { workId, chapter, chapterTitle, location } = opts;
     const prevState = currentState();
     const targetWorld = getWorldEntry(workId || prevState.世界?.作品ID);
     const chapters = Array.isArray(targetWorld.chapters) ? targetWorld.chapters : [];
@@ -2989,6 +3091,7 @@
       stat.身份.所在地点 = resolvedLoc.显示名;
       stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
       if (chObj?.summary) stat.剧情状态.长期目标 = chObj.summary;
+      syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'plot-jump-chapter' });
 
@@ -3026,6 +3129,7 @@
       if (stat.身份 && backup.worldSnapshot?.地点?.显示名) {
         stat.身份.所在地点 = backup.worldSnapshot.地点.显示名;
       }
+      syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'plot-undo-jump' });
     savePlotBackup(null);
@@ -3057,6 +3161,7 @@
       } else if (stat.世界.模式 === '自由模式') {
         stat.世界.模式 = '主线';
       }
+      syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'toggle-free-mode' });
     await syncWorldbook(true);
@@ -3077,6 +3182,7 @@
       } else if (stat.世界.模式 === '自由探索') {
         stat.世界.模式 = '主线';
       }
+      syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'toggle-free-explore' });
     refreshStatusBars();
@@ -3096,6 +3202,7 @@
       } else if (stat.世界.模式 === '后日谈') {
         stat.世界.模式 = '主线';
       }
+      syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'toggle-epilogue' });
     refreshStatusBars();
@@ -3127,28 +3234,73 @@
   // 9. Dual-Form Switcher (D-07 Canonical Display Names) & Micro-Edits
   // =========================================================================
   async function switchCharacterForm(charId, targetForm) {
-    if (!isSafeKey(charId)) return { ok: false, reason: '无效角色ID' };
+    if (!isSafeKey(charId)) return { ok: false, error: '无效角色ID', reason: '无效角色ID' };
     const cleanTarget = safeText(targetForm).trim();
-    if (!cleanTarget) return { ok: false, reason: '形态名称不能为空' };
+    if (!cleanTarget) return { ok: false, error: '形态名称不能为空', reason: '形态名称不能为空' };
 
     const profile = getParsedCharacter(charId);
+    const regChar = REG.characters?.[charId] || null;
     const state = currentState();
     const record = state.角色状态?.[charId];
-    const availableForms = (Array.isArray(record?.可用形态) && record.可用形态.length)
-      ? [...record.可用形态]
-      : (profile?.forms?.length ? [...profile.forms] : []);
+    const mergedRawForms = collectMergedRawForms(charId, record, profile);
+    const curFormRaw = safeText(record?.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+    const unlockedForms = filterUnlockedForms(charId, mergedRawForms, state, curFormRaw);
+
+    const sameFormName = (a, b) => {
+      const sa = safeText(a).trim();
+      const sb = safeText(b).trim();
+      if (!sa || !sb) return false;
+      return sa === sb || sa.toLowerCase() === sb.toLowerCase() || normalizeFormLookupKey(sa) === normalizeFormLookupKey(sb);
+    };
+
+    // R2-P1-01: Mainline spoiler gate — strictly reject switching to locked/disguised forms!
+    if (isMainlineSpoilerGuarded(state)) {
+      const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+      const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+      const sameWorld = !activeWorkId || !charWorkId || charWorkId === activeWorkId;
+      if (sameWorld) {
+        const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+        const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
+          ? regChar.formUnlockChapters
+          : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
+        let lockedByChapter = false;
+        if (unlockMap) {
+          for (const [fName, reqCh] of Object.entries(unlockMap)) {
+            if (sameFormName(fName, cleanTarget) && Number.isFinite(Number(reqCh)) && Number(reqCh) > activeChapter) {
+              lockedByChapter = true;
+              break;
+            }
+          }
+        }
+        const inUnlocked = unlockedForms.some(f => sameFormName(f, cleanTarget));
+        const inKnownMerged = mergedRawForms.some(f => sameFormName(f, cleanTarget));
+        if (lockedByChapter || (isCharacterDisguiseMasked(charId, state) && !inUnlocked) || (inKnownMerged && !inUnlocked)) {
+          const msg = `主线剧透门控期禁止切换至未解锁形态「${cleanTarget}」`;
+          return { ok: false, error: msg, reason: msg };
+        }
+      }
+    }
 
     // Resolve canonical display name (never raw slug if canonical display form matches)
+    const candidatePool = unlockedForms.length ? unlockedForms : mergedRawForms;
     let canonical = cleanTarget;
-    const exactMatch = availableForms.find(f => f === cleanTarget);
+    const exactMatch = candidatePool.find(f => f === cleanTarget);
     if (exactMatch) {
       canonical = exactMatch;
     } else {
-      const ciMatch = availableForms.find(f => f.toLowerCase() === cleanTarget.toLowerCase());
+      const ciMatch = candidatePool.find(f => sameFormName(f, cleanTarget));
       if (ciMatch) canonical = ciMatch;
-      else if (availableForms.length === 0) availableForms.push(canonical);
-      else availableForms.push(canonical);
     }
+    const availableForms = [];
+    const seenForms = new Set();
+    const pushForm = f => {
+      const s = safeText(f).trim();
+      if (!s || seenForms.has(s)) return;
+      seenForms.add(s);
+      availableForms.push(s);
+    };
+    unlockedForms.forEach(pushForm);
+    pushForm(canonical);
 
     const res = await commitMvuChanges(stat => {
       stat.角色状态 = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
@@ -3171,10 +3323,27 @@
       return true;
     }, { source: 'switch-character-form' });
 
-    refreshStatusBars(res?.data?.stat_data || null);
-    const portraitUrl = resolveMediaHelper().getCharacterPortraitUrl(charId, canonical, REG);
-    dispatchHostEvent('ks:form-changed', { charId, form: canonical, forms: availableForms, portraitUrl });
-    return { ok: true, charId, form: canonical, forms: availableForms, portraitUrl };
+    const nextStat = res?.data?.stat_data || null;
+    refreshStatusBars(nextStat);
+    const nextVis = resolveCharacterVisual(charId, profile, canonical, nextStat);
+    const portraitUrl = nextVis.portraitUrl || resolveMediaHelper().getCharacterPortraitUrl(charId, canonical, REG);
+    dispatchHostEvent('ks:form-changed', {
+      charId,
+      form: canonical,
+      forms: availableForms,
+      portraitUrl,
+      avatarUrl: nextVis.avatarUrl,
+      portraitKind: nextVis.portraitKind,
+    });
+    return {
+      ok: true,
+      charId,
+      form: canonical,
+      forms: availableForms,
+      portraitUrl,
+      avatarUrl: nextVis.avatarUrl,
+      portraitKind: nextVis.portraitKind,
+    };
   }
 
   async function microEditWorldField(field, nextValue) {
@@ -3448,8 +3617,8 @@
     const text = safeText(raw).trim();
     if (!text) return { ok: false, error: '请输入图片链接。' };
     if (text.length > 2048) return { ok: false, error: '链接过长（超过 2048 字符）。' };
-    if (/["'()\\\s<>`{}]/.test(text)) {
-      return { ok: false, error: '链接包含禁止字符（引号、括号、反斜杠或空白），已拒绝。' };
+    if (/["'()\\\s<>`{}\u0000-\u001f\u007f]/.test(text)) {
+      return { ok: false, error: '链接包含禁止字符（引号、括号、反斜杠、空白或控制字符），已拒绝。' };
     }
     if (/^(?:javascript|vbscript|file|data):/i.test(text)) {
       return { ok: false, error: '不支持该协议，请仅使用 https://、http:// 或相对路径。' };
@@ -3468,7 +3637,7 @@
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         return { ok: false, error: '仅支持 https:// 或 http:// 图片直链。' };
       }
-      if (/["'()\\\s<>`{}]/.test(parsed.href)) {
+      if (/["'()\\\s<>`{}\u0000-\u001f\u007f]/.test(parsed.href)) {
         return { ok: false, error: '解析后的链接包含危险字符，已拒绝。' };
       }
       return { ok: true, url: parsed.href };
@@ -3714,8 +3883,14 @@
         }
       } else if (isSafeKey(charId) && (target === 'avatar' || target === 'portrait')) {
         if (customVisualConfig.characters[charId]) {
+          const prevLocalId = customVisualConfig.characters[charId][`${target}LocalId`];
+          if (prevLocalId) deleteVisualIdbEntryAsync(prevLocalId);
           delete customVisualConfig.characters[charId][`${target}Url`];
           delete customVisualConfig.characters[charId][`${target}LocalId`];
+          const rem = customVisualConfig.characters[charId];
+          if (!rem.portraitUrl && !rem.avatarUrl && !rem.portraitLocalId && !rem.avatarLocalId) {
+            delete customVisualConfig.characters[charId];
+          }
         }
       }
       saveCustomVisualConfig();
@@ -3853,37 +4028,176 @@
     };
   }
 
-  function resolveCharacterVisual(charId, profile, currentForm = '') {
+  function normalizePortraitKind(rawKind, avatarCrop = 'headshot') {
+    const clean = safeText(rawKind).trim().toLowerCase();
+    if (clean === 'standing' || clean === 'headshot' || clean === 'splash') return clean;
+    if (avatarCrop === 'splash') return 'splash';
+    if (avatarCrop === 'fullbody') return 'standing';
+    return 'headshot';
+  }
+
+  function normalizeFormLookupKey(name) {
+    return safeText(name).trim().toLowerCase().replace(/[\s·•\-_/()（）【】[\]]+/g, '');
+  }
+
+  function lookupFormVisualUrl(formMap, formKey) {
+    if (!formMap || typeof formMap !== 'object' || Array.isArray(formMap)) return '';
+    const rawKey = safeText(formKey).trim();
+    if (!rawKey) return '';
+    const pickSafe = candidate => {
+      const url = safeText(candidate).trim();
+      return (url && normalizeCustomImageUrl(url).ok) ? url : '';
+    };
+    const exact = pickSafe(formMap[rawKey]);
+    if (exact) return exact;
+    const lowerTarget = rawKey.toLowerCase();
+    const normTarget = normalizeFormLookupKey(rawKey);
+    const entries = Object.entries(formMap);
+    for (const [k, v] of entries) {
+      if (safeText(k).trim().toLowerCase() === lowerTarget) {
+        const hit = pickSafe(v);
+        if (hit) return hit;
+      }
+    }
+    if (normTarget) {
+      for (const [k, v] of entries) {
+        if (normalizeFormLookupKey(k) === normTarget) {
+          const hit = pickSafe(v);
+          if (hit) return hit;
+        }
+      }
+      if (normTarget.length >= 2) {
+        for (const [k, v] of entries) {
+          const nk = normalizeFormLookupKey(k);
+          if (nk.length >= 2 && (normTarget.startsWith(nk) || nk.startsWith(normTarget))) {
+            const hit = pickSafe(v);
+            if (hit) return hit;
+          }
+        }
+      }
+    }
+    return '';
+  }
+
+  function resolveSpoilerSafeVisualForm(charId, rawFormKey, profile = null, stateOverride = null) {
+    const id = safeText(charId).trim();
+    const regChar = id ? REG.characters?.[id] : null;
+    const state = stateOverride || currentState();
+    const rawForm = safeText(rawFormKey).trim();
+    const fallbackForm = safeText(profile?.defaultForm || regChar?.defaultForm || '').trim();
+    if (!id) return rawForm || fallbackForm;
+
+    const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
+    const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
+    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+
+    if (isCharacterDisguiseMasked(id, state)) {
+      const byChMap = (regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object')
+        ? regChar.defaultFormByChapter
+        : (profile?.defaultFormByChapter && typeof profile.defaultFormByChapter === 'object' ? profile.defaultFormByChapter : null);
+      const defaultByCh = byChMap
+        ? safeText(byChMap[activeChapter] ?? byChMap[String(activeChapter)] ?? '').trim()
+        : '';
+      const openingMaskName = resolveChapterOpeningDisplayName(id, state, profile);
+      const knownForms = Array.isArray(regChar?.forms) && regChar.forms.length
+        ? regChar.forms
+        : (Array.isArray(profile?.forms) ? profile.forms : []);
+      const filtered = knownForms.length ? filterUnlockedForms(id, knownForms, state, '') : [];
+      return defaultByCh || openingMaskName || fallbackForm || filtered[0] || '';
+    }
+
+    if (isMainlineSpoilerGuarded(state) && (!activeWorkId || !charWorkId || charWorkId === activeWorkId)) {
+      const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
+        ? regChar.formUnlockChapters
+        : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
+      if (rawForm && unlockMap) {
+        const reqCh = Number(unlockMap[rawForm]);
+        if (Number.isFinite(reqCh) && reqCh > activeChapter) {
+          return fallbackForm || '';
+        }
+        const normRaw = normalizeFormLookupKey(rawForm);
+        if (normRaw) {
+          for (const [fName, ch] of Object.entries(unlockMap)) {
+            if (normalizeFormLookupKey(fName) === normRaw && Number.isFinite(Number(ch)) && Number(ch) > activeChapter) {
+              return fallbackForm || '';
+            }
+          }
+        }
+      }
+    }
+
+    return rawForm || fallbackForm;
+  }
+
+  function resolveCharacterVisual(charId, profile, currentForm = '', stateOverride = null) {
     const cfg = customVisualConfig.characters?.[charId] || {};
     const avatarLocal = cfg.avatarLocalId ? blobUrlMap.get(cfg.avatarLocalId) : '';
     const portraitLocal = cfg.portraitLocalId ? blobUrlMap.get(cfg.portraitLocalId) : '';
     const customAvatarUrl = avatarLocal || (normalizeCustomImageUrl(cfg.avatarUrl).ok ? cfg.avatarUrl : '');
     const customPortraitUrl = portraitLocal || (normalizeCustomImageUrl(cfg.portraitUrl).ok ? cfg.portraitUrl : '');
     const media = resolveMediaHelper();
-    const formKey = safeText(currentForm || profile?.defaultForm || '').trim();
-    const regPortraitRaw = media.getCharacterPortraitUrl(charId, formKey, REG)
-      || safeText(profile?.formPortraits?.[formKey] || profile?.portraitUrl || '').trim();
-    const regPortraitUrl = normalizeCustomImageUrl(regPortraitRaw).ok ? regPortraitRaw : '';
+    const regChar = REG.characters?.[charId] || null;
+    const effForm = resolveSpoilerSafeVisualForm(charId, currentForm, profile, stateOverride);
+
+    const pickValid = raw => {
+      const clean = safeText(raw).trim();
+      return (clean && normalizeCustomImageUrl(clean).ok) ? clean : '';
+    };
+
+    // Portrait resolution: user custom portrait > formPortraits[effForm] > regChar.portraitUrl > profile.portraitUrl > fallback avatarUrl
+    const formPortraitUrl = lookupFormVisualUrl(regChar?.formPortraits, effForm)
+      || lookupFormVisualUrl(profile?.formPortraits, effForm);
+    const directPortraitUrl = pickValid(regChar?.portraitUrl)
+      || pickValid(profile?.portraitUrl);
+    const mediaFallbackPortrait = (!formPortraitUrl && !directPortraitUrl)
+      ? pickValid(media.getCharacterPortraitUrl(charId, effForm, REG))
+      : '';
+
+    // Avatar resolution: user custom avatar > formAvatars[effForm] > regChar.avatarUrl > profile.avatarUrl > fallback portraitUrl
+    const formAvatarUrl = lookupFormVisualUrl(regChar?.formAvatars, effForm)
+      || lookupFormVisualUrl(profile?.formAvatars, effForm);
+    const directAvatarUrl = pickValid(regChar?.avatarUrl)
+      || pickValid(profile?.avatarUrl);
+
+    const regPortraitUrl = formPortraitUrl || directPortraitUrl || mediaFallbackPortrait || formAvatarUrl || directAvatarUrl || '';
+    const regAvatarUrl = formAvatarUrl || directAvatarUrl || regPortraitUrl || '';
+
+    const baseAvatarCrop = media.getCharacterAvatarCrop(charId, REG);
+    const portraitKind = normalizePortraitKind(regChar?.portraitKind || profile?.portraitKind, baseAvatarCrop);
+    // R2-P1-03: When active form avatar resolves to a 2:3 standing portrait (e.g. Ch2 Ashley via formAvatars),
+    // focus the circular avatar on head/face via 'fullbody' crop; switching to 600x600 Cinderella restores 'headshot'!
+    const avatarIsFromStandingPortrait = Boolean(
+      !customAvatarUrl
+      && regAvatarUrl
+      && portraitKind === 'standing'
+      && (regAvatarUrl === regPortraitUrl || regAvatarUrl === formPortraitUrl || regAvatarUrl === directPortraitUrl),
+    );
+    const avatarCrop = avatarIsFromStandingPortrait ? 'fullbody' : baseAvatarCrop;
+
     const regMonogramSvg = REG.visualFallbacks?.characterMonograms?.[charId]?.svgDataUri || '';
     const fallbackSvg = regMonogramSvg || buildMonogramSvgDataUri(
-      profile?.monogram || profile?.displayName?.slice(0, 1) || '?',
-      profile?.avatarBg || '#0ea5e9',
-      getWorldEntry(profile?.workId)?.accentColor || '#f59e0b',
+      profile?.monogram || profile?.displayName?.slice(0, 1) || regChar?.name?.slice(0, 1) || '?',
+      profile?.avatarBg || regChar?.avatarBg || '#0ea5e9',
+      getWorldEntry(profile?.workId || regChar?.worldId)?.accentColor || '#f59e0b',
     );
-    const resolvedAvatar = customAvatarUrl || regPortraitUrl || fallbackSvg;
+    const resolvedAvatar = customAvatarUrl || regAvatarUrl || fallbackSvg;
     const resolvedPortrait = customPortraitUrl || regPortraitUrl || '';
     return {
       avatarUrl: resolvedAvatar,
-      avatarIsDualDomain: !customAvatarUrl && Boolean(regPortraitUrl),
+      avatarIsDualDomain: !customAvatarUrl && Boolean(regAvatarUrl),
       portraitUrl: resolvedPortrait,
       portraitIsDualDomain: !customPortraitUrl && Boolean(regPortraitUrl),
+      portraitKind,
+      avatarCrop,
+      effectiveForm: effForm,
       hasCustomPortrait: Boolean(customPortraitUrl),
       hasPortrait: Boolean(resolvedPortrait),
       hasCustomAvatar: Boolean(customAvatarUrl),
+      registryAvatarUrl: regAvatarUrl,
       registryPortraitUrl: regPortraitUrl,
       fallbackSvg,
-      monogram: profile?.monogram || profile?.displayName?.slice(0, 1) || '?',
-      avatarBg: profile?.avatarBg || '#0ea5e9',
+      monogram: profile?.monogram || profile?.displayName?.slice(0, 1) || regChar?.name?.slice(0, 1) || '?',
+      avatarBg: profile?.avatarBg || regChar?.avatarBg || '#0ea5e9',
     };
   }
 
@@ -3911,22 +4225,33 @@
     const scopedEntry = readScopedPlayerEntry(scopeKey)
       || (allowTwoPartFallback ? readScopedPlayerEntry(twoPartScope) : null);
     const matchedScopeKey = readScopedPlayerEntry(scopeKey) ? scopeKey : (allowTwoPartFallback ? twoPartScope : scopeKey);
-    const scopedLocal = (scopedEntry?.portraitLocalId && blobUrlMap.get(scopedEntry.portraitLocalId))
-      || (scopedEntry?.avatarLocalId && blobUrlMap.get(scopedEntry.avatarLocalId))
+    const scopedPortraitLocal = (scopedEntry?.portraitLocalId && blobUrlMap.get(scopedEntry.portraitLocalId))
       || (scopeKey && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${scopeKey}`))
       || (scopeKey && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${scopeKey}::portrait`))
       || (allowTwoPartFallback && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${twoPartScope}`))
       || (allowTwoPartFallback && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${twoPartScope}::portrait`))
       || '';
-    const scopedUrl = scopedLocal
+    const scopedAvatarLocal = (scopedEntry?.avatarLocalId && blobUrlMap.get(scopedEntry.avatarLocalId))
+      || (scopeKey && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${scopeKey}::avatar`))
+      || (allowTwoPartFallback && blobUrlMap.get(`${PLAYER_VISUAL_KEY}::${twoPartScope}::avatar`))
+      || '';
+    const scopedPortraitUrl = scopedPortraitLocal
       || (scopedEntry?.portraitUrl || '')
+      || scopedAvatarLocal
       || (scopedEntry?.avatarUrl || '');
-    if (scopedUrl) {
+    const scopedAvatarUrl = scopedAvatarLocal
+      || (scopedEntry?.avatarUrl || '')
+      || scopedPortraitUrl;
+    if (scopedPortraitUrl) {
       return {
         hasPortrait: true,
-        portraitUrl: scopedUrl,
-        avatarUrl: scopedUrl,
+        portraitUrl: scopedPortraitUrl,
+        avatarUrl: scopedAvatarUrl || scopedPortraitUrl,
         isDualDomain: false,
+        portraitIsDualDomain: false,
+        avatarIsDualDomain: false,
+        portraitKind: 'headshot',
+        effectiveForm: '',
         source: 'custom',
         crop: 'headshot',
         monogram,
@@ -3943,24 +4268,46 @@
     if (protagId) {
       const media = resolveMediaHelper();
       const protagRoleRec = state?.角色状态?.[protagId] || null;
-      const protagForm = safeText(protagRoleRec?.当前形态 || '').trim();
+      const rawProtagForm = safeText(protagRoleRec?.当前形态 || '').trim();
       const regChar = REG.characters?.[protagId] || null;
       const worldProtag = Array.isArray(worldCfg?.protagonists)
         ? worldCfg.protagonists.find(p => p && (p.charId === protagId || p.id === protagId))
         : null;
-      const rawUrl = media.getCharacterPortraitUrl(protagId, protagForm, REG)
-        || safeText(worldProtag?.portraitUrl || regChar?.portraitUrl || regChar?.avatarUrl || '').trim();
-      if (rawUrl && normalizeCustomImageUrl(rawUrl).ok) {
-        const crop = worldProtag?.avatarCrop === 'splash'
+      const protagForm = resolveSpoilerSafeVisualForm(protagId, rawProtagForm, parsedCharactersById.get(protagId), state);
+      const pickValid = raw => {
+        const clean = safeText(raw).trim();
+        return (clean && normalizeCustomImageUrl(clean).ok) ? clean : '';
+      };
+      const formPortrait = lookupFormVisualUrl(regChar?.formPortraits, protagForm)
+        || lookupFormVisualUrl(worldProtag?.formPortraits, protagForm);
+      const rawPortraitUrl = formPortrait
+        || pickValid(regChar?.portraitUrl)
+        || pickValid(worldProtag?.portraitUrl)
+        || pickValid(media.getCharacterPortraitUrl(protagId, protagForm, REG))
+        || pickValid(regChar?.avatarUrl)
+        || pickValid(worldProtag?.avatarUrl);
+      const formAvatar = lookupFormVisualUrl(regChar?.formAvatars, protagForm)
+        || lookupFormVisualUrl(worldProtag?.formAvatars, protagForm);
+      const rawAvatarUrl = formAvatar
+        || pickValid(regChar?.avatarUrl)
+        || pickValid(worldProtag?.avatarUrl)
+        || rawPortraitUrl;
+      if (rawPortraitUrl) {
+        const crop = worldProtag?.avatarCrop === 'splash' || regChar?.avatarCrop === 'splash'
           ? 'splash'
-          : (worldProtag?.avatarCrop === 'fullbody'
+          : (worldProtag?.avatarCrop === 'fullbody' || regChar?.avatarCrop === 'fullbody'
             ? 'fullbody'
             : media.getCharacterAvatarCrop(protagId, REG));
+        const portraitKind = normalizePortraitKind(regChar?.portraitKind || worldProtag?.portraitKind, crop);
         return {
           hasPortrait: true,
-          portraitUrl: rawUrl,
-          avatarUrl: rawUrl,
+          portraitUrl: rawPortraitUrl,
+          avatarUrl: rawAvatarUrl || rawPortraitUrl,
           isDualDomain: true,
+          portraitIsDualDomain: true,
+          avatarIsDualDomain: Boolean(rawAvatarUrl),
+          portraitKind,
+          effectiveForm: protagForm,
           source: 'canon',
           crop,
           monogram,
@@ -3978,18 +4325,25 @@
       const ownedByOtherScope = Boolean(legacyOwnerScope && scopeKey && legacyOwnerScope !== scopeKey);
       if (!ownedByOtherScope) {
         const legacyCfg = customVisualConfig.characters?.[PLAYER_VISUAL_KEY] || {};
-        const legacyLocal = (legacyCfg.portraitLocalId && blobUrlMap.get(legacyCfg.portraitLocalId))
-          || (legacyCfg.avatarLocalId && blobUrlMap.get(legacyCfg.avatarLocalId))
-          || '';
-        const legacyUrl = legacyLocal
+        const legacyPortraitLocal = (legacyCfg.portraitLocalId && blobUrlMap.get(legacyCfg.portraitLocalId)) || '';
+        const legacyAvatarLocal = (legacyCfg.avatarLocalId && blobUrlMap.get(legacyCfg.avatarLocalId)) || '';
+        const legacyPortraitUrl = legacyPortraitLocal
           || (normalizeCustomImageUrl(legacyCfg.portraitUrl).ok ? legacyCfg.portraitUrl : '')
+          || legacyAvatarLocal
           || (normalizeCustomImageUrl(legacyCfg.avatarUrl).ok ? legacyCfg.avatarUrl : '');
-        if (legacyUrl) {
+        const legacyAvatarUrl = legacyAvatarLocal
+          || (normalizeCustomImageUrl(legacyCfg.avatarUrl).ok ? legacyCfg.avatarUrl : '')
+          || legacyPortraitUrl;
+        if (legacyPortraitUrl) {
           return {
             hasPortrait: true,
-            portraitUrl: legacyUrl,
-            avatarUrl: legacyUrl,
+            portraitUrl: legacyPortraitUrl,
+            avatarUrl: legacyAvatarUrl || legacyPortraitUrl,
             isDualDomain: false,
+            portraitIsDualDomain: false,
+            avatarIsDualDomain: false,
+            portraitKind: 'headshot',
+            effectiveForm: '',
             source: 'custom',
             crop: 'headshot',
             monogram,
@@ -4008,6 +4362,10 @@
       portraitUrl: '',
       avatarUrl: fallbackSvg,
       isDualDomain: false,
+      portraitIsDualDomain: false,
+      avatarIsDualDomain: false,
+      portraitKind: 'headshot',
+      effectiveForm: '',
       source: 'monogram',
       crop: 'headshot',
       monogram,
@@ -4088,8 +4446,8 @@
     const text = safeText(raw).trim();
     if (!text) return { ok: true, url: '' };
     if (text.length > 2048) return { ok: false, error: '链接过长（超过 2048 字符）' };
-    if (/["'()\\\s<>`{}]/.test(text)) {
-      return { ok: false, error: '链接包含危险字符（引号、括号、反斜杠或空白）' };
+    if (/["'()\\\s<>`{}\u0000-\u001f\u007f]/.test(text)) {
+      return { ok: false, error: '链接包含危险字符（引号、括号、反斜杠、空白或控制字符）' };
     }
     if (/^(?:javascript|vbscript|file|data|blob):/i.test(text)) {
       return { ok: false, error: '仅允许导入 https:// 或 http://localhost / http://127.0.0.1 链接' };
@@ -4102,7 +4460,7 @@
       if (!isHttps && !isLocalHttp) {
         return { ok: false, error: '仅允许 https:// 或本机 localhost / 127.0.0.1 链接' };
       }
-      if (/["'()\\\s<>`{}]/.test(parsed.href)) {
+      if (/["'()\\\s<>`{}\u0000-\u001f\u007f]/.test(parsed.href)) {
         return { ok: false, error: '解析后的链接包含危险字符' };
       }
       return { ok: true, url: parsed.href };
@@ -4732,18 +5090,38 @@
       isRedundantHeaderText(cand, shown)
       || isCoveredByDisplayNameAndOther(cand, cleanName, shown)
     ));
+    const isSegmentContainedInAny = (seg, list) => {
+      if (isCoveredByAny(seg, list)) return true;
+      const ns = fullNorm(seg);
+      if (!ns) return false;
+      const minLen = /[\u4e00-\u9fa5]/.test(ns) ? 2 : 3;
+      if (ns.length < minLen) return false;
+      return list.some(shown => {
+        const nt = fullNorm(shown);
+        return Boolean(nt && nt.includes(ns));
+      });
+    };
 
     const subtitleParts = [];
     [cleanFac, cleanCode, cleanId].forEach(part => {
       if (!part) return;
       if (isCoveredByAny(part, headerShown)) return;
       if (isCoveredByAny(part, subtitleParts)) return;
+      // #860 A-P2-01: Split compound faction/tag segments (e.g. '数探事务所 · 砾区') and drop segments
+      // already contained in headerShown (e.g. '数探事务所' inside '莫格街数探事务所') while preserving unique parts ('砾区')!
+      const rawSegs = part.split(/[·/|、]+/).map(s => s.trim()).filter(Boolean);
+      const effectivePart = rawSegs.length > 1
+        ? rawSegs.filter(seg => !isSegmentContainedInAny(seg, headerShown) && !isSegmentContainedInAny(seg, subtitleParts)).join(' · ')
+        : part;
+      if (!effectivePart) return;
+      if (isCoveredByAny(effectivePart, headerShown)) return;
+      if (isCoveredByAny(effectivePart, subtitleParts)) return;
       for (let i = subtitleParts.length - 1; i >= 0; i--) {
-        if (isRedundantHeaderText(subtitleParts[i], part)) {
+        if (isRedundantHeaderText(subtitleParts[i], effectivePart)) {
           subtitleParts.splice(i, 1);
         }
       }
-      subtitleParts.push(part);
+      subtitleParts.push(effectivePart);
     });
 
     const hasTopMeta = Boolean(headerCodename || headerRoleTag);
@@ -4790,6 +5168,78 @@
     return crop;
   }
 
+  function resolvePortraitKindForImage(baseKind, imgEl = null) {
+    const normalized = normalizePortraitKind(baseKind, 'headshot');
+    if (imgEl && typeof imgEl === 'object') {
+      const nw = Number(imgEl.naturalWidth);
+      const nh = Number(imgEl.naturalHeight);
+      if (Number.isFinite(nw) && Number.isFinite(nh) && nw > 0 && nh > 0) {
+        if (nh / nw >= 1.25) return 'standing';
+        if (nw / nh >= 1.25) return 'splash';
+      }
+    }
+    return normalized;
+  }
+
+  function resolveStagePortraitFit(stageEl, imgEl, baseKind) {
+    const kind = resolvePortraitKindForImage(baseKind, imgEl);
+    const vwRaw = Number(HOST?.innerWidth);
+    const docW = Number(DOC?.documentElement?.clientWidth);
+    const vw = (Number.isFinite(vwRaw) && vwRaw > 0)
+      ? vwRaw
+      : ((Number.isFinite(docW) && docW > 0) ? docW : 1280);
+    const isMobilePortrait = vw <= 640;
+
+    if (!isMobilePortrait) {
+      // Desktop / wide screen: ALWAYS feathered-contain so 2:3 standing / 1:1 headshot / wide splash NEVER blow up into giant headshots!
+      return { fit: 'feathered-contain', kind };
+    }
+
+    // Mobile portrait (<= 640px, e.g. 390x844 / 360x800):
+    // Standing 2:3 art naturally covers vertical card from head top (50% 8%) unless container itself is unusually wide;
+    // square headshots & wide splashes stay feathered-contain so they never blow up into headshots!
+    if (kind === 'standing') {
+      const rect = typeof stageEl?.getBoundingClientRect === 'function' ? stageEl.getBoundingClientRect() : null;
+      const stageW = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 0;
+      const stageH = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 0;
+      if (stageW > 0 && stageH > 0 && (stageW / stageH) > 1.35) {
+        return { fit: 'feathered-contain', kind };
+      }
+      return { fit: 'cover', kind };
+    }
+    return { fit: 'feathered-contain', kind };
+  }
+
+  function applyStagePortraitLayout(stageEl, imgEl, baseCrop, baseKind) {
+    const crop = applyPortraitCrop(imgEl, baseCrop);
+    const { fit, kind } = resolveStagePortraitFit(stageEl, imgEl, baseKind);
+    if (imgEl) {
+      writeDataAttr(imgEl, 'data-ks-portrait-kind', 'ksPortraitKind', kind);
+      writeDataAttr(imgEl, 'data-ks-portrait-fit', 'ksPortraitFit', fit);
+    }
+    return { crop, kind, fit };
+  }
+
+  function setStageEdgeBackdropVar(stageEl, rawUrl, allowTrustedBlob = false) {
+    if (!stageEl || !stageEl.style) return '';
+    const clean = safeText(rawUrl).trim();
+    const cssVal = clean ? safeCssBackgroundUrl(clean, { allowTrustedBlob }) : '';
+    try {
+      if (cssVal) {
+        if (typeof stageEl.style.setProperty === 'function') {
+          stageEl.style.setProperty('--ks-portrait-edge-bg', cssVal);
+        } else {
+          stageEl.style['--ks-portrait-edge-bg'] = cssVal;
+        }
+      } else if (typeof stageEl.style.removeProperty === 'function') {
+        stageEl.style.removeProperty('--ks-portrait-edge-bg');
+      } else {
+        delete stageEl.style['--ks-portrait-edge-bg'];
+      }
+    } catch {}
+    return cssVal;
+  }
+
   function ensurePortraitLayers(root) {
     const stage = queryOne(root, '[data-field="portraitStage"]');
     if (!stage) return { stage: null, prevImg: null, currImg: null };
@@ -4797,7 +5247,7 @@
     if (!currImg && DOC) {
       currImg = el('img', {
         className: 'ks-status-portrait-image ks-portrait-layer-curr',
-        dataset: { field: 'portrait' },
+        dataset: { field: 'portrait', ksPortraitFit: 'feathered-contain' },
         attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
         hidden: true,
       });
@@ -4807,7 +5257,7 @@
     if (!prevImg && DOC && currImg) {
       prevImg = el('img', {
         className: 'ks-status-portrait-image ks-portrait-layer-prev',
-        dataset: { field: 'portraitPrev' },
+        dataset: { field: 'portraitPrev', ksPortraitFit: 'feathered-contain' },
         attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' },
         hidden: true,
       });
@@ -4859,10 +5309,13 @@
     if (stateEntry) {
       stateEntry.currentUrl = '';
       stateEntry.currentSrc = '';
+      stateEntry.currentFit = 'feathered-contain';
+      stateEntry.currentKind = 'headshot';
       stateEntry.targetKind = worldSceneUrl ? 'scene' : '';
       stateEntry.targetRoleId = '';
     }
     if (stage) {
+      setStageEdgeBackdropVar(stage, '');
       if (worldSceneUrl) {
         applyDualDomainBackdrop(stage, worldSceneUrl);
       } else {
@@ -4880,14 +5333,16 @@
         const selectedId = getSelectedRoleForRoot(root);
         const activeRole = roleList.find(r => r.id === selectedId) || roleList[0];
         if (activeRole) {
-          const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
+          const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm, state);
           const baseCrop = media.getCharacterAvatarCrop(activeRole.id, REG);
           if (vis.hasPortrait && vis.portraitUrl) {
             return {
               url: vis.portraitUrl,
               isDualDomain: vis.portraitIsDualDomain,
+              allowTrustedBlob: vis.hasCustomPortrait && vis.portraitUrl.startsWith('blob:'),
               alt: activeRole.displayName,
               baseCrop,
+              portraitKind: vis.hasCustomPortrait ? 'headshot' : vis.portraitKind,
               kind: 'role',
               roleId: activeRole.id,
             };
@@ -4896,8 +5351,10 @@
             return {
               url: vis.avatarUrl,
               isDualDomain: vis.avatarIsDualDomain,
+              allowTrustedBlob: vis.hasCustomAvatar && vis.avatarUrl.startsWith('blob:'),
               alt: activeRole.displayName,
               baseCrop,
+              portraitKind: 'headshot',
               kind: 'role',
               roleId: activeRole.id,
             };
@@ -4913,8 +5370,10 @@
       return {
         url: playerVis.portraitUrl,
         isDualDomain: playerVis.isDualDomain,
+        allowTrustedBlob: playerVis.source === 'custom' && playerVis.portraitUrl.startsWith('blob:'),
         alt: playerVis.displayName,
         baseCrop: playerVis.crop || 'headshot',
+        portraitKind: playerVis.portraitKind || normalizePortraitKind('', playerVis.crop || 'headshot'),
         kind: 'player',
         roleId: playerVis.charId || '',
       };
@@ -4924,6 +5383,10 @@
 
   function syncStatusRootBackdrop(root, stateOverride = null, activeTabOverride = '') {
     if (!root || destroyed) return { mode: 'none', hasPortrait: false, hasCustomBg: false };
+
+    if (!readDataAttr(root, 'data-ui-visible', 'uiVisible')) {
+      writeDataAttr(root, 'data-ui-visible', 'uiVisible', 'true');
+    }
 
     const floorIdx = getStatusRootFloorIndex(root);
     const ctx = roleContextByRoot.get(root);
@@ -4942,7 +5405,19 @@
 
     let entry = backdropStateByRoot.get(root);
     if (!entry) {
-      entry = { currentUrl: '', currentSrc: '', currentCrop: 'headshot', fadeTimerId: 0, token: 0, targetKind: '', targetRoleId: '' };
+      entry = {
+        currentUrl: '',
+        currentSrc: '',
+        currentCrop: 'headshot',
+        currentKind: 'headshot',
+        currentFit: 'feathered-contain',
+        baseCrop: 'headshot',
+        baseKind: 'headshot',
+        fadeTimerId: 0,
+        token: 0,
+        targetKind: '',
+        targetRoleId: '',
+      };
       backdropStateByRoot.set(root, entry);
     }
 
@@ -4972,6 +5447,7 @@
       }
       if (stage) {
         stage.__ksBackdropToken = (stage.__ksBackdropToken || 0) + 1;
+        setStageEdgeBackdropVar(stage, '');
         if (stage.style) stage.style.backgroundImage = '';
       }
       setRootPortraitFlags(root, false, true);
@@ -5003,12 +5479,23 @@
     }
     setRootPortraitFlags(root, true, false);
 
-    // Same-URL fast path: keep visible without reloading or flickering
+    const media = resolveMediaHelper();
+    const initialEdgeUrl = target.isDualDomain
+      ? (media.resolveImageCandidates(target.url, HOST)[0] || target.url)
+      : target.url;
+
+    // Same-URL fast path: keep visible without reloading or flickering (still refreshes Layout A fit & edge bg!)
     if (entry.currentUrl === target.url && !currImg.hidden && safeText(currImg.src).trim()) {
       currImg.alt = target.alt;
-      entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+      entry.baseCrop = target.baseCrop;
+      entry.baseKind = target.portraitKind;
+      const layout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+      entry.currentCrop = layout.crop;
+      entry.currentKind = layout.kind;
+      entry.currentFit = layout.fit;
       entry.targetKind = target.kind;
       entry.targetRoleId = target.roleId;
+      setStageEdgeBackdropVar(stage, safeText(currImg.src || entry.currentSrc || initialEdgeUrl), Boolean(target.allowTrustedBlob));
       return {
         mode: 'portrait',
         hasPortrait: true,
@@ -5016,6 +5503,8 @@
         activeTab,
         url: target.url,
         crop: entry.currentCrop,
+        kind: entry.currentKind,
+        fit: entry.currentFit,
         crossfaded: false,
       };
     }
@@ -5024,6 +5513,8 @@
     const hadVisibleCurr = Boolean(!currImg.hidden && safeText(currImg.src || entry.currentSrc).trim());
     const prevVisibleSrc = hadVisibleCurr ? safeText(currImg.src || entry.currentSrc).trim() : '';
     const prevVisibleCrop = readDataAttr(currImg, 'data-ks-portrait-crop', 'ksPortraitCrop') || entry.currentCrop || 'headshot';
+    const prevVisibleKind = readDataAttr(currImg, 'data-ks-portrait-kind', 'ksPortraitKind') || entry.currentKind || 'headshot';
+    const prevVisibleFit = readDataAttr(currImg, 'data-ks-portrait-fit', 'ksPortraitFit') || entry.currentFit || 'feathered-contain';
 
     if (entry.fadeTimerId) {
       clearTrackedTimeout(entry.fadeTimerId);
@@ -5033,7 +5524,9 @@
     const swapToken = (entry.token || 0) + 1;
     entry.token = swapToken;
     entry.currentUrl = target.url;
-    entry.currentSrc = target.url;
+    entry.currentSrc = initialEdgeUrl;
+    entry.baseCrop = target.baseCrop;
+    entry.baseKind = target.portraitKind;
     entry.targetKind = target.kind;
     entry.targetRoleId = target.roleId;
 
@@ -5041,6 +5534,8 @@
     if (doCrossfade) {
       prevImg.alt = currImg.alt || '';
       writeDataAttr(prevImg, 'data-ks-portrait-crop', 'ksPortraitCrop', prevVisibleCrop);
+      writeDataAttr(prevImg, 'data-ks-portrait-kind', 'ksPortraitKind', prevVisibleKind);
+      writeDataAttr(prevImg, 'data-ks-portrait-fit', 'ksPortraitFit', prevVisibleFit);
       prevImg.classList?.remove?.('is-fading-out');
       prevImg.hidden = false;
       if (prevImg.style && prevImg.style.display === 'none') prevImg.style.display = '';
@@ -5073,19 +5568,36 @@
 
     currImg.alt = target.alt;
     try { currImg.__ksPortraitCropCleanup?.(); } catch {}
-    entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+    const initLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+    entry.currentCrop = initLayout.crop;
+    entry.currentKind = initLayout.kind;
+    entry.currentFit = initLayout.fit;
+    setStageEdgeBackdropVar(stage, initialEdgeUrl, Boolean(target.allowTrustedBlob));
 
-    const media = resolveMediaHelper();
     if (target.isDualDomain) {
       media.attachDualDomainImage(currImg, target.url, {
         hostRef: HOST,
         loading: false,
+        onFallback: nextUrl => {
+          if (destroyed) return;
+          const live = backdropStateByRoot.get(root);
+          if (!live || live.token !== swapToken) return;
+          if (nextUrl) {
+            live.currentSrc = nextUrl;
+            setStageEdgeBackdropVar(stage, nextUrl, false);
+          }
+        },
         onLoaded: (loadedUrl, elImg) => {
           if (destroyed) return;
           const live = backdropStateByRoot.get(root);
           if (!live || live.token !== swapToken) return;
-          live.currentSrc = loadedUrl || elImg.src || target.url;
-          live.currentCrop = applyPortraitCrop(elImg, target.baseCrop);
+          const effLoaded = loadedUrl || elImg.src || target.url;
+          live.currentSrc = effLoaded;
+          const nextLayout = applyStagePortraitLayout(stage, elImg, target.baseCrop, target.portraitKind);
+          live.currentCrop = nextLayout.crop;
+          live.currentKind = nextLayout.kind;
+          live.currentFit = nextLayout.fit;
+          setStageEdgeBackdropVar(stage, effLoaded, false);
         },
         onAllFailed: () => {
           if (destroyed) return;
@@ -5095,7 +5607,10 @@
         },
       });
       if (currImg.complete && Number(currImg.naturalWidth) > 0) {
-        entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        entry.currentCrop = doneLayout.crop;
+        entry.currentKind = doneLayout.kind;
+        entry.currentFit = doneLayout.fit;
       }
     } else {
       try { currImg.__ksMediaCleanup?.(); } catch {}
@@ -5103,7 +5618,11 @@
         if (destroyed) return;
         const live = backdropStateByRoot.get(root);
         if (!live || live.token !== swapToken) return;
-        live.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+        const nextLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        live.currentCrop = nextLayout.crop;
+        live.currentKind = nextLayout.kind;
+        live.currentFit = nextLayout.fit;
+        setStageEdgeBackdropVar(stage, currImg.src || target.url, Boolean(target.allowTrustedBlob));
       };
       const onError = () => {
         if (destroyed) return;
@@ -5124,7 +5643,10 @@
       if (currImg.style && currImg.style.display === 'none') currImg.style.display = '';
       currImg.src = target.url;
       if (currImg.complete && Number(currImg.naturalWidth) > 0) {
-        entry.currentCrop = applyPortraitCrop(currImg, target.baseCrop);
+        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        entry.currentCrop = doneLayout.crop;
+        entry.currentKind = doneLayout.kind;
+        entry.currentFit = doneLayout.fit;
       }
     }
 
@@ -5135,6 +5657,8 @@
       activeTab,
       url: target.url,
       crop: entry.currentCrop,
+      kind: entry.currentKind,
+      fit: entry.currentFit,
       crossfaded: doCrossfade,
     };
   }
@@ -5288,11 +5812,12 @@
         : ((isNanahoshiMaskedStage(charId, state) && /七星静香/.test(rawDisplayName))
           ? resolveConsoleMaskedDisplayName(charId, profile, state)
           : rawDisplayName);
-      const rawForms = (Array.isArray(rec.可用形态) && rec.可用形态.length)
-        ? rec.可用形态
-        : (profile?.forms || (Array.isArray(regChar?.forms) ? regChar.forms : []));
-      const currentForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || rawForms[0] || '').trim();
-      const forms = filterUnlockedForms(charId, rawForms, state, currentForm);
+      const rawForms = collectMergedRawForms(charId, rec, profile);
+      const rawCurrentForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || rawForms[0] || '').trim();
+      const forms = filterUnlockedForms(charId, rawForms, state, rawCurrentForm);
+      const currentForm = isCharacterDisguiseMasked(charId, state) && forms.length
+        ? forms[0]
+        : rawCurrentForm;
       const rawDesire = rec.情欲度 !== undefined ? rec.情欲度 : rec.情欲值;
       const rawDesireStage = safeText(rec._情欲阶段 || '').trim();
       const appearanceSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
@@ -7278,17 +7803,24 @@
     ));
 
     orderedRoles.forEach(role => {
-      const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
-      const showFormSuffix = Boolean(role.currentForm && role.forms.length > 1 && role.currentForm !== role.displayName);
-      const formSuffix = showFormSuffix ? `（${role.currentForm}）` : '';
+      const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm, state);
+      const effForm = safeText(vis.effectiveForm || role.currentForm).trim();
+      const regChar = REG.characters?.[role.id];
+      const hasDistinctFormArt = Boolean(
+        effForm
+        && (lookupFormVisualUrl(regChar?.formPortraits, effForm) || lookupFormVisualUrl(role.profile?.formPortraits, effForm)),
+      );
+      const baseTitle = (effForm && effForm !== role.displayName && (role.forms.length > 1 || hasDistinctFormArt))
+        ? effForm
+        : role.displayName;
       if (vis.hasPortrait && vis.portraitUrl) {
-        pushItem(vis.portraitUrl, `${role.displayName}${formSuffix} · 立绘`, 'portrait', {
+        pushItem(vis.portraitUrl, `${baseTitle} · 立绘`, 'portrait', {
           isDualDomain: vis.portraitIsDualDomain,
           fallbackSrc: vis.fallbackSvg,
         });
       }
       if (vis.avatarUrl) {
-        pushItem(vis.avatarUrl, `${role.displayName}${formSuffix} · 头像`, 'avatar', {
+        pushItem(vis.avatarUrl, `${baseTitle} · 头像`, 'avatar', {
           isDualDomain: vis.avatarIsDualDomain,
           fallbackSrc: vis.fallbackSvg,
         });
@@ -7553,11 +8085,12 @@
         clearNode(avatarSpan);
         if (avatarSpan.style) avatarSpan.style.backgroundColor = vis.avatarBg;
         if (vis.avatarIsDualDomain || vis.hasCustomAvatar) {
-          const railCrop = media.getCharacterAvatarCrop(role.id, REG);
+          const railCrop = vis.avatarCrop || media.getCharacterAvatarCrop(role.id, REG);
           writeDataAttr(avatarSpan, 'data-ks-crop', 'ksCrop', railCrop);
+          writeDataAttr(avatarSpan, 'data-avatar-crop', 'avatarCrop', railCrop);
           const railImg = el('img', {
             className: 'ks-rail-avatar-img',
-            dataset: { ksCrop: railCrop },
+            dataset: { ksCrop: railCrop, avatarCrop: railCrop },
             attrs: { alt: role.displayName, decoding: 'async', referrerpolicy: 'no-referrer' },
           });
           avatarSpan.appendChild(railImg);
@@ -7574,6 +8107,7 @@
           }
         } else {
           writeDataAttr(avatarSpan, 'data-ks-crop', 'ksCrop', '');
+          writeDataAttr(avatarSpan, 'data-avatar-crop', 'avatarCrop', '');
           avatarSpan.textContent = vis.monogram;
         }
       };
@@ -7593,10 +8127,13 @@
           }
           const dotNode = queryOne(btn, '.ks-dot-present, .custom-ks-dot-present');
           if (dotNode) dotNode.hidden = !role.presence;
-          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm, state);
+          const nextRailCrop = vis.avatarCrop || media.getCharacterAvatarCrop(role.id, REG);
           const prevAvatarUrl = readDataAttr(btn, 'data-ks-avatar-url', 'ksAvatarUrl');
-          if (prevAvatarUrl !== (vis.avatarUrl || '')) {
+          const prevAvatarCrop = readDataAttr(btn, 'data-ks-avatar-crop', 'ksAvatarCrop');
+          if (prevAvatarUrl !== (vis.avatarUrl || '') || prevAvatarCrop !== nextRailCrop) {
             writeDataAttr(btn, 'data-ks-avatar-url', 'ksAvatarUrl', vis.avatarUrl || '');
+            writeDataAttr(btn, 'data-ks-avatar-crop', 'ksAvatarCrop', nextRailCrop);
             const avatarSpan = queryOne(btn, '.ks-rail-avatar, .custom-ks-rail-avatar');
             if (avatarSpan) applyRailAvatar(avatarSpan, role, vis);
           }
@@ -7608,7 +8145,8 @@
         const prevScrollLeft = rail.scrollLeft || 0;
         clearNode(rail);
         roles.forEach(role => {
-          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm);
+          const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm, state);
+          const nextRailCrop = vis.avatarCrop || media.getCharacterAvatarCrop(role.id, REG);
           const isActive = role.id === activeRole.id;
           const avatarSpan = el('span', {
             className: 'ks-rail-avatar',
@@ -7618,7 +8156,7 @@
           const btn = el('button', {
             type: 'button',
             className: `ks-rail-item${isActive ? ' is-active' : ''}`,
-            dataset: { ksRoleId: role.id, ksAvatarUrl: vis.avatarUrl || '' },
+            dataset: { ksRoleId: role.id, ksAvatarUrl: vis.avatarUrl || '', ksAvatarCrop: nextRailCrop },
             attrs: { 'aria-pressed': isActive ? 'true' : 'false' },
             on: {
               click: ev => {
@@ -7655,8 +8193,8 @@
       ensureActiveRailPillVisible(root, activeRole.id);
     }
 
-    const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm);
-    const activeCrop = media.getCharacterAvatarCrop(activeRole.id, REG);
+    const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm, state);
+    const activeCrop = vis.avatarCrop || media.getCharacterAvatarCrop(activeRole.id, REG);
     const hasAvatar = Boolean(vis.avatarUrl);
     const monoNodes = queryAll(root, '[data-field="monogram"]');
     monoNodes.forEach(mono => {
@@ -7808,7 +8346,18 @@
       }
     });
 
-    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + Stage 2.9 hide empty section)
+    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + #860 A-P2-01 strip meta stage-diff hints + Stage 2.9 hide empty section)
+    const sanitizeExtensionDisplayValue = rawVal => {
+      let s = stripDisplayMarkdown(safeText(rawVal)).trim();
+      if (!s) return '';
+      s = s
+        .replace(/[（(][^）)]*(?:见阶段差异|详见阶段差异|阶段差异)[^）)]*[）)]/g, '')
+        .replace(/[，,；;、/\s]*(?:高幕觉醒|后期觉醒|觉醒)?变化?(?:详)?见阶段差异[^，,；;。)]*/g, '')
+        .replace(/(?:详)?见阶段差异/g, '')
+        .replace(/^[，,；;、/\s]+|[，,；;、/\s]+$/g, '')
+        .trim();
+      return s;
+    };
     let hasVisibleExtraTraits = false;
     queryAll(root, '[data-field="roleExtensions"]').forEach(extBox => {
       clearNode(extBox);
@@ -7819,16 +8368,19 @@
           return !MASKED_EXT_KEY_RE.test(k) && !MASKED_EXT_KEY_RE.test(valStr) && !hasSpoilerToken(valStr);
         });
       }
-      if (!entries.length) {
+      const cleanedEntries = entries
+        .map(([k, v]) => [k, sanitizeExtensionDisplayValue(v)])
+        .filter(([, cleaned]) => Boolean(cleaned) && !isBlankDisplayValue(cleaned));
+      if (!cleanedEntries.length) {
         extBox.hidden = true;
         return;
       }
       hasVisibleExtraTraits = true;
       extBox.hidden = false;
-      entries.forEach(([k, v]) => {
+      cleanedEntries.forEach(([k, cleanedVal]) => {
         extBox.appendChild(el('span', { className: 'ks-ext-chip' }, [
           el('span', { className: 'ks-ext-key', text: `${k}：` }),
-          el('strong', { text: safeText(v) }),
+          el('strong', { text: cleanedVal }),
         ]));
       });
     });
@@ -8246,7 +8798,7 @@
           } else {
             const rolesList = collectMergedRoles(state);
             const focusRole = rolesList.find(r => r.id === selectedRoleId) || rolesList[0] || null;
-            const roleVis = focusRole ? resolveCharacterVisual(focusRole.id, focusRole.profile, focusRole.currentForm) : null;
+            const roleVis = focusRole ? resolveCharacterVisual(focusRole.id, focusRole.profile, focusRole.currentForm, state) : null;
             const hasRoleArt = Boolean(roleVis && (roleVis.hasPortrait || roleVis.hasCustomAvatar || roleVis.avatarIsDualDomain));
             if (hasRoleArt) {
               source = 'portrait';
@@ -9798,26 +10350,30 @@
         visibleItems.forEach(({ profile, displayName }) => {
           const curCfg = customVisualConfig.characters?.[profile.id] || {};
           const roleRec = visualsState.角色状态?.[profile.id];
-          const vis = resolveCharacterVisual(profile.id, profile, roleRec?.当前形态 || '');
-          const hasLocalBlob = Boolean(
-            (curCfg.portraitLocalId && blobUrlMap.has(curCfg.portraitLocalId))
-            || (curCfg.avatarLocalId && blobUrlMap.has(curCfg.avatarLocalId)),
+          const vis = resolveCharacterVisual(profile.id, profile, roleRec?.当前形态 || '', visualsState);
+          const hasLocalPortraitBlob = Boolean(curCfg.portraitLocalId && blobUrlMap.has(curCfg.portraitLocalId));
+          const hasLocalAvatarBlob = Boolean(curCfg.avatarLocalId && blobUrlMap.has(curCfg.avatarLocalId));
+          const hasCustomPortrait = Boolean(hasLocalPortraitBlob || curCfg.portraitUrl || vis.hasCustomPortrait);
+          const hasCustomAvatar = Boolean(hasLocalAvatarBlob || curCfg.avatarUrl || vis.hasCustomAvatar);
+          const hasAnyCustom = Boolean(hasCustomPortrait || hasCustomAvatar);
+          const regCharVis = REG.characters?.[profile.id] || null;
+          const hasSplitOfficial = Boolean(
+            (regCharVis?.avatarUrl && regCharVis?.portraitUrl && regCharVis.avatarUrl !== regCharVis.portraitUrl)
+            || (vis.registryAvatarUrl && vis.registryPortraitUrl && vis.registryAvatarUrl !== vis.registryPortraitUrl),
           );
-          const hasCustomUrl = Boolean(curCfg.portraitUrl || curCfg.avatarUrl);
-          const hasAnyCustom = Boolean(hasLocalBlob || hasCustomUrl || vis.hasCustomPortrait || vis.hasCustomAvatar);
-          const sourceLabel = hasLocalBlob
+          const sourceLabel = (hasLocalPortraitBlob || hasLocalAvatarBlob)
             ? '本机缓存'
-            : (hasCustomUrl ? '自定义外链' : (vis.registryPortraitUrl ? '内置立绘' : '默认徽章'));
+            : (hasAnyCustom ? '自定义外链' : (hasSplitOfficial ? '内置头像+立绘' : (vis.registryPortraitUrl ? '内置立绘' : '默认徽章')));
 
           const thumbBox = el('div', {
             className: 'ks-visual-thumb',
             style: { backgroundColor: vis.avatarBg },
           });
           if (vis.avatarIsDualDomain || vis.hasCustomAvatar || vis.hasPortrait) {
-            const thumbCrop = visualMedia.getCharacterAvatarCrop(profile.id, REG);
+            const thumbCrop = vis.avatarCrop || visualMedia.getCharacterAvatarCrop(profile.id, REG);
             const thumbImg = el('img', {
               className: 'ks-visual-thumb-img',
-              dataset: { ksCrop: thumbCrop },
+              dataset: { ksCrop: thumbCrop, avatarCrop: thumbCrop },
               attrs: { alt: displayName, decoding: 'async', referrerpolicy: 'no-referrer' },
             });
             thumbBox.appendChild(thumbImg);
@@ -9830,7 +10386,7 @@
                 },
               });
             } else {
-              thumbImg.src = vis.portraitUrl || vis.avatarUrl;
+              thumbImg.src = vis.avatarUrl || vis.portraitUrl;
             }
           } else {
             thumbBox.textContent = vis.monogram;
@@ -9841,6 +10397,14 @@
             className: 'ks-input',
             placeholder: `${displayName} 立绘直链 (https://...)`,
             value: curCfg.portraitUrl || '',
+            dataset: { ksVisualRolePortraitInput: profile.id },
+          });
+          const aInput = el('input', {
+            type: 'url',
+            className: 'ks-input',
+            placeholder: `${displayName} 头像直链 (https://...)`,
+            value: curCfg.avatarUrl || '',
+            dataset: { ksVisualRoleAvatarInput: profile.id },
           });
           const errLine = el('div', { className: 'ks-error-text', hidden: true });
           const pFile = el('input', {
@@ -9865,12 +10429,35 @@
               },
             },
           });
+          const aFile = el('input', {
+            type: 'file',
+            hidden: true,
+            style: { display: 'none' },
+            attrs: { accept: 'image/*', 'aria-label': `上传 ${displayName} 本地头像` },
+            dataset: { ksVisualRoleAvatarFile: profile.id },
+            on: {
+              change: async () => {
+                const file = aFile.files?.[0];
+                aFile.value = '';
+                if (!file) return;
+                const res = await uploadCustomVisualBlob(`${profile.id}::avatar`, file);
+                if (!res.ok) {
+                  errLine.textContent = res.error || '上传失败';
+                  errLine.hidden = false;
+                } else {
+                  showToast('success', `已保存 ${displayName} 本地头像`);
+                  openVisualsConsole();
+                }
+              },
+            },
+          });
 
-          const rowActionBtns = [
+          const portraitActionBtns = [
             el('button', {
               type: 'button',
               className: 'ks-btn ks-btn-sm ks-btn-primary',
               text: '保存立绘',
+              dataset: { ksVisualRolePortraitSave: profile.id },
               on: {
                 click: () => {
                   const res = setCustomVisualUrl('portrait', pInput.value, profile.id);
@@ -9893,8 +10480,73 @@
               on: { click: () => { try { pFile.click?.(); } catch {} } },
             }),
           ];
+          if (hasCustomPortrait) {
+            portraitActionBtns.push(el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '重置立绘',
+              dataset: { ksVisualRolePortraitReset: profile.id },
+              on: {
+                click: () => {
+                  setCustomVisualUrl('portrait', '', profile.id);
+                  showToast('success', `已恢复 ${displayName} 默认立绘`);
+                  openVisualsConsole();
+                },
+              },
+            }));
+          }
+
+          const avatarActionBtns = [
+            el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-btn-primary',
+              text: '保存头像',
+              dataset: { ksVisualRoleAvatarSave: profile.id },
+              on: {
+                click: () => {
+                  const res = setCustomVisualUrl('avatar', aInput.value, profile.id);
+                  if (!res.ok) {
+                    errLine.textContent = res.error || '无效链接';
+                    errLine.hidden = false;
+                  } else {
+                    errLine.hidden = true;
+                    showToast('success', `已更新 ${displayName} 头像`);
+                    openVisualsConsole();
+                  }
+                },
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '选择本地头像',
+              dataset: { ksVisualRoleAvatarUploadBtn: profile.id },
+              on: { click: () => { try { aFile.click?.(); } catch {} } },
+            }),
+          ];
+          if (hasCustomAvatar) {
+            avatarActionBtns.push(el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '重置头像',
+              dataset: { ksVisualRoleAvatarReset: profile.id },
+              on: {
+                click: () => {
+                  setCustomVisualUrl('avatar', '', profile.id);
+                  showToast('success', `已恢复 ${displayName} 默认头像`);
+                  openVisualsConsole();
+                },
+              },
+            }));
+          }
+
+          const headChildren = [
+            thumbBox,
+            el('strong', { text: displayName }),
+            el('span', { className: `ks-tag${hasAnyCustom ? ' ks-tag-accent' : ''}`, text: sourceLabel, dataset: { ksVisualSource: sourceLabel } }),
+          ];
           if (hasAnyCustom) {
-            rowActionBtns.push(el('button', {
+            headChildren.push(el('button', {
               type: 'button',
               className: 'ks-btn ks-btn-sm',
               text: '恢复默认',
@@ -9903,7 +10555,7 @@
                 click: () => {
                   setCustomVisualUrl('portrait', '', profile.id);
                   setCustomVisualUrl('avatar', '', profile.id);
-                  showToast('success', `已恢复 ${displayName} 默认立绘`);
+                  showToast('success', `已恢复 ${displayName} 默认头像与立绘`);
                   openVisualsConsole();
                 },
               },
@@ -9911,13 +10563,19 @@
           }
 
           charListContainer.appendChild(el('div', { className: 'ks-list-row', dataset: { ksVisualChar: profile.id } }, [
-            el('div', { className: 'ks-visual-char-head' }, [
-              thumbBox,
-              el('strong', { text: displayName }),
-              el('span', { className: `ks-tag${hasAnyCustom ? ' ks-tag-accent' : ''}`, text: sourceLabel, dataset: { ksVisualSource: sourceLabel } }),
+            el('div', { className: 'ks-visual-char-head' }, headChildren),
+            el('div', { className: 'ks-form-row ks-visual-slot-row', dataset: { ksVisualSlot: 'portrait' } }, [
+              el('span', { className: 'ks-visual-slot-label', text: '立绘' }),
+              pInput,
+              ...portraitActionBtns,
             ]),
-            el('div', { className: 'ks-form-row' }, [pInput, ...rowActionBtns]),
+            el('div', { className: 'ks-form-row ks-visual-slot-row', dataset: { ksVisualSlot: 'avatar' } }, [
+              el('span', { className: 'ks-visual-slot-label', text: '头像' }),
+              aInput,
+              ...avatarActionBtns,
+            ]),
             pFile,
+            aFile,
             errLine,
           ]));
         });
@@ -9992,9 +10650,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-mode-card-main strong{font-size:12.5px;color:#f1f5f9}
 .ks-visual-char-list{display:flex;flex-direction:column;gap:8px}
 .ks-visual-char-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ks-visual-slot-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+.ks-visual-slot-label{flex:0 0 32px;font-size:11px;font-weight:700;color:#94a3b8;text-align:center}
 .ks-visual-thumb{width:36px;height:36px;border-radius:8px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;border:1px solid rgba(148,163,184,.3);font-size:14px;font-weight:700;color:#fff}
 .ks-visual-thumb-img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
-.ks-visual-thumb-img[data-ks-crop="fullbody"]{transform:scale(1.9);transform-origin:50% 14%}
+.ks-visual-thumb-img[data-ks-crop="fullbody"],.ks-visual-thumb-img[data-avatar-crop="fullbody"]{object-fit:cover;object-position:50% 10%;transform:scale(1.45);transform-origin:50% 12%}
 .ks-visual-thumb-img[data-ks-crop="splash"]{object-position:center 28%;transform:scale(1.5);transform-origin:50% 28%}
 .ks-wb-row,.ks-option-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(30,41,59,.55);border:1px solid rgba(148,163,184,.14)}
 .ks-wb-row-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
@@ -10038,7 +10698,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-rail-name{white-space:nowrap;flex:0 0 auto}
 .ks-rail-avatar{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;overflow:hidden;flex:0 0 auto}
 .ks-rail-avatar-img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block;border-radius:50%}
-.ks-rail-avatar-img[data-ks-crop="fullbody"],.ks-status-avatar-image[data-ks-crop="fullbody"],.custom-ks-status-avatar-image[data-ks-crop="fullbody"]{object-position:center top;transform:scale(2.15);transform-origin:50% 14%}
+.ks-rail-avatar-img[data-ks-crop="fullbody"],.ks-rail-avatar-img[data-avatar-crop="fullbody"],.ks-status-rail-avatar[data-avatar-crop="fullbody"] img,.custom-ks-status-rail-avatar[data-avatar-crop="fullbody"] img,.ks-rail-avatar[data-ks-crop="fullbody"] .ks-rail-avatar-img,.ks-rail-avatar[data-avatar-crop="fullbody"] .ks-rail-avatar-img,.custom-ks-rail-avatar[data-ks-crop="fullbody"] .custom-ks-rail-avatar-img,.custom-ks-rail-avatar[data-avatar-crop="fullbody"] .custom-ks-rail-avatar-img,.ks-status-avatar-image[data-ks-crop="fullbody"],.custom-ks-status-avatar-image[data-ks-crop="fullbody"]{object-fit:cover;object-position:50% 10%;transform:scale(1.45);transform-origin:50% 12%}
 .ks-rail-avatar[data-ks-crop="splash"] .ks-rail-avatar-img,.ks-rail-avatar-img[data-ks-crop="splash"],.ks-status-avatar-image[data-ks-crop="splash"],.custom-ks-status-avatar-image[data-ks-crop="splash"],.ks-status-player-portrait-img[data-ks-crop="splash"],.custom-ks-status-player-portrait-img[data-ks-crop="splash"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}
 .ks-dot-present{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block}
 .ks-form-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.7);color:#cbd5e1;font-size:11px;cursor:pointer}
@@ -10095,7 +10755,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-status-meter-val strong,.custom-ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}
 .ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
 .ks-status-meter-spacer,.custom-ks-status-meter-spacer{display:inline-block;width:24px;height:1px}
-/* Stage v0.3.4 Phase 3 (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
+/* Stage v0.3.6 Layout A (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
 @keyframes ks-portrait-fade-in{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
 @keyframes ks-portrait-fade-out{from{opacity:1}to{opacity:0}}
 [data-ks-status="1"]{display:flex;flex-direction:column}
@@ -10105,6 +10765,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0}
 [data-ks-status="1"][data-collapsed="true"] [data-ks-stage-body="1"],[data-ks-status="1"][data-collapsed="true"] .ks-status-stage-body,[data-ks-status="1"][data-collapsed="true"] .custom-ks-status-stage-body{display:none!important}
 [data-ks-status="1"] [data-field="portraitStage"]{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:0;background-size:cover;background-position:center;background-repeat:no-repeat}
+[data-ks-status="1"][data-ks-has-portrait="true"]:not([data-ks-has-custom-bg="true"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field="portraitStage"]::before,.ks-status-root[data-ks-has-portrait="true"]:not([data-ks-has-custom-bg="true"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field="portraitStage"]::before,.custom-ks-status-root[data-ks-has-portrait="true"]:not([data-ks-has-custom-bg="true"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field="portraitStage"]::before{content:"";position:absolute;inset:-24px;background:var(--ks-portrait-edge-bg,none) center/cover no-repeat;filter:blur(22px) brightness(.42) saturate(1.15);pointer-events:none;z-index:0;transition:background-image .26s ease,opacity .26s ease}
 [data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;display:block;pointer-events:none;transition:opacity .26s ease;will-change:opacity}
 [data-ks-status="1"] [data-field="portrait"][hidden],[data-ks-status="1"] [data-field="portraitPrev"][hidden]{display:none!important}
 [data-ks-status="1"] [data-field="portraitPrev"],.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev{position:absolute;inset:0;z-index:1;opacity:1;pointer-events:none;transition:opacity .26s ease}
@@ -10114,6 +10775,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="headshot"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%;padding-top:14px}
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="fullbody"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 0%;padding-top:24px}
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="splash"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
+[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}
+[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"]{object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
+[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;transition:opacity .22s ease}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}
 [data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar,[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll,[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{position:relative;z-index:4}
@@ -10126,21 +10790,21 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary .ks-muted{color:#cbd5e1}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.72)}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.custom-is-active{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
-[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:360px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
+[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portraitStage"]{pointer-events:auto;cursor:zoom-in}
-[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;padding:12px 0;opacity:1}
-[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop]{object-fit:contain;object-position:center center;padding:12px 0}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-kind],.ks-status-root[data-ui-visible="false"] [data-field="portrait"],.custom-ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}
+[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-fit],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-kind],.ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"],.custom-ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-scrim{opacity:0}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .ks-status-footer,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-footer{display:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-art-controls,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-controls{display:flex;position:relative;z-index:5}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
 @media (max-width:720px){[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
-@media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}}
+@media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
-@media (max-width:480px){[data-ks-status="1"][data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:300px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{max-height:min(520px,calc(100vh - 340px));max-height:min(520px,calc(100dvh - 340px));min-height:180px;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
+@media (max-width:480px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
-@media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] [data-field="portraitStage"]::before,[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
     addDisposer(() => removeNode(style));
@@ -10634,6 +11298,17 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           if (normalizeTabName(readDataAttr(root, 'data-tab', 'tab')) === 'roles') {
             ensureActiveRailPillVisible(root);
           }
+          const bState = backdropStateByRoot.get(root);
+          if (bState && bState.currentUrl) {
+            const stageEl = queryOne(root, '[data-field="portraitStage"]');
+            const currEl = queryOne(root, '[data-field="portrait"]');
+            if (stageEl && currEl && !currEl.hidden) {
+              const nextLayout = applyStagePortraitLayout(stageEl, currEl, bState.baseCrop || bState.currentCrop, bState.baseKind || bState.currentKind);
+              bState.currentCrop = nextLayout.crop;
+              bState.currentKind = nextLayout.kind;
+              bState.currentFit = nextLayout.fit;
+            }
+          }
         });
       }, 120);
     });
@@ -10903,6 +11578,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     getParsedCharacter,
     backfillCharacterLoadouts,
     switchCharacterForm,
+    collectMergedRawForms,
     getVisibleFormsForRole: filterUnlockedForms,
     isCharacterSpoilerMasked,
     isCharacterDisguiseMasked,
@@ -10978,6 +11654,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     clearLocalVisualCache,
     clearCustomVisualUrls,
     resolveCharacterVisual,
+    resolveRoleVisual: resolveCharacterVisual,
     resolvePlayerVisual,
     getPlayerVisualScopeKey,
     resolveChatId,
