@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.6';
+  const KS_PHONE_VERSION = '0.3.7';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -150,7 +150,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.6',
+      version: '0.3.7',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -637,8 +637,15 @@
     if (requested && !isLockedByChapter(requested)) {
       if (!allowedSet.size || allowedSet.has(requested)) return requested;
     }
+    const chDefaultMap = regChar.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object'
+      ? regChar.defaultFormByChapter
+      : null;
+    const chDefaultRaw = chDefaultMap ? safeText(chDefaultMap[chNum] || chDefaultMap[String(chNum)] || '').trim() : '';
+    const safeChDefault = chDefaultRaw && !isLockedByChapter(chDefaultRaw) && (!allowedSet.size || allowedSet.has(chDefaultRaw))
+      ? chDefaultRaw
+      : '';
     const safeDefault = !isLockedByChapter(regChar.defaultForm) ? safeText(regChar.defaultForm || '').trim() : '';
-    return safeText(unlockedForms[0] || safeDefault || '').trim();
+    return safeText(safeChDefault || unlockedForms[0] || safeDefault || '').trim();
   }
 
   function resolvePortraitKind(charOrId) {
@@ -658,10 +665,25 @@
     const charId = safeText(isObj ? (charOrId.charId || charOrId.id) : charOrId).trim();
     const regChar = charId ? getRegCharactersMap()[charId] : null;
     const activeForm = resolveSafeFormForMedia(charOrId, formName, stat);
-    const direct = (isObj && charOrId.customAvatar)
-      || (activeForm && isObj && lookupFormMediaUrl(charOrId.formAvatars, activeForm))
+    const customAvt = isObj && charOrId.customAvatar ? sanitizePortraitUrl(charOrId.customAvatar) : '';
+    if (customAvt) return customAvt;
+    const formAvt = (activeForm && isObj && lookupFormMediaUrl(charOrId.formAvatars, activeForm))
       || (activeForm && lookupFormMediaUrl(regChar?.formAvatars, activeForm))
-      || (isObj && charOrId.avatarUrl)
+      || '';
+    const cleanFormAvt = sanitizePortraitUrl(formAvt);
+    if (cleanFormAvt) return cleanFormAvt;
+    if (activeForm) {
+      const formPortraitHit = (isObj && lookupFormMediaUrl(charOrId.formPortraits, activeForm))
+        || lookupFormMediaUrl(regChar?.formPortraits, activeForm)
+        || '';
+      const cleanFormPortrait = sanitizePortraitUrl(formPortraitHit);
+      const regDefForm = safeText(regChar?.defaultForm || '').trim();
+      const baseAvatarSameAsPortrait = !regChar?.avatarUrl || regChar.avatarUrl === regChar.portraitUrl;
+      if (cleanFormPortrait && (baseAvatarSameAsPortrait || (regDefForm && activeForm !== regDefForm))) {
+        return cleanFormPortrait;
+      }
+    }
+    const direct = (isObj && charOrId.avatarUrl)
       || regChar?.avatarUrl
       || '';
     const sanitized = sanitizePortraitUrl(direct);
@@ -689,6 +711,63 @@
       } catch {}
     }
     return sanitizePortraitUrl((isObj && (charOrId.customAvatar || charOrId.avatarUrl)) || regChar?.avatarUrl || '');
+  }
+
+  function resolveDualDomainWidePortraitUrl(charOrId, formName = '', stat = null) {
+    const isObj = charOrId && typeof charOrId === 'object';
+    const charId = safeText(isObj ? (charOrId.charId || charOrId.id) : charOrId).trim();
+    const regChar = charId ? getRegCharactersMap()[charId] : null;
+    const activeForm = resolveSafeFormForMedia(charOrId, formName, stat);
+    const objWideMap = isObj && charOrId.formPortraitsWide && typeof charOrId.formPortraitsWide === 'object'
+      ? charOrId.formPortraitsWide
+      : null;
+    const regWideMap = regChar?.formPortraitsWide && typeof regChar.formPortraitsWide === 'object'
+      ? regChar.formPortraitsWide
+      : null;
+    const hasExplicitFormWideMap = Boolean(
+      (objWideMap && Object.keys(objWideMap).length > 0)
+      || (regWideMap && Object.keys(regWideMap).length > 0),
+    );
+
+    if (activeForm) {
+      const formWideHit = lookupFormMediaUrl(objWideMap, activeForm) || lookupFormMediaUrl(regWideMap, activeForm);
+      const cleanFormWide = sanitizePortraitUrl(formWideHit);
+      if (cleanFormWide) return cleanFormWide;
+      if (hasExplicitFormWideMap) {
+        const hasExplicitEmpty = Boolean(
+          (objWideMap && Object.prototype.hasOwnProperty.call(objWideMap, activeForm) && !safeText(objWideMap[activeForm]).trim())
+          || (regWideMap && Object.prototype.hasOwnProperty.call(regWideMap, activeForm) && !safeText(regWideMap[activeForm]).trim()),
+        );
+        const activeVertical = (isObj && lookupFormMediaUrl(charOrId.formPortraits, activeForm))
+          || lookupFormMediaUrl(regChar?.formPortraits, activeForm)
+          || '';
+        const defaultVertical = safeText((isObj ? charOrId.portraitUrl : '') || regChar?.portraitUrl || '').trim();
+        const activeFormDiffersFromDefault = Boolean(activeVertical && defaultVertical && activeVertical !== defaultVertical);
+        const regDefaultForm = safeText(regChar?.defaultForm || '').trim();
+        if (hasExplicitEmpty || activeFormDiffersFromDefault || (regDefaultForm && activeForm !== regDefaultForm)) {
+          return '';
+        }
+      }
+    }
+
+    const reg = getRegistry();
+    if (charId && typeof getCharacterWidePortraitUrl === 'function') {
+      try {
+        const helperWide = sanitizePortraitUrl(getCharacterWidePortraitUrl(charId, activeForm, reg));
+        if (helperWide) return helperWide;
+      } catch {}
+    }
+
+    return sanitizePortraitUrl((isObj && charOrId.portraitWideUrl) || regChar?.portraitWideUrl || '');
+  }
+
+  function getPreferredLightboxVariant(wideUrl = '', verticalUrl = '') {
+    const cleanWide = sanitizePortraitUrl(wideUrl);
+    const cleanVert = sanitizePortraitUrl(verticalUrl);
+    if (cleanWide && !cleanVert) return 'wide';
+    if (!cleanWide || cleanWide === cleanVert) return 'vertical';
+    const vw = Number(HOST?.innerWidth || DOC?.documentElement?.clientWidth || 0);
+    return vw >= 720 ? 'wide' : 'vertical';
   }
 
   const renderMediaCleanups = [];
@@ -769,8 +848,7 @@
     const id = safeText(charId).trim();
     if (!url || !id) return false;
     const regChar = getRegCharactersMap()[id];
-    if (!regChar || regChar.avatarCrop === 'fullbody') return false;
-    if (resolvePortraitKind(regChar) !== 'standing') return false;
+    if (!regChar || regChar.portraitKind !== 'standing') return false;
     const standingUrls = new Set();
     const addStanding = u => {
       const clean = sanitizePortraitUrl(u);
@@ -2808,6 +2886,8 @@
           formAvatars: {},
           portraitUrl: '',
           formPortraits: {},
+          portraitWideUrl: '',
+          formPortraitsWide: {},
           portraitKind: 'headshot',
           customAvatar: '',
           appearance: '',
@@ -2892,7 +2972,13 @@
       entry.formUnlockChapters = info.formUnlockChapters && typeof info.formUnlockChapters === 'object' ? { ...info.formUnlockChapters } : null;
       entry.forms = getUnlockedFormsForChar(info, stat, safeText(info.defaultForm || '').trim());
       entry.multiForm = entry.forms.length > 1;
-      entry.currentForm = safeText(info.defaultForm || entry.forms[0] || '').trim();
+      const chDefaultForm = (!freeMode && info.defaultFormByChapter && typeof info.defaultFormByChapter === 'object')
+        ? safeText(info.defaultFormByChapter[chNum] || info.defaultFormByChapter[String(chNum)] || '').trim()
+        : '';
+      const preferredForm = chDefaultForm || safeText(info.defaultForm || '').trim();
+      entry.currentForm = (entry.forms.length && preferredForm && entry.forms.includes(preferredForm))
+        ? preferredForm
+        : safeText(entry.forms[0] || preferredForm || '').trim();
       entry.avatarBg = safeText(info.avatarBg || '#38bdf8').trim();
       entry.avatarCrop = resolveAvatarCropMode(cid, info.avatarCrop || '');
       entry.monogram = maskedDisplayName
@@ -2906,6 +2992,10 @@
         if (!rawMap || typeof rawMap !== 'object') return {};
         const outMap = {};
         Object.entries(rawMap).forEach(([fk, fv]) => {
+          if (!freeMode && entry.formUnlockChapters) {
+            const req = Number(entry.formUnlockChapters[fk]);
+            if (Number.isFinite(req) && req > chNum) return;
+          }
           if (isSpoilerMasked && unlockedFormSet.size && !unlockedFormSet.has(fk)) return;
           const cleanUrl = sanitizePortraitUrl(fv);
           if (cleanUrl) outMap[fk] = cleanUrl;
@@ -2914,6 +3004,15 @@
       };
       entry.formAvatars = filterFormMap(info.formAvatars);
       entry.formPortraits = filterFormMap(info.formPortraits);
+      entry.formPortraitsWide = filterFormMap(info.formPortraitsWide);
+      entry.portraitWideUrl = resolveDualDomainWidePortraitUrl({
+        id: cid,
+        currentForm: entry.currentForm,
+        portraitUrl: entry.portraitUrl,
+        portraitWideUrl: info.portraitWideUrl || '',
+        formPortraits: entry.formPortraits,
+        formPortraitsWide: entry.formPortraitsWide,
+      }, entry.currentForm, stat);
       // UI-02 / AI-03: NEVER fall back to third-person wiki summary! Only use explicit spoiler-free phoneGreeting / greeting.
       const cleanGreet = safeText(info.phoneGreeting || info.greeting || '').trim();
       entry.phoneGreeting = cleanGreet;
@@ -3037,6 +3136,28 @@
         entry.currentForm = entry.forms[0];
       }
       entry.multiForm = entry.forms.length > 1;
+      if (regInfo) {
+        const finalUnlockedSet = new Set(entry.forms || []);
+        const finalChNum = getCurrentChapterNum(stat);
+        const filterFinalMap = rawMap => {
+          if (!rawMap || typeof rawMap !== 'object') return {};
+          const out = {};
+          Object.entries(rawMap).forEach(([fk, fv]) => {
+            if (!freeMode && entry.formUnlockChapters) {
+              const req = Number(entry.formUnlockChapters[fk]);
+              if (Number.isFinite(req) && req > finalChNum) return;
+            }
+            if (entry.spoilerMasked && finalUnlockedSet.size && !finalUnlockedSet.has(fk)) return;
+            const cleanUrl = sanitizePortraitUrl(fv);
+            if (cleanUrl) out[fk] = cleanUrl;
+          });
+          return out;
+        };
+        entry.formAvatars = filterFinalMap(regInfo.formAvatars);
+        entry.formPortraits = filterFinalMap(regInfo.formPortraits);
+        entry.formPortraitsWide = filterFinalMap(regInfo.formPortraitsWide);
+      }
+      entry.portraitWideUrl = resolveDualDomainWidePortraitUrl(entry, entry.currentForm, stat);
       if (entry.codename === entry.name) entry.codename = '';
       if (rec.外观与衣着?.外貌) entry.appearance = safeText(rec.外观与衣着.外貌).trim();
       if (rec.当前态度) entry.attitude = safeText(rec.当前态度).trim();
@@ -4987,6 +5108,10 @@
         formPortraits: (regChar?.formPortraits && typeof regChar.formPortraits === 'object' && Object.keys(regChar.formPortraits).length)
           ? { ...regChar.formPortraits }
           : (raw.formPortraits && typeof raw.formPortraits === 'object' ? { ...raw.formPortraits } : {}),
+        portraitWideUrl: sanitizePortraitUrl(regChar?.portraitWideUrl || raw.portraitWideUrl || ''),
+        formPortraitsWide: (regChar?.formPortraitsWide && typeof regChar.formPortraitsWide === 'object' && Object.keys(regChar.formPortraitsWide).length)
+          ? { ...regChar.formPortraitsWide }
+          : (raw.formPortraitsWide && typeof raw.formPortraitsWide === 'object' ? { ...raw.formPortraitsWide } : {}),
         portraitKind: resolvePortraitKind({ id: cid, portraitKind: regChar?.portraitKind || raw.portraitKind || '' }),
         wbProId: raw.wbProId ?? regChar?.wbProId ?? null,
         wbLiteId: raw.wbLiteId ?? regChar?.wbLiteId ?? null,
@@ -5845,6 +5970,7 @@
         defaultForm: safeText(regInfo?.defaultForm || contactInfo?.currentForm || regInfo?.forms?.[0] || '').trim(),
         avatarUrl: sanitizePortraitUrl((isObj ? itemOrCharId.avatarUrl : '') || regInfo?.avatarUrl || contactInfo?.avatarUrl || regInfo?.portraitUrl || ''),
         portraitUrl: sanitizePortraitUrl((isObj ? itemOrCharId.portraitUrl : '') || regInfo?.portraitUrl || contactInfo?.portraitUrl || regInfo?.avatarUrl || ''),
+        portraitWideUrl: sanitizePortraitUrl((isObj ? itemOrCharId.portraitWideUrl : '') || regInfo?.portraitWideUrl || contactInfo?.portraitWideUrl || ''),
         wbProId: regInfo?.wbProId ?? (isObj ? itemOrCharId.wbProId : null) ?? null,
         wbLiteId: regInfo?.wbLiteId ?? (isObj ? itemOrCharId.wbLiteId : null) ?? null,
       };
@@ -5932,6 +6058,7 @@
         faction: mergedInfo.faction || '',
         avatarUrl: mergedInfo.avatarUrl || '',
         portraitUrl: mergedInfo.portraitUrl || '',
+        portraitWideUrl: mergedInfo.portraitWideUrl || '',
         greeting: introText,
       };
 
@@ -7044,8 +7171,26 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 16px; gap: 10px; background: rgba(2,6,23,0.92);
 }
+#${OVERLAY_ID} .ks-p-lightbox-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; max-width: 720px; flex-wrap: nowrap;
+}
+#${OVERLAY_ID} .ks-p-lightbox-toggle {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px;
+  background: rgba(15,23,42,0.86); border: 1px solid rgba(148,163,184,0.34);
+  flex-shrink: 0;
+}
+#${OVERLAY_ID} .ks-p-lightbox-tab {
+  padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  border: none; background: transparent; color: #cbd5e1; cursor: pointer;
+  white-space: nowrap; transition: background 0.16s ease, color 0.16s ease;
+}
+#${OVERLAY_ID} .ks-p-lightbox-tab.is-active {
+  background: rgba(56,189,248,0.28); color: #f8fafc;
+  box-shadow: inset 0 0 0 1px rgba(56,189,248,0.58);
+}
 #${OVERLAY_ID} .ks-p-lightbox-img {
-  max-width: 100%; max-height: calc(100% - 58px); width: auto; height: auto;
+  max-width: 96%; max-height: calc(100% - 96px); width: auto; height: auto;
   object-fit: contain; border-radius: 12px; display: block;
   box-shadow: 0 20px 54px rgba(0,0,0,0.65);
 }
@@ -8382,9 +8527,10 @@
         const showFormPill = shouldShowContactForm(c);
         const inspectAvatarUrl = c.customAvatar || resolveDualDomainAvatarUrl(c, c.currentForm, stat);
         const inspectPortraitUrl = resolveDualDomainPortraitUrl(c, c.currentForm, stat);
+        const inspectWideUrl = resolveDualDomainWidePortraitUrl(c, c.currentForm, stat);
         const showStandingPortrait = Boolean(
           inspectPortraitUrl
-          && (inspectPortraitUrl !== inspectAvatarUrl || resolvePortraitKind(c) === 'standing'),
+          && (inspectPortraitUrl !== inspectAvatarUrl || resolvePortraitKind(c) === 'standing' || inspectWideUrl),
         );
         const inspectAvatar = createPortraitAvatarEl({
           charId: c.id,
@@ -8416,12 +8562,30 @@
             title: '点击查看大图',
             dataset: { ksContactPortrait: c.id, ksPortraitFit: 'feathered-contain' },
             onClick: () => {
+              const verticalUrl = sanitizePortraitUrl(activePortraitSrc || inspectPortraitUrl);
+              const wideUrl = sanitizePortraitUrl(inspectWideUrl);
+              const preferredVariant = getPreferredLightboxVariant(wideUrl, verticalUrl);
+              const primaryUrl = preferredVariant === 'wide' ? (wideUrl || verticalUrl) : (verticalUrl || wideUrl);
+              if (!primaryUrl) return;
               const cb = consoleBridge();
               if (cb && typeof cb.openImageLightbox === 'function') {
-                cb.openImageLightbox({ url: activePortraitSrc, title: portraitTitle });
+                cb.openImageLightbox({
+                  url: primaryUrl,
+                  wideUrl,
+                  verticalUrl,
+                  preferredVariant,
+                  title: portraitTitle,
+                });
                 return;
               }
-              uiState.portraitLightbox = { url: activePortraitSrc, title: portraitTitle };
+              uiState.portraitLightbox = {
+                url: primaryUrl,
+                wideUrl,
+                verticalUrl,
+                activeVariant: preferredVariant,
+                preferredVariant,
+                title: portraitTitle,
+              };
               renderPhone();
             },
           }, [
@@ -10319,34 +10483,87 @@
 
     overlay.appendChild(device);
 
-    if (uiState.portraitLightbox && uiState.portraitLightbox.url) {
-      const lbUrl = sanitizePortraitUrl(uiState.portraitLightbox.url);
+    if (uiState.portraitLightbox && (uiState.portraitLightbox.url || uiState.portraitLightbox.wideUrl || uiState.portraitLightbox.verticalUrl)) {
+      const lbState = uiState.portraitLightbox;
+      const cleanWide = sanitizePortraitUrl(lbState.wideUrl || '');
+      const cleanVert = sanitizePortraitUrl(lbState.verticalUrl || (!cleanWide ? (lbState.url || '') : ''));
+      const fallbackUrl = sanitizePortraitUrl(lbState.url || '');
+      const hasDualVariants = Boolean(cleanWide && cleanVert && cleanWide !== cleanVert);
+      const activeVariant = hasDualVariants
+        ? (lbState.activeVariant === 'wide' || lbState.activeVariant === 'vertical'
+          ? lbState.activeVariant
+          : getPreferredLightboxVariant(cleanWide, cleanVert))
+        : (cleanWide && !cleanVert ? 'wide' : 'vertical');
+      const lbUrl = activeVariant === 'wide'
+        ? (cleanWide || cleanVert || fallbackUrl)
+        : (cleanVert || cleanWide || fallbackUrl);
       if (lbUrl) {
-        const lbTitle = safeText(uiState.portraitLightbox.title || '角色立绘');
+        const lbTitle = safeText(lbState.title || '角色立绘');
         const lbImg = h('img', {
           className: 'ks-p-lightbox-img',
           alt: lbTitle,
-          dataset: { ksPhoneLightboxImg: '1' },
+          dataset: { ksPhoneLightboxImg: '1', ksLightboxVariant: activeVariant },
         });
         if (typeof attachDualDomainImage === 'function') {
-          const handle = attachDualDomainImage(lbImg, lbUrl, { hostRef: HOST, alt: lbTitle });
+          const handle = attachDualDomainImage(lbImg, lbUrl, {
+            hostRef: HOST,
+            alt: lbTitle,
+            loading: 'eager',
+            decoding: 'async',
+          });
           if (handle && typeof handle.cleanup === 'function') renderMediaCleanups.push(handle.cleanup);
         } else {
           lbImg.src = lbUrl;
         }
         const closeLb = () => { uiState.portraitLightbox = null; renderPhone(); };
+        const switchLbVariant = nextVariant => {
+          if (!hasDualVariants || !uiState.portraitLightbox) return;
+          const nextUrl = nextVariant === 'wide' ? cleanWide : cleanVert;
+          if (!nextUrl) return;
+          uiState.portraitLightbox.activeVariant = nextVariant;
+          uiState.portraitLightbox.url = nextUrl;
+          renderPhone();
+        };
+        const variantToggleBar = hasDualVariants
+          ? h('div', {
+            className: 'ks-p-lightbox-toggle',
+            role: 'tablist',
+            'aria-label': '立绘比例切换',
+            dataset: { ksPhoneLightboxToggle: '1' },
+          }, [
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': activeVariant === 'wide' ? 'true' : 'false',
+              className: `ks-p-lightbox-tab${activeVariant === 'wide' ? ' is-active' : ''}`,
+              dataset: { ksLightboxVariant: 'wide' },
+              text: '横版 CG',
+              onClick: e => { e.stopPropagation?.(); switchLbVariant('wide'); },
+            }),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': activeVariant === 'vertical' ? 'true' : 'false',
+              className: `ks-p-lightbox-tab${activeVariant === 'vertical' ? ' is-active' : ''}`,
+              dataset: { ksLightboxVariant: 'vertical' },
+              text: '竖版立绘',
+              onClick: e => { e.stopPropagation?.(); switchLbVariant('vertical'); },
+            }),
+          ])
+          : null;
         const lbEl = h('div', {
           className: 'ks-p-lightbox',
           role: 'dialog',
           'aria-modal': 'true',
           'aria-label': lbTitle,
-          dataset: { ksPhoneLightbox: '1' },
+          dataset: { ksPhoneLightbox: '1', ksLightboxVariant: activeVariant },
           onClick: e => { if (e.target === lbEl) closeLb(); },
         }, [
-          h('div', { className: 'ks-p-row-between', style: { width: '100%', maxWidth: '520px' } }, [
-            h('strong', { text: lbTitle, style: { fontSize: '14px', color: '#f8fafc' } }),
+          h('div', { className: 'ks-p-lightbox-header' }, [
+            h('strong', { text: lbTitle, style: { fontSize: '14px', color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: '0', flex: '1' } }),
             h('button', { type: 'button', className: 'ks-p-icon-btn', dataset: { ksAction: 'close-phone-lightbox' }, text: '✕ 关闭', onClick: closeLb }),
           ]),
+          variantToggleBar,
           lbImg,
         ]);
         overlay.appendChild(lbEl);
@@ -11133,6 +11350,8 @@
     resolvePortraitKind,
     resolveDualDomainAvatarUrl,
     resolveDualDomainPortraitUrl,
+    resolveDualDomainWidePortraitUrl,
+    getPreferredLightboxVariant,
     resolveChatId,
     sanitizeApiEndpoint,
     destroy,

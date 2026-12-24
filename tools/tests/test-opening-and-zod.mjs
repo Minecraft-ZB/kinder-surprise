@@ -25,8 +25,10 @@ import {
   resolveImageCandidates,
   attachDualDomainImage,
   getCharacterPortraitUrl,
+  getCharacterWidePortraitUrl,
   getCharacterAvatarCrop,
 } from '../../src/scripts/shared/media-helper.js';
+import { KS_MEDIA_URLS } from '../../src/registry/media-urls.mjs';
 import {
   KS_REGISTRY,
   KS_MAPS,
@@ -64,14 +66,14 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.ok(Object.keys(state.持有.多币种).length >= 12, 'Stage 3 应至少注册 12 种特殊币种');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.3.6');
+  assert.equal(state.元数据.卡版本, '0.3.7');
   assert.equal(state.持有.标准信用点, 0, 'Stage 3.1: 默认持有.标准信用点必须为 0');
 
   // Verify fallback mode (without authoritative KS_REGISTRY) degrades gracefully to { cross_beacon: 10 }
   const { Schema: FallbackSchema } = await loadZodSchemaInMock({ mountRegistry: false });
   const fallbackState = FallbackSchema.parse({});
   assert.deepEqual(fallbackState.持有.多币种, { cross_beacon: 10 }, '无权威注册表回退模式下默认多币种应为 { cross_beacon: 10 }');
-  assert.equal(fallbackState.元数据.卡版本, '0.3.6');
+  assert.equal(fallbackState.元数据.卡版本, '0.3.7');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
@@ -578,7 +580,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -827,7 +829,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
   try {
@@ -913,7 +915,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.3.6');
+    assert.equal(spValidated.元数据.卡版本, '0.3.7');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -942,7 +944,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
   try {
@@ -1007,13 +1009,13 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.3.6): 4 code/card sources match 0.3.6; frozen 0004 [InitVar] remains at 0.3.5 (<= 0.3.6)
-  assert.equal(pkg.version, '0.3.6', 'package.json 版本必须为 0.3.6');
-  assert.equal(cardJson.data.character_version, '0.3.6', 'card.json 版本必须为 0.3.6');
-  assert.equal(KS_REGISTRY.meta.version, '0.3.6', 'KS_REGISTRY.meta.version 必须为 0.3.6');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.3.6', 'Zod 元数据.卡版本 prefault 必须为 0.3.6');
+  // Gate A (v0.3.7): 4 code/card sources match 0.3.7; frozen 0004 [InitVar] remains at 0.3.5 (<= 0.3.7)
+  assert.equal(pkg.version, '0.3.7', 'package.json 版本必须为 0.3.7');
+  assert.equal(cardJson.data.character_version, '0.3.7', 'card.json 版本必须为 0.3.7');
+  assert.equal(KS_REGISTRY.meta.version, '0.3.7', 'KS_REGISTRY.meta.version 必须为 0.3.7');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.3.7', 'Zod 元数据.卡版本 prefault 必须为 0.3.7');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
-  assert.equal(initVerMatch[1], '0.3.5', 'v0.3.6 冻结世界书 0004 [InitVar] 卡版本保持 0.3.5 基线 (<= 0.3.6)');
+  assert.equal(initVerMatch[1], '0.3.5', 'v0.3.7 冻结世界书 0004 [InitVar] 卡版本保持 0.3.5 基线 (<= 0.3.7)');
   for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
     assert.equal(
       KS_REGISTRY.worlds[wid]?.statusBarConfig?.showBondAffinity,
@@ -1088,7 +1090,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6', 'HOST.__KS_OPENING__.version 必须为 0.3.6');
+    assert.equal(api.version, '0.3.7', 'HOST.__KS_OPENING__.version 必须为 0.3.7');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1161,7 +1163,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.3.6');
+    assert.equal(expOne.payload.appVersion, '0.3.7');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1281,7 +1283,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
   try {
@@ -1365,7 +1367,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1669,7 +1671,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1797,7 +1799,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
@@ -2006,7 +2008,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     await flushMicrotasks(12);
 
     const authReg = env.HOST.__KS_REGISTRY__;
-    assert.ok(authReg && authReg.meta?.version === '0.3.6', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.6 注册表');
+    assert.ok(authReg && authReg.meta?.version === '0.3.7', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.7 注册表');
     assert.equal(authReg.worldList?.length, 4, '权威 KS_REGISTRY 必须包含 4 个正式世界');
 
     // (a) 03_zod_schema.js woken -> rebuilt & re-registered authoritative schema (all 12 currencies + MT-CHAR-LUCIE-001 protection)
@@ -2030,7 +2032,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
 
     // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.4
     const consoleApi = env.HOST.__KS_CONSOLE__;
-    assert.equal(consoleApi.version, '0.3.6');
+    assert.equal(consoleApi.version, '0.3.7');
     assert.equal(consoleApi.getLiveRegistry()?.worldList?.length, 4, '唤醒后 02_ks_console.js 必须通过 getLiveRegistry() 读取 4 世界权威表');
 
     // (c) 04_ks_phone.js woken -> cross-world pools for arknights-endfield populated with ALL 3 peer worlds!
@@ -2402,7 +2404,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     userName: '创世旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
   const sharedLocalStorage = env.HOST.localStorage;
@@ -2423,7 +2425,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     // 1. Live ◈ conversion across Eminence (30000 default Sony -> 1,500 ◈; 35 Sony -> 1.75 ◈) & Mushoku (300 Cu -> 1,500 ◈)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
@@ -2537,7 +2539,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.持有.标准信用点, 0, 'v0.3.4 方案 B: 0 楼新开局落盘 /持有/标准信用点 必须恒为 0');
     assert.ok(validated.持有.装备[firstCatalogEq.name], '精选初始装备必须写入 /持有/装备');
     assert.ok(validated.持有.装备['手工刻纹折光罗盘'], '手动自定义初始装备必须写入 /持有/装备');
@@ -2700,7 +2702,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-D-other' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2725,7 +2727,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-A' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2751,7 +2753,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     userName: '预设测试者',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
 
@@ -2773,7 +2775,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     // Exported pure helpers check
     for (const fnName of ['normalizePresetNameKey', 'findPresetByName', 'makeUniquePresetName']) {
@@ -2927,7 +2929,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     userName: '方案B测试旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.6', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
     },
   });
 
@@ -2937,7 +2939,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     // 1. #ks-initial-credits & [data-ks-field="initialCredits"] strictly removed!
     assert.equal(env.document.getElementById('ks-initial-credits'), null, '方案 B: 不得渲染 #ks-initial-credits');
@@ -2979,7 +2981,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.持有.标准信用点, 0, '方案 B: 0 楼落盘 持有.标准信用点 必须恒为 0');
     assert.equal(validated.持有.多币种.cross_beacon, 99);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3248,7 +3250,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     // Plan 2 DOM checks
     assert.equal(env.document.getElementById('ks-protection-switch'), null, '方案 2: 开局大厅严禁渲染 #ks-protection-switch');
@@ -3284,7 +3286,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
       assert.equal(Object.prototype.hasOwnProperty.call(rec || {}, '保护锁'), false, `方案 2: 0 楼落盘角色 ${cid} 严禁写入 保护锁`);
     }
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.6');
+    assert.equal(validated.元数据.卡版本, '0.3.7');
     assert.equal(validated.世界线.原著主角处理模式, '存在且不顶替', 'B2-02: 0 楼落盘默认应写入 世界线.原著主角处理模式 === 存在且不顶替');
     assert.deepEqual([...validated.世界线.排除角色ID列表], []);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3352,35 +3354,52 @@ test('Stage v0.3.5 Round 2 (Shift-Left 永久回归): A-P1-02 Zod/0012 空态默
   assert.equal(/情欲保护|保护锁/.test(ch0501), false, '#813 W-P2-01: 0501 严禁残存「情欲保护」或「保护锁」旧措辞');
 });
 
-test('Stage v0.3.6 (Shift-Left 永久回归): 头像/立绘分家注册表（雾宁/厄什栗/灰姑娘试点图与主角继承）、01 开局小头像与扮演雾宁立绘预览及 Ch2 防剧透拦截 Z7sas7Ce310l.webp', async () => {
-  // 1. Registry avatar/portrait split & protagonist inheritance
+test('Stage v0.3.6/v0.3.7 (Shift-Left 永久回归): 头像/立绘分家注册表（雾宁/厄什栗/灰姑娘高清双端与主角继承）、01 开局小头像与扮演雾宁立绘预览及 Ch2 防剧透拦截灰姑娘高幕图', async () => {
+  const spPortraits = KS_MEDIA_URLS['silver-palace'].portraits;
+  const spWide = KS_MEDIA_URLS['silver-palace'].portraitsWide;
+  const muninHdV = spPortraits['hd-sp_munin-v.webp'];
+  const muninHdH = spWide['hd-sp_munin-h.webp'];
+  const ashleyHdV = spPortraits['hd-sp_ashley-v.webp'];
+  const ashleyHdH = spWide['hd-sp_ashley-h.webp'];
+  const cindHdV = spPortraits['hd-sp_cinderella-v.webp'];
+  const cindHdH = spWide['hd-sp_cinderella-h.webp'];
+  const cindOfficialAvt = spPortraits['03-cinderella-ashley.webp'];
+
+  // 1. Registry avatar/portrait split, dual-HD wide URLs & protagonist inheritance
   const munin = KS_REGISTRY.characters['SP-CHAR-MUNIN-001'];
   const cind = KS_REGISTRY.characters['SP-CHAR-CINDERELLA-001'];
   assert.ok(munin && cind, '白银注册表必须包含雾宁与灰姑娘');
   assert.ok(munin.avatarUrl && munin.portraitUrl, '雾宁必须同时配置 avatarUrl 与 portraitUrl');
-  assert.notEqual(munin.avatarUrl, munin.portraitUrl, 'v0.3.6: SP-CHAR-MUNIN-001 avatarUrl 与 portraitUrl 必须分家');
-  assert.ok(munin.portraitUrl.includes('WfMpe19K2BIp.webp'), `雾宁立绘应指向试点精绘 WfMpe19K2BIp.webp，实际：${munin.portraitUrl}`);
+  assert.notEqual(munin.avatarUrl, munin.portraitUrl, 'v0.3.7: SP-CHAR-MUNIN-001 avatarUrl 与 portraitUrl 必须分家');
+  assert.equal(munin.portraitUrl, muninHdV, `雾宁竖版立绘应指向 hd-sp_munin-v.webp，实际：${munin.portraitUrl}`);
+  assert.equal(munin.portraitWideUrl, muninHdH, `雾宁横版立绘应指向 hd-sp_munin-h.webp，实际：${munin.portraitWideUrl}`);
   assert.equal(munin.portraitKind, 'standing', '雾宁 portraitKind 必须为 standing');
 
   assert.ok(cind.avatarUrl && cind.portraitUrl, '厄什栗/灰姑娘必须同时配置 avatarUrl 与 portraitUrl');
-  assert.notEqual(cind.avatarUrl, cind.portraitUrl, 'v0.3.6: SP-CHAR-CINDERELLA-001 avatarUrl 与 portraitUrl 必须分家');
+  assert.equal(cind.avatarUrl, ashleyHdV, 'v0.3.7: 厄什栗表层默认 avatarUrl 必须指向全新蓝发紫瞳 hd-sp_ashley-v.webp（严防火焰头像剧透）');
+  assert.equal(cind.portraitUrl, ashleyHdV, 'v0.3.7: 厄什栗表层默认 portraitUrl 必须指向 hd-sp_ashley-v.webp');
+  assert.equal(cind.portraitWideUrl, ashleyHdH, 'v0.3.7: 厄什栗表层默认 portraitWideUrl 必须指向 hd-sp_ashley-h.webp');
   assert.equal(cind.portraitKind, 'standing', 'SP-CHAR-CINDERELLA-001 portraitKind 必须为 standing');
-  assert.ok(cind.formPortraits?.['厄什栗']?.includes('bLXGUXqXIrLD.webp'), '厄什栗形态立绘必须指向 bLXGUXqXIrLD.webp');
-  assert.ok(cind.formPortraits?.['灰姑娘']?.includes('Z7sas7Ce310l.webp'), '灰姑娘形态立绘必须指向 Z7sas7Ce310l.webp');
+  assert.equal(cind.formPortraits?.['厄什栗'], ashleyHdV, '厄什栗形态竖版立绘必须指向 hd-sp_ashley-v.webp');
+  assert.equal(cind.formPortraits?.['灰姑娘'], cindHdV, '灰姑娘形态竖版立绘必须指向 hd-sp_cinderella-v.webp');
+  assert.equal(cind.formPortraitsWide?.['厄什栗'], ashleyHdH, '厄什栗形态横版立绘必须指向 hd-sp_ashley-h.webp');
+  assert.equal(cind.formPortraitsWide?.['灰姑娘'], cindHdH, '灰姑娘形态横版立绘必须指向 hd-sp_cinderella-h.webp');
+  assert.equal(cind.formAvatars?.['灰姑娘'], cindOfficialAvt, '灰姑娘解锁态头像必须保留 03-cinderella-ashley.webp（零孤儿）');
   assert.notEqual(cind.formPortraits['厄什栗'], cind.formPortraits['灰姑娘'], '厄什栗与灰姑娘双形态立绘必须不同');
 
   const muninProtag = (KS_REGISTRY.worlds['silver-palace']?.protagonists || []).find(p => p.charId === 'SP-CHAR-MUNIN-001');
   assert.ok(muninProtag, '白银主角预设应存在关联 SP-CHAR-MUNIN-001 的扮演雾宁条目');
   assert.equal(muninProtag.avatarUrl, munin.avatarUrl, '扮演雾宁主角预设必须自动继承雾宁 avatarUrl');
   assert.equal(muninProtag.portraitUrl, munin.portraitUrl, '扮演雾宁主角预设必须自动继承雾宁 portraitUrl');
+  assert.equal(muninProtag.portraitWideUrl, munin.portraitWideUrl, '扮演雾宁主角预设必须自动继承雾宁 portraitWideUrl');
   assert.equal(muninProtag.portraitKind, 'standing', '扮演雾宁主角预设必须自动继承 portraitKind === standing');
 
-  // 2. 01_ks_opening.js runtime: Canon Munin portrait preview uses portraitUrl (WfMpe19K2BIp.webp), avatars use avatarUrl, Ch2 NEVER exposes Z7sas7Ce310l.webp!
+  // 2. 01_ks_opening.js runtime: Canon Munin portrait preview uses hd-sp_munin-v.webp, Ch2 NEVER exposes Cinderella HD/avatar!
   const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
   const env = createMockHost({
     firstMes: firstMesHtml,
     userName: '视觉分家测试',
-    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v036-opening-split' },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v037-opening-split' },
   });
   try {
     mountHtml(env.document.body, firstMesHtml);
@@ -3388,7 +3407,7 @@ test('Stage v0.3.6 (Shift-Left 永久回归): 头像/立绘分家注册表（雾
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
     const chSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
@@ -3400,27 +3419,30 @@ test('Stage v0.3.6 (Shift-Left 永久回归): 头像/立绘分家注册表（雾
     env.document.querySelector('[data-ks-protag-preset="SP-CHAR-MUNIN-001"]').click();
     await flushMicrotasks(2);
     const previewImg = env.document.querySelector('[data-ks-canon-portrait-img]');
-    assert.ok(previewImg, 'v0.3.6: 扮演原著主角模式必须渲染完整立绘预览图 [data-ks-canon-portrait-img]');
-    assert.ok(String(previewImg.src || '').includes('WfMpe19K2BIp.webp'), `扮演雾宁立绘预览应指向 WfMpe19K2BIp.webp，实际：${previewImg.src}`);
+    assert.ok(previewImg, 'v0.3.7: 扮演原著主角模式必须渲染完整立绘预览图 [data-ks-canon-portrait-img]');
+    assert.equal(String(previewImg.src || ''), muninHdV, `扮演雾宁立绘预览应指向 hd-sp_munin-v.webp，实际：${previewImg.src}`);
 
-    // Ch2 Mainline spoiler guard: ZERO Z7sas7Ce310l.webp anywhere in Opening Lobby DOM or companion cards!
+    // Ch2 Mainline spoiler guard: ZERO Cinderella vertical/wide/flame avatar anywhere in Opening Lobby DOM!
     env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     await flushMicrotasks(2);
     const allImgs = env.document.querySelectorAll('#ks-opening-root img');
     assert.ok(allImgs.length >= 2, '开局大厅应渲染角色图片');
     for (const img of allImgs) {
-      assert.equal(String(img.src || '').includes('Z7sas7Ce310l.webp'), false, `v0.3.6 防剧透: 白银 Ch2 开局大厅严禁暴露灰姑娘高幕立绘 Z7sas7Ce310l.webp，命中：${img.src}`);
+      const src = String(img.src || '');
+      assert.notEqual(src, cindHdV, `v0.3.7 防剧透: 白银 Ch2 开局大厅严禁暴露灰姑娘竖版立绘，命中：${src}`);
+      assert.notEqual(src, cindHdH, `v0.3.7 防剧透: 白银 Ch2 开局大厅严禁暴露灰姑娘横版立绘，命中：${src}`);
+      assert.notEqual(src, cindOfficialAvt, `v0.3.7 防剧透: 白银 Ch2 开局大厅严禁暴露火焰灰姑娘头像，命中：${src}`);
     }
     const cindCardImg = env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"] img');
     assert.ok(cindCardImg, '白银 Ch2 同伴卡应渲染厄什栗小头像');
-    assert.ok(
-      String(cindCardImg.src || '').includes('bLXGUXqXIrLD.webp'),
-      `R2-P1-03: 白银 Ch2 掩码态厄什栗同伴小头像必须使用 formAvatars["厄什栗"] (bLXGUXqXIrLD.webp) 防剧透，实际：${cindCardImg.src}`,
+    assert.equal(
+      String(cindCardImg.src || ''),
+      ashleyHdV,
+      `R2-P1-03 / v0.3.7: 白银 Ch2 掩码态厄什栗同伴小头像必须使用蓝发 hd-sp_ashley-v.webp 防剧透，实际：${cindCardImg.src}`,
     );
     assert.equal(cindCardImg.getAttribute('data-ks-crop'), 'fullbody', 'R2-P1-03: 竖版立绘小头像必须设置 data-ks-crop="fullbody" 聚焦面部特写');
-    assert.equal(String(cindCardImg.src || '').includes('JT1iXzWhmQbk.webp'), false, 'R2-P1-03: 白银 Ch2 严禁露出炽橙火焰灰姑娘头像');
 
-    // Free Mode switching Cinderella form -> switches avatar to JT1iXzWhmQbk.webp (headshot)
+    // Free Mode switching Cinderella form -> switches avatar to 03-cinderella-ashley.webp (headshot)
     env.document.querySelector('[data-ks-play-mode="free"]').click();
     env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     const cindFreeToggle = env.document.querySelector('[data-ks-companion-toggle="SP-CHAR-CINDERELLA-001"]');
@@ -3430,9 +3452,177 @@ test('Stage v0.3.6 (Shift-Left 永久回归): 头像/立绘分家注册表（雾
       cindFormSel.value = '灰姑娘';
       cindFormSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
       const cindFreeImg = env.document.querySelector('[data-ks-companion-card="SP-CHAR-CINDERELLA-001"] img');
-      assert.ok(String(cindFreeImg?.src || '').includes('JT1iXzWhmQbk.webp'), `自由态切换灰姑娘后小头像应切为 JT1iXzWhmQbk.webp，实际：${cindFreeImg?.src}`);
+      assert.equal(String(cindFreeImg?.src || ''), cindOfficialAvt, `自由态切换灰姑娘后小头像应切为 03-cinderella-ashley.webp，实际：${cindFreeImg?.src}`);
       assert.notEqual(cindFreeImg?.getAttribute('data-ks-crop'), 'fullbody', '切换为 600x600 独立头像后应恢复 headshot 裁切');
     }
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('Stage v0.3.7 (Shift-Left 永久回归): getCharacterWidePortraitUrl 精确/别名/防跨形态泄漏 + 四世界双端高清/多形态/7位NO_AVATAR补全与开局大厅防剧透裁切', async () => {
+  const snapshot = getCompiledRegistrySnapshot();
+  const spP = KS_MEDIA_URLS['silver-palace'].portraits;
+  const spW = KS_MEDIA_URLS['silver-palace'].portraitsWide;
+  const eisP = KS_MEDIA_URLS['eminence-in-shadow'].portraits;
+  const eisW = KS_MEDIA_URLS['eminence-in-shadow'].portraitsWide;
+  const efP = KS_MEDIA_URLS['arknights-endfield'].portraits;
+  const efW = KS_MEDIA_URLS['arknights-endfield'].portraitsWide;
+  const mtP = KS_MEDIA_URLS['mushoku-tensei'].portraits;
+  const mtW = KS_MEDIA_URLS['mushoku-tensei'].portraitsWide;
+
+  // 1. getCharacterWidePortraitUrl: exact match, normalized/alias match, default, single-art fallback '', cross-form anti-leak
+  assert.equal(getCharacterWidePortraitUrl('SP-CHAR-MUNIN-001', '', snapshot), spW['hd-sp_munin-h.webp']);
+  assert.equal(getCharacterWidePortraitUrl('SP-CHAR-CINDERELLA-001', '厄什栗', snapshot), spW['hd-sp_ashley-h.webp']);
+  assert.equal(getCharacterWidePortraitUrl('SP-CHAR-CINDERELLA-001', '灰姑娘', snapshot), spW['hd-sp_cinderella-h.webp']);
+  assert.equal(getCharacterWidePortraitUrl('EIS-CHAR-ROSE-001', '编号666', snapshot), eisW['hd-eis_rose_666-h.webp']);
+  assert.equal(getCharacterWidePortraitUrl('EIS-CHAR-ROSE-001', '编号 666', snapshot), eisW['hd-eis_rose_666-h.webp'], '别名空格规范化必须命中编号666横版');
+  assert.equal(getCharacterWidePortraitUrl('EIS-CHAR-ROSE-001', '萝丝奥里亚纳', snapshot), eisW['hd-eis_rose-h.webp'], '去中间点别名必须命中萝丝·奥里亚纳横版');
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-SYLPHY-001', '菲兹学长', snapshot), mtW['hd-mt_sylphiette_fitz-h.webp']);
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-SYLPHY-001', '菲兹', snapshot), mtW['hd-mt_sylphiette_fitz-h.webp'], '短别名「菲兹」必须命中菲兹学长横版');
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-SYLPHY-001', '婚后', snapshot), mtW['hd-mt_sylphiette_married-h.webp']);
+
+  // Single-art / male characters MUST return ''
+  for (const maleId of ['SP-CHAR-HUGIN-001', 'SP-CHAR-REX-001', 'MT-CHAR-RUDEUS-001', 'EIS-CHAR-CID-001', 'EF-CHAR-ENDMIN-M-001']) {
+    assert.equal(getCharacterWidePortraitUrl(maleId, '', snapshot), '', `男角色/单图角色 ${maleId} 必须返回空字符串`);
+  }
+
+  // Cross-form anti-leak: child green-hair Sylphy & silent Zenith MUST return '' (NEVER leak adult/healthy wide CG!); defaultForm ('菲兹学长') resolves Fitz wide CG
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-SYLPHY-001', '幼年', snapshot), '', '防跨形态泄漏：幼年绿发希露菲必须返回空横版');
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-SYLPHY-001', '', snapshot), mtW['hd-mt_sylphiette_fitz-h.webp'], '空形态名走 defaultForm("菲兹学长") 命中菲兹横版（Ch1-3 防剧透由 defaultFormByChapter 强制传入 "幼年"）');
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-ZENITH-001', '静默期', snapshot), '', '防跨形态泄漏：静默期塞妮丝必须返回空横版');
+  assert.equal(getCharacterWidePortraitUrl('MT-CHAR-ZENITH-001', '常态', snapshot), mtW['hd-mt_zenith-h.webp'], '常态塞妮丝必须返回常态横版 CG');
+
+  // Unsafe URL in synthetic registry MUST be rejected
+  const unsafeReg = { characters: { 'X-BAD': { portraitWideUrl: 'javascript:alert(1)' } } };
+  assert.equal(getCharacterWidePortraitUrl('X-BAD', '', unsafeReg), '', '非法协议 portraitWideUrl 必须被拒绝并返回空串');
+
+  // 2. All 4 worlds: NO_AVATAR upgrades (7 female characters) & multi-form dual-HD contracts
+  const noAvatarChecks = [
+    ['SP-CHAR-AUGURIA-001', spP['hd-sp_auguria_iii-v.webp'], spW['hd-sp_auguria_iii-h.webp']],
+    ['SP-CHAR-FELIANA-001', spP['hd-sp_feliana-v.webp'], spW['hd-sp_feliana-h.webp']],
+    ['EIS-CHAR-NU-001', eisP['hd-eis_nu-v.webp'], eisW['hd-eis_nu-h.webp']],
+    ['EIS-CHAR-LAMBDA-001', eisP['hd-eis_lambda-v.webp'], eisW['hd-eis_lambda-h.webp']],
+    ['EIS-CHAR-CHRISTINA-001', eisP['hd-eis_christina-v.webp'], eisW['hd-eis_christina-h.webp']],
+    ['EF-CHAR-NEFARITH-001', efP['hd-ef_nefarith-v.webp'], efW['hd-ef_nefarith-h.webp']],
+    ['EF-CHAR-FIONA-001', efP['hd-ef_fiona-v.webp'], efW['hd-ef_fiona-h.webp']],
+  ];
+  for (const [cid, expV, expH] of noAvatarChecks) {
+    const ch = snapshot.characters[cid];
+    assert.ok(ch, `缺少新补全角色 ${cid}`);
+    assert.equal(ch.avatarUrl, expV, `${cid} 补全 avatarUrl 必须指向竖版高清图`);
+    assert.equal(ch.portraitUrl, expV, `${cid} portraitUrl 必须指向竖版高清图`);
+    assert.equal(ch.portraitWideUrl, expH, `${cid} portraitWideUrl 必须指向横版高清 CG`);
+    assert.equal(ch.avatarCrop, 'fullbody', `${cid} 补全竖版头像必须声明 avatarCrop="fullbody"`);
+    assert.equal(ch.portraitKind, 'standing', `${cid} portraitKind 必须为 standing`);
+  }
+
+  // EIS 5 surface/Shadow Garden dual-identity pairs strictly isolated across avatar/portrait/wide
+  const eisPairs = [
+    ['EIS-CHAR-BETA-001', '贝塔', '夏目香织', eisP['hd-eis_beta-v.webp'], eisW['hd-eis_beta-h.webp'], eisP['hd-eis_beta_natsume-v.webp'], eisW['hd-eis_beta_natsume-h.webp']],
+    ['EIS-CHAR-GAMMA-001', '伽玛', '露娜', eisP['hd-eis_gamma-v.webp'], eisW['hd-eis_gamma-h.webp'], eisP['hd-eis_gamma_luna-v.webp'], eisW['hd-eis_gamma_luna-h.webp']],
+    ['EIS-CHAR-EPSILON-001', '伊普西隆', '希龙', eisP['hd-eis_epsilon-v.webp'], eisW['hd-eis_epsilon-h.webp'], eisP['hd-eis_epsilon_shiron-v.webp'], eisW['hd-eis_epsilon_shiron-h.webp']],
+    ['EIS-CHAR-ROSE-001', '萝丝·奥里亚纳', '编号666', eisP['hd-eis_rose-v.webp'], eisW['hd-eis_rose-h.webp'], eisP['hd-eis_rose_666-v.webp'], eisW['hd-eis_rose_666-h.webp']],
+    ['EIS-CHAR-AKANE-001', '西野茜', '编号712', eisP['hd-eis_akane-v.webp'], eisW['hd-eis_akane-h.webp'], eisP['hd-eis_akane_712-v.webp'], eisW['hd-eis_akane_712-h.webp']],
+  ];
+  for (const [cid, fA, fB, vA, hA, vB, hB] of eisPairs) {
+    const ch = snapshot.characters[cid];
+    assert.equal(ch.formPortraits?.[fA], vA, `${cid}[${fA}] 竖版不匹配`);
+    assert.equal(ch.formPortraitsWide?.[fA], hA, `${cid}[${fA}] 横版不匹配`);
+    assert.equal(ch.formPortraits?.[fB], vB, `${cid}[${fB}] 竖版不匹配`);
+    assert.equal(ch.formPortraitsWide?.[fB], hB, `${cid}[${fB}] 横版不匹配`);
+    assert.notEqual(vA, vB, `${cid} 表里双形态竖版必须互异`);
+    assert.notEqual(hA, hB, `${cid} 表里双形态横版必须互异`);
+  }
+
+  // Endfield Perlica splash avatar + HD v/h
+  const perlica = snapshot.characters['EF-CHAR-PERLICA-001'];
+  assert.equal(perlica.avatarUrl, efP['03-perlica.png']);
+  assert.equal(perlica.avatarCrop, 'splash');
+  assert.equal(perlica.portraitUrl, efP['hd-ef_perlica-v.webp']);
+  assert.equal(perlica.portraitWideUrl, efW['hd-ef_perlica-h.webp']);
+
+  // Mushoku Tensei 4 multi-form heroines (Sylphy 3 forms, Roxy 2, Eris 2, Nanahoshi 2)
+  const sylphy = snapshot.characters['MT-CHAR-SYLPHY-001'];
+  assert.equal(sylphy.avatarUrl, mtP['02a-sylphiette-child.png']);
+  assert.equal(sylphy.portraitUrl, mtP['02a-sylphiette-child.png']);
+  assert.equal(sylphy.portraitWideUrl, '', '幼年绿发希露菲默认 portraitWideUrl 必须为空');
+  assert.equal(sylphy.formPortraits['幼年'], mtP['02a-sylphiette-child.png']);
+  assert.equal(sylphy.formPortraits['菲兹学长'], mtP['hd-mt_sylphiette_fitz-v.webp']);
+  assert.equal(sylphy.formPortraits['婚后'], mtP['hd-mt_sylphiette_married-v.webp']);
+  assert.equal(sylphy.formPortraitsWide['菲兹学长'], mtW['hd-mt_sylphiette_fitz-h.webp']);
+  assert.equal(sylphy.formPortraitsWide['婚后'], mtW['hd-mt_sylphiette_married-h.webp']);
+  assert.equal(Object.prototype.hasOwnProperty.call(sylphy.formPortraitsWide, '幼年'), false, '幼年希露菲不得配置横版 CG');
+
+  const roxy = snapshot.characters['MT-CHAR-ROXY-001'];
+  assert.equal(roxy.formPortraits['家庭教师'], mtP['hd-mt_roxy-v.webp']);
+  assert.equal(roxy.formPortraitsWide['家庭教师'], mtW['hd-mt_roxy-h.webp']);
+  assert.equal(roxy.formPortraits['魔大教授'], mtP['hd-mt_roxy_s3-v.webp']);
+  assert.equal(roxy.formPortraitsWide['魔大教授'], mtW['hd-mt_roxy_s3-h.webp']);
+
+  const eris = snapshot.characters['MT-CHAR-ERIS-001'];
+  assert.equal(eris.formPortraits['少年旅途'], mtP['hd-mt_eris_child-v.webp']);
+  assert.equal(eris.formPortraitsWide['少年旅途'], mtW['hd-mt_eris_child-h.webp']);
+  assert.equal(eris.formPortraits['狂剑王'], mtP['hd-mt_eris-v.webp']);
+  assert.equal(eris.formPortraitsWide['狂剑王'], mtW['hd-mt_eris-h.webp']);
+
+  const nanahoshi = snapshot.characters['MT-CHAR-NANAHOSHI-001'];
+  assert.equal(nanahoshi.formPortraits['白面具'], mtP['hd-mt_nanahoshi_masked-v.webp']);
+  assert.equal(nanahoshi.formPortraitsWide['白面具'], mtW['hd-mt_nanahoshi_masked-h.webp']);
+  assert.equal(nanahoshi.formPortraits['摘面具'], mtP['hd-mt_nanahoshi-v.webp']);
+  assert.equal(nanahoshi.formPortraitsWide['摘面具'], mtW['hd-mt_nanahoshi-h.webp']);
+
+  // 3. Opening Lobby (01_ks_opening.js) runtime: resolveWidePortraitUrlSafe + Mushoku Ch1 vs Ch4 Sylphy & SP Ch1 Auguria fullbody
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '四世界双端开局测试',
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v037-opening-4worlds' },
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_OPENING__;
+    assert.equal(typeof api.resolveWidePortraitUrlSafe, 'function', 'HOST.__KS_OPENING__ 必须导出 resolveWidePortraitUrlSafe');
+    assert.equal(api.resolveWidePortraitUrlSafe('MT-CHAR-SYLPHY-001', '幼年'), '', '开局大厅 resolveWidePortraitUrlSafe 对幼年希露菲必须返回空');
+    assert.equal(api.resolveWidePortraitUrlSafe('MT-CHAR-SYLPHY-001', '菲兹学长'), mtW['hd-mt_sylphiette_fitz-h.webp']);
+    assert.equal(api.resolveWidePortraitUrlSafe('SP-CHAR-REX-001', ''), '');
+
+    // SP Ch1: Auguria III visible with fullbody crop on HD portrait avatar
+    env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
+    const chSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    chSel.value = '1';
+    chSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    await flushMicrotasks(2);
+    const augImg = env.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"] img');
+    assert.ok(augImg && augImg.src === spP['hd-sp_auguria_iii-v.webp'], `白银 Ch1 奥古莉亚三世应展示新补竖版立绘头像，实际：${augImg?.src}`);
+    assert.equal(augImg.getAttribute('data-ks-crop'), 'fullbody', '奥古莉亚三世竖版立绘头像必须应用 fullbody 裁切');
+
+    // Mushoku Tensei Ch1: Sylphy MUST show green-hair 02a (ZERO Fitz/Married leak!)
+    env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
+    const mtChSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    mtChSel.value = '1';
+    mtChSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    await flushMicrotasks(2);
+    const sylphyCh1Img = env.document.querySelector('[data-ks-companion-card="MT-CHAR-SYLPHY-001"] img');
+    assert.ok(sylphyCh1Img && sylphyCh1Img.src === mtP['02a-sylphiette-child.png'], `无职 Ch1 希露菲必须展示绿发幼年官图 02a，实际：${sylphyCh1Img?.src}`);
+    assert.notEqual(sylphyCh1Img.src, mtP['hd-mt_sylphiette_fitz-v.webp'], '无职 Ch1 严禁泄露白发菲兹立绘');
+
+    // Mushoku Tensei Ch4: re-query live select after Ch1 re-render -> Sylphy defaults to Fitz (ZERO Married leak!)
+    const mtChSel4 = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    mtChSel4.value = '4';
+    mtChSel4.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    await flushMicrotasks(2);
+    const sylphyCh4Img = env.document.querySelector('[data-ks-companion-card="MT-CHAR-SYLPHY-001"] img');
+    assert.ok(sylphyCh4Img && sylphyCh4Img.src === mtP['02b-sylphiette-fitz.png'], `无职 Ch4 希露菲同伴头像应展示菲兹学长 02b，实际：${sylphyCh4Img?.src}`);
+    assert.notEqual(sylphyCh4Img.src, mtP['02c-sylphiette-married.png'], '无职 Ch4 严禁泄露婚后头像');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

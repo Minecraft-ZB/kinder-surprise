@@ -1,28 +1,28 @@
-# Kinder Surprise（`v0.3.6`）
+# Kinder Surprise（`v0.3.7`）
 
-**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.3.6`** 正式内置 **4 部完整作品世界卡带** —— **《白银之城》（`silver-palace`）**、**《想要成为影之实力者！》（`eminence-in-shadow`）**、**《明日方舟：终末地》（`arknights-endfield`）** 与 **《无职转生》（`mushoku-tensei`）**（共 `320` 条世界书、`123` 张双域视觉资产〔`109` 立绘 + `14` 场景，含白银之城 3 张 `1024×1536` 高清试点精绘〕、`5` 张拓扑图），搭载 **头像与高清立绘全端分家底座**、**【布局 A】异度同款柔边完整立绘舞台（彻底消灭宽屏大头照）**、`390px` Flexbox 锁底 4 Tab、小手机档案柔边+灯箱、厄什栗↔灰姑娘多形态中途解封闭环、`KS_REGISTRY` 单份共享去重架构、**方案 B 纯标尺跨世界经济与 `[+1/+3/+10 枚]` 按枚直购跨界信标**、常驻核心世界书净渲染瘦身 `-34.9%` 与单页 `4+4` 苹果式 Dock 便携终端，在用户原样配置下通过 **常驻多蜂 6 路对抗式专项验收团** 全票签字 + 独立 `@verifier` `2/2 PASS`（`112/112` 离线单测全绿）。
+**Kinder Surprise**（仓库名 `kinder-surprise`）是一个面向 **SillyTavern** 的多世界观可插拔 V3 工程角色卡框架与实装合集（零第三方 npm 依赖，纯 Node.js ESM 构建、同步与校验流水线）。当前 **`v0.3.7`** 正式内置 **4 部完整作品世界卡带** —— **《白银之城》（`silver-palace`）**、**《想要成为影之实力者！》（`eminence-in-shadow`）**、**《明日方舟：终末地》（`arknights-endfield`）** 与 **《无职转生》（`mushoku-tensei`）**（共 `320` 条世界书、`288` 张双域视觉资产〔`190` 竖版 + `84` 横版 + `14` 场景，`0` 孤儿，含四世界 `85 对 = 170 张` 高画质双端 WebP〕、`5` 张拓扑图），搭载 **四世界双端高清横/竖立绘与头像分家底座**、**桌面 `cinema-wide`（`76% 16%` 黄金构图 + `1280×800`/`1440×900` 锁底 4 Tab）与手机 `mobile-hero`（`192px` 竖版立绘视窗）自适应赏图舞台**、横/竖双图同窗切换灯箱、`KS_REGISTRY` 单份共享去重架构、**方案 B 纯标尺跨世界经济与 `[+1/+3/+10 枚]` 按枚直购跨界信标**、常驻核心世界书净渲染瘦身 `-34.9%` 与单页 `4+4` 苹果式 Dock 便携终端，在用户原样配置下通过 **常驻多蜂 6 路对抗式专项验收团** 全票签字 + 独立 `@verifier` `PASS`（`117/117` 离线单测全绿）。
 
-> **English Summary**: *Kinder Surprise* (`v0.3.6`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping **four full world cartridges** — **Silver Palace** (`silver-palace`), **The Eminence in Shadow** (`eminence-in-shadow`), **Arknights: Endfield** (`arknights-endfield`), and **Mushoku Tensei** (`mushoku-tensei`) — comprising 320 worldbook entries, 123 dual-domain visual assets (109 portraits + 14 scenes, including 3 piloted `1024×1536` HD WebP illustrations for Silver Palace), and 5 topology maps. It introduces a full-stack **Avatar vs. HD Portrait split architecture** (`avatarUrl`/`formAvatars` decoupled from `portraitUrl`/`formPortraits`/`portraitKind`) and **Layout-A feathered-contain full-portrait stage** (`--ks-portrait-edge-bg` `blur(22px)` matching backdrop, DOMPurify-safe `.ks-*`/`.custom-ks-*` dual selectors, uncropped Pure-Art view & `1024×1536` Lightbox, plus matching feathered profiles + Lightbox in the Portable Terminal), live mid-chat form unlocking with spoiler-safe chapter locking (Ashley ↔ Cinderella), `390×844` Flexbox bottom-locked 4-tab bar, a deduplicated single-copy shared `KS_REGISTRY` runtime handshake (saving ~4.14 MiB), a **Plan-B pure-ruler `Standard Credits (◈)`** BigInt micro-unit economy & exact GCD FX engine with 4-world native-currency rulers and `[+1/+3/+10]` direct gacha beacon purchase, a **-34.9% leaner core worldbook EJS prompt**, a streamlined WYSIWYG Opening Lobby (default co-existing original protagonist), a single-page `4+4` desktop + iOS-style Dock Portable Terminal, 4-world dynamic Reverse Cross-World Gacha (`跨界结缘`), native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema with serialized host mutation queue and chat-epoch isolation, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and 112-test pipeline verified by a 6-lane adversarial QA swarm.
+> **English Summary**: *Kinder Surprise* (`v0.3.7`) is a modular, multi-world pluggable SillyTavern Character Card V3 framework and playable collection currently shipping **four full world cartridges** — **Silver Palace** (`silver-palace`), **The Eminence in Shadow** (`eminence-in-shadow`), **Arknights: Endfield** (`arknights-endfield`), and **Mushoku Tensei** (`mushoku-tensei`) — comprising 320 worldbook entries, 288 zero-orphan dual-domain visual assets (190 vertical + 84 wide + 14 scenes, including 85 pairs = 170 HD WebPs across all four worlds with `340/340` dual-domain HTTP 200 and `7/7` formerly missing avatars filled), and 5 topology maps. It delivers a full-stack **Avatar vs. Dual-Orientation HD Portrait architecture** (`cinema-wide` desktop CG stage anchored at `76% 16%` with responsive height lock keeping the 4-tab bar above ST quick replies on `1280×800` and `1440×900`, `mobile-hero` `192px` portrait showcase on `390×844`, and a hardened dual-image Wide/Portrait gallery Lightbox with deduplicated titles), live mid-chat spoiler-safe form unlocking across all four worlds, a deduplicated single-copy shared `KS_REGISTRY` runtime handshake, a **Plan-B pure-ruler `Standard Credits (◈)`** BigInt micro-unit economy & exact GCD FX engine with 4-world native-currency rulers and `[+1/+3/+10]` direct gacha beacon purchase, a **-34.9% leaner core worldbook EJS prompt**, a streamlined WYSIWYG Opening Lobby (default co-existing original protagonist), a single-page `4+4` desktop + iOS-style Dock Portable Terminal, 4-world dynamic Reverse Cross-World Gacha (`跨界结缘`), native Worldbook Character Format v1 parsing, MVU + Zod 9-domain state schema with serialized host mutation queue and chat-epoch isolation, idle 0-token EJS directors, zero-`innerHTML` embedded UI, and a zero-dependency Node.js >=22 build, manifest-sync, validation, and 117-test pipeline verified by a 6-lane adversarial QA swarm.
 
 ---
 
 ## 核心特性 / Highlights
 
-- **四部官方正式世界卡带（完全解耦、持续可扩展，共 `320` 条世界书 / `123` 张双域视觉〔`109` 立绘 + `14` 场景〕 / `5` 张拓扑图）**：
-  - **《白银之城》（`silver-palace`）**：覆盖公测 1.0 主线与角色群像（含双子侦探排他逻辑、反应釜属性扩展字段、厄什栗↔灰姑娘多形态中途解封与 3 张 `1024×1536` 高清试点精绘，及可选 1.1 前瞻角色开关），通讯终端自适应为「白银讯机」、主货币「盎司」；
-  - **《想要成为影之实力者！》（`eminence-in-shadow`）**：覆盖轻小说主线与暗影庭园/王都群像，原生支持 `same_body` 表里马甲形态切换与三层信息差隔离，通讯终端自适应为「四越讯网」、主货币「索尼」；
-  - **《明日方舟：终末地》（`arknights-endfield`）**：5 章 / 30 角色 / 86 条世界书 / 28 张双域图（含 `2048×2048` 宽幅图 `splash` 小头像面部聚焦） / 2 张拓扑图，支持双性别管理员互斥与平滑交棒，通讯终端自适应为「帝江通讯终端」；
-  - **《无职转生》（`mushoku-tensei`）**：7 章 / 26 角色 / 86 条世界书 / 37 张双域图 / 1 张拓扑图，主钱包采用整数「阿斯拉铜币」+ 完整十进制币种体系，支持鲁迪与希露菲多阶段形态、Ch4 菲兹伪装期防剧透与单态锁定、保罗按章退场与自然纪年推进，通讯终端自适应为「魔导通讯水晶」。
-- **单一权威注册表 + 单份 `KS_REGISTRY` 共享去重与核心提示词瘦身**：`src/registry/` 集中定义世界、章节、币种汇率、主角预设、角色与多形态头像/立绘分家映射、世界地图槽位（`maps: []`）、论坛板块、委托池与跨界结缘池来源；构建期仅在 `01_ks_opening.js` 注入唯一一份 `KS_REGISTRY`（净省约 `4.14 MiB`），其余脚本通过 `HOST.__KS_REGISTRY__` 与 `HOST.__KS_REGISTRY_LISTENERS__` 乱序握手共享读取；常驻 13 条核心世界书经 `v0.3.5` 去重瘦身后 EJS 净渲染直省 **`6,975` 字/回合（`-34.9%`）**。
+- **四部官方正式世界卡带（完全解耦、持续可扩展，共 `320` 条世界书 / `288` 张双域视觉〔`190` 竖版 + `84` 横版 + `14` 场景，`0` 孤儿〕 / `5` 张拓扑图）**：
+  - **《白银之城》（`silver-palace`）**：覆盖公测 1.0 主线与角色群像（含双子侦探排他逻辑、反应釜属性扩展字段、厄什栗↔灰姑娘多形态中途解封、蓝发 `sp_ashley` 精绘替换与全员横/竖双端高清立绘，及可选 1.1 前瞻角色开关），通讯终端自适应为「白银讯机」、主货币「盎司」；
+  - **《想要成为影之实力者！》（`eminence-in-shadow`）**：覆盖轻小说主线与暗影庭园/王都群像，原生支持 `same_body` 表里马甲形态切换（含西野茜/712、萝丝/666 等横/竖双端高清精绘与三层信息差隔离），通讯终端自适应为「四越讯网」、主货币「索尼」；
+  - **《明日方舟：终末地》（`arknights-endfield`）**：5 章 / 30 角色 / 86 条世界书 / 2 张拓扑图，配备全员横/竖双端高清精绘与 `splash` 面部聚焦，支持双性别管理员互斥与平滑交棒，通讯终端自适应为「帝江通讯终端」；
+  - **《无职转生》（`mushoku-tensei`）**：7 章 / 26 角色 / 86 条世界书 / 1 张拓扑图，主钱包采用整数「阿斯拉铜币」+ 完整十进制币种体系，配备鲁迪/希露菲/七星等多阶段双端高清立绘，支持 Ch4 菲兹伪装期防剧透与单态锁定、保罗按章退场与自然纪年推进，通讯终端自适应为「魔导通讯水晶」。
+- **单一权威注册表 + 单份 `KS_REGISTRY` 共享去重与核心提示词瘦身**：`src/registry/` 集中定义世界、章节、币种汇率、主角预设、角色与多形态头像/横竖双端立绘映射、世界地图槽位（`maps: []`）、论坛板块、委托池与跨界结缘池来源；构建期仅在 `01_ks_opening.js` 注入唯一一份 `KS_REGISTRY`（其余 4 条脚本严格 `0` 份冗余副本），各脚本通过 `HOST.__KS_REGISTRY__` 与 `HOST.__KS_REGISTRY_LISTENERS__` 乱序握手共享读取；常驻 13 条核心世界书经 `v0.3.5` 去重瘦身后 EJS 净渲染直省 **`6,975` 字/回合（`-34.9%`）**。
 - **开局捏人三件套 + 方案 B 纯标尺跨世界经济（`◈`）与同屏 1 秒心算体系**：
   - 开局大厅默认采用「原创主角与原著主角共存」（全端统一口径 `'存在且不顶替'`），默认折叠自检墙与空预设库令首屏直出世界选择，支持 **390/360 窄屏双行零裁字顶栏**、**跨聊天预设零重名拦截与暖琥珀警示覆盖确认**、原创主角直接上传/外链立绘（按 `chatId::worldId::playerName` 作用域隔离，互通总览立绘与全屏灯箱）、精选+自定义初始装备手风琴、按世界预案+自定义初始资产手风琴，以及 **方案 B 纯标尺经济配置**（主/副币旁附实时 `◈` 估值参考 + 独立紫色「初始抽卡券（跨界信标）」配置卡，不再暴露多余的零余额标准信用点框）；
   - `src/scripts/shared/economy-helper.js` 基于 `BigInt` 微单位（最多 4 位精确小数去尾零，`1 ◈ ≈ 1 元` 纯估值标尺，`1 枚跨界信标 = 1,000 ◈` 严格独立于现金与总身家）支撑四世界本币标尺、GCD 精确整币换汇（不复活信用点、带 `BigInt` 极大数与 10 亿上限防溢出守卫）、`[+1 / +3 / +10 枚]` 按枚直购跨界信标与旧存档留存信用点一键折现，并配套 4 部世界 6 档防通胀物价锚点表。
 - **四世界动态反向跨界结缘（Reverse Cross-World Gacha）**：`跨界结缘` 严格遵循 **`originWorldId !== activeWorldId`** 反向过滤规则（任一世界均自动收录其余 3 部异界并在卡池主页直显收录异界清单，0 本世界泄露）；支持「跨界角色 UP 池 / 跨界奇物综合池」、跨池共享保底、心愿定轨与实时直达率、纯原著休眠开关、满池/重复折算，以及 4 种渐进式跨界登场模式（发初联私信 / 埋旅途伏笔 / 据点待命 / 一键随行入队；跨界角色自带原世界初始装备，本地货币从 `0` 起步）。
-- **头像/高清立绘彻底分家底座 + 双域名图床回退（`123` 张官方视觉：`109` 立绘 + `14` 场景）与【布局 A】柔边舞台**：`src/registry/media-urls.mjs` + `src/scripts/shared/media-helper.js` 将小头像（`avatarUrl`/`formAvatars`）与完整高清立绘（`portraitUrl`/`formPortraits`/`portraitKind`）全端彻底解耦，内置白银 3 张 `1024×1536` 高清试点精绘并兼容全部三类存量旧图；实现主域名 `pic.91qubaobao.com` -> 备域名 `img.ghuaoi.cc.cd` -> 主题单字徽章的三级无损容灾（零可见断图），切换角色多形态/表里马甲及同局中途解封（如厄什栗↔灰姑娘）时自动联动更新双端头像与立绘。
+- **四世界双端高清立绘（`288` 媒 `0` 孤儿）+ 双域名图床回退与宽银幕/手机竖屏赏图舞台**：`src/registry/media-urls.mjs` + `src/scripts/shared/media-helper.js` 将小头像（`avatarUrl`/`formAvatars`）与横/竖双端高清立绘全端解耦，内置 **`85 对 = 170 张`** 四世界高画质双端 WebP（共 `288` 媒 = `190` 竖版 + `84` 横版 + `14` 场景，`0` 孤儿，`112` 角色 / `1,005` 链，补齐 `7/7` 原无头像角色）；实现主域名 `pic.91qubaobao.com` -> 备域名 `img.ghuaoi.cc.cd` -> 主题单字徽章的三级无损容灾（`340/340` 双域 HTTP 200 零断图），桌面按 `cinema-wide`（`76% 16%` 黄金构图）呈现横版宽银幕 CG、手机按 `mobile-hero` 呈现 `192px` 顶部纯净竖版立绘视窗，并支持双图同窗切换全屏灯箱。
 - **世界书角色标准格式 v1 与分片清单同步**：支持 `元信息` 机读头、多行 `- ` 列表、二级嵌套人际关系、`阶段差异` 防剧透剥离、可选扩展属性映射、松弛配对（`detail || brief`）与双轨初始装备推演；通过 `tools/sync-worldbook-manifest.mjs` 将核心条目与各世界分片清单确定性合并为 `src/worldbook/manifest.json`。
 - **事件回执闭环、并发与跨聊隔离、完整双端交互与零 `innerHTML` 安全门禁**：
   - 生成前事件入队 + `VARIABLE_UPDATE_ENDED` 回执核销（彻底根治同回合离场竞态 **D-11** + 情欲单调防误降），配合宿主级串行 MVU 写入队列、引用计数跨卡卸载清理与 `chatEpoch` 跨聊防串档；`0005`~`0008` 条件导演空闲保持 0 Token；
-  - 状态栏支持 **多楼层按实例隔离与零弹回稳态切角**、**【布局 A】异度同款柔边完整立绘舞台**（`feathered-contain` + `--ks-portrait-edge-bg` `blur(22px)` 同图模糊暗底彻底防大头照、严格起自顶栏下方、隐藏冗余头卡消除三重叠脸、「隐藏面板」无裁切纯赏图与单色 `⤢ 放大`、`1024×1536` 全屏 Lightbox 鉴赏）、**移动端 `390×844` 长纪年单行省略 + Flexbox `calc(100dvh - 210px)` 锁底 4 Tab 稳留首屏**、**同局中途实时形态解封与防剧透强锁**、**全角色统一好感/信任/情欲值就地微调（`v0.3.5` 已按方案 2 全面移除情欲保护锁并静默兼容旧档）**、**方案 B 同口径算账与纯 UI 剧透遮罩加固**、**世界观自适应专属资产页面与周期被动收入自动结算（含叙事时间→ISO 自动锚定与防重幂等）**、背包/装备 **原位搜索/筛选/穿戴/标星与真机流式实证的原子「赠予角色」闭环**（扣己/加彼/入 `[赠礼]` 账单/推送主线同步并自动核销回执）及 **历史楼层只读保护**；
+  - 状态栏支持 **多楼层按实例隔离与零弹回稳态切角**、**双端自适应高清赏图舞台**（`vw`/`rootW` 双断点拆分 `720`/`480`：桌面 `cinema-wide` 横版 CG 以 `76% 16%` 黄金锚点零切脸呈现并配响应式锁底 `min(440px, calc(100dvh - 390px))` 稳保 `1280×800`/`1440×900` 底栏 4 Tab 不出屏，手机 `390×844` `mobile-hero` 顶部 `192px` 纯净竖版视窗 + 锁底 4 Tab，辅以【布局 A】柔边兼容、无裁切纯赏图与 **横/竖双图同窗切换防注入全屏 Lightbox**）、**同局中途实时形态解封与防剧透强锁**、**全角色统一好感/信任/情欲值就地微调（`v0.3.5` 已按方案 2 全面移除情欲保护锁并静默兼容旧档）**、**方案 B 同口径算账与纯 UI 剧透遮罩加固**、**世界观自适应专属资产页面与周期被动收入自动结算（含叙事时间→ISO 自动锚定与防重幂等）**、背包/装备 **原位搜索/筛选/穿戴/标星与真机流式实证的原子「赠予角色」闭环**（扣己/加彼/入 `[赠礼]` 账单/推送主线同步并自动核销回执）及 **历史楼层只读保护**；
   - 便携通讯终端采用 **单页 `4+4` 精简桌面 + 底部苹果式 Dock**（消除桌面与底栏重复图标重影，支持应用自由排序、**本地离线自定义壁纸选择** 与旧存档无损热迁移），内置独立 **方案 B 纯标尺「钱包与账单」** 应用（本世界钱袋零噪音隐藏 0 余额副币 + 独立紫色抽卡券栏与 **`[+1 / +3 / +10 枚]` 按枚直购跨界信标** + `💱 货币兑换` 双向互换/留零详报/360 首屏不裁切 + 旧存档留存信用点一键折现 + 专属资产 / 60 条 6 分类筛选账单 / 6 档物价与快捷送礼），并具备默认「当前世界」且前章隐藏身份脱敏的通讯录（**同步升级 Layout A 柔边完整立绘 + `[⤢ 大图]` 灯箱与中途解封切换**）、透明无矛盾的跨界结缘保底说明、窄屏右侧贴边 `38×38` 零遮挡悬浮球、**650ms 长按确认转账**、单条消息 **「记住这条」聊天记忆**、**细粒度主动来信规则（含跨午夜免打扰与跨世界/未出生/被顶替角色防剧透过滤）** 与 **4 模式独立 LLM 配置**；
   - 前端 UI 100% 使用 `createElement` / `textContent` 构建，局部 CSS 严格使用 `.ks-*` / `.custom-ks-*` 双写免疫前缀与移动端 `dvh` 视口定位，不篡改宿主 `character_allowed_regex`，全量 12 条局部正则均通过线性时间 ReDoS 防护审计。
 
@@ -50,8 +50,8 @@ flowchart LR
   end
 
   subgraph OUT["原子产物 (dist/)"]
-    JSON["KinderSurprise-v0.3.6.json"]
-    PNG["KinderSurprise-v0.3.6.png<br/>(chara + ccv3 双区块)"]
+    JSON["KinderSurprise-v0.3.7.json"]
+    PNG["KinderSurprise-v0.3.7.png<br/>(chara + ccv3 双区块)"]
   end
 
   COV --> CARD
@@ -81,7 +81,7 @@ npm run cover
 # 合并核心与各世界分片清单生成 src/worldbook/manifest.json
 npm run sync-wb
 
-# 组装并原子输出 dist/KinderSurprise-v0.3.6.json 与 .png
+# 组装并原子输出 dist/KinderSurprise-v0.3.7.json 与 .png
 npm run build
 
 # 运行静态安全、CSS 前缀、角色格式 v1、跨界池隔离、离线 EJS 与 ReDoS 全量门禁
@@ -90,14 +90,14 @@ npm run validate
 # 运行 PNG CRC32、chara/ccv3 无损往返与双构建确定性校验
 npm run verify
 
-# 运行 6 组离线单元测试（角色解析 / 开局与 Zod / 控制台 / 通讯终端 / 跨世界经济 / 正则安全）
+# 运行 6 组 117 项离线单元测试（角色解析 / 开局与 Zod / 控制台 / 通讯终端 / 跨世界经济 / 正则安全）
 npm test
 
 # 一键串联执行 build -> validate -> verify -> test
 npm run check
 ```
 
-将构建生成的 `dist/KinderSurprise-v0.3.6.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
+将构建生成的 `dist/KinderSurprise-v0.3.7.png` 直接拖入 SillyTavern 即可导入。导入后请确认已安装并启用 **Tavern Helper（JS-Slash-Runner）** 与 **ST-Prompt-Template**，并在 SillyTavern 正则扩展中手动允许本角色局部正则。
 
 ---
 
@@ -113,7 +113,8 @@ npm run check
 ├── docs/                            # 长期架构蓝图、角色格式规范、UX 审计与独立验收报告
 │   ├── framework-patterns-blueprint.md
 │   ├── character-format-spec.md
-│   ├── qa-report-v0.3.6.md          # 最新有效 6 路对抗式验收团全票签字报告（v0.3.6）
+│   ├── qa-report-v0.3.7.md          # 最新有效 6 路对抗式验收团全票签字报告（v0.3.7）
+│   ├── qa-report-v0.3.6.md          # 历史原样配置 6 路验收归档（v0.3.6）
 │   ├── qa-report-v0.3.5.md          # 历史原样配置 6 路验收归档（v0.3.5）
 │   ├── qa-report-v0.3.4.md          # 历史原样配置 6 路验收归档（v0.3.4）
 │   ├── full-audit-v0.3.4.md         # 全卡 6 路专项对抗式体检与纠错总账（A/B/C 三分法）
@@ -136,7 +137,7 @@ npm run check
 │   │   └── cover.png
 │   ├── registry/                    # 单一权威世界注册表与双域媒体清单
 │   │   ├── index.mjs
-│   │   ├── media-urls.mjs           # 123 张主/备双域名图床映射索引（109 立绘 + 14 场景）
+│   │   ├── media-urls.mjs           # 288 张主/备双域名图床映射索引（190 竖 + 84 横 + 14 场景，0 孤儿）
 │   │   └── worlds/
 │   │       ├── silver-palace.mjs    # 《白银之城》世界卡带定义
 │   │       ├── eminence-in-shadow.mjs # 《想要成为影之实力者！》世界卡带定义
@@ -166,7 +167,7 @@ npm run check
 │       └── shared/
 │           ├── mvu-bridge.js        # 统一非阻塞 MVU 宿主桥（引用计数卸载 + 串行写入队列）
 │           ├── character-parser.js  # 世界书角色标准格式 v1 解析器
-│           ├── media-helper.js      # 双域名图床回退与头像/立绘分家、多形态/splash 解析器
+│           ├── media-helper.js      # 双域名图床回退与头像/横竖双端立绘、多形态/splash 解析器
 │           └── economy-helper.js    # BigInt 微单位方案 B 纯标尺（◈）与跨世界精确换汇/防溢出引擎
 └── tools/
     ├── generate-cover.mjs           # 纯内置 zlib 无版权封面生成器
@@ -196,7 +197,7 @@ npm run check
 
 - [框架设计模式与工程蓝图（`docs/framework-patterns-blueprint.md`）](docs/framework-patterns-blueprint.md) — 6 大高效率架构模式、空闲 0-Token EJS 导演、MVU 省 Token 三支柱、反向跨界结缘与双域媒体容灾、新世界卡带挂载指南及历史缺陷根治清单。
 - [世界书角色标准格式 v1 规范（`docs/character-format-spec.md`）](docs/character-format-spec.md) — `元信息` 机读头、详/略档完整字段说明、字段到 MVU/UI 映射、`阶段差异` 隔离规则、双轨初始装备规则与可直接复制的完整样例。
-- [常驻多蜂 6 路对抗式专项验收团全票签字报告（`v0.3.6` 头像/立绘分家 / 布局 A 柔边完整立绘 / 白银 3 张 `1024×1536` 试点精绘，`docs/qa-report-v0.3.6.md`）](docs/qa-report-v0.3.6.md) — `v0.3.6` 在用户原样零改动配置下的三视口实机审计与 6 路对抗式蜂群全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.3.5.md`](docs/qa-report-v0.3.5.md) / [`v0.3.4`](docs/qa-report-v0.3.4.md) / [`v0.3.3`](docs/qa-report-v0.3.3.md) / [`v0.3.2`](docs/qa-report-v0.3.2.md) / [`v0.3.1`](docs/qa-report-v0.3.1.md) / [`v0.3.0`](docs/qa-report-v0.3.0.md) / [`v0.2.5`](docs/qa-report-v0.2.5.md) / [`v0.2.4`](docs/qa-report-v0.2.4.md) / [`v0.2.3`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废 **VOIDED / INVALIDATED**，仅作审计留痕）。
+- [常驻多蜂 6 路对抗式专项验收团全票签字报告（`v0.3.7` 四世界双端高清立绘 `288` 媒零孤儿 / `cinema-wide` 与 `mobile-hero` / 双图灯箱，`docs/qa-report-v0.3.7.md`）](docs/qa-report-v0.3.7.md) — `v0.3.7` 在用户原样零改动配置下的多视口实机审计与 6 路对抗式蜂群全票签字报告（历史有效原样归档见 [`docs/qa-report-v0.3.6.md`](docs/qa-report-v0.3.6.md) / [`v0.3.5`](docs/qa-report-v0.3.5.md) / [`v0.3.4`](docs/qa-report-v0.3.4.md) / [`v0.3.3`](docs/qa-report-v0.3.3.md) / [`v0.3.2`](docs/qa-report-v0.3.2.md) / [`v0.3.1`](docs/qa-report-v0.3.1.md) / [`v0.3.0`](docs/qa-report-v0.3.0.md) / [`v0.2.5`](docs/qa-report-v0.2.5.md) / [`v0.2.4`](docs/qa-report-v0.2.4.md) / [`v0.2.3`](docs/qa-report-v0.2.3.md) / [`v0.2.2`](docs/qa-report-v0.2.2.md) / [`v0.2.1-pristine`](docs/qa-report-v0.2.1-pristine.md)；旧版 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 已正式作废 **VOIDED / INVALIDATED**，仅作审计留痕）。
 - [全卡 6 路专项对抗式体检与纠错总账（`docs/full-audit-v0.3.4.md`）](docs/full-audit-v0.3.4.md) — 按 A/B/C 三分法沉淀体检账本（A 类与 B1 项 `B1-01`–`B1-12` 及 B2 `B2-02/08/10` 已于 `v0.3.4`–`v0.3.5` 闭环，保留 `B1-13` 战力体系与剩余 B2/C 类备忘）。
 - [开局大厅三视角 UX 与「所见即能改」深度审计（`docs/opening-ux-audit-v0.2.4.md`）](docs/opening-ux-audit-v0.2.4.md) — 蒙眼盲测玩家 + 视觉审美 + WYSIWYG 交互体检与 Stage 2.8 改造清单。
 - [项目进度与交接账本（`NEXT.md`）](NEXT.md) — 当前阶段状态、实测验证证据与后续里程碑。

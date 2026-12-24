@@ -19,7 +19,10 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.6';
+  const KS_CONSOLE_VERSION = '0.3.7';
+  const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
+  const STAGE_WIDE_MIN_CONTAINER = 480;
+  const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
   const PLAYER_VISUAL_KEY = '__KS_PLAYER__';
   const STORAGE_PREFIX = 'kinder-surprise:';
   const SETTINGS_KEY = `${STORAGE_PREFIX}console:v1`;
@@ -131,7 +134,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.6',
+        version: '0.3.7',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -3327,11 +3330,13 @@
     refreshStatusBars(nextStat);
     const nextVis = resolveCharacterVisual(charId, profile, canonical, nextStat);
     const portraitUrl = nextVis.portraitUrl || resolveMediaHelper().getCharacterPortraitUrl(charId, canonical, REG);
+    const portraitWideUrl = nextVis.portraitWideUrl || '';
     dispatchHostEvent('ks:form-changed', {
       charId,
       form: canonical,
       forms: availableForms,
       portraitUrl,
+      portraitWideUrl,
       avatarUrl: nextVis.avatarUrl,
       portraitKind: nextVis.portraitKind,
     });
@@ -3341,6 +3346,7 @@
       form: canonical,
       forms: availableForms,
       portraitUrl,
+      portraitWideUrl,
       avatarUrl: nextVis.avatarUrl,
       portraitKind: nextVis.portraitKind,
     };
@@ -3934,6 +3940,65 @@
     return { ok: true, url: check.url, scopeKey: effScopeKey };
   }
 
+  function isKnownDistinctFormOfRecord(rec, formKey) {
+    const normTarget = normalizeFormLookupKey(formKey);
+    if (!normTarget || !rec || typeof rec !== 'object') return false;
+    const defaultNorm = normalizeFormLookupKey(rec.defaultForm);
+    if (defaultNorm && (defaultNorm === normTarget || defaultNorm.includes(normTarget) || normTarget.includes(defaultNorm))) {
+      return false;
+    }
+    const known = [];
+    if (Array.isArray(rec.forms)) {
+      rec.forms.forEach(f => {
+        const s = safeText(f).trim();
+        if (s) known.push(s);
+      });
+    }
+    if (rec.formPortraits && typeof rec.formPortraits === 'object') {
+      Object.keys(rec.formPortraits).forEach(k => {
+        const s = safeText(k).trim();
+        if (s) known.push(s);
+      });
+    }
+    for (const k of known) {
+      const nk = normalizeFormLookupKey(k);
+      if (!nk) continue;
+      if (nk === normTarget) return true;
+      if (nk.length >= 2 && normTarget.length >= 2 && (nk.includes(normTarget) || normTarget.includes(nk))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function resolveWidePortraitFromRecord(rec, formName = '') {
+    if (!rec || typeof rec !== 'object') return '';
+    const pickSafe = candidate => {
+      const url = safeText(candidate).trim();
+      return (url && normalizeCustomImageUrl(url).ok) ? url : '';
+    };
+    const formKey = safeText(formName).trim();
+    const formWideMap = rec.formPortraitsWide && typeof rec.formPortraitsWide === 'object' && !Array.isArray(rec.formPortraitsWide)
+      ? rec.formPortraitsWide
+      : null;
+    const hasWideMapEntries = Boolean(formWideMap && Object.keys(formWideMap).length > 0);
+    const baseWide = pickSafe(rec.portraitWideUrl);
+
+    if (formKey) {
+      const hit = hasWideMapEntries ? lookupFormVisualUrl(formWideMap, formKey) : '';
+      if (hit) return hit;
+      if (hasWideMapEntries && isKnownDistinctFormOfRecord(rec, formKey)) {
+        return '';
+      }
+      return baseWide;
+    }
+    if (hasWideMapEntries && rec.defaultForm) {
+      const defaultHit = lookupFormVisualUrl(formWideMap, rec.defaultForm);
+      if (defaultHit) return defaultHit;
+    }
+    return baseWide;
+  }
+
   function resolveMediaHelper() {
     const fallbackCrop = (charId, registry = REG) => {
       const id = safeText(charId).trim();
@@ -3943,6 +4008,20 @@
       if (ch?.avatarCrop === 'fullbody') return 'fullbody';
       return 'headshot';
     };
+    const fallbackWidePortrait = (charId, formName, registry = REG) => {
+      const id = safeText(charId).trim();
+      if (!id) return '';
+      let ch = registry?.characters?.[id] || null;
+      if (!ch && Array.isArray(registry?.protagonists)) {
+        const pro = registry.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;
+        if (pro) {
+          ch = (pro.charId && registry?.characters?.[pro.charId])
+            ? { ...registry.characters[pro.charId], ...pro }
+            : pro;
+        }
+      }
+      return resolveWidePortraitFromRecord(ch, formName);
+    };
     if (typeof attachDualDomainImage === 'function' && typeof getCharacterPortraitUrl === 'function') {
       return {
         toFallbackMediaUrl: typeof toFallbackMediaUrl === 'function' ? toFallbackMediaUrl : () => '',
@@ -3951,6 +4030,9 @@
           : (url => (url ? [url] : [])),
         attachDualDomainImage,
         getCharacterPortraitUrl,
+        getCharacterWidePortraitUrl: typeof getCharacterWidePortraitUrl === 'function'
+          ? getCharacterWidePortraitUrl
+          : fallbackWidePortrait,
         getCharacterAvatarCrop: typeof getCharacterAvatarCrop === 'function' ? getCharacterAvatarCrop : fallbackCrop,
       };
     }
@@ -4024,6 +4106,7 @@
       resolveImageCandidates: fallbackResolve,
       attachDualDomainImage: fallbackAttach,
       getCharacterPortraitUrl: fallbackPortrait,
+      getCharacterWidePortraitUrl: fallbackWidePortrait,
       getCharacterAvatarCrop: fallbackCrop,
     };
   }
@@ -4091,13 +4174,14 @@
     const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
     const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
 
+    const byChMap = (regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object')
+      ? regChar.defaultFormByChapter
+      : (profile?.defaultFormByChapter && typeof profile.defaultFormByChapter === 'object' ? profile.defaultFormByChapter : null);
+    const defaultByCh = byChMap
+      ? safeText(byChMap[activeChapter] ?? byChMap[String(activeChapter)] ?? '').trim()
+      : '';
+
     if (isCharacterDisguiseMasked(id, state)) {
-      const byChMap = (regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object')
-        ? regChar.defaultFormByChapter
-        : (profile?.defaultFormByChapter && typeof profile.defaultFormByChapter === 'object' ? profile.defaultFormByChapter : null);
-      const defaultByCh = byChMap
-        ? safeText(byChMap[activeChapter] ?? byChMap[String(activeChapter)] ?? '').trim()
-        : '';
       const openingMaskName = resolveChapterOpeningDisplayName(id, state, profile);
       const knownForms = Array.isArray(regChar?.forms) && regChar.forms.length
         ? regChar.forms
@@ -4107,22 +4191,26 @@
     }
 
     if (isMainlineSpoilerGuarded(state) && (!activeWorkId || !charWorkId || charWorkId === activeWorkId)) {
+      const safeFallback = defaultByCh || fallbackForm;
       const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
         ? regChar.formUnlockChapters
         : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
       if (rawForm && unlockMap) {
         const reqCh = Number(unlockMap[rawForm]);
         if (Number.isFinite(reqCh) && reqCh > activeChapter) {
-          return fallbackForm || '';
+          return safeFallback || '';
         }
         const normRaw = normalizeFormLookupKey(rawForm);
         if (normRaw) {
           for (const [fName, ch] of Object.entries(unlockMap)) {
             if (normalizeFormLookupKey(fName) === normRaw && Number.isFinite(Number(ch)) && Number(ch) > activeChapter) {
-              return fallbackForm || '';
+              return safeFallback || '';
             }
           }
         }
+      }
+      if (!rawForm && defaultByCh) {
+        return defaultByCh;
       }
     }
 
@@ -4153,6 +4241,12 @@
       ? pickValid(media.getCharacterPortraitUrl(charId, effForm, REG))
       : '';
 
+    // Wide 16:9 CG resolution (v0.3.7): strictly spoiler-safe via effForm & distinct-form guard; NEVER overrides user custom portrait!
+    const regWidePortraitUrl = pickValid(media.getCharacterWidePortraitUrl(charId, effForm, REG))
+      || resolveWidePortraitFromRecord(regChar, effForm)
+      || resolveWidePortraitFromRecord(profile, effForm)
+      || '';
+
     // Avatar resolution: user custom avatar > formAvatars[effForm] > regChar.avatarUrl > profile.avatarUrl > fallback portraitUrl
     const formAvatarUrl = lookupFormVisualUrl(regChar?.formAvatars, effForm)
       || lookupFormVisualUrl(profile?.formAvatars, effForm);
@@ -4182,19 +4276,24 @@
     );
     const resolvedAvatar = customAvatarUrl || regAvatarUrl || fallbackSvg;
     const resolvedPortrait = customPortraitUrl || regPortraitUrl || '';
+    const resolvedWidePortrait = customPortraitUrl ? '' : regWidePortraitUrl;
     return {
       avatarUrl: resolvedAvatar,
       avatarIsDualDomain: !customAvatarUrl && Boolean(regAvatarUrl),
       portraitUrl: resolvedPortrait,
       portraitIsDualDomain: !customPortraitUrl && Boolean(regPortraitUrl),
+      portraitWideUrl: resolvedWidePortrait,
+      portraitWideIsDualDomain: !customPortraitUrl && Boolean(resolvedWidePortrait),
+      hasWidePortrait: Boolean(resolvedWidePortrait),
       portraitKind,
       avatarCrop,
       effectiveForm: effForm,
       hasCustomPortrait: Boolean(customPortraitUrl),
-      hasPortrait: Boolean(resolvedPortrait),
+      hasPortrait: Boolean(resolvedPortrait || resolvedWidePortrait),
       hasCustomAvatar: Boolean(customAvatarUrl),
       registryAvatarUrl: regAvatarUrl,
       registryPortraitUrl: regPortraitUrl,
+      registryPortraitWideUrl: regWidePortraitUrl,
       fallbackSvg,
       monogram: profile?.monogram || profile?.displayName?.slice(0, 1) || regChar?.name?.slice(0, 1) || '?',
       avatarBg: profile?.avatarBg || regChar?.avatarBg || '#0ea5e9',
@@ -4246,9 +4345,12 @@
       return {
         hasPortrait: true,
         portraitUrl: scopedPortraitUrl,
+        portraitWideUrl: '',
+        hasWidePortrait: false,
         avatarUrl: scopedAvatarUrl || scopedPortraitUrl,
         isDualDomain: false,
         portraitIsDualDomain: false,
+        portraitWideIsDualDomain: false,
         avatarIsDualDomain: false,
         portraitKind: 'headshot',
         effectiveForm: '',
@@ -4286,13 +4388,17 @@
         || pickValid(media.getCharacterPortraitUrl(protagId, protagForm, REG))
         || pickValid(regChar?.avatarUrl)
         || pickValid(worldProtag?.avatarUrl);
+      const rawWidePortraitUrl = pickValid(media.getCharacterWidePortraitUrl(protagId, protagForm, REG))
+        || resolveWidePortraitFromRecord(regChar, protagForm)
+        || resolveWidePortraitFromRecord(worldProtag, protagForm)
+        || '';
       const formAvatar = lookupFormVisualUrl(regChar?.formAvatars, protagForm)
         || lookupFormVisualUrl(worldProtag?.formAvatars, protagForm);
       const rawAvatarUrl = formAvatar
         || pickValid(regChar?.avatarUrl)
         || pickValid(worldProtag?.avatarUrl)
         || rawPortraitUrl;
-      if (rawPortraitUrl) {
+      if (rawPortraitUrl || rawWidePortraitUrl) {
         const crop = worldProtag?.avatarCrop === 'splash' || regChar?.avatarCrop === 'splash'
           ? 'splash'
           : (worldProtag?.avatarCrop === 'fullbody' || regChar?.avatarCrop === 'fullbody'
@@ -4301,10 +4407,13 @@
         const portraitKind = normalizePortraitKind(regChar?.portraitKind || worldProtag?.portraitKind, crop);
         return {
           hasPortrait: true,
-          portraitUrl: rawPortraitUrl,
-          avatarUrl: rawAvatarUrl || rawPortraitUrl,
+          portraitUrl: rawPortraitUrl || rawWidePortraitUrl,
+          portraitWideUrl: rawWidePortraitUrl,
+          hasWidePortrait: Boolean(rawWidePortraitUrl),
+          avatarUrl: rawAvatarUrl || rawPortraitUrl || rawWidePortraitUrl,
           isDualDomain: true,
-          portraitIsDualDomain: true,
+          portraitIsDualDomain: Boolean(rawPortraitUrl),
+          portraitWideIsDualDomain: Boolean(rawWidePortraitUrl),
           avatarIsDualDomain: Boolean(rawAvatarUrl),
           portraitKind,
           effectiveForm: protagForm,
@@ -4338,9 +4447,12 @@
           return {
             hasPortrait: true,
             portraitUrl: legacyPortraitUrl,
+            portraitWideUrl: '',
+            hasWidePortrait: false,
             avatarUrl: legacyAvatarUrl || legacyPortraitUrl,
             isDualDomain: false,
             portraitIsDualDomain: false,
+            portraitWideIsDualDomain: false,
             avatarIsDualDomain: false,
             portraitKind: 'headshot',
             effectiveForm: '',
@@ -4360,9 +4472,12 @@
     return {
       hasPortrait: false,
       portraitUrl: '',
+      portraitWideUrl: '',
+      hasWidePortrait: false,
       avatarUrl: fallbackSvg,
       isDualDomain: false,
       portraitIsDualDomain: false,
+      portraitWideIsDualDomain: false,
       avatarIsDualDomain: false,
       portraitKind: 'headshot',
       effectiveForm: '',
@@ -4948,6 +5063,8 @@
   let phoneUnreadCount = 0;
   let statusDomObserver = null;
   let statusLazyObserver = null;
+  let statusResizeObserver = null;
+  const observedResizeRoots = typeof WeakSet === 'function' ? new WeakSet() : null;
   const boundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
 
   // Stage v0.3.2 Task 3: Pure semantic role-header deduplication (zero 3x/substring/subsequence repetition!)
@@ -5181,22 +5298,64 @@
     return normalized;
   }
 
-  function resolveStagePortraitFit(stageEl, imgEl, baseKind) {
-    const kind = resolvePortraitKindForImage(baseKind, imgEl);
+  function measureViewportWidth() {
     const vwRaw = Number(HOST?.innerWidth);
+    if (Number.isFinite(vwRaw) && vwRaw > 0) return vwRaw;
     const docW = Number(DOC?.documentElement?.clientWidth);
-    const vw = (Number.isFinite(vwRaw) && vwRaw > 0)
-      ? vwRaw
-      : ((Number.isFinite(docW) && docW > 0) ? docW : 1280);
-    const isMobilePortrait = vw <= 640;
+    if (Number.isFinite(docW) && docW > 0) return docW;
+    return 0;
+  }
 
-    if (!isMobilePortrait) {
-      // Desktop / wide screen: ALWAYS feathered-contain so 2:3 standing / 1:1 headshot / wide splash NEVER blow up into giant headshots!
+  function measureStageWidth(root = null, stageEl = null) {
+    const candidates = [root, stageEl];
+    for (const node of candidates) {
+      if (!node || typeof node !== 'object') continue;
+      try {
+        if (typeof node.getBoundingClientRect === 'function') {
+          const rect = node.getBoundingClientRect();
+          const rw = Number(rect?.width);
+          if (Number.isFinite(rw) && rw > 0) return rw;
+        }
+      } catch {}
+      const cw = Number(node.clientWidth || node.offsetWidth);
+      if (Number.isFinite(cw) && cw > 0) return cw;
+    }
+    const vw = measureViewportWidth();
+    if (vw > 0) return vw;
+    return 1280;
+  }
+
+  function resolveStageMode(root = null, stageEl = null, hasWideUrl = false) {
+    const width = measureStageWidth(root, stageEl);
+    const viewportWidth = measureViewportWidth();
+    // Real ST desktop chat column (#sheld = 50vw) yields rootW=519px@1280x800, 599px@1440x900, 839px@1920x1080;
+    // mobile 390x844 yields vw=390 / rootW=267px. Split mobile viewport (<720px) & min desktop container (<480px)!
+    if ((viewportWidth > 0 && viewportWidth < STAGE_MOBILE_VIEWPORT_BREAKPOINT) || width < STAGE_WIDE_MIN_CONTAINER) {
+      return { stageMode: 'mobile-hero', width, viewportWidth };
+    }
+    if (hasWideUrl) {
+      return { stageMode: 'cinema-wide', width, viewportWidth };
+    }
+    return { stageMode: 'layout-a', width, viewportWidth };
+  }
+
+  function resolveStagePortraitFit(stageEl, imgEl, baseKind, stageMode = '') {
+    if (stageMode === 'cinema-wide') {
+      return { fit: 'cover', kind: 'wide' };
+    }
+    const kind = resolvePortraitKindForImage(baseKind, imgEl);
+    const vw = measureViewportWidth();
+    const isMobileMode = stageMode
+      ? stageMode === 'mobile-hero'
+      : ((vw > 0 && vw < STAGE_MOBILE_VIEWPORT_BREAKPOINT) || measureStageWidth(null, stageEl) < STAGE_WIDE_MIN_CONTAINER);
+
+    if (!isMobileMode) {
+      // Desktop / wide screen Layout A fallback: ALWAYS feathered-contain so 2:3 standing / 1:1 headshot / wide splash NEVER blow up into giant headshots!
       return { fit: 'feathered-contain', kind };
     }
 
-    // Mobile portrait (<= 640px, e.g. 390x844 / 360x800):
-    // Standing 2:3 art naturally covers vertical card from head top (50% 8%) unless container itself is unusually wide;
+    // Mobile portrait (< 720px, e.g. 390x844 / 430x932):
+    // Standing 2:3 art naturally covers vertical card from head top (50% 6%) unless container itself is unusually wide;
     // square headshots & wide splashes stay feathered-contain so they never blow up into headshots!
     if (kind === 'standing') {
       const rect = typeof stageEl?.getBoundingClientRect === 'function' ? stageEl.getBoundingClientRect() : null;
@@ -5210,14 +5369,121 @@
     return { fit: 'feathered-contain', kind };
   }
 
-  function applyStagePortraitLayout(stageEl, imgEl, baseCrop, baseKind) {
-    const crop = applyPortraitCrop(imgEl, baseCrop);
-    const { fit, kind } = resolveStagePortraitFit(stageEl, imgEl, baseKind);
+  function applyStagePortraitLayout(stageEl, imgEl, baseCrop, baseKind, stageMode = '') {
+    const crop = stageMode === 'cinema-wide' ? 'splash' : applyPortraitCrop(imgEl, baseCrop);
+    if (stageMode === 'cinema-wide' && imgEl) {
+      writeDataAttr(imgEl, 'data-ks-portrait-crop', 'ksPortraitCrop', 'splash');
+    }
+    const { fit, kind } = resolveStagePortraitFit(stageEl, imgEl, baseKind, stageMode);
     if (imgEl) {
       writeDataAttr(imgEl, 'data-ks-portrait-kind', 'ksPortraitKind', kind);
       writeDataAttr(imgEl, 'data-ks-portrait-fit', 'ksPortraitFit', fit);
     }
     return { crop, kind, fit };
+  }
+
+  function ensureMobileHeroAnchor(root) {
+    if (!root || !DOC) return null;
+    let hero = queryOne(root, '[data-ks-mobile-hero="1"], .ks-role-mobile-hero, .custom-ks-role-mobile-hero');
+    if (!hero) {
+      const rolesPane = queryOne(root, '[data-ks-pane="roles"], [data-pane="roles"]');
+      const roleContent = rolesPane ? queryOne(rolesPane, '[data-field="roleContent"]') : null;
+      if (rolesPane) {
+        hero = el('div', {
+          className: 'ks-role-mobile-hero',
+          title: '点击放大查看立绘',
+          dataset: {
+            ksMobileHero: '1',
+            ksStatusAction: 'open-lightbox',
+            ksLightboxSource: 'portrait',
+          },
+        }, [
+          el('div', { className: 'ks-role-mobile-hero-actions' }, [
+            el('button', {
+              type: 'button',
+              className: 'ks-role-hero-pill',
+              text: '⤢ 大图',
+              title: '全屏放大查看立绘',
+              attrs: { 'aria-label': '全屏放大查看立绘' },
+              dataset: { ksStatusAction: 'open-lightbox', ksLightboxSource: 'portrait' },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ks-role-hero-pill',
+              text: '纯赏',
+              title: '隐藏状态栏面板，纯赏立绘',
+              attrs: { 'aria-label': '隐藏状态栏面板，纯赏立绘', 'aria-pressed': 'false' },
+              dataset: { ksStatusAction: 'toggle-ui' },
+            }),
+          ]),
+        ]);
+        if (roleContent && roleContent.parentNode === rolesPane) {
+          rolesPane.insertBefore(hero, roleContent);
+        } else {
+          rolesPane.appendChild(hero);
+        }
+        // Bind freshly injected mobile hero action buttons immediately
+        queryAll(hero, '[data-ks-status-action]').forEach(btn => {
+          bindOnce(btn, 'click', ev => {
+            ev.stopPropagation?.();
+            const act = readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction');
+            if (act) handleStatusBarAction(act, root, btn);
+          });
+        });
+      }
+    }
+    if (hero) {
+      bindOnce(hero, 'click', ev => {
+        if (ev?.target && ev.target !== hero) {
+          const hitBtn = findAncestor(ev.target, n => (
+            n === hero || n.tagName === 'BUTTON' || Boolean(readDataAttr(n, 'data-ks-status-action', 'ksStatusAction'))
+          ));
+          if (hitBtn && hitBtn !== hero) return;
+        }
+        ev.stopPropagation?.();
+        handleStatusBarAction('open-lightbox', root, hero);
+      });
+    }
+    return hero;
+  }
+
+  function observeStatusRootResize(root) {
+    if (!root || !statusResizeObserver || destroyed) return;
+    if (observedResizeRoots && observedResizeRoots.has(root)) return;
+    try {
+      statusResizeObserver.observe(root);
+      if (observedResizeRoots) observedResizeRoots.add(root);
+    } catch {}
+  }
+
+  function syncStatusRootOnResize(root) {
+    if (!root || destroyed) return;
+    if (normalizeTabName(readDataAttr(root, 'data-tab', 'tab')) === 'roles') {
+      ensureActiveRailPillVisible(root);
+    }
+    const bState = backdropStateByRoot.get(root);
+    if (!bState) return;
+    const stageEl = queryOne(root, '[data-field="portraitStage"]');
+    const currEl = queryOne(root, '[data-field="portrait"]');
+    if (bState.hasPortraitTarget) {
+      const { stageMode: nextMode } = resolveStageMode(root, stageEl, Boolean(bState.hasWideUrl));
+      if (nextMode !== bState.stageMode) {
+        syncStatusRootBackdrop(root);
+        return;
+      }
+    }
+    if (bState.currentUrl && stageEl && currEl && !currEl.hidden) {
+      const nextLayout = applyStagePortraitLayout(
+        stageEl,
+        currEl,
+        bState.baseCrop || bState.currentCrop,
+        bState.baseKind || bState.currentKind,
+        bState.stageMode || '',
+      );
+      bState.currentCrop = nextLayout.crop;
+      bState.currentKind = nextLayout.kind;
+      bState.currentFit = nextLayout.fit;
+    }
   }
 
   function setStageEdgeBackdropVar(stageEl, rawUrl, allowTrustedBlob = false) {
@@ -5306,11 +5572,17 @@
       clearImgSrcSafely(currImg);
     }
     setRootPortraitFlags(root, false, false);
+    writeDataAttr(root, 'data-ks-stage-mode', 'ksStageMode', 'layout-a');
     if (stateEntry) {
       stateEntry.currentUrl = '';
       stateEntry.currentSrc = '';
       stateEntry.currentFit = 'feathered-contain';
       stateEntry.currentKind = 'headshot';
+      stateEntry.stageMode = 'layout-a';
+      stateEntry.hasPortraitTarget = false;
+      stateEntry.hasWideUrl = false;
+      stateEntry.verticalUrl = '';
+      stateEntry.wideUrl = '';
       stateEntry.targetKind = worldSceneUrl ? 'scene' : '';
       stateEntry.targetRoleId = '';
     }
@@ -5335,11 +5607,13 @@
         if (activeRole) {
           const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm, state);
           const baseCrop = media.getCharacterAvatarCrop(activeRole.id, REG);
-          if (vis.hasPortrait && vis.portraitUrl) {
+          if (vis.hasPortrait && (vis.portraitUrl || vis.portraitWideUrl)) {
             return {
-              url: vis.portraitUrl,
+              url: vis.portraitUrl || vis.portraitWideUrl,
+              wideUrl: vis.portraitWideUrl || '',
               isDualDomain: vis.portraitIsDualDomain,
-              allowTrustedBlob: vis.hasCustomPortrait && vis.portraitUrl.startsWith('blob:'),
+              wideIsDualDomain: Boolean(vis.portraitWideIsDualDomain),
+              allowTrustedBlob: vis.hasCustomPortrait && Boolean(vis.portraitUrl) && vis.portraitUrl.startsWith('blob:'),
               alt: activeRole.displayName,
               baseCrop,
               portraitKind: vis.hasCustomPortrait ? 'headshot' : vis.portraitKind,
@@ -5350,7 +5624,9 @@
           if ((vis.hasCustomAvatar || vis.avatarIsDualDomain) && vis.avatarUrl) {
             return {
               url: vis.avatarUrl,
+              wideUrl: '',
               isDualDomain: vis.avatarIsDualDomain,
+              wideIsDualDomain: false,
               allowTrustedBlob: vis.hasCustomAvatar && vis.avatarUrl.startsWith('blob:'),
               alt: activeRole.displayName,
               baseCrop,
@@ -5366,11 +5642,13 @@
 
     // overview / inventory / plot: prefer protagonist portrait (canon or scoped custom), else fall back to worldSceneUrl
     const playerVis = resolvePlayerVisual(state);
-    if (playerVis.hasPortrait && playerVis.portraitUrl) {
+    if (playerVis.hasPortrait && (playerVis.portraitUrl || playerVis.portraitWideUrl)) {
       return {
-        url: playerVis.portraitUrl,
+        url: playerVis.portraitUrl || playerVis.portraitWideUrl,
+        wideUrl: playerVis.portraitWideUrl || '',
         isDualDomain: playerVis.isDualDomain,
-        allowTrustedBlob: playerVis.source === 'custom' && playerVis.portraitUrl.startsWith('blob:'),
+        wideIsDualDomain: Boolean(playerVis.portraitWideIsDualDomain),
+        allowTrustedBlob: playerVis.source === 'custom' && Boolean(playerVis.portraitUrl) && playerVis.portraitUrl.startsWith('blob:'),
         alt: playerVis.displayName,
         baseCrop: playerVis.crop || 'headshot',
         portraitKind: playerVis.portraitKind || normalizePortraitKind('', playerVis.crop || 'headshot'),
@@ -5382,7 +5660,7 @@
   }
 
   function syncStatusRootBackdrop(root, stateOverride = null, activeTabOverride = '') {
-    if (!root || destroyed) return { mode: 'none', hasPortrait: false, hasCustomBg: false };
+    if (!root || destroyed) return { mode: 'none', stageMode: 'layout-a', hasPortrait: false, hasCustomBg: false };
 
     if (!readDataAttr(root, 'data-ui-visible', 'uiVisible')) {
       writeDataAttr(root, 'data-ui-visible', 'uiVisible', 'true');
@@ -5402,6 +5680,7 @@
     const worldSceneUrl = safeText(worldCfg?.sceneUrl || worldCfg?.keyVisualUrl || '').trim();
     const bgCss = resolveBackgroundCssValue();
     const { stage, prevImg, currImg } = ensurePortraitLayers(root);
+    observeStatusRootResize(root);
 
     let entry = backdropStateByRoot.get(root);
     if (!entry) {
@@ -5411,6 +5690,11 @@
         currentCrop: 'headshot',
         currentKind: 'headshot',
         currentFit: 'feathered-contain',
+        stageMode: 'layout-a',
+        hasPortraitTarget: false,
+        hasWideUrl: false,
+        verticalUrl: '',
+        wideUrl: '',
         baseCrop: 'headshot',
         baseKind: 'headshot',
         fadeTimerId: 0,
@@ -5435,6 +5719,11 @@
       entry.token = (entry.token || 0) + 1;
       entry.currentUrl = '';
       entry.currentSrc = '';
+      entry.stageMode = 'layout-a';
+      entry.hasPortraitTarget = false;
+      entry.hasWideUrl = false;
+      entry.verticalUrl = '';
+      entry.wideUrl = '';
       entry.targetKind = 'background';
       entry.targetRoleId = '';
       if (prevImg) {
@@ -5451,7 +5740,8 @@
         if (stage.style) stage.style.backgroundImage = '';
       }
       setRootPortraitFlags(root, false, true);
-      return { mode: 'custom-bg', hasPortrait: false, hasCustomBg: true, activeTab };
+      writeDataAttr(root, 'data-ks-stage-mode', 'ksStageMode', 'layout-a');
+      return { mode: 'custom-bg', stageMode: 'layout-a', hasPortrait: false, hasCustomBg: true, activeTab };
     }
 
     if (root.style && root.style.backgroundImage) {
@@ -5460,11 +5750,12 @@
 
     // Case 2: Resolve single-character portrait for current tab (roles / overview / inventory / plot)
     const target = resolveTabBackdropTarget(root, state, roles, activeTab);
-    if (!target || !target.url || !currImg) {
+    if (!target || (!target.url && !target.wideUrl) || !currImg) {
       entry.token = (entry.token || 0) + 1;
       fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, entry);
       return {
         mode: worldSceneUrl ? 'world-scene' : 'none',
+        stageMode: 'layout-a',
         hasPortrait: false,
         hasCustomBg: false,
         activeTab,
@@ -5479,29 +5770,56 @@
     }
     setRootPortraitFlags(root, true, false);
 
-    const media = resolveMediaHelper();
-    const initialEdgeUrl = target.isDualDomain
-      ? (media.resolveImageCandidates(target.url, HOST)[0] || target.url)
-      : target.url;
+    // Stage v0.3.7 Dual-Platform Stage Mode Engine:
+    // - width >= 720px && target.wideUrl -> 'cinema-wide' (16:9 wide CG, unobstructed right zone)
+    // - width >= 720px && !target.wideUrl -> 'layout-a' (v0.3.6 feathered-contain + blurred ambient edge)
+    // - width < 720px -> 'mobile-hero' (ALWAYS forces 2:3 vertical portraitUrl, NEVER wide CG!)
+    const hasWide = Boolean(target.wideUrl);
+    const { stageMode, width: stageWidth } = resolveStageMode(root, stage, hasWide);
+    const useWide = stageMode === 'cinema-wide' && hasWide;
+    const effectiveUrl = useWide ? target.wideUrl : target.url;
+    const effectiveIsDualDomain = useWide ? Boolean(target.wideIsDualDomain) : Boolean(target.isDualDomain);
+    const effectiveAllowBlob = useWide ? false : Boolean(target.allowTrustedBlob);
 
-    // Same-URL fast path: keep visible without reloading or flickering (still refreshes Layout A fit & edge bg!)
-    if (entry.currentUrl === target.url && !currImg.hidden && safeText(currImg.src).trim()) {
+    writeDataAttr(root, 'data-ks-stage-mode', 'ksStageMode', stageMode);
+    entry.stageMode = stageMode;
+    entry.hasPortraitTarget = true;
+    entry.hasWideUrl = hasWide;
+    entry.verticalUrl = target.url || '';
+    entry.wideUrl = target.wideUrl || '';
+
+    const media = resolveMediaHelper();
+    const initialEdgeUrl = effectiveIsDualDomain
+      ? (media.resolveImageCandidates(effectiveUrl, HOST)[0] || effectiveUrl)
+      : effectiveUrl;
+
+    // Same-URL fast path: keep visible without reloading or flickering (still refreshes stageMode / fit / edge bg!)
+    if (entry.currentUrl === effectiveUrl && !currImg.hidden && safeText(currImg.src).trim()) {
       currImg.alt = target.alt;
       entry.baseCrop = target.baseCrop;
       entry.baseKind = target.portraitKind;
-      const layout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+      const layout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, stageMode);
       entry.currentCrop = layout.crop;
       entry.currentKind = layout.kind;
       entry.currentFit = layout.fit;
       entry.targetKind = target.kind;
       entry.targetRoleId = target.roleId;
-      setStageEdgeBackdropVar(stage, safeText(currImg.src || entry.currentSrc || initialEdgeUrl), Boolean(target.allowTrustedBlob));
+      if (useWide) {
+        setStageEdgeBackdropVar(stage, '');
+      } else {
+        setStageEdgeBackdropVar(stage, safeText(currImg.src || entry.currentSrc || initialEdgeUrl), effectiveAllowBlob);
+      }
       return {
         mode: 'portrait',
+        stageMode,
+        stageWidth,
+        usingWide: useWide,
         hasPortrait: true,
         hasCustomBg: false,
         activeTab,
-        url: target.url,
+        url: effectiveUrl,
+        verticalUrl: target.url || '',
+        wideUrl: target.wideUrl || '',
         crop: entry.currentCrop,
         kind: entry.currentKind,
         fit: entry.currentFit,
@@ -5523,7 +5841,7 @@
 
     const swapToken = (entry.token || 0) + 1;
     entry.token = swapToken;
-    entry.currentUrl = target.url;
+    entry.currentUrl = effectiveUrl;
     entry.currentSrc = initialEdgeUrl;
     entry.baseCrop = target.baseCrop;
     entry.baseKind = target.portraitKind;
@@ -5568,14 +5886,74 @@
 
     currImg.alt = target.alt;
     try { currImg.__ksPortraitCropCleanup?.(); } catch {}
-    const initLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+    const initLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, stageMode);
     entry.currentCrop = initLayout.crop;
     entry.currentKind = initLayout.kind;
     entry.currentFit = initLayout.fit;
-    setStageEdgeBackdropVar(stage, initialEdgeUrl, Boolean(target.allowTrustedBlob));
+    if (useWide) {
+      setStageEdgeBackdropVar(stage, '');
+    } else {
+      setStageEdgeBackdropVar(stage, initialEdgeUrl, effectiveAllowBlob);
+    }
 
-    if (target.isDualDomain) {
-      media.attachDualDomainImage(currImg, target.url, {
+    const handleWideFailureDowngrade = live => {
+      if (!useWide || !target.url || target.url === effectiveUrl) {
+        fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, live);
+        return;
+      }
+      // Graceful wide-CG outage downgrade -> Layout A with 2:3 vertical portraitUrl!
+      writeDataAttr(root, 'data-ks-stage-mode', 'ksStageMode', 'layout-a');
+      live.stageMode = 'layout-a';
+      live.currentUrl = target.url;
+      const vertEdge = target.isDualDomain
+        ? (media.resolveImageCandidates(target.url, HOST)[0] || target.url)
+        : target.url;
+      live.currentSrc = vertEdge;
+      const fbLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, 'layout-a');
+      live.currentCrop = fbLayout.crop;
+      live.currentKind = fbLayout.kind;
+      live.currentFit = fbLayout.fit;
+      setStageEdgeBackdropVar(stage, vertEdge, Boolean(target.allowTrustedBlob));
+      if (target.isDualDomain) {
+        media.attachDualDomainImage(currImg, target.url, {
+          hostRef: HOST,
+          loading: false,
+          onFallback: nextUrl => {
+            if (destroyed) return;
+            const curLive = backdropStateByRoot.get(root);
+            if (!curLive || curLive.token !== swapToken) return;
+            if (nextUrl) {
+              curLive.currentSrc = nextUrl;
+              setStageEdgeBackdropVar(stage, nextUrl, false);
+            }
+          },
+          onLoaded: (loadedUrl, elImg) => {
+            if (destroyed) return;
+            const curLive = backdropStateByRoot.get(root);
+            if (!curLive || curLive.token !== swapToken) return;
+            const effLoaded = loadedUrl || elImg.src || target.url;
+            curLive.currentSrc = effLoaded;
+            const nextLayout = applyStagePortraitLayout(stage, elImg, target.baseCrop, target.portraitKind, 'layout-a');
+            curLive.currentCrop = nextLayout.crop;
+            curLive.currentKind = nextLayout.kind;
+            curLive.currentFit = nextLayout.fit;
+            setStageEdgeBackdropVar(stage, effLoaded, false);
+          },
+          onAllFailed: () => {
+            if (destroyed) return;
+            const curLive = backdropStateByRoot.get(root);
+            if (!curLive || curLive.token !== swapToken) return;
+            fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, curLive);
+          },
+        });
+      } else {
+        currImg.hidden = false;
+        currImg.src = target.url;
+      }
+    };
+
+    if (effectiveIsDualDomain) {
+      media.attachDualDomainImage(currImg, effectiveUrl, {
         hostRef: HOST,
         loading: false,
         onFallback: nextUrl => {
@@ -5584,30 +5962,34 @@
           if (!live || live.token !== swapToken) return;
           if (nextUrl) {
             live.currentSrc = nextUrl;
-            setStageEdgeBackdropVar(stage, nextUrl, false);
+            if (!useWide) setStageEdgeBackdropVar(stage, nextUrl, false);
           }
         },
         onLoaded: (loadedUrl, elImg) => {
           if (destroyed) return;
           const live = backdropStateByRoot.get(root);
           if (!live || live.token !== swapToken) return;
-          const effLoaded = loadedUrl || elImg.src || target.url;
+          const effLoaded = loadedUrl || elImg.src || effectiveUrl;
           live.currentSrc = effLoaded;
-          const nextLayout = applyStagePortraitLayout(stage, elImg, target.baseCrop, target.portraitKind);
+          const nextLayout = applyStagePortraitLayout(stage, elImg, target.baseCrop, target.portraitKind, live.stageMode);
           live.currentCrop = nextLayout.crop;
           live.currentKind = nextLayout.kind;
           live.currentFit = nextLayout.fit;
-          setStageEdgeBackdropVar(stage, effLoaded, false);
+          if (live.stageMode === 'cinema-wide') {
+            setStageEdgeBackdropVar(stage, '');
+          } else {
+            setStageEdgeBackdropVar(stage, effLoaded, false);
+          }
         },
         onAllFailed: () => {
           if (destroyed) return;
           const live = backdropStateByRoot.get(root);
           if (!live || live.token !== swapToken) return;
-          fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, live);
+          handleWideFailureDowngrade(live);
         },
       });
       if (currImg.complete && Number(currImg.naturalWidth) > 0) {
-        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, stageMode);
         entry.currentCrop = doneLayout.crop;
         entry.currentKind = doneLayout.kind;
         entry.currentFit = doneLayout.fit;
@@ -5618,17 +6000,21 @@
         if (destroyed) return;
         const live = backdropStateByRoot.get(root);
         if (!live || live.token !== swapToken) return;
-        const nextLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        const nextLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, live.stageMode);
         live.currentCrop = nextLayout.crop;
         live.currentKind = nextLayout.kind;
         live.currentFit = nextLayout.fit;
-        setStageEdgeBackdropVar(stage, currImg.src || target.url, Boolean(target.allowTrustedBlob));
+        if (live.stageMode === 'cinema-wide') {
+          setStageEdgeBackdropVar(stage, '');
+        } else {
+          setStageEdgeBackdropVar(stage, currImg.src || effectiveUrl, effectiveAllowBlob);
+        }
       };
       const onError = () => {
         if (destroyed) return;
         const live = backdropStateByRoot.get(root);
         if (!live || live.token !== swapToken) return;
-        fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, live);
+        handleWideFailureDowngrade(live);
       };
       if (typeof currImg.addEventListener === 'function') {
         currImg.addEventListener('load', onLoad);
@@ -5641,9 +6027,9 @@
       }
       currImg.hidden = false;
       if (currImg.style && currImg.style.display === 'none') currImg.style.display = '';
-      currImg.src = target.url;
+      currImg.src = effectiveUrl;
       if (currImg.complete && Number(currImg.naturalWidth) > 0) {
-        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind);
+        const doneLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, stageMode);
         entry.currentCrop = doneLayout.crop;
         entry.currentKind = doneLayout.kind;
         entry.currentFit = doneLayout.fit;
@@ -5652,10 +6038,15 @@
 
     return {
       mode: 'portrait',
+      stageMode,
+      stageWidth,
+      usingWide: useWide,
       hasPortrait: true,
       hasCustomBg: false,
       activeTab,
-      url: target.url,
+      url: effectiveUrl,
+      verticalUrl: target.url || '',
+      wideUrl: target.wideUrl || '',
       crop: entry.currentCrop,
       kind: entry.currentKind,
       fit: entry.currentFit,
@@ -7769,16 +8160,29 @@
     const roles = collectMergedRoles(state);
     const worldCfg = getWorldEntry(state.世界?.作品ID);
     const items = [];
-    const seenUrls = new Set();
+    const seenKeys = new Set();
 
     const pushItem = (src, title, kind, extra = {}) => {
-      if (!src || seenUrls.has(src)) return;
-      seenUrls.add(src);
+      const verticalUrl = safeText(extra.verticalUrl || '').trim();
+      const wideUrl = safeText(extra.wideUrl || '').trim();
+      const primarySrc = safeText(src || verticalUrl || wideUrl).trim();
+      if (!primarySrc) return;
+      const dedupKey = `${verticalUrl || primarySrc}||${wideUrl || ''}`;
+      if (seenKeys.has(dedupKey)) return;
+      seenKeys.add(dedupKey);
       items.push({
-        src,
+        src: primarySrc,
+        verticalUrl: verticalUrl || (wideUrl ? '' : primarySrc),
+        wideUrl,
         title: safeText(title, '视觉预览'),
         kind,
         isDualDomain: Boolean(extra.isDualDomain),
+        verticalIsDualDomain: extra.verticalIsDualDomain !== undefined
+          ? Boolean(extra.verticalIsDualDomain)
+          : Boolean(extra.isDualDomain),
+        wideIsDualDomain: extra.wideIsDualDomain !== undefined
+          ? Boolean(extra.wideIsDualDomain)
+          : Boolean(extra.isDualDomain),
         fallbackSrc: safeText(extra.fallbackSrc || ''),
       });
     };
@@ -7786,9 +8190,13 @@
     const hint = safeText(sourceHint).trim().toLowerCase();
     const playerVis = resolvePlayerVisual(state);
     const pushPlayerItem = () => {
-      if (playerVis.hasPortrait && playerVis.portraitUrl) {
-        pushItem(playerVis.portraitUrl, `${playerVis.displayName} · 主角立绘`, 'player', {
+      if (playerVis.hasPortrait && (playerVis.portraitUrl || playerVis.portraitWideUrl)) {
+        pushItem(playerVis.portraitUrl || playerVis.portraitWideUrl, `${playerVis.displayName} · 主角立绘`, 'player', {
+          verticalUrl: playerVis.portraitUrl || '',
+          wideUrl: playerVis.portraitWideUrl || '',
           isDualDomain: playerVis.isDualDomain,
+          verticalIsDualDomain: playerVis.portraitIsDualDomain,
+          wideIsDualDomain: playerVis.portraitWideIsDualDomain,
           fallbackSrc: playerVis.fallbackSvg,
         });
       }
@@ -7813,15 +8221,23 @@
       const baseTitle = (effForm && effForm !== role.displayName && (role.forms.length > 1 || hasDistinctFormArt))
         ? effForm
         : role.displayName;
-      if (vis.hasPortrait && vis.portraitUrl) {
-        pushItem(vis.portraitUrl, `${baseTitle} · 立绘`, 'portrait', {
+      if (vis.hasPortrait && (vis.portraitUrl || vis.portraitWideUrl)) {
+        pushItem(vis.portraitUrl || vis.portraitWideUrl, `${baseTitle} · 立绘`, 'portrait', {
+          verticalUrl: vis.portraitUrl || '',
+          wideUrl: vis.portraitWideUrl || '',
           isDualDomain: vis.portraitIsDualDomain,
+          verticalIsDualDomain: vis.portraitIsDualDomain,
+          wideIsDualDomain: vis.portraitWideIsDualDomain,
           fallbackSrc: vis.fallbackSvg,
         });
       }
-      if (vis.avatarUrl) {
+      if (vis.avatarUrl && vis.avatarUrl !== vis.portraitUrl) {
         pushItem(vis.avatarUrl, `${baseTitle} · 头像`, 'avatar', {
+          verticalUrl: vis.avatarUrl,
+          wideUrl: '',
           isDualDomain: vis.avatarIsDualDomain,
+          verticalIsDualDomain: vis.avatarIsDualDomain,
+          wideIsDualDomain: false,
           fallbackSrc: vis.fallbackSvg,
         });
       }
@@ -7856,19 +8272,27 @@
     return { items, initialIndex };
   }
 
-  function openLightbox(options = {}) {
-    if (destroyed || !DOC || !DOC.body) return null;
+  function hasDualLightboxVariants(item) {
+    return Boolean(item && item.wideUrl && item.verticalUrl && item.wideUrl !== item.verticalUrl);
+  }
+
+  function resolveDefaultLightboxVariant(preferredVariant = '') {
+    const pref = safeText(preferredVariant).trim().toLowerCase();
+    if (pref === 'wide' || pref === 'horizontal' || pref === 'cg' || pref === 'landscape') return 'wide';
+    if (pref === 'vertical' || pref === 'portrait' || pref === 'standing') return 'vertical';
+    const vw = measureViewportWidth() || measureStageWidth(null, null);
+    return vw >= STAGE_MOBILE_VIEWPORT_BREAKPOINT ? 'wide' : 'vertical';
+  }
+
+  function mountLightboxGallery(items, initialIndex = 0, options = {}) {
+    if (destroyed || !DOC || !DOC.body || !Array.isArray(items) || !items.length) return null;
     ensureStyles();
     closeLightbox();
 
     const media = resolveMediaHelper();
-    const { items, initialIndex } = buildLightboxGallery(
-      options.source || '',
-      options.roleId || lastClickedRoleId,
-      options.state || null,
-    );
-    let currentIndex = initialIndex;
+    let currentIndex = Math.max(0, Math.min(items.length - 1, Number(initialIndex) || 0));
     let zoom = 1;
+    let activeVariant = resolveDefaultLightboxVariant(options.preferredVariant || '');
 
     const captionEl = el('div', { className: 'ks-lightbox-caption' });
     const zoomLabel = el('span', { className: 'ks-lightbox-zoom-label', text: '100%' });
@@ -7886,30 +8310,115 @@
       writeDataAttr(overlay, 'data-ks-zoom', 'ksZoom', String(zoom));
     };
 
-    const renderCurrent = () => {
-      const cur = items[currentIndex] || items[0];
-      if (!cur) return;
-      imgEl.alt = cur.title;
-      captionEl.textContent = `${cur.title} (${currentIndex + 1} / ${items.length})`;
-      if (cur.isDualDomain) {
-        media.attachDualDomainImage(imgEl, cur.src, {
+    const wideVariantBtn = el('button', {
+      type: 'button',
+      className: 'ks-btn ks-btn-sm ks-lightbox-variant-btn',
+      text: '横版 CG',
+      attrs: { 'aria-pressed': 'false', 'aria-label': '切换为横版 CG 宽屏立绘' },
+      dataset: { ksLightboxVariant: 'wide', ksLightboxAction: 'variant-wide' },
+      on: { click: ev => { ev.stopPropagation?.(); switchVariant('wide'); } },
+    });
+    const verticalVariantBtn = el('button', {
+      type: 'button',
+      className: 'ks-btn ks-btn-sm ks-lightbox-variant-btn',
+      text: '竖版立绘',
+      attrs: { 'aria-pressed': 'false', 'aria-label': '切换为竖版 2:3 立绘' },
+      dataset: { ksLightboxVariant: 'vertical', ksLightboxAction: 'variant-vertical' },
+      on: { click: ev => { ev.stopPropagation?.(); switchVariant('vertical'); } },
+    });
+    const variantBar = el('div', {
+      className: 'ks-lightbox-variant-bar',
+      attrs: { role: 'group', 'aria-label': '切换横版 CG 与竖版立绘' },
+      dataset: { ksLightboxVariants: '1' },
+      hidden: true,
+    }, [wideVariantBtn, verticalVariantBtn]);
+
+    const syncVariantButtons = (cur, dual) => {
+      variantBar.hidden = !dual;
+      const isWide = dual && activeVariant === 'wide';
+      const isVert = dual && activeVariant === 'vertical';
+      wideVariantBtn.setAttribute?.('aria-pressed', isWide ? 'true' : 'false');
+      verticalVariantBtn.setAttribute?.('aria-pressed', isVert ? 'true' : 'false');
+      wideVariantBtn.classList?.toggle?.('is-active', isWide);
+      verticalVariantBtn.classList?.toggle?.('is-active', isVert);
+      wideVariantBtn.classList?.toggle?.('ks-btn-primary', isWide);
+      verticalVariantBtn.classList?.toggle?.('ks-btn-primary', isVert);
+      const effVariant = dual
+        ? activeVariant
+        : (cur?.wideUrl && !cur?.verticalUrl ? 'wide' : 'vertical');
+      writeDataAttr(overlay, 'data-ks-lightbox-active-variant', 'ksLightboxActiveVariant', effVariant);
+      writeDataAttr(imgEl, 'data-ks-lightbox-variant', 'ksLightboxVariant', effVariant);
+    };
+
+    const loadLightboxSource = (srcUrl, useDualDomain, alternateUrl, altIsDual, fallbackSrc) => {
+      const tryFallbackOrAlt = () => {
+        if (alternateUrl && alternateUrl !== srcUrl) {
+          loadLightboxSource(alternateUrl, altIsDual, '', false, fallbackSrc);
+          return;
+        }
+        if (fallbackSrc) {
+          imgEl.hidden = false;
+          if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
+          imgEl.src = fallbackSrc;
+        }
+      };
+      if (useDualDomain) {
+        media.attachDualDomainImage(imgEl, srcUrl, {
           hostRef: HOST,
-          hideOnFail: !cur.fallbackSrc,
-          onAllFailed: () => {
-            if (cur.fallbackSrc) {
-              imgEl.hidden = false;
-              if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
-              imgEl.src = cur.fallbackSrc;
-            }
-          },
+          hideOnFail: !alternateUrl && !fallbackSrc,
+          onAllFailed: tryFallbackOrAlt,
         });
       } else {
         try { imgEl.__ksMediaCleanup?.(); } catch {}
         imgEl.hidden = false;
         if (imgEl.style && imgEl.style.display === 'none') imgEl.style.display = '';
-        imgEl.src = cur.src;
+        imgEl.onerror = () => {
+          imgEl.onerror = null;
+          tryFallbackOrAlt();
+        };
+        imgEl.src = srcUrl;
       }
+    };
+
+    const renderCurrent = () => {
+      const cur = items[currentIndex] || items[0];
+      if (!cur) return;
+      const dual = hasDualLightboxVariants(cur);
+      if (dual) {
+        if (activeVariant !== 'wide' && activeVariant !== 'vertical') {
+          activeVariant = resolveDefaultLightboxVariant(options.preferredVariant || '');
+        }
+      }
+      syncVariantButtons(cur, dual);
+
+      const useWide = dual ? activeVariant === 'wide' : Boolean(cur.wideUrl && !cur.verticalUrl);
+      const chosenUrl = useWide ? cur.wideUrl : (cur.verticalUrl || cur.src);
+      const chosenDualDomain = useWide ? Boolean(cur.wideIsDualDomain) : Boolean(cur.verticalIsDualDomain);
+      const altUrl = dual ? (useWide ? cur.verticalUrl : cur.wideUrl) : '';
+      const altDualDomain = dual ? (useWide ? Boolean(cur.verticalIsDualDomain) : Boolean(cur.wideIsDualDomain)) : false;
+
+      imgEl.alt = cur.title;
+      const countSuffix = items.length > 1 ? ` (${currentIndex + 1} / ${items.length})` : '';
+      const variantSuffix = dual ? (useWide ? ' · 横版 CG' : ' · 竖版立绘') : '';
+      const displayTitle = dual
+        ? (safeText(cur.title).replace(/\s*[·•]\s*立绘$/, '').trim() || cur.title)
+        : cur.title;
+      captionEl.textContent = `${displayTitle}${variantSuffix}${countSuffix}`;
+
+      loadLightboxSource(chosenUrl, chosenDualDomain, altUrl, altDualDomain, cur.fallbackSrc);
       applyZoom(1);
+    };
+
+    const switchVariant = nextVar => {
+      const cur = items[currentIndex] || items[0];
+      if (!hasDualLightboxVariants(cur)) return false;
+      const normalized = (nextVar === 'wide' || nextVar === 'horizontal' || nextVar === 'cg')
+        ? 'wide'
+        : ((nextVar === 'vertical' || nextVar === 'portrait') ? 'vertical' : '');
+      if (!normalized || normalized === activeVariant) return false;
+      activeVariant = normalized;
+      renderCurrent();
+      return true;
     };
 
     const step = delta => {
@@ -7941,6 +8450,7 @@
     }, [
       captionEl,
       el('div', { className: 'ks-btn-row' }, [
+        variantBar,
         prevBtn,
         nextBtn,
         el('button', {
@@ -8031,10 +8541,73 @@
       count: items.length,
       getZoom: () => zoom,
       setZoom: applyZoom,
+      getVariant: () => activeVariant,
+      setVariant: switchVariant,
+      hasDualVariants: () => hasDualLightboxVariants(items[currentIndex]),
       next: () => step(1),
       prev: () => step(-1),
       close: closeLightbox,
     };
+  }
+
+  function openLightbox(options = {}) {
+    if (destroyed || !DOC || !DOC.body) return null;
+    const { items, initialIndex } = buildLightboxGallery(
+      options.source || '',
+      options.roleId || lastClickedRoleId,
+      options.state || null,
+    );
+    return mountLightboxGallery(items, initialIndex, {
+      preferredVariant: options.preferredVariant || '',
+    });
+  }
+
+  function openImageLightbox(options = {}) {
+    if (destroyed || !DOC || !DOC.body) return null;
+    const opts = (options && typeof options === 'object') ? options : {};
+    const media = resolveMediaHelper();
+    const pickSafeLightboxUrl = raw => {
+      const s = safeText(raw).trim();
+      if (!s || /[\u0000-\u001f\u007f]/.test(s)) return '';
+      if (s.startsWith('data:image/')) return s;
+      return normalizeCustomImageUrl(s, { allowTrustedBlob: true }).ok ? s : '';
+    };
+    const isManagedMediaUrl = url => {
+      if (!url) return false;
+      if (typeof opts.isDualDomain === 'boolean') return opts.isDualDomain;
+      return Boolean(media.toFallbackMediaUrl(url));
+    };
+
+    let wideUrl = pickSafeLightboxUrl(opts.wideUrl);
+    let verticalUrl = pickSafeLightboxUrl(opts.verticalUrl);
+    const genericUrl = pickSafeLightboxUrl(opts.url || opts.src);
+
+    if (!verticalUrl && genericUrl && genericUrl !== wideUrl) {
+      verticalUrl = genericUrl;
+    }
+    if (!verticalUrl && !wideUrl && opts.roleId) {
+      const vis = resolveCharacterVisual(opts.roleId, getParsedCharacter(opts.roleId), opts.form || '', opts.state || null);
+      verticalUrl = pickSafeLightboxUrl(vis.portraitUrl || vis.avatarUrl);
+      wideUrl = pickSafeLightboxUrl(vis.portraitWideUrl);
+    }
+
+    const primarySrc = verticalUrl || wideUrl || genericUrl;
+    if (!primarySrc) return null;
+
+    const item = {
+      src: primarySrc,
+      verticalUrl,
+      wideUrl,
+      title: safeText(opts.title, '视觉预览'),
+      kind: 'image',
+      isDualDomain: isManagedMediaUrl(primarySrc),
+      verticalIsDualDomain: isManagedMediaUrl(verticalUrl || primarySrc),
+      wideIsDualDomain: isManagedMediaUrl(wideUrl),
+      fallbackSrc: pickSafeLightboxUrl(opts.fallbackSrc),
+    };
+    return mountLightboxGallery([item], 0, {
+      preferredVariant: opts.preferredVariant || '',
+    });
   }
 
   function hydrateRoleSection(root, state, roles) {
@@ -8873,6 +9446,8 @@
 
     // Mark hydrated upfront so synchronous DOM writes inside hydrateStatusBar never self-trigger statusDomObserver!
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
+    ensureMobileHeroAnchor(root);
+    observeStatusRootResize(root);
 
     const world = state.世界 || {};
     const identity = state.身份 || {};
@@ -9198,6 +9773,33 @@
         }, { rootMargin: '240px 0px' }));
       } catch {
         statusLazyObserver = null;
+      }
+    }
+
+    const RO = HOST.ResizeObserver || globalThis.ResizeObserver;
+    if (typeof RO === 'function') {
+      let roDebounceTimer = 0;
+      const pendingRoRoots = new Set();
+      try {
+        statusResizeObserver = trackObserver(new RO(entries => {
+          if (destroyed) return;
+          for (const entry of entries || []) {
+            if (entry?.target) pendingRoRoots.add(entry.target);
+          }
+          if (roDebounceTimer) return;
+          roDebounceTimer = scheduleTimeout(() => {
+            roDebounceTimer = 0;
+            if (destroyed) {
+              pendingRoRoots.clear();
+              return;
+            }
+            const targets = Array.from(pendingRoRoots);
+            pendingRoRoots.clear();
+            targets.forEach(root => syncStatusRootOnResize(root));
+          }, 80);
+        }));
+      } catch {
+        statusResizeObserver = null;
       }
     }
 
@@ -10673,6 +11275,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-lightbox-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:rgba(15,23,42,.92);border-bottom:1px solid rgba(148,163,184,.2);color:#f8fafc;flex:0 0 auto}
 .ks-lightbox-caption{font-size:13px;font-weight:600;color:#e2e8f0;overflow-wrap:anywhere}
 .ks-lightbox-zoom-label{min-width:36px;display:inline-block;text-align:center}
+.ks-lightbox-variant-bar{display:inline-flex;align-items:center;gap:4px;padding:2px;border-radius:999px;background:rgba(15,23,42,.86);border:1px solid rgba(148,163,184,.32)}
+.ks-lightbox-variant-btn{border-radius:999px;padding:3px 10px;font-size:11.5px;border-color:transparent;background:transparent;color:#cbd5e1}
+.ks-lightbox-variant-btn.is-active,.ks-lightbox-variant-btn[aria-pressed="true"]{background:linear-gradient(135deg,#0284c7,#0ea5e9);border-color:#38bdf8;color:#fff;font-weight:600}
 .ks-lightbox-stage{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:14px;overflow:auto;min-height:0;background:radial-gradient(circle at 50% 44%,rgba(148,163,184,.18),rgba(15,23,42,.08) 42%,transparent 70%)}
 .ks-lightbox-img{max-width:92vw;max-height:80vh;max-height:80dvh;border-radius:12px;object-fit:contain;box-shadow:0 20px 54px rgba(0,0,0,.6);transition:transform .14s ease;transform-origin:center center}
 .ks-muted{font-size:11px;color:#94a3b8}
@@ -10775,7 +11380,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="headshot"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="headshot"]{object-fit:cover;object-position:50% 12%;padding-top:14px}
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="fullbody"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="fullbody"]{object-fit:cover;object-position:50% 0%;padding-top:24px}
 [data-ks-status="1"] [data-field="portrait"][data-ks-portrait-crop="splash"],[data-ks-status="1"] [data-field="portraitPrev"][data-ks-portrait-crop="splash"]{object-fit:cover;object-position:50% 10%}
-[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}
+[data-ks-status="1"][data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],[data-ks-status="1"][data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.ks-status-root[data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portrait"][data-ks-portrait-fit="feathered-contain"],.custom-ks-status-root[data-ui-visible="true"]:not([data-ks-stage-mode="cinema-wide"]) [data-field="portraitPrev"][data-ks-portrait-fit="feathered-contain"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}
 [data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="cover"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="cover"]{object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"],.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit="contain"],.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit="contain"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;transition:opacity .22s ease}
@@ -10790,20 +11395,50 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary .ks-muted{color:#cbd5e1}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.72)}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.custom-is-active{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
+/* Stage v0.3.7 Dual-Platform Comfort Layout (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
+.ks-role-mobile-hero,.custom-ks-role-mobile-hero,[data-ks-mobile-hero="1"]{display:none}
+.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;align-items:center;gap:5px;z-index:2}
+.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-stage-body,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) [data-ks-stage-body="1"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-stage-body,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-stage-body{min-height:min(440px, calc(100dvh - 390px));max-height:min(480px, calc(100dvh - 390px))}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before{display:none!important;content:none!important}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 10px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-footer,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-footer,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-footer,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-footer{flex:0 0 auto}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar{width:4px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar-thumb,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16);border-radius:999px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar-thumb:hover,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,.42)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar-track,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar-track{background:transparent}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-current,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-current,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-current,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-current{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;padding:8px 8px;background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.24)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-identity-col,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-identity-col{flex:0 0 auto;width:100%}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-affection,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-affection,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-affection,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-affection{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%;flex:0 0 auto;padding:4px 4px;background:rgba(15,23,42,.68)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter-row,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:3px 2px;padding:5px 5px;min-width:0;border-radius:7px;background:rgba(11,17,32,.56);border:1px solid rgba(148,163,184,.14);white-space:nowrap}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter-label,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter-label{grid-column:1;grid-row:1;font-size:10px;line-height:1.2;color:#94a3b8;min-width:0;overflow:hidden;text-overflow:ellipsis}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter .ks-micro-edit-btn,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter .custom-ks-micro-edit-btn,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter [data-ks-micro-edit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter [data-ks-micro-edit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter-row .ks-micro-edit-btn,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter-row .custom-ks-micro-edit-btn{grid-column:2;grid-row:1;padding:0 4px;font-size:10px;line-height:1.25}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-meter-val,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-meter-val{grid-column:1/-1;grid-row:2;font-size:10.5px;line-height:1.25;flex-wrap:wrap;row-gap:1px;column-gap:3px;min-width:0;overflow-wrap:anywhere}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-affection-stage,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-affection-stage{font-size:9.5px;line-height:1.2;color:#cbd5e1}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-player-hero,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-player-hero,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-player-hero,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-player-hero{flex-wrap:wrap;gap:8px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-section,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-section{background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.22)}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portrait"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portraitPrev"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portrait"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portraitPrev"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portrait"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] [data-field="portraitPrev"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"],.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero{display:flex;align-items:flex-end;justify-content:flex-end;position:relative;height:204px;min-height:196px;padding:8px;background:transparent;pointer-events:auto;cursor:zoom-in}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.18) 0%,rgba(8,12,24,.03) 24%,rgba(8,12,24,.12) 44%,rgba(8,12,24,.78) 62%,rgba(8,12,24,.94) 100%);box-shadow:inset 0 0 36px 2px rgba(5,8,16,.20)}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"],.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"],.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"]{position:relative;margin:0;padding:10px 8px 8px;border-radius:12px;border:1px solid rgba(148,163,184,.16);background:linear-gradient(180deg,rgba(9,14,26,.82) 0%,rgba(11,17,32,.92) 32px,rgba(11,17,32,.95) 100%)}
 [data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portraitStage"]{pointer-events:auto;cursor:zoom-in}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-kind],.ks-status-root[data-ui-visible="false"] [data-field="portrait"],.custom-ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-crop],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-fit],[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitPrev"][data-ks-portrait-kind],.ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"],.custom-ks-status-root[data-ui-visible="false"] [data-field="portraitPrev"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;-webkit-mask-image:none;mask-image:none}
-[data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-scrim{opacity:0}
+[data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="false"] .custom-ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="false"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="false"] .custom-ks-status-portrait-scrim{opacity:0}
+[data-ks-status="1"][data-ui-visible="false"] .ks-role-mobile-hero,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ui-visible="false"] [data-ks-mobile-hero="1"]{display:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-portrait-zoom-hint,[data-ks-status="1"][data-ui-visible="false"] [data-field="portraitZoomHint"]{display:none!important;opacity:0!important;pointer-events:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .ks-status-footer,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-footer{display:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-art-controls,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-controls{display:flex;position:relative;z-index:5}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
-@media (max-width:720px){[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(9,14,26,.76)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
 @media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
 @media (max-width:480px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
-@media (max-width:400px){.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
+@media (max-width:400px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"]{height:192px;min-height:186px}.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
 @media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] [data-field="portraitStage"]::before,[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
@@ -11295,20 +11930,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
         resizeRailTimer = null;
         if (destroyed || !DOC) return;
         queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
-          if (normalizeTabName(readDataAttr(root, 'data-tab', 'tab')) === 'roles') {
-            ensureActiveRailPillVisible(root);
-          }
-          const bState = backdropStateByRoot.get(root);
-          if (bState && bState.currentUrl) {
-            const stageEl = queryOne(root, '[data-field="portraitStage"]');
-            const currEl = queryOne(root, '[data-field="portrait"]');
-            if (stageEl && currEl && !currEl.hidden) {
-              const nextLayout = applyStagePortraitLayout(stageEl, currEl, bState.baseCrop || bState.currentCrop, bState.baseKind || bState.currentKind);
-              bState.currentCrop = nextLayout.crop;
-              bState.currentKind = nextLayout.kind;
-              bState.currentFit = nextLayout.fit;
-            }
-          }
+          syncStatusRootOnResize(root);
         });
       }, 120);
     });
@@ -11490,6 +12112,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       try { obs.disconnect?.(); } catch {}
     });
     activeObservers.clear();
+    statusDomObserver = null;
+    statusLazyObserver = null;
+    statusResizeObserver = null;
     const urlApi = HOST.URL || URL;
     blobUrlMap.forEach(url => {
       try { urlApi?.revokeObjectURL?.(url); } catch {}
@@ -11660,7 +12285,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     resolveChatId,
     getPrimaryCurrencyName,
     openLightbox,
+    openImageLightbox,
     closeLightbox,
+    resolveStageMode,
+    measureStageWidth,
     // Quick Options
     parseQuickOptions,
     getLatestQuickOptions,

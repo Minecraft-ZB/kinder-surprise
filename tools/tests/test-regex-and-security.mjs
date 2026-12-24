@@ -8,6 +8,7 @@ import {
   PRIMARY_MEDIA_URL_RE,
   validateSingleRegistryInjection,
   validateStage2MediaUrls,
+  validateMediaOrphans,
   validateRegistryCharacterVisuals,
   validateReverseCrossWorldPools,
   validateWorldbookEntryKeys,
@@ -119,7 +120,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.6 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.7 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -131,7 +132,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.6');
+  assert.equal(card?.data?.character_version, '0.3.7');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -653,16 +654,23 @@ test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇�
   assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
   assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
 
-  // 4. Stage 3 / v0.3.6 Media URL registry: exact 123/123 valid primary URLs across all 4 worlds (109 portraits incl. 3 SP pilots + 14 scenes)
+  // 4. Stage 3 / v0.3.7 Media URL registry: exact 288/288 valid primary URLs across all 4 worlds (190 portraits + 84 portraitsWide + 14 scenes, 0 orphans)
   const mediaRes = validateStage2MediaUrls(mediaMod);
   assert.deepEqual(mediaRes.errors, [], `validateStage2MediaUrls 报错：${mediaRes.errors.join('; ')}`);
-  assert.equal(mediaRes.totalCount, 123, 'v0.3.6 四世界媒体注册表必须精确包含 123 条有效图床链接（109 立绘 + 14 场景）');
-  assert.equal(mediaRes.portraitCount, 109, 'v0.3.6 立绘总数必须为 109（含 3 张白银试点精绘）');
+  assert.equal(mediaRes.totalCount, 288, 'v0.3.7 四世界媒体注册表必须精确包含 288 条有效图床链接（190 竖/官图 + 84 横版 + 14 场景）');
+  assert.equal(mediaRes.portraitCount, 190, 'v0.3.7 竖版/官图总数必须为 190（106 官图 + 84 竖版高清）');
+  assert.equal(mediaRes.widePortraitCount, 84, 'v0.3.7 横版 16:9 高清总数必须为 84（白银 19 + 影实 27 + 终末地 20 + 无职 18）');
   assert.equal(mediaRes.sceneCount, 14, 'Stage 3 场景图总数必须为 14');
 
   for (const worldGroup of Object.values(mediaMod.KS_MEDIA_URLS)) {
-    for (const url of Object.values(worldGroup.portraits || {})) {
+    for (const [k, url] of Object.entries(worldGroup.portraits || {})) {
       assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法立绘主链：${url}`);
+      assert.equal(k.startsWith('pilot-'), false, `v0.3.7 严禁残留旧试点键：${k}`);
+      assert.equal(k === 'hd-mt_sylphiette-v.webp', false, `v0.3.7 严禁残留未用孤儿键：${k}`);
+    }
+    for (const [k, url] of Object.entries(worldGroup.portraitsWide || {})) {
+      assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法横版立绘主链：${url}`);
+      assert.equal(k === 'hd-mt_sylphiette-h.webp', false, `v0.3.7 严禁残留未用孤儿键：${k}`);
     }
     for (const url of Object.values(worldGroup.scenes || {})) {
       assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法场景主链：${url}`);
@@ -966,12 +974,13 @@ test('Stage v0.3.5 世界书解冻治理永久护栏（方案 2 全 320 条清�
   }
 });
 
-test('Stage v0.3.6 Gate H 永久回归: validateRegistryCharacterVisuals 放行真实 v0.3.6 快照并精准拦截非法 portraitKind 与非白名单 URL', () => {
+test('Stage v0.3.6/v0.3.7 Gate H 永久回归: validateRegistryCharacterVisuals 与 validateMediaOrphans 零孤儿门禁（实时 288 媒体全引用 + 孤儿/死链/非法横图精准拦截）', () => {
   const snapshot = registryMod.getCompiledRegistrySnapshot();
   const okRes = validateRegistryCharacterVisuals(snapshot);
-  assert.deepEqual(okRes.errors, [], `真实 v0.3.6 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
+  assert.deepEqual(okRes.errors, [], `真实 v0.3.7 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
   assert.equal(okRes.checkedCharacters, 112, '应校验全部 112 名角色');
-  assert.ok(okRes.splitAvatarPortraitCount >= 2, `至少应检出 2 名头像/立绘分家角色（雾宁/灰姑娘），实际：${okRes.splitAvatarPortraitCount}`);
+  assert.equal(okRes.splitAvatarPortraitCount, 65, `v0.3.7 四世界头像/立绘分家角色应为 65，实际：${okRes.splitAvatarPortraitCount}`);
+  assert.equal(okRes.wideCharacterCount, 74, `v0.3.7 四世界横版高清角色应为 74，实际：${okRes.wideCharacterCount}`);
 
   // Negative 1: Illegal portraitKind ('banner') must be rejected!
   const badKindSnap = structuredClone(snapshot);
@@ -979,15 +988,102 @@ test('Stage v0.3.6 Gate H 永久回归: validateRegistryCharacterVisuals 放行�
   const badKindRes = validateRegistryCharacterVisuals(badKindSnap);
   assert.ok(badKindRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非法 portraitKind="banner"');
 
-  // Negative 2: Non-whitelist URL in avatarUrl / portraitUrl / formPortraits must be rejected!
+  // Negative 2: Non-whitelist URL in avatarUrl / portraitUrl / portraitWideUrl / formPortraits / formPortraitsWide must be rejected!
   for (const mutate of [
     s => { s.characters['SP-CHAR-MUNIN-001'].avatarUrl = 'https://evil.example.com/bad-avt.png'; },
     s => { s.characters['SP-CHAR-MUNIN-001'].portraitUrl = 'https://evil.example.com/bad-prt.png'; },
+    s => { s.characters['SP-CHAR-MUNIN-001'].portraitWideUrl = 'https://evil.example.com/bad-wide.webp'; },
     s => { s.characters['SP-CHAR-CINDERELLA-001'].formPortraits['灰姑娘'] = 'https://evil.example.com/bad-form.png'; },
+    s => { s.characters['SP-CHAR-CINDERELLA-001'].formPortraitsWide['灰姑娘'] = 'https://evil.example.com/bad-form-wide.webp'; },
   ]) {
     const badUrlSnap = structuredClone(snapshot);
     mutate(badUrlSnap);
     const badUrlRes = validateRegistryCharacterVisuals(badUrlSnap);
     assert.ok(badUrlRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非白名单外链 URL');
   }
+
+  // 3. Zero-Orphan Gate (validateMediaOrphans): live v0.3.7 snapshot MUST have 0 orphans across all 288 keys!
+  const orphanOk = validateMediaOrphans(mediaMod, { registrySnapshot: snapshot });
+  assert.deepEqual(orphanOk.errors, [], `真实 v0.3.7 媒体表应 0 孤儿通过 validateMediaOrphans：${orphanOk.errors.join('; ')}`);
+  assert.equal(orphanOk.checkedKeys, 288, 'validateMediaOrphans 必须全检 288 个媒体键');
+  assert.equal(orphanOk.orphanCount, 0, '真实 v0.3.7 媒体表孤儿数必须严格为 0');
+
+  // Negative 3a: Injected unreferenced orphan key in portraits / portraitsWide / scenes MUST be caught!
+  for (const [worldId, bucket, key] of [
+    ['silver-palace', 'portraits', 'pilot-zombie-orphan.webp'],
+    ['mushoku-tensei', 'portraitsWide', 'hd-mt_sylphiette-h.webp'],
+    ['arknights-endfield', 'scenes', 'scene-zombie-orphan.png'],
+  ]) {
+    const fakeMedia = {
+      KS_MEDIA_HOSTS: mediaMod.KS_MEDIA_HOSTS,
+      KS_MEDIA_URLS: structuredClone(mediaMod.KS_MEDIA_URLS),
+    };
+    fakeMedia.KS_MEDIA_URLS[worldId][bucket][key] = 'https://pic.91qubaobao.com/i/FakeOrphan01.webp';
+    const badOrphan = validateMediaOrphans(fakeMedia, { registrySnapshot: snapshot });
+    assert.ok(badOrphan.orphanCount >= 1 && badOrphan.errors.length >= 1, `validateMediaOrphans 必须拦截注入的孤儿键 ${worldId}.${bucket}[${key}]`);
+    assert.ok(badOrphan.errors.some(e => e.includes(key)), `错误信息应精准定位孤儿键 ${key}`);
+  }
+
+  // Negative 3b: Key referenced in source but dropped from compiled snapshot (dead-code reference) MUST be caught!
+  const deadSnap = structuredClone(snapshot);
+  const droppedUrl = mediaMod.KS_MEDIA_URLS['silver-palace'].portraitsWide['hd-sp_munin-h.webp'];
+  const scrubUrl = obj => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const k of Object.keys(obj)) {
+      if (obj[k] === droppedUrl) obj[k] = '';
+      else if (typeof obj[k] === 'object') scrubUrl(obj[k]);
+    }
+  };
+  scrubUrl(deadSnap);
+  const deadRes = validateMediaOrphans(mediaMod, { registrySnapshot: deadSnap });
+  assert.ok(deadRes.orphanCount >= 1 && deadRes.errors.some(e => e.includes('hd-sp_munin-h.webp')), 'validateMediaOrphans 必须拦截未落入编译快照的死代码引用');
+});
+
+test('Stage v0.3.7 Shift-Left CSS 契约: status-bar-shell.html 双写 .ks-*/.custom-ks-* 宽屏 cinema-wide（76% 16%右锚点/1280x800锁底4Tab/53%左栏/定向渐变/三列指标呼吸感/4px极细滚动条/持有剧情豁免）与手机 mobile-hero（204px视窗/390px锁底4Tab/纯赏单调级联）', () => {
+  const shellHtml = fs.readFileSync(path.join(SRC_DIR, 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
+  assert.ok(shellHtml.includes('data-ks-stage-mode="layout-a"'), 'status-bar-shell.html 根节点必须声明默认 data-ks-stage-mode="layout-a"');
+  assert.ok(shellHtml.includes('data-ks-mobile-hero="1"') && shellHtml.includes('class="ks-role-mobile-hero"'), 'status-bar-shell.html 必须内置 .ks-role-mobile-hero 透明赏图视窗');
+  assert.ok(shellHtml.includes('⤢ 大图') && shellHtml.includes('纯赏'), '手机 Hero 视窗必须包含「⤢ 大图」与「纯赏」轻胶囊按钮');
+
+  // Dual-written cinema-wide rules (synced to #923 Round 2 real-ST desktop geometry)
+  assert.ok(
+    shellHtml.includes('.ks-status-root[data-ks-stage-mode="cinema-wide"]') && shellHtml.includes('.custom-ks-status-root[data-ks-stage-mode="cinema-wide"]'),
+    'status-bar-shell.html 必须双写 .ks-* 与 .custom-ks-* 的 cinema-wide 规则',
+  );
+  assert.ok(/object-position\s*:\s*76%\s+16%/i.test(shellHtml), '#923 [A-P1-01]: cinema-wide 必须配置右锚点 object-position: 76% 16%');
+  assert.ok(
+    /min-height\s*:\s*min\(440px\s*,\s*calc\(100dvh\s*-\s*390px\)\)/i.test(shellHtml)
+    && /max-height\s*:\s*min\(480px\s*,\s*calc\(100dvh\s*-\s*390px\)\)/i.test(shellHtml),
+    '#923 [A-P1-02]: cinema-wide 必须配置 1280x800 首屏锁底 min(440px, calc(100dvh - 390px)) 与 max-height: min(480px, calc(100dvh - 390px))',
+  );
+  assert.ok(/width\s*:\s*53%\s*;\s*max-width\s*:\s*53%/i.test(shellHtml), 'cinema-wide 左栏必须严格收敛至 53%');
+  assert.ok(
+    shellHtml.includes(':not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll')
+    && shellHtml.includes(':not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll'),
+    'cinema-wide 左栏必须豁免 inventory 与 plot 页签（双写 .ks-*/.custom-ks-*）',
+  );
+  assert.ok(/linear-gradient\(90deg\s*,\s*rgba\(7,11,22,\.86\)/i.test(shellHtml), 'cinema-wide 必须配置左侧定向渐变衬底 (.86 -> 0)');
+  assert.ok(/grid-template-columns\s*:\s*repeat\(3\s*,\s*minmax\(0\s*,\s*1fr\)\)/i.test(shellHtml), 'cinema-wide 必须收拢好感/信任/情欲为一行三列紧凑网格');
+  assert.ok(/font-size\s*:\s*10\.5px/i.test(shellHtml) && /font-size\s*:\s*9\.5px/i.test(shellHtml), '#923 [A-P2-01]: cinema-wide 指标卡必须含 10.5px/9.5px 呼吸感字号');
+  assert.ok(/rgba\(148,163,184,\.16\)/.test(shellHtml) && /width\s*:\s*4px/.test(shellHtml), '#923 [A-P2-02]: cinema-wide 滚动条必须为 4px 极细低干扰 (.16)');
+  assert.ok(
+    /\[data-ks-stage-mode="cinema-wide"\]\[data-ui-visible="true"\]\s+\[data-field="portraitStage"\]::before[\s\S]*?display\s*:\s*none\s*!important/i.test(shellHtml),
+    'cinema-wide 必须隐藏 ::before 模糊暗底',
+  );
+
+  // Dual-written mobile-hero + 390px footer lock + monotonic pure-art cascade
+  assert.ok(
+    shellHtml.includes('.ks-status-root[data-ks-stage-mode="mobile-hero"]') && shellHtml.includes('.custom-ks-status-root[data-ks-stage-mode="mobile-hero"]'),
+    'status-bar-shell.html 必须双写 .ks-* 与 .custom-ks-* 的 mobile-hero 规则',
+  );
+  assert.ok(/height\s*:\s*204px\s*;\s*min-height\s*:\s*196px/i.test(shellHtml), 'mobile-hero 顶部赏图视窗高度必须为 204px');
+  assert.ok(/height\s*:\s*192px\s*;\s*min-height\s*:\s*186px/i.test(shellHtml), 'mobile-hero <=400px 视窗高度必须为 192px');
+  assert.ok(/object-position\s*:\s*50%\s+8%/i.test(shellHtml), 'mobile-hero 竖版立绘必须聚焦头部 object-position: 50% 8%');
+  assert.ok(/calc\(100dvh\s*-\s*210px\)/i.test(shellHtml), '390px 移动端必须保留 Flexbox 锁底 4 Tab 规则 calc(100dvh - 210px)');
+  assert.equal((shellHtml.match(/data-ks-tab="/g) || []).length, 4, '底栏必须精确保留 4 个 Tab');
+
+  const idxCinema = shellHtml.indexOf('[data-ks-stage-mode="cinema-wide"]');
+  const idxMobile = shellHtml.indexOf('[data-ks-stage-mode="mobile-hero"]');
+  const idxPureArt = shellHtml.indexOf('.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"]{');
+  assert.ok(idxCinema > 0 && idxMobile > idxCinema && idxPureArt > idxMobile, '纯赏图 [data-ui-visible="false"] 规则必须严格排在 cinema-wide 与 mobile-hero 之后以保持单调级联');
 });

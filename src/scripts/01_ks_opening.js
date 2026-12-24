@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.6';
+  const KS_OPENING_VERSION = '0.3.7';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -538,6 +538,41 @@
     return '';
   }
 
+  function resolveWidePortraitUrlSafe(charId, formName = '', explicitWideUrl = '') {
+    const id = safeText(charId).trim();
+    const cleanForm = safeText(formName).trim();
+    const chars = REGISTRY.characters || REGISTRY.KS_CHARACTERS || {};
+    const ch = id ? chars[id] : null;
+    if (id && typeof getCharacterWidePortraitUrl === 'function') {
+      try {
+        const resolved = safeText(getCharacterWidePortraitUrl(id, cleanForm, REGISTRY)).trim();
+        if (resolved || ch) return resolved;
+      } catch {}
+    }
+    if (ch && typeof ch === 'object') {
+      const formWide = lookupFormMediaUrl(ch.formPortraitsWide, cleanForm);
+      if (formWide) return formWide;
+      if (!cleanForm && ch.defaultForm) {
+        const defFormWide = lookupFormMediaUrl(ch.formPortraitsWide, ch.defaultForm);
+        if (defFormWide) return defFormWide;
+      }
+      const hasWideMap = Boolean(ch.formPortraitsWide && typeof ch.formPortraitsWide === 'object' && Object.keys(ch.formPortraitsWide).length > 0);
+      const knownForms = Array.isArray(ch.forms) ? ch.forms.map(f => safeText(typeof f === 'string' ? f : (f?.name || f?.id)).trim()).filter(Boolean) : [];
+      const isDistinctUnmappedForm = Boolean(
+        cleanForm
+        && hasWideMap
+        && knownForms.includes(cleanForm)
+        && safeText(ch.defaultForm).trim()
+        && cleanForm !== safeText(ch.defaultForm).trim(),
+      );
+      if (isDistinctUnmappedForm) return '';
+      if (typeof ch.portraitWideUrl === 'string' && ch.portraitWideUrl.trim()) {
+        return ch.portraitWideUrl.trim();
+      }
+    }
+    return safeText(explicitWideUrl).trim();
+  }
+
   function resolveAvatarUrlSafe(charId, formName = '', explicitAvatarUrl = '', fallbackPortraitUrl = '') {
     const id = safeText(charId).trim();
     const chars = REGISTRY.characters || REGISTRY.KS_CHARACTERS || {};
@@ -551,11 +586,14 @@
       }
       const chAvatar = safeText(ch.avatarUrl).trim();
       const chPortrait = safeText(ch.portraitUrl).trim();
+      const formPort = lookupFormMediaUrl(ch.formPortraits, formName);
+      if (formPort && formPort !== chPortrait) {
+        return formPort;
+      }
       const hasDedicatedSplitAvatar = Boolean(chAvatar && chAvatar !== chPortrait);
       if (hasDedicatedSplitAvatar) {
         return chAvatar;
       }
-      const formPort = lookupFormMediaUrl(ch.formPortraits, formName);
       if (formPort) return formPort;
       if (chAvatar) return chAvatar;
     }
@@ -1437,6 +1475,10 @@
       formPortraits: (raw.formPortraits && typeof raw.formPortraits === 'object' && !Array.isArray(raw.formPortraits))
         ? { ...raw.formPortraits }
         : {},
+      portraitWideUrl: safeText(raw.portraitWideUrl || '').trim(),
+      formPortraitsWide: (raw.formPortraitsWide && typeof raw.formPortraitsWide === 'object' && !Array.isArray(raw.formPortraitsWide))
+        ? { ...raw.formPortraitsWide }
+        : {},
       avatarBg: safeCssColor(raw.avatarBg || raw.accentColor, '#475569'),
       monogram: safeText(raw.monogram || (raw.displayName || raw.name || id).slice(0, 1)).trim() || '?',
       summary: safeText(raw.summary || raw.intro || '').trim(),
@@ -1692,6 +1734,9 @@
     const resolvedPortraitUrl = safeText(
       linkedChar?.portraitUrl || item.portraitUrl || linkedChar?.avatarUrl || item.avatarUrl || '',
     ).trim();
+    const resolvedPortraitWideUrl = safeText(
+      linkedChar?.portraitWideUrl || item.portraitWideUrl || '',
+    ).trim();
     const resolvedAvatarUrl = safeText(
       linkedChar?.avatarUrl || item.avatarUrl || '',
     ).trim();
@@ -1705,12 +1750,16 @@
       isPovPreset: Boolean(item.isPovPreset || item.povPreset),
       avatarUrl: resolvedAvatarUrl,
       portraitUrl: resolvedPortraitUrl,
+      portraitWideUrl: resolvedPortraitWideUrl,
       formAvatars: (item.formAvatars && typeof item.formAvatars === 'object' && !Array.isArray(item.formAvatars))
         ? { ...item.formAvatars }
         : ((linkedChar?.formAvatars && typeof linkedChar.formAvatars === 'object' && !Array.isArray(linkedChar.formAvatars)) ? { ...linkedChar.formAvatars } : {}),
       formPortraits: (item.formPortraits && typeof item.formPortraits === 'object' && !Array.isArray(item.formPortraits))
         ? { ...item.formPortraits }
         : ((linkedChar?.formPortraits && typeof linkedChar.formPortraits === 'object' && !Array.isArray(linkedChar.formPortraits)) ? { ...linkedChar.formPortraits } : {}),
+      formPortraitsWide: (item.formPortraitsWide && typeof item.formPortraitsWide === 'object' && !Array.isArray(item.formPortraitsWide))
+        ? { ...item.formPortraitsWide }
+        : ((linkedChar?.formPortraitsWide && typeof linkedChar.formPortraitsWide === 'object' && !Array.isArray(linkedChar.formPortraitsWide)) ? { ...linkedChar.formPortraitsWide } : {}),
       portraitKind: resolvedKind,
       name: safeText(item.name || item.displayName || '原著主角').trim(),
       defaultName: safeText(item.defaultName || item.displayName || item.name || '').trim(),
@@ -9642,7 +9691,7 @@
         pBtn.setAttribute('data-ks-protag-preset', p.id);
         pBtn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
         const pChar = getAllCharacters().find(c => c.id === (p.charId || p.id));
-        const pForm = pChar?.defaultForm || '';
+        const pForm = pChar ? resolveDefaultFormForChapter(pChar, chapter.num, isFreeMode) : '';
         const pAvatar = resolveAvatarUrlSafe(p.charId || p.id, pForm, p.avatarUrl, p.portraitUrl);
         const pCrop = resolveAvatarCropSafe(p.charId || p.id, p.avatarCrop || pChar?.avatarCrop, pForm, pAvatar);
         pBtn.appendChild(buildAvatarNode(
@@ -9672,9 +9721,10 @@
       // v0.3.6: Show selected canon protagonist's full standing portrait preview (portraitUrl) separate from small card avatar (avatarUrl).
       if (playedProtag) {
         const playedCharDef = getAllCharacters().find(c => c.id === (playedProtag.charId || playedProtag.id)) || null;
+        const playedSafeForm = playedCharDef ? resolveDefaultFormForChapter(playedCharDef, chapter.num, isFreeMode) : '';
         const playedFullPortrait = resolvePortraitUrlSafe(
           playedProtag.charId || playedProtag.id,
-          playedCharDef?.defaultForm || '',
+          playedSafeForm,
           playedProtag.portraitUrl,
         );
         const playedPortraitKind = resolvePortraitKindSafe(
@@ -9776,7 +9826,7 @@
 
         const charBox = el('div', 'ks-opening-disp-char');
         const pChar = getAllCharacters().find(c => c.id === cid);
-        const pForm = pChar?.defaultForm || '';
+        const pForm = pChar ? resolveDefaultFormForChapter(pChar, chapter.num, isFreeMode) : '';
         const pAvatar = resolveAvatarUrlSafe(cid, pForm, p.avatarUrl, p.portraitUrl);
         const pCrop = resolveAvatarCropSafe(cid, p.avatarCrop || pChar?.avatarCrop, pForm, pAvatar);
         charBox.appendChild(buildAvatarNode(
@@ -11099,9 +11149,10 @@
         displayChars.forEach(ch => {
           const isExcluded = excludedSet.has(ch.id);
           const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
-          const defaultUnlockedForm = pres.unlockedForms.length && !pres.unlockedForms.includes(resolveCanonicalFormName(ch, ch.defaultForm))
+          const chapterDefaultForm = resolveDefaultFormForChapter(ch, chapter.num, isFreeMode);
+          const defaultUnlockedForm = pres.unlockedForms.length && !pres.unlockedForms.includes(chapterDefaultForm)
             ? pres.unlockedForms[0]
-            : resolveCanonicalFormName(ch, ch.defaultForm);
+            : chapterDefaultForm;
           const effDefaults = resolveEffectiveDefaultAffinity(ch, draft.identityMode);
           const sel = draft.companions[ch.id] || {
             present: false,
@@ -11787,6 +11838,7 @@
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,
     resolvePortraitUrlSafe,
+    resolveWidePortraitUrlSafe,
     resolvePortraitKindSafe,
   };
 

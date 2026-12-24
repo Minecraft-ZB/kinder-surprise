@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.6',
+      卡版本: '0.3.7',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2030,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2394,7 +2394,14 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 2): 清晰角色/主角立绘展�
     assert.ok(lbOverlay.textContent.includes('雾宁 · 主角立绘'), '灯箱主角项标题必须为「雾宁 · 主角立绘」');
     assert.equal(lbOverlay.textContent.includes('身份徽章'), false, '有真实主角立绘时灯箱不得退化为「身份徽章」');
     const lbImg = lbOverlay.querySelector('img');
-    assert.ok(lbImg && lbImg.src === canonVis.portraitUrl, '灯箱展示的 <img> src 必须为真实雾宁立绘');
+    assert.ok(
+      lbImg && lbImg.src === canonVis.portraitWideUrl,
+      `v0.3.7 桌面端灯箱首展应为雾宁横版 CG (${canonVis.portraitWideUrl})，实际：${lbImg?.src}`,
+    );
+    const lbVertBtn = lbOverlay.querySelector('[data-ks-lightbox-variant="vertical"]');
+    assert.ok(lbVertBtn, '双图角色灯箱必须渲染「竖版立绘」切换胶囊');
+    lbVertBtn.click();
+    assert.equal(lbImg.src, canonVis.portraitUrl, '点击「竖版立绘」后灯箱 <img> 必须即时切换为雾宁竖版立绘');
     api.closeLightbox();
 
     // 4. Visuals Console __KS_PLAYER__ custom HTTPS override -> export/import (blocking javascript:) -> clearCustomVisualUrls reverts to Munin!
@@ -2673,19 +2680,21 @@ test('02_ks_console.js (Stage 3 v0.3.0): 终末地女管理员官图与男管理
     await flushMicrotasks(10);
     const apiEf = envEf.HOST.__KS_CONSOLE__;
 
-    // 1. Overview player portrait resolves official Female Endministrator dual-domain URL!
-    const expectedEfPortrait = KS_MEDIA_URLS['arknights-endfield'].portraits['01-endministrator-f.png'];
+    // 1. Overview player portrait resolves official Female Endministrator v0.3.7 HD vertical portrait (+ official avatar + HD wide CG)!
+    const expectedEfPortrait = KS_MEDIA_URLS['arknights-endfield'].portraits['hd-ef_endministrator_f-v.webp'];
+    const expectedEfWide = KS_MEDIA_URLS['arknights-endfield'].portraitsWide['hd-ef_endministrator_f-h.webp'];
     assert.ok(expectedEfPortrait?.startsWith('https://pic.91qubaobao.com/i/'));
     const playerVis = apiEf.resolvePlayerVisual();
     assert.equal(playerVis.source, 'canon', '扮演终末地女管理员时 resolvePlayerVisual.source 必须为 canon');
     assert.equal(playerVis.hasPortrait, true);
-    assert.equal(playerVis.portraitUrl, expectedEfPortrait, '终末地女管理员必须精准解析到 01-endministrator-f.png 官方图床链接');
+    assert.equal(playerVis.portraitUrl, expectedEfPortrait, '终末地女管理员必须精准解析到 hd-ef_endministrator_f-v.webp 高清竖版立绘');
+    assert.equal(playerVis.portraitWideUrl, expectedEfWide, '终末地女管理员必须同步解析到 hd-ef_endministrator_f-h.webp 高清横版 CG');
 
     const statusRoot = envEf.document.querySelector('.ks-status-root[data-ks-status="1"]');
     apiEf.hydrateStatusBar(statusRoot);
     const playerImg = statusRoot.querySelector('[data-field="playerPortrait"]');
     assert.ok(playerImg && playerImg.hidden === false, '概览页签主角立绘必须可见');
-    assert.equal(playerImg.src, expectedEfPortrait, '概览页签主角立绘必须渲染女管理员官图');
+    assert.equal(playerImg.src, expectedEfPortrait, '概览页签主角立绘必须渲染女管理员高清竖版立绘');
 
     // 2. syncWorldbook() forcibly disables BOTH played female (436/437) AND excluded male (438/439)!
     await apiEf.syncWorldbook({ force: true });
@@ -3044,7 +3053,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3373,7 +3382,7 @@ test('02_ks_console.js (Stage 3.1 Round 2 S31-P0 & S31-P1): Turn 1 ISO 自动锚
     efEndminState.世界线.扮演原著主角ID = 'EF-CHAR-ENDMIN-F-001';
     const visEndmin = apiS.resolvePlayerVisual(efEndminState);
     assert.equal(visEndmin.source, 'canon', '原著女管理员绝不能被他聊自定义主角立绘覆盖');
-    assert.equal(visEndmin.portraitUrl, KS_MEDIA_URLS['arknights-endfield'].portraits['01-endministrator-f.png']);
+    assert.equal(visEndmin.portraitUrl, KS_MEDIA_URLS['arknights-endfield'].portraits['hd-ef_endministrator_f-v.webp']);
     assert.equal(visEndmin.crop, 'splash');
 
     // 3. Mushoku OC 「林川」 (no custom visual in its scope) -> monogram fallback (ZERO leak!)
@@ -3677,7 +3686,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3924,7 +3933,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4308,7 +4317,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4438,7 +4447,7 @@ test('02_ks_console.js (Stage v0.3.5 Round 2 Shift-Left 回归): A-P1-01 情欲�
   }
 });
 
-test('02_ks_console.js (Stage v0.3.6 Shift-Left 永久回归): 头像/立绘分家、resolveRoleVisual 厄什栗↔灰姑娘精准切换、Ch2 严禁泄露 Z7sas7Ce310l.webp、布局 A 双写 CSS 与视觉台独立重置 avatar/portrait', async () => {
+test('02_ks_console.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 头像/立绘分家、resolveRoleVisual 厄什栗↔灰姑娘精准切换、Ch2 严禁泄露灰姑娘高幕图、布局 A 双写 CSS 与视觉台独立重置 avatar/portrait', async () => {
   // 1. Layout A dual-written CSS in BOTH status-bar-shell.html AND injected #ks-console-style (.ks-* + .custom-ks-*)
   for (const [label, css] of [['status-bar-shell.html', STATUS_SHELL_HTML]]) {
     assert.ok(css.includes('.ks-status-root') && css.includes('.custom-ks-status-root'), `${label} 必须双写 .ks-status-root 与 .custom-ks-status-root`);
@@ -4484,7 +4493,7 @@ test('02_ks_console.js (Stage v0.3.6 Shift-Left 永久回归): 头像/立绘分�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.6');
+    assert.equal(api.version, '0.3.7');
     assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
 
     // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
@@ -4493,17 +4502,30 @@ test('02_ks_console.js (Stage v0.3.6 Shift-Left 永久回归): 头像/立绘分�
     assert.ok(styleCss.includes('feathered-contain') && /object-fit\s*:\s*contain/i.test(styleCss) && /mask-image\s*:\s*linear-gradient/i.test(styleCss), '#ks-console-style 必须镜像布局 A 柔边 contain 规则');
     assert.ok(styleCss.includes('--ks-portrait-edge-bg') && /blur\(22px\)/i.test(styleCss) && /\[data-ui-visible="false"\]/.test(styleCss), '#ks-console-style 必须镜像同源模糊暗底与纯赏图无裁切规则');
 
-    // Munin avatar !== portrait, portraitKind === 'standing'
+    const spP = KS_MEDIA_URLS['silver-palace'].portraits;
+    const spW = KS_MEDIA_URLS['silver-palace'].portraitsWide;
+    const muninHdV = spP['hd-sp_munin-v.webp'];
+    const muninHdH = spW['hd-sp_munin-h.webp'];
+    const ashleyHdV = spP['hd-sp_ashley-v.webp'];
+    const ashleyHdH = spW['hd-sp_ashley-h.webp'];
+    const cindHdV = spP['hd-sp_cinderella-v.webp'];
+    const cindHdH = spW['hd-sp_cinderella-h.webp'];
+    const cindAvt = spP['03-cinderella-ashley.webp'];
+
+    // Munin avatar !== portrait, portraitKind === 'standing', plus wide CG!
     const muninVis = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
-    assert.notEqual(muninVis.avatarUrl, muninVis.portraitUrl, 'v0.3.6: 雾宁 resolveRoleVisual 头像与立绘必须分家');
-    assert.ok(muninVis.portraitUrl.includes('WfMpe19K2BIp.webp'), `雾宁立绘应为 WfMpe19K2BIp.webp，实际：${muninVis.portraitUrl}`);
+    assert.notEqual(muninVis.avatarUrl, muninVis.portraitUrl, 'v0.3.7: 雾宁 resolveRoleVisual 头像与立绘必须分家');
+    assert.equal(muninVis.portraitUrl, muninHdV, `雾宁竖版立绘应为 hd-sp_munin-v.webp，实际：${muninVis.portraitUrl}`);
+    assert.equal(muninVis.portraitWideUrl, muninHdH, `雾宁横版立绘应为 hd-sp_munin-h.webp，实际：${muninVis.portraitWideUrl}`);
     assert.equal(muninVis.portraitKind, 'standing');
 
-    // Ch2 Mainline spoiler lock on SP-CHAR-CINDERELLA-001: hides 灰姑娘 form & NEVER exposes Z7sas7Ce310l.webp!
+    // Ch2 Mainline spoiler lock on SP-CHAR-CINDERELLA-001: hides 灰姑娘 form & NEVER exposes Cinderella v/h/avatar!
     const cindCh2Vis = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '灰姑娘');
-    assert.ok(cindCh2Vis.portraitUrl.includes('bLXGUXqXIrLD.webp'), `Ch2 剧透遮罩期必须锁定厄什栗立绘 bLXGUXqXIrLD.webp，实际：${cindCh2Vis.portraitUrl}`);
-    assert.equal(cindCh2Vis.portraitUrl.includes('Z7sas7Ce310l.webp'), false, 'Ch2 剧透遮罩期严禁返回灰姑娘高幕立绘 Z7sas7Ce310l.webp');
-    assert.ok(cindCh2Vis.avatarUrl.includes('bLXGUXqXIrLD.webp'), `R2-P1-03: Ch2 掩码态厄什栗小头像应走 formAvatars["厄什栗"] (bLXGUXqXIrLD.webp)，实际：${cindCh2Vis.avatarUrl}`);
+    assert.equal(cindCh2Vis.portraitUrl, ashleyHdV, `Ch2 剧透遮罩期必须锁定蓝发厄什栗竖版立绘，实际：${cindCh2Vis.portraitUrl}`);
+    assert.equal(cindCh2Vis.portraitWideUrl, ashleyHdH, `Ch2 剧透遮罩期必须锁定蓝发厄什栗横版 CG，实际：${cindCh2Vis.portraitWideUrl}`);
+    assert.notEqual(cindCh2Vis.portraitUrl, cindHdV, 'Ch2 剧透遮罩期严禁返回灰姑娘高幕竖版立绘');
+    assert.notEqual(cindCh2Vis.portraitWideUrl, cindHdH, 'Ch2 剧透遮罩期严禁返回灰姑娘高幕横版 CG');
+    assert.equal(cindCh2Vis.avatarUrl, ashleyHdV, `R2-P1-03: Ch2 掩码态厄什栗小头像应走蓝发 hd-sp_ashley-v.webp，实际：${cindCh2Vis.avatarUrl}`);
     assert.equal(cindCh2Vis.avatarCrop, 'fullbody', 'R2-P1-03: 竖版立绘小头像必须自动设为 fullbody 面部裁切');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4512,27 +4534,31 @@ test('02_ks_console.js (Stage v0.3.6 Shift-Left 永久回归): 头像/立绘分�
     root.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
     assert.equal(root.querySelector('[data-field="roleFormBar"] button[data-ks-form-target="灰姑娘"]'), null, 'Ch2 剧透遮罩期必须隐藏灰姑娘形态切换按钮');
     for (const img of root.querySelectorAll('img')) {
-      assert.equal(String(img.src || '').includes('Z7sas7Ce310l.webp'), false, `Ch2 状态栏 DOM 严禁暴露 Z7sas7Ce310l.webp，命中：${img.src}`);
+      const src = String(img.src || '');
+      assert.notEqual(src, cindHdV, `Ch2 状态栏 DOM 严禁暴露灰姑娘竖版立绘，命中：${src}`);
+      assert.notEqual(src, cindHdH, `Ch2 状态栏 DOM 严禁暴露灰姑娘横版 CG，命中：${src}`);
+      assert.notEqual(src, cindAvt, `Ch2 状态栏 DOM 严禁暴露火焰灰姑娘头像，命中：${src}`);
     }
 
-    // Advance to Ch3 -> 厄什栗 -> 灰姑娘 -> 厄什栗 switches portraitUrl & formAvatars cleanly!
+    // Advance to Ch3 -> 厄什栗 -> 灰姑娘 -> 厄什栗 switches portraitUrl, portraitWideUrl & formAvatars cleanly!
     const ch3Stat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     ch3Stat.世界.章节号 = 3;
     ch3Stat.角色状态['SP-CHAR-CINDERELLA-001'].当前形态 = '厄什栗';
     await env.HOST.Mvu.replaceMvuData({ stat_data: ch3Stat }, { type: 'message', message_id: 0 });
     const vAshley = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '厄什栗');
-    assert.ok(vAshley.portraitUrl.includes('bLXGUXqXIrLD.webp') && vAshley.avatarUrl.includes('bLXGUXqXIrLD.webp') && vAshley.avatarCrop === 'fullbody');
+    assert.ok(vAshley.portraitUrl === ashleyHdV && vAshley.portraitWideUrl === ashleyHdH && vAshley.avatarUrl === ashleyHdV && vAshley.avatarCrop === 'fullbody');
 
     await api.switchCharacterForm('SP-CHAR-CINDERELLA-001', '灰姑娘');
     const vCind = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '灰姑娘');
-    assert.ok(vCind.portraitUrl.includes('Z7sas7Ce310l.webp'), `Ch3 切换为「灰姑娘」后 portraitUrl 必须切换至 Z7sas7Ce310l.webp，实际：${vCind.portraitUrl}`);
-    assert.ok(vCind.avatarUrl.includes('JT1iXzWhmQbk.webp'), `R2-P1-03: 切换为「灰姑娘」后小头像应切为 JT1iXzWhmQbk.webp，实际：${vCind.avatarUrl}`);
+    assert.equal(vCind.portraitUrl, cindHdV, `Ch3 切换为「灰姑娘」后 portraitUrl 必须切换至 hd-sp_cinderella-v.webp，实际：${vCind.portraitUrl}`);
+    assert.equal(vCind.portraitWideUrl, cindHdH, `Ch3 切换为「灰姑娘」后 portraitWideUrl 必须切换至 hd-sp_cinderella-h.webp，实际：${vCind.portraitWideUrl}`);
+    assert.equal(vCind.avatarUrl, cindAvt, `R2-P1-03: 切换为「灰姑娘」后小头像应切为 03-cinderella-ashley.webp，实际：${vCind.avatarUrl}`);
     assert.notEqual(vCind.avatarUrl, vCind.portraitUrl, '灰姑娘形态下 avatarUrl 与 portraitUrl 必须分家');
     assert.equal(vCind.avatarCrop, 'headshot', 'R2-P1-03: 灰姑娘 600x600 头像应自动恢复 headshot');
 
     await api.switchCharacterForm('SP-CHAR-CINDERELLA-001', '厄什栗');
     const vBack = api.resolveRoleVisual('SP-CHAR-CINDERELLA-001', null, '厄什栗');
-    assert.ok(vBack.portraitUrl.includes('bLXGUXqXIrLD.webp') && vBack.avatarUrl.includes('bLXGUXqXIrLD.webp') && vBack.avatarCrop === 'fullbody', '切回「厄什栗」后立绘与头像裁切必须精确恢复');
+    assert.ok(vBack.portraitUrl === ashleyHdV && vBack.portraitWideUrl === ashleyHdH && vBack.avatarUrl === ashleyHdV && vBack.avatarCrop === 'fullbody', '切回「厄什栗」后双端立绘与头像裁切必须精确恢复');
 
     // Visuals Console: independent custom avatar vs portrait & independent resets NEVER clobber each other!
     api.openVisualsConsole();
@@ -4681,5 +4707,341 @@ test('02_ks_console.js (Stage v0.3.6 Round 2 Shift-Left 回归): R2-P1-01 冻结
   } finally {
     envB.HOST.__KS_CONSOLE__?.destroy?.();
     envB.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 A): 双端舞台引擎（cinema-wide/layout-a/mobile-hero）、男角色回退、横版失效降级竖版、ResizeObserver 1440↔390 互切、DOMPurify custom- 前缀与 #ks-console-style 三保险镜像', async () => {
+  const spP = KS_MEDIA_URLS['silver-palace'].portraits;
+  const spW = KS_MEDIA_URLS['silver-palace'].portraitsWide;
+  const stat = buildInitialStatData();
+  stat.世界 = {
+    作品ID: 'silver-palace',
+    大版本: '白银之城',
+    小版本: '白银之城',
+    章节号: 2,
+    章节名: '第一章 · 焚尽灰姑娘',
+    地点: { id: 'SP-LOC-002', 显示名: '白银城-莫格街' },
+    时间点: '菲莉亚娜3年 · 秋 09:00',
+    模式: '主线',
+  };
+  stat.角色状态 = {
+    'SP-CHAR-MUNIN-001': makeRoleStub({ 显示名: '雾宁', 当前在场: true, 初始装备已载入: true }),
+    'SP-CHAR-HUGIN-001': makeRoleStub({ 显示名: '海基', 当前在场: true, 初始装备已载入: true }),
+    'SP-CHAR-REX-001': makeRoleStub({ 显示名: '雷可司', 当前在场: true, 初始装备已载入: true }),
+  };
+
+  const env = createMockHost({
+    innerWidth: 1440,
+    worldbookEntries: loadManifestWorldbookEntries([220, 222, 228]),
+    initialMvuData: { stat_data: structuredClone(stat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v037-console-stage-engine' },
+  });
+  try {
+    // Mount DOMPurify custom- prefixed status bar shell to prove DOMPurify resilience!
+    mountHtml(env.document.body, applyStCustomClassPrefix(STATUS_SHELL_HTML));
+    env.document._innerHtmlWriteCount = 0;
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.7');
+    assert.equal(typeof api.openImageLightbox, 'function', 'HOST.__KS_CONSOLE__ 必须导出 openImageLightbox');
+    assert.equal(typeof api.resolveStageMode, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveStageMode');
+
+    // 1. Verify #ks-console-style triple-insurance dual-written CSS for cinema-wide (#923/#924 Round 2: 76% 16%, 53%, .86, 1280x800 lock-footer, breathing meters, 4px low-glare scrollbar) & mobile-hero
+    const styleCss = env.document.getElementById('ks-console-style')?.textContent || '';
+    assert.ok(
+      styleCss.includes('[data-ks-stage-mode="cinema-wide"]') && styleCss.includes('.custom-ks-status-root[data-ks-stage-mode="cinema-wide"]'),
+      '#ks-console-style 必须双写镜像 cinema-wide 规则',
+    );
+    assert.ok(/object-position\s*:\s*76%\s+16%/i.test(styleCss), '#924 [A-P1-01]: #ks-console-style 必须镜像 cinema-wide 右锚点 76% 16%');
+    assert.ok(
+      /min-height\s*:\s*min\(440px\s*,\s*calc\(100dvh\s*-\s*390px\)\)/i.test(styleCss)
+      && /max-height\s*:\s*min\(480px\s*,\s*calc\(100dvh\s*-\s*390px\)\)/i.test(styleCss),
+      '#924 [A-P1-02]: #ks-console-style 必须镜像 1280x800 视口自适应锁底 min(440px, calc(100dvh - 390px)) / max-height: min(480px, calc(100dvh - 390px))',
+    );
+    assert.ok(/width\s*:\s*53%\s*;\s*max-width\s*:\s*53%/i.test(styleCss), '#ks-console-style 必须镜像 cinema-wide 53% 左栏');
+    assert.ok(
+      styleCss.includes(':not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll')
+      && styleCss.includes(':not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll'),
+      '#ks-console-style 必须镜像 inventory/plot 页签豁免',
+    );
+    assert.ok(/linear-gradient\(90deg\s*,\s*rgba\(7,11,22,\.86\)/i.test(styleCss), '#ks-console-style 必须镜像左侧定向渐变 (.86 -> 0)');
+    assert.ok(/grid-template-columns\s*:\s*repeat\(3\s*,\s*minmax\(0\s*,\s*1fr\)\)/i.test(styleCss), '#ks-console-style 必须镜像一行三列紧凑指标');
+    assert.ok(/font-size\s*:\s*10\.5px/i.test(styleCss) && /font-size\s*:\s*9\.5px/i.test(styleCss), '#924 [A-P2-01]: #ks-console-style 必须镜像 10.5px/9.5px 指标呼吸感字号');
+    assert.ok(/rgba\(148,163,184,\.16\)/.test(styleCss) && /width\s*:\s*4px/.test(styleCss), '#924 [A-P2-02]: #ks-console-style 必须镜像 4px 低干扰极细滚动条');
+    assert.ok(
+      styleCss.includes('[data-ks-stage-mode="mobile-hero"]') && styleCss.includes('.custom-ks-role-mobile-hero') && /height\s*:\s*204px/i.test(styleCss),
+      '#ks-console-style 必须双写镜像 mobile-hero 204px 透明赏图视窗',
+    );
+
+    const root = env.document.querySelector('[data-ks-status="1"]');
+    assert.ok(root, '应挂载 DOMPurify custom- 前缀状态栏');
+    const stageEl = root.querySelector('[data-field="portraitStage"]');
+
+    // 2. Real-ST #905/#906 column-width Shift-Left matrix:
+    //    - 1440x900 (ST chat_width=50% -> rootW=599px) -> cinema-wide / layout-a!
+    //    - 1280x800 (ST chat_width=50% -> rootW=519px) -> cinema-wide!
+    //    - 1920x1080 (rootW=839px) -> cinema-wide!
+    //    - 390x844 (rootW=267px) -> mobile-hero!
+    //    - 1440x900 ultra-narrow container (rootW=420px < 480) -> mobile-hero!
+    root.clientWidth = 599;
+    if (stageEl) stageEl.clientWidth = 599;
+    env.HOST.innerWidth = 1440;
+    assert.equal(api.resolveStageMode(root, stageEl, true).stageMode, 'cinema-wide', '#905/#906: ST 1440x900 实机列宽 rootW=599px 必须命中 cinema-wide');
+    assert.equal(api.resolveStageMode(root, stageEl, false).stageMode, 'layout-a', '#905/#906: ST 1440x900 无横图角色 rootW=599px 必须回退 layout-a');
+
+    root.clientWidth = 519;
+    if (stageEl) stageEl.clientWidth = 519;
+    env.HOST.innerWidth = 1280;
+    assert.equal(api.resolveStageMode(root, stageEl, true).stageMode, 'cinema-wide', '#905/#906: ST 1280x800 实机列宽 rootW=519px 必须命中 cinema-wide');
+
+    root.clientWidth = 420;
+    if (stageEl) stageEl.clientWidth = 420;
+    env.HOST.innerWidth = 1440;
+    assert.equal(api.resolveStageMode(root, stageEl, true).stageMode, 'mobile-hero', '#905/#906: 极窄容器 rootW=420px (<480) 必须安全降级 mobile-hero');
+
+    // Hydrate at real ST 1440x900 column width (rootW=599px)
+    root.clientWidth = 599;
+    if (stageEl) stageEl.clientWidth = 599;
+    env.HOST.innerWidth = 1440;
+
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+    const currImg = root.querySelector('[data-field="portrait"]');
+
+    // Desktop ST 1440x900 (rootW=599) female with wide CG -> cinema-wide + 16:9 wide URL + cleared edge backdrop var!
+    root.querySelector('[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'cinema-wide', '桌面端(1440/rootW=599)雾宁应切换至 cinema-wide 宽屏舞台');
+    assert.equal(currImg.src, spW['hd-sp_munin-h.webp'], `cinema-wide 应加载雾宁横版 CG，实际：${currImg.src}`);
+    assert.equal(stageEl.style.getPropertyValue('--ks-portrait-edge-bg'), '', 'cinema-wide 必须清空 --ks-portrait-edge-bg 模糊底变量');
+
+    // 3. Desktop (>=720px, rootW=599) male / single-art characters (Hugin & Rex) -> automatic fallback to layout-a!
+    root.querySelector('[data-ks-role-id="SP-CHAR-HUGIN-001"]').click();
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'layout-a', '桌面端男角色海基无横版图必须自动回退 layout-a');
+    assert.equal(currImg.getAttribute('data-ks-portrait-fit'), 'feathered-contain', 'layout-a 回退必须启用 feathered-contain');
+    assert.equal(currImg.src, spP['02-hugin-detective.webp'], '海基应加载官图立绘');
+
+    root.querySelector('[data-ks-role-id="SP-CHAR-REX-001"]').click();
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'layout-a', '桌面端男角色雷可司无横版图必须自动回退 layout-a');
+    assert.equal(currImg.src, spP['05-rex.webp'], '雷可司应加载官图立绘');
+
+    // 4. ResizeObserver 1440(599px) -> 390(267px) -> mobile-hero forces 2:3 vertical portrait (NEVER wide CG!) + Hero click opens vertical lightbox + 纯赏 hides UI!
+    root.querySelector('[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'cinema-wide');
+    assert.ok(env.spies.resizeObservers.length >= 1, '状态栏水合必须挂载 ResizeObserver');
+    const ro = env.spies.resizeObservers[env.spies.resizeObservers.length - 1];
+
+    root.clientWidth = 267;
+    if (stageEl) stageEl.clientWidth = 267;
+    env.HOST.innerWidth = 390;
+    ro._trigger(root, { width: 267, height: 640 });
+    await new Promise(r => setTimeout(r, 110));
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'mobile-hero', '容器缩至手机实机 390/267px 时 ResizeObserver 必须立即切为 mobile-hero');
+    assert.equal(currImg.src, spP['hd-sp_munin-v.webp'], `mobile-hero 必须强制加载 2:3 竖版立绘（严禁塞入横版图），实际：${currImg.src}`);
+
+    const mobileHero = root.querySelector('[data-ks-mobile-hero="1"]');
+    assert.ok(mobileHero, 'mobile-hero 透明赏图视窗 [data-ks-mobile-hero="1"] 必须存在');
+    mobileHero.click();
+    const lbMob = env.document.getElementById('ks-lightbox-overlay');
+    assert.ok(lbMob, '点击手机 Hero 透明视窗必须打开全屏灯箱');
+    assert.equal(lbMob.getAttribute('data-ks-lightbox-active-variant'), 'vertical', '手机端(390px)点击 Hero 打开灯箱应默认首展竖版立绘');
+    assert.equal(lbMob.querySelector('img')?.src, spP['hd-sp_munin-v.webp']);
+    api.closeLightbox();
+
+    const pureArtBtn = mobileHero.querySelector('[data-ks-status-action="toggle-ui"]');
+    assert.ok(pureArtBtn, '手机 Hero 视窗必须含「纯赏」按钮');
+    pureArtBtn.click();
+    assert.equal(root.getAttribute('data-ui-visible'), 'false', '点击「纯赏」必须切换至 data-ui-visible="false"');
+    root.querySelector('[data-ks-status-action="toggle-ui"]')?.click();
+    assert.equal(root.getAttribute('data-ui-visible'), 'true', '恢复面板后 data-ui-visible 应回到 true');
+
+    // Grow back 390(267px) -> 1920(839px) -> restores cinema-wide + wide CG!
+    root.clientWidth = 839;
+    if (stageEl) stageEl.clientWidth = 839;
+    env.HOST.innerWidth = 1920;
+    ro._trigger(root, { width: 839, height: 520 });
+    await new Promise(r => setTimeout(r, 110));
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'cinema-wide', '宽屏恢复 1920/839px 后必须切回 cinema-wide');
+    assert.equal(currImg.src, spW['hd-sp_munin-h.webp'], '切回 cinema-wide 后必须重新加载横版 CG');
+
+    // 5. Wide dual-domain failure auto-downgrades to layout-a + 2:3 vertical portrait (either primary or fallback CDN origin)!
+    currImg.dispatchEvent(new env.HOST.Event('error')); // primary fails -> fallback CDN
+    assert.ok(currImg.src.startsWith('https://img.ghuaoi.cc.cd/i/'), '横版主域失败应先切备域 CDN');
+    currImg.dispatchEvent(new env.HOST.Event('error')); // fallback fails -> auto downgrade to layout-a + vertical!
+    assert.equal(root.getAttribute('data-ks-stage-mode'), 'layout-a', '横版双域全失效时必须自动降级为 layout-a');
+    const muninVertPath = new URL(spP['hd-sp_munin-v.webp']).pathname;
+    assert.ok(
+      currImg.src === spP['hd-sp_munin-v.webp'] || currImg.src === `https://img.ghuaoi.cc.cd${muninVertPath}`,
+      `横版降级后必须无缝回落至 2:3 竖版立绘（主/备双域均允许），实际：${currImg.src}`,
+    );
+
+    // 6. Custom portrait URL suppresses official wide CG (NEVER clobbers user's custom art!)
+    const customUrl = 'https://pic.91qubaobao.com/i/customMuninV037.webp';
+    assert.equal(api.setCustomVisualUrl('portrait', customUrl, 'SP-CHAR-MUNIN-001').ok, true);
+    const customMunin = api.resolveRoleVisual('SP-CHAR-MUNIN-001');
+    assert.equal(customMunin.portraitUrl, customUrl);
+    assert.equal(customMunin.portraitWideUrl, '', '用户配置自定义立绘时必须抑制官方横版 CG');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+
+    // 7. destroy() cleanly disconnects ResizeObserver!
+    api.destroy();
+    assert.equal(env.spies.resizeObservers.every(o => o.connected === false), true, 'destroy() 必须彻底 disconnect() 全部 ResizeObserver');
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 B): 跨世界防剧透(无职Ch1-3幼年希露菲零横版/Ch4菲兹零婚后/白面具七星零摘面具/影实表里双形态)与 openImageLightbox 双图切换/单图隐藏/非法协议拦截', async () => {
+  const mtP = KS_MEDIA_URLS['mushoku-tensei'].portraits;
+  const mtW = KS_MEDIA_URLS['mushoku-tensei'].portraitsWide;
+  const eisP = KS_MEDIA_URLS['eminence-in-shadow'].portraits;
+  const eisW = KS_MEDIA_URLS['eminence-in-shadow'].portraitsWide;
+  const spP = KS_MEDIA_URLS['silver-palace'].portraits;
+  const spW = KS_MEDIA_URLS['silver-palace'].portraitsWide;
+
+  // 1. Mushoku Tensei Ch1 Mainline: child green-hair Sylphy -> ZERO white-hair wide/vertical CG, desktop falls back to layout-a!
+  const mtCh1Stat = buildInitialStatData();
+  mtCh1Stat.世界 = {
+    作品ID: 'mushoku-tensei',
+    大版本: '无职转生',
+    小版本: '无职转生',
+    章节号: 1,
+    章节名: '第一章 · 布耶纳村的幼年时光',
+    地点: { id: 'MT-LOC-001', 显示名: '布耶纳村' },
+    时间点: '甲龙历407年',
+    模式: '主线',
+  };
+  mtCh1Stat.角色状态 = {
+    'MT-CHAR-SYLPHY-001': makeRoleStub({ 显示名: '希露菲叶特', 当前形态: '', 可用形态: ['幼年'], 当前在场: true, 初始装备已载入: true }),
+    'MT-CHAR-RUDEUS-001': makeRoleStub({ 显示名: '鲁迪乌斯', 当前形态: '少年期', 可用形态: ['少年期'], 当前在场: true, 初始装备已载入: true }),
+  };
+
+  const envMt = createMockHost({
+    innerWidth: 1440,
+    worldbookEntries: loadManifestWorldbookEntries([540, 542]),
+    initialMvuData: { stat_data: structuredClone(mtCh1Stat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v037-mt-spoiler' },
+  });
+  try {
+    mountHtml(envMt.document.body, STATUS_SHELL_HTML);
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envMt);
+    await flushMicrotasks(8);
+    const apiMt = envMt.HOST.__KS_CONSOLE__;
+    const rootMt = envMt.document.querySelector('[data-ks-status="1"]');
+    rootMt.clientWidth = 1080;
+
+    const sylCh1 = apiMt.resolveRoleVisual('MT-CHAR-SYLPHY-001', null, '婚后');
+    assert.equal(sylCh1.portraitUrl, mtP['02a-sylphiette-child.png'], `无职 Ch1 希露菲必须强锁绿发幼年 02a，实际：${sylCh1.portraitUrl}`);
+    assert.equal(sylCh1.portraitWideUrl, '', '无职 Ch1–3 幼年希露菲必须返回空横版（严禁泄露白发横版 CG）');
+
+    apiMt.hydrateStatusBar(rootMt);
+    rootMt.querySelector('[data-ks-tab="roles"]').click();
+    rootMt.querySelector('[data-ks-role-id="MT-CHAR-SYLPHY-001"]').click();
+    assert.equal(rootMt.getAttribute('data-ks-stage-mode'), 'layout-a', '无职 Ch1 幼年希露菲无横版 CG 时桌面端必须回退 layout-a');
+    assert.equal(rootMt.querySelector('[data-field="portrait"]')?.src, mtP['02a-sylphiette-child.png']);
+
+    // Rudeus (male single-art) -> layout-a
+    rootMt.querySelector('[data-ks-role-id="MT-CHAR-RUDEUS-001"]').click();
+    assert.equal(rootMt.getAttribute('data-ks-stage-mode'), 'layout-a', '无职鲁迪乌斯(男角色)桌面端必须回退 layout-a');
+
+    // Advance to Ch4: Sylphy locks to 菲兹学长 (ZERO 婚后 leak!) & Nanahoshi locks to 白面具 (ZERO 摘面具 leak!)
+    const ch4Stat = structuredClone(mtCh1Stat);
+    ch4Stat.世界.章节号 = 4;
+    ch4Stat.角色状态['MT-CHAR-SYLPHY-001'].当前形态 = '婚后';
+    ch4Stat.角色状态['MT-CHAR-SYLPHY-001'].可用形态 = ['幼年', '菲兹学长', '婚后'];
+    ch4Stat.角色状态['MT-CHAR-NANAHOSHI-001'] = makeRoleStub({
+      显示名: '七星静香',
+      当前形态: '摘面具',
+      可用形态: ['白面具', '摘面具'],
+      当前在场: true,
+      初始装备已载入: true,
+    });
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: ch4Stat }, { type: 'message', message_id: 0 });
+
+    const sylCh4 = apiMt.resolveRoleVisual('MT-CHAR-SYLPHY-001', null, '婚后');
+    assert.equal(sylCh4.portraitUrl, mtP['hd-mt_sylphiette_fitz-v.webp'], `无职 Ch4 希露菲必须强锁菲兹学长竖版，实际：${sylCh4.portraitUrl}`);
+    assert.equal(sylCh4.portraitWideUrl, mtW['hd-mt_sylphiette_fitz-h.webp'], '无职 Ch4 希露菲必须强锁菲兹学长横版（严禁泄露婚后横版）');
+    assert.notEqual(sylCh4.portraitWideUrl, mtW['hd-mt_sylphiette_married-h.webp']);
+
+    const nanaCh4 = apiMt.resolveRoleVisual('MT-CHAR-NANAHOSHI-001', null, '摘面具');
+    assert.equal(nanaCh4.portraitUrl, mtP['hd-mt_nanahoshi_masked-v.webp'], `无职 Ch4 七星静香必须强锁白面具竖版，实际：${nanaCh4.portraitUrl}`);
+    assert.equal(nanaCh4.portraitWideUrl, mtW['hd-mt_nanahoshi_masked-h.webp'], '无职 Ch4 七星静香必须强锁白面具横版（严禁泄露摘面具）');
+    assert.notEqual(nanaCh4.portraitWideUrl, mtW['hd-mt_nanahoshi-h.webp']);
+
+    // 2. EIS surface vs Shadow Garden forms (Beta & Rose)
+    const eisStat = buildInitialStatData();
+    eisStat.世界 = { 作品ID: 'eminence-in-shadow', 大版本: '影之实力者', 小版本: '影之实力者', 章节号: 5, 章节名: '自由', 地点: { id: 'EIS-LOC-001', 显示名: '米德加尔王都' }, 时间点: '王国历', 模式: '自由模式' };
+    eisStat.控制.自由模式 = true;
+    await envMt.HOST.Mvu.replaceMvuData({ stat_data: eisStat }, { type: 'message', message_id: 0 });
+    const betaSg = apiMt.resolveRoleVisual('EIS-CHAR-BETA-001', null, '贝塔');
+    const betaPub = apiMt.resolveRoleVisual('EIS-CHAR-BETA-001', null, '夏目香织');
+    assert.equal(betaSg.portraitWideUrl, eisW['hd-eis_beta-h.webp']);
+    assert.equal(betaPub.portraitWideUrl, eisW['hd-eis_beta_natsume-h.webp']);
+    assert.notEqual(betaSg.portraitWideUrl, betaPub.portraitWideUrl);
+    const rosePub = apiMt.resolveRoleVisual('EIS-CHAR-ROSE-001', null, '萝丝·奥里亚纳');
+    const rose666 = apiMt.resolveRoleVisual('EIS-CHAR-ROSE-001', null, '编号666');
+    assert.equal(rosePub.portraitWideUrl, eisW['hd-eis_rose-h.webp']);
+    assert.equal(rose666.portraitWideUrl, eisW['hd-eis_rose_666-h.webp']);
+
+    // 3. openImageLightbox: Desktop default wide + caption dedup (#924 [v037-P2-1]) + toggle + zoom reset; Mobile default vertical; Single-art hidden bar; Illegal protocols & control chars blocked!
+    envMt.HOST.innerWidth = 1440;
+    const lbDesk = apiMt.openImageLightbox({
+      wideUrl: spW['hd-sp_munin-h.webp'],
+      verticalUrl: spP['hd-sp_munin-v.webp'],
+      title: '雾宁 · 立绘',
+    });
+    assert.ok(lbDesk && lbDesk.ok && lbDesk.hasDualVariants(), '双图 openImageLightbox 必须启用双形态切换');
+    assert.equal(lbDesk.getVariant(), 'wide', '桌面端(1440px) openImageLightbox 必须默认展示横版 CG');
+    const ovDesk = envMt.document.getElementById('ks-lightbox-overlay');
+    const capDesk = ovDesk.querySelector('.ks-lightbox-caption');
+    assert.equal(capDesk?.textContent, '雾宁 · 横版 CG', `#924 [v037-P2-1]: 双图灯箱标题必须剥离冗余「· 立绘」，避免「雾宁 · 立绘 · 横版 CG」叠词，实际：${capDesk?.textContent}`);
+    const vBarDesk = ovDesk.querySelector('[data-ks-lightbox-variants="1"]');
+    assert.equal(vBarDesk.hidden, false, '双图灯箱必须显示 [横版 CG] / [竖版立绘] 切换条');
+    assert.equal(ovDesk.querySelector('img').src, spW['hd-sp_munin-h.webp']);
+    lbDesk.setZoom(1.5);
+    assert.equal(lbDesk.getZoom(), 1.5);
+    ovDesk.querySelector('[data-ks-lightbox-variant="vertical"]').click();
+    assert.equal(lbDesk.getVariant(), 'vertical', '点击「竖版立绘」后应立即切至 vertical');
+    assert.equal(capDesk?.textContent, '雾宁 · 竖版立绘', `#924 [v037-P2-1]: 切竖版后灯箱标题应为「雾宁 · 竖版立绘」，实际：${capDesk?.textContent}`);
+    assert.equal(ovDesk.querySelector('img').src, spP['hd-sp_munin-v.webp']);
+    assert.equal(lbDesk.getZoom(), 1, '切换横/竖变体后缩放必须重置为 100%');
+    ovDesk.querySelector('[data-ks-lightbox-variant="wide"]').click();
+    assert.equal(ovDesk.querySelector('img').src, spW['hd-sp_munin-h.webp']);
+    lbDesk.close();
+
+    // Mobile default -> vertical
+    envMt.HOST.innerWidth = 390;
+    const lbMob = apiMt.openImageLightbox({
+      wideUrl: spW['hd-sp_munin-h.webp'],
+      verticalUrl: spP['hd-sp_munin-v.webp'],
+      title: '雾宁 · 手机预览',
+    });
+    assert.equal(lbMob.getVariant(), 'vertical', '手机端(390px) openImageLightbox 必须默认展示竖版立绘');
+    assert.equal(envMt.document.querySelector('#ks-lightbox-overlay img').src, spP['hd-sp_munin-v.webp']);
+    lbMob.close();
+
+    // Single-art -> variant toggle bar automatically hidden!
+    envMt.HOST.innerWidth = 1440;
+    const lbSingle = apiMt.openImageLightbox({
+      verticalUrl: spP['05-rex.webp'],
+      wideUrl: '',
+      title: '雷可司',
+    });
+    assert.ok(lbSingle && lbSingle.ok);
+    assert.equal(lbSingle.hasDualVariants(), false);
+    assert.equal(envMt.document.querySelector('#ks-lightbox-overlay [data-ks-lightbox-variants="1"]').hidden, true, '单图角色灯箱必须自动隐藏切换条');
+    lbSingle.close();
+
+    // Illegal protocols & ASCII control chars (incl. data:image/ with \x00/\x1f/\x7f) rejected!
+    assert.equal(apiMt.openImageLightbox({ url: 'javascript:alert(1)', title: 'XSS' }), null, 'openImageLightbox 必须拦截 javascript: 协议');
+    assert.equal(apiMt.openImageLightbox({ wideUrl: 'file:///etc/passwd', verticalUrl: 'https://pic.91qubaobao.com/i/a\x00b.webp' }), null, 'openImageLightbox 必须拦截 file: 与 \\x00 控制字符链接');
+    assert.equal(apiMt.openImageLightbox({ url: 'data:image/png;base64,abc\x1fdef' }), null, '#924: pickSafeLightboxUrl 必须拦截含 \\x1f 控制字符的 data:image/ 载荷');
+    assert.equal(apiMt.openImageLightbox({ url: 'data:image/png;base64,abc\x7fdef' }), null, '#924: pickSafeLightboxUrl 必须拦截含 \\x7f DEL 字符的 data:image/ 载荷');
+    assert.equal(envMt.document.getElementById('ks-lightbox-overlay'), null, '非法协议拦截后不得挂载灯箱 DOM');
+  } finally {
+    envMt.HOST.__KS_CONSOLE__?.destroy?.();
+    envMt.cleanupAllTimers();
   }
 });

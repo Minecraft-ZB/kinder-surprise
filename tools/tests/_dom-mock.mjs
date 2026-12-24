@@ -1649,6 +1649,7 @@ export function createMockHost(options = {}) {
     activeEventListeners: new Map(),
     mutationObservers: [],
     intersectionObservers: [],
+    resizeObservers: [],
     activeIntervals: new Map(),
     activeTimeouts: new Map(),
   };
@@ -1895,6 +1896,39 @@ export function createMockHost(options = {}) {
     }
   }
 
+  class MockResizeObserver {
+    constructor(cb) {
+      this._cb = cb;
+      this._targets = new Set();
+      this.connected = true;
+      spies.resizeObservers.push(this);
+    }
+    observe(target) {
+      if (target) this._targets.add(target);
+    }
+    unobserve(target) {
+      this._targets.delete(target);
+    }
+    disconnect() {
+      this._targets.clear();
+      this.connected = false;
+    }
+    _trigger(target = null, rect = null) {
+      if (!this.connected) return;
+      const targets = target ? [target] : [...this._targets];
+      if (!targets.length) return;
+      const entries = targets.map(t => {
+        const w = rect?.width ?? t?.clientWidth ?? 800;
+        const h = rect?.height ?? t?.clientHeight ?? 600;
+        return {
+          target: t,
+          contentRect: { width: w, height: h, top: 0, left: 0, right: w, bottom: h },
+        };
+      });
+      this._cb(entries, this);
+    }
+  }
+
   const win = new MockEventTarget();
   document.defaultView = win;
 
@@ -2006,6 +2040,7 @@ export function createMockHost(options = {}) {
     HTMLButtonElement: MockElement,
     MutationObserver: MockMutationObserver,
     IntersectionObserver: MockIntersectionObserver,
+    ResizeObserver: MockResizeObserver,
     CSS: { escape: s => String(s).replace(/([^\w-])/g, '\\$1') },
     crypto: globalThis.crypto,
     performance: globalThis.performance,

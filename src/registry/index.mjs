@@ -83,6 +83,7 @@ function resolveSplitVisualFields(entry, ref = null) {
   const avatarCrop = normalizeAvatarCrop(entry?.avatarCrop || ref?.avatarCrop);
   const rawAvatarUrl = normalizeUrlString(entry?.avatarUrl);
   const rawPortraitUrl = normalizeUrlString(entry?.portraitUrl);
+  const rawPortraitWideUrl = normalizeUrlString(entry?.portraitWideUrl);
   const refHasSplit = Boolean(ref && ref.avatarUrl && ref.portraitUrl && ref.avatarUrl !== ref.portraitUrl);
   const isLegacyUnSplitRefCopy = Boolean(
     refHasSplit
@@ -93,13 +94,14 @@ function resolveSplitVisualFields(entry, ref = null) {
   let avatarUrl = '';
   let portraitUrl = '';
   let portraitKind = '';
+  let hasCustomPortraitOverride = false;
 
   if (isLegacyUnSplitRefCopy) {
     avatarUrl = ref.avatarUrl;
     portraitUrl = ref.portraitUrl;
     portraitKind = normalizePortraitKind(entry?.portraitKind ?? ref.portraitKind, avatarCrop);
   } else {
-    const hasCustomPortraitOverride = Boolean(
+    hasCustomPortraitOverride = Boolean(
       ref
       && rawPortraitUrl
       && rawPortraitUrl !== ref.portraitUrl
@@ -123,12 +125,31 @@ function resolveSplitVisualFields(entry, ref = null) {
   const formAvatars = entry?.formAvatars && typeof entry.formAvatars === 'object'
     ? normalizeStringMap(entry.formAvatars)
     : (ref?.formAvatars ? { ...ref.formAvatars } : {});
+  const formPortraitsWide = entry?.formPortraitsWide && typeof entry.formPortraitsWide === 'object'
+    ? normalizeStringMap(entry.formPortraitsWide)
+    : (ref?.formPortraitsWide ? { ...ref.formPortraitsWide } : {});
+
+  let portraitWideUrl = rawPortraitWideUrl;
+  if (!portraitWideUrl && ref) {
+    if (!hasCustomPortraitOverride) {
+      portraitWideUrl = normalizeUrlString(ref.portraitWideUrl);
+    } else if (ref.formPortraits && ref.formPortraitsWide) {
+      for (const [fKey, fUrl] of Object.entries(ref.formPortraits)) {
+        if (fUrl === rawPortraitUrl && ref.formPortraitsWide[fKey]) {
+          portraitWideUrl = normalizeUrlString(ref.formPortraitsWide[fKey]);
+          break;
+        }
+      }
+    }
+  }
 
   return {
     avatarUrl,
     portraitUrl,
+    portraitWideUrl,
     formAvatars,
     formPortraits,
+    formPortraitsWide,
     portraitKind,
     avatarCrop,
   };
@@ -207,7 +228,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.6',
+  version: '0.3.7',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -275,8 +296,10 @@ for (const world of REGISTERED_WORLDS) {
         worldId: ch.worldId || world.id,
         avatarUrl: visual.avatarUrl,
         portraitUrl: visual.portraitUrl,
+        portraitWideUrl: visual.portraitWideUrl,
         formAvatars: visual.formAvatars,
         formPortraits: visual.formPortraits,
+        formPortraitsWide: visual.formPortraitsWide,
         portraitKind: visual.portraitKind,
         forms: Array.isArray(ch.forms) ? [...ch.forms] : [],
         defaultForm: ch.defaultForm || '',
@@ -326,8 +349,10 @@ for (const world of REGISTERED_WORLDS) {
         worldId: p.worldId || world.id,
         avatarUrl: visual.avatarUrl,
         portraitUrl: visual.portraitUrl,
+        portraitWideUrl: visual.portraitWideUrl,
         formAvatars: visual.formAvatars,
         formPortraits: visual.formPortraits,
+        formPortraitsWide: visual.formPortraitsWide,
         portraitKind: visual.portraitKind,
         publicCodename: p.publicCodename ?? refChar?.publicCodename ?? '',
         publicIdentityTag: p.publicIdentityTag ?? refChar?.publicIdentityTag ?? '',
@@ -460,11 +485,13 @@ for (const world of REGISTERED_WORLDS) {
       forms,
       formAvatars: visual.formAvatars,
       formPortraits: visual.formPortraits,
+      formPortraitsWide: visual.formPortraitsWide,
       formUnlockChapters: item.formUnlockChapters
         ? normalizeOptionalNumberMap(item.formUnlockChapters)
         : (ref ? { ...ref.formUnlockChapters } : {}),
       avatarUrl: visual.avatarUrl,
       portraitUrl: visual.portraitUrl,
+      portraitWideUrl: visual.portraitWideUrl,
       portraitKind: visual.portraitKind,
       avatarCrop: visual.avatarCrop,
       publicCodename: item.publicCodename ?? ref?.publicCodename ?? '',

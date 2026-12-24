@@ -324,19 +324,111 @@ export function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
   };
 }
 
-export function getCharacterPortraitUrl(charId, formName, registry) {
+function _ksMediaNormalizeFormKey(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s·•・_\-—/\\()（）【】[\]「」『』《》〈〉:：,，.。!！?？'"“”‘’]/g, '');
+}
+
+function _ksMediaResolveRegistry(registry) {
+  if (registry && typeof registry === 'object') return registry;
+  if (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object') {
+    return KS_REGISTRY;
+  }
+  const host = _ksMediaResolveHost();
+  return host?.__KS_REGISTRY__ || null;
+}
+
+function _ksMediaLookupCharacterRecord(charId, registry) {
   const id = typeof charId === 'string' ? charId.trim() : '';
-  if (!id) return '';
-  let reg = registry;
-  if (!reg || typeof reg !== 'object') {
-    if (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object') {
-      reg = KS_REGISTRY;
-    } else {
-      const host = _ksMediaResolveHost();
-      reg = host?.__KS_REGISTRY__ || null;
+  if (!id) return null;
+  const reg = _ksMediaResolveRegistry(registry);
+  if (!reg || typeof reg !== 'object') return null;
+  if (reg.characters && typeof reg.characters === 'object' && reg.characters[id]) {
+    return reg.characters[id];
+  }
+  if (Array.isArray(reg.protagonists)) {
+    const pro = reg.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;
+    if (pro) {
+      if (pro.charId && reg.characters && reg.characters[pro.charId]) {
+        return { ...reg.characters[pro.charId], ...pro };
+      }
+      return pro;
     }
   }
-  const ch = reg?.characters?.[id];
+  return null;
+}
+
+function _ksMediaLookupFormMapEntry(formMap, formName) {
+  if (!formMap || typeof formMap !== 'object' || Array.isArray(formMap)) return null;
+  const raw = typeof formName === 'string' ? formName.trim() : '';
+  if (!raw) return null;
+
+  if (Object.prototype.hasOwnProperty.call(formMap, raw)) {
+    const val = typeof formMap[raw] === 'string' ? formMap[raw].trim() : '';
+    return { key: raw, url: val };
+  }
+
+  const normTarget = _ksMediaNormalizeFormKey(raw);
+  if (!normTarget) return null;
+
+  const entries = Object.entries(formMap);
+  for (const [k, v] of entries) {
+    if (_ksMediaNormalizeFormKey(k) === normTarget) {
+      return { key: k, url: typeof v === 'string' ? v.trim() : '' };
+    }
+  }
+
+  let bestFuzzy = null;
+  let bestLen = 0;
+  for (const [k, v] of entries) {
+    const url = typeof v === 'string' ? v.trim() : '';
+    if (!url) continue;
+    const normKey = _ksMediaNormalizeFormKey(k);
+    if (normKey.length < 2 || normTarget.length < 2) continue;
+    if (normKey.includes(normTarget) || normTarget.includes(normKey)) {
+      const score = Math.min(normKey.length, normTarget.length);
+      if (score > bestLen) {
+        bestLen = score;
+        bestFuzzy = { key: k, url };
+      }
+    }
+  }
+  return bestFuzzy;
+}
+
+function _ksMediaIsKnownDistinctForm(ch, formKey) {
+  const normTarget = _ksMediaNormalizeFormKey(formKey);
+  if (!normTarget || !ch || typeof ch !== 'object') return false;
+  const defaultNorm = _ksMediaNormalizeFormKey(ch.defaultForm);
+  if (defaultNorm && (defaultNorm === normTarget || defaultNorm.includes(normTarget) || normTarget.includes(defaultNorm))) {
+    return false;
+  }
+  const known = [];
+  if (Array.isArray(ch.forms)) {
+    for (const f of ch.forms) {
+      if (typeof f === 'string' && f.trim()) known.push(f.trim());
+    }
+  }
+  if (ch.formPortraits && typeof ch.formPortraits === 'object') {
+    for (const k of Object.keys(ch.formPortraits)) {
+      if (k && k.trim()) known.push(k.trim());
+    }
+  }
+  for (const k of known) {
+    const nk = _ksMediaNormalizeFormKey(k);
+    if (!nk) continue;
+    if (nk === normTarget) return true;
+    if (nk.length >= 2 && normTarget.length >= 2 && (nk.includes(normTarget) || normTarget.includes(nk))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getCharacterPortraitUrl(charId, formName, registry) {
+  const ch = _ksMediaLookupCharacterRecord(charId, registry);
   if (!ch || typeof ch !== 'object') return '';
 
   const formKey = typeof formName === 'string' ? formName.trim() : '';
@@ -356,18 +448,45 @@ export function getCharacterPortraitUrl(charId, formName, registry) {
   return _ksMediaIsSafeUrl(chosen) ? chosen : '';
 }
 
+export function getCharacterWidePortraitUrl(charId, formName, registry) {
+  const ch = _ksMediaLookupCharacterRecord(charId, registry);
+  if (!ch || typeof ch !== 'object') return '';
+
+  const formKey = typeof formName === 'string' ? formName.trim() : '';
+  const formWideMap = ch.formPortraitsWide && typeof ch.formPortraitsWide === 'object'
+    ? ch.formPortraitsWide
+    : null;
+  const hasWideMapEntries = Boolean(formWideMap && Object.keys(formWideMap).length > 0);
+  const baseWide = typeof ch.portraitWideUrl === 'string' ? ch.portraitWideUrl.trim() : '';
+
+  let chosen = '';
+  if (formKey) {
+    const hit = hasWideMapEntries ? _ksMediaLookupFormMapEntry(formWideMap, formKey) : null;
+    if (hit) {
+      chosen = hit.url;
+    } else if (hasWideMapEntries && _ksMediaIsKnownDistinctForm(ch, formKey)) {
+      chosen = '';
+    } else {
+      chosen = baseWide;
+    }
+  } else {
+    const defaultHit = (hasWideMapEntries && ch.defaultForm)
+      ? _ksMediaLookupFormMapEntry(formWideMap, ch.defaultForm)
+      : null;
+    if (defaultHit) {
+      chosen = defaultHit.url;
+    } else {
+      chosen = baseWide;
+    }
+  }
+
+  return _ksMediaIsSafeUrl(chosen) ? chosen : '';
+}
+
 export function getCharacterAvatarCrop(charId, registry) {
   const id = typeof charId === 'string' ? charId.trim() : '';
   if (!id) return 'headshot';
-  let reg = registry;
-  if (!reg || typeof reg !== 'object') {
-    if (typeof KS_REGISTRY !== 'undefined' && KS_REGISTRY && typeof KS_REGISTRY === 'object') {
-      reg = KS_REGISTRY;
-    } else {
-      const host = _ksMediaResolveHost();
-      reg = host?.__KS_REGISTRY__ || null;
-    }
-  }
+  const reg = _ksMediaResolveRegistry(registry);
   let ch = reg?.characters?.[id];
   if (!ch && Array.isArray(reg?.protagonists)) {
     const pro = reg.protagonists.find(p => p && (p.id === id || p.charId === id)) || null;

@@ -8,7 +8,7 @@
  *   Gate E: 离线 EJS 渲染测试（零依赖 EJS 解释器执行 0010 公共函数 + 全部 EJS 条目，校验 0001 压缩 YAML 伪只读键 & 0005-0008 空闲 0 Token & 零 ST 宏陷阱 & detached-this 活跃夹具 & 0003 世界线剔除 0 开销夹具）
  *   Gate F: 正则编译与 ReDoS 静态/对抗审计（12 条正则全量编译 + 嵌套量词静态扫描 + 5000 字恶意输入 <50ms + #5/#9 嵌套 div 开局壳洁净剥离）
  *   Gate G: 去「奇趣」/Demo 清零与玩家面防剧透去行话门禁（全量 src/ 与组装卡 JSON 零「奇趣」/demo-hub/DEMO-* + 玩家面注册表零作者行话与剧透词）
- *   Gate H: 双域图床、角色头像/立绘分家与反向跨界池门禁（>=120 条双域唯一图床 URL + 全角色 avatarUrl/portraitUrl/formAvatars/formPortraits 白名单与 portraitKind 枚举校验 + 4 世界反向跨界结缘池零本世界泄漏）
+ *   Gate H: 双域图床、角色双端立绘分家、零孤儿键与反向跨界池门禁（portraits/portraitsWide/scenes 三桶双域唯一 + 全角色 avatarUrl/portraitUrl/portraitWideUrl/form* 白名单与 portraitKind 枚举 + 零孤儿键校验 + 4 世界反向跨界结缘池零本世界泄漏）
  */
 
 import fs from 'node:fs';
@@ -1165,7 +1165,7 @@ export function validateSingleRegistryInjection(thScripts, scriptsManifest = nul
 }
 
 /**
- * 校验 Stage 3 四世界双域图床注册模块 `src/registry/media-urls.mjs`（4 世界 106 立绘 + 14 场景 = 120 条唯一双域图床 URL）。
+ * 校验四世界双域图床注册模块 `src/registry/media-urls.mjs`（portraits 竖版/官图 + portraitsWide 16:9 横版高清 + scenes 场景，主域正则 + 备域推导 + 全局唯一性）。
  */
 export function validateStage2MediaUrls(mediaMod) {
   const errors = [];
@@ -1179,10 +1179,11 @@ export function validateStage2MediaUrls(mediaMod) {
   }
   if (!urls || typeof urls !== 'object') {
     errors.push('[图床配置] src/registry/media-urls.mjs 缺少对象导出 KS_MEDIA_URLS');
-    return { errors, portraitCount: 0, sceneCount: 0, totalCount: 0, worldCounts: {} };
+    return { errors, portraitCount: 0, widePortraitCount: 0, sceneCount: 0, totalCount: 0, worldCounts: {} };
   }
 
   let portraitCount = 0;
+  let widePortraitCount = 0;
   let sceneCount = 0;
   const seenUrls = new Map();
   const worldCounts = {};
@@ -1193,15 +1194,21 @@ export function validateStage2MediaUrls(mediaMod) {
     }
   }
 
+  const bucketDefs = [
+    ['portraits', 'portrait'],
+    ['portraitsWide', 'wide'],
+    ['scenes', 'scene'],
+  ];
+
   for (const [worldId, group] of Object.entries(urls)) {
     if (!group || typeof group !== 'object') {
       errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"] 必须为对象`);
       continue;
     }
-    worldCounts[worldId] = { portraits: 0, scenes: 0 };
-    for (const [bucketName, counterKey] of [['portraits', 'portrait'], ['scenes', 'scene']]) {
+    worldCounts[worldId] = { portraits: 0, portraitsWide: 0, scenes: 0 };
+    for (const [bucketName, counterKey] of bucketDefs) {
       const map = group[bucketName];
-      if (!map || typeof map !== 'object') {
+      if (!map || typeof map !== 'object' || Array.isArray(map)) {
         errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"].${bucketName} 必须为对象`);
         continue;
       }
@@ -1210,6 +1217,9 @@ export function validateStage2MediaUrls(mediaMod) {
         if (counterKey === 'portrait') {
           portraitCount++;
           worldCounts[worldId].portraits++;
+        } else if (counterKey === 'wide') {
+          widePortraitCount++;
+          worldCounts[worldId].portraitsWide++;
         } else {
           sceneCount++;
           worldCounts[worldId].scenes++;
@@ -1239,7 +1249,12 @@ export function validateStage2MediaUrls(mediaMod) {
     if (minSpec) {
       if (worldCounts[worldId].portraits < minSpec.portraits) {
         errors.push(
-          `[图床数量] 世界 "${worldId}" 立绘数不足：期望 >= ${minSpec.portraits}，实际 ${worldCounts[worldId].portraits}`
+          `[图床数量] 世界 "${worldId}" 竖版/立绘数不足：期望 >= ${minSpec.portraits}，实际 ${worldCounts[worldId].portraits}`
+        );
+      }
+      if (worldCounts[worldId].portraitsWide < 1) {
+        errors.push(
+          `[图床数量] 世界 "${worldId}" 横版立绘桶 portraitsWide 不能为空（期望 >= 1，实际 ${worldCounts[worldId].portraitsWide}）`
         );
       }
       if (worldCounts[worldId].scenes < minSpec.scenes) {
@@ -1250,10 +1265,15 @@ export function validateStage2MediaUrls(mediaMod) {
     }
   }
 
-  const totalCount = portraitCount + sceneCount;
+  const totalCount = portraitCount + widePortraitCount + sceneCount;
   if (portraitCount < 106) {
     errors.push(
-      `[图床数量] 4 世界注册立绘总数不足：期望 >= 106（白银 22 + 影实 26 + 终末地 24 + 无职 34），实际 ${portraitCount}`
+      `[图床数量] 4 世界注册竖版/官图立绘总数不足：期望 >= 106（白银 22 + 影实 26 + 终末地 24 + 无职 34），实际 ${portraitCount}`
+    );
+  }
+  if (widePortraitCount < REQUIRED_OFFICIAL_WORLD_IDS.length) {
+    errors.push(
+      `[图床数量] 4 世界注册横版立绘总数不足：期望 >= ${REQUIRED_OFFICIAL_WORLD_IDS.length}，实际 ${widePortraitCount}`
     );
   }
   if (sceneCount < 14) {
@@ -1265,14 +1285,92 @@ export function validateStage2MediaUrls(mediaMod) {
     errors.push(`[图床数量] 4 世界注册媒体总数不足：期望 >= 120，实际 ${totalCount}`);
   }
 
-  return { errors, portraitCount, sceneCount, totalCount, worldCounts };
+  return { errors, portraitCount, widePortraitCount, sceneCount, totalCount, worldCounts };
 }
 
 export const validateMediaUrls = validateStage2MediaUrls;
 
 /**
- * 校验 KS_REGISTRY 中所有角色、主角预设与跨界池角色的头像/立绘分家字段：
- * - avatarUrl / portraitUrl / formAvatars[*] / formPortraits[*] 凡非空均必须符合双域图床白名单（APPROVED_MEDIA_URL_RE）；
+ * 校验 KS_MEDIA_URLS 零孤儿键门禁：
+ * 扫描 `src/registry/worlds/*.mjs`（剥离注释后）对全部 `portraits` / `portraitsWide` / `scenes` 键的引用，
+ * 并可选交叉核对编译后 `registrySnapshot`，拦截任何未被世界注册表引用的僵尸/旧试点孤儿键。
+ */
+export function validateMediaOrphans(mediaMod, { worldsDir, registrySnapshot = null } = {}) {
+  const errors = [];
+  let checkedKeys = 0;
+  let orphanCount = 0;
+
+  const urls = mediaMod?.KS_MEDIA_URLS;
+  if (!urls || typeof urls !== 'object') {
+    errors.push('[图床孤儿] 缺少 KS_MEDIA_URLS 对象');
+    return { errors, checkedKeys, orphanCount };
+  }
+
+  const resolvedWorldsDir = worldsDir || path.join(DEFAULT_PATHS.srcDir, 'registry', 'worlds');
+  if (!fs.existsSync(resolvedWorldsDir)) {
+    errors.push(`[图床孤儿] 找不到世界注册表目录: ${relToRoot(resolvedWorldsDir)}`);
+    return { errors, checkedKeys, orphanCount };
+  }
+
+  const worldSources = new Map();
+  let allWorldsSource = '';
+  const mjsFiles = fs
+    .readdirSync(resolvedWorldsDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith('.mjs'))
+    .map((d) => d.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  for (const fileName of mjsFiles) {
+    const worldId = fileName.slice(0, -'.mjs'.length);
+    const raw = fs.readFileSync(path.join(resolvedWorldsDir, fileName), 'utf8');
+    const stripped = stripJsComments(raw);
+    worldSources.set(worldId, stripped);
+    allWorldsSource += `\n${stripped}`;
+  }
+
+  const snapText = registrySnapshot && typeof registrySnapshot === 'object'
+    ? JSON.stringify(registrySnapshot)
+    : null;
+
+  for (const [worldId, group] of Object.entries(urls)) {
+    if (!group || typeof group !== 'object') continue;
+    const targetSrc = worldSources.has(worldId) ? worldSources.get(worldId) : allWorldsSource;
+    const srcLabel = worldSources.has(worldId)
+      ? `src/registry/worlds/${worldId}.mjs`
+      : 'src/registry/worlds/*.mjs';
+
+    for (const bucketName of ['portraits', 'portraitsWide', 'scenes']) {
+      const map = group[bucketName];
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+      for (const [fileKey, urlVal] of Object.entries(map)) {
+        checkedKeys++;
+        const isReferencedInSource =
+          targetSrc.includes(`'${fileKey}'`) ||
+          targetSrc.includes(`"${fileKey}"`) ||
+          targetSrc.includes(`\`${fileKey}\``);
+        if (!isReferencedInSource) {
+          orphanCount++;
+          errors.push(
+            `[图床孤儿键] KS_MEDIA_URLS["${worldId}"].${bucketName}["${fileKey}"] 未在 ${srcLabel} 中被引用（禁止残留未用/旧试点孤儿键）`
+          );
+          continue;
+        }
+        if (snapText !== null && typeof urlVal === 'string' && urlVal && !snapText.includes(urlVal)) {
+          orphanCount++;
+          errors.push(
+            `[图床孤儿URL] KS_MEDIA_URLS["${worldId}"].${bucketName}["${fileKey}"] 未出现在编译后 KS_REGISTRY 快照中（疑似死代码引用）`
+          );
+        }
+      }
+    }
+  }
+
+  return { errors, checkedKeys, orphanCount };
+}
+
+/**
+ * 校验 KS_REGISTRY 中所有角色、主角预设与跨界池角色的头像/双端立绘分家字段：
+ * - avatarUrl / portraitUrl / portraitWideUrl / formAvatars[*] / formPortraits[*] / formPortraitsWide[*] 凡非空均必须符合双域图床白名单（APPROVED_MEDIA_URL_RE）；
  * - portraitKind 仅允许 'standing' | 'headshot' | 'splash'。
  * @param {object} registrySnapshot
  */
@@ -1282,10 +1380,11 @@ export function validateRegistryCharacterVisuals(registrySnapshot) {
   let checkedUrls = 0;
   let standingCount = 0;
   let splitAvatarPortraitCount = 0;
+  let wideCharacterCount = 0;
 
   if (!registrySnapshot || typeof registrySnapshot !== 'object') {
     errors.push('[角色视觉] KS_REGISTRY 快照缺失或非法');
-    return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount };
+    return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount, wideCharacterCount };
   }
 
   const checkUrlField = (ctx, value) => {
@@ -1306,14 +1405,17 @@ export function validateRegistryCharacterVisuals(registrySnapshot) {
   };
 
   const checkFormUrlMap = (ctx, mapObj) => {
-    if (mapObj === undefined || mapObj === null) return;
+    let nonEmptyCount = 0;
+    if (mapObj === undefined || mapObj === null) return 0;
     if (typeof mapObj !== 'object' || Array.isArray(mapObj)) {
       errors.push(`[角色视觉] ${ctx} 必须为普通对象映射`);
-      return;
+      return 0;
     }
     for (const [formName, urlVal] of Object.entries(mapObj)) {
-      checkUrlField(`${ctx}[${JSON.stringify(formName)}]`, urlVal);
+      const checked = checkUrlField(`${ctx}[${JSON.stringify(formName)}]`, urlVal);
+      if (checked) nonEmptyCount++;
     }
+    return nonEmptyCount;
   };
 
   const checkCharacterRecord = (ctx, ch, { requireKind = true, countAsChar = true } = {}) => {
@@ -1325,11 +1427,16 @@ export function validateRegistryCharacterVisuals(registrySnapshot) {
 
     const av = checkUrlField(`${ctx}.avatarUrl`, ch.avatarUrl);
     const pt = checkUrlField(`${ctx}.portraitUrl`, ch.portraitUrl);
+    const pw = checkUrlField(`${ctx}.portraitWideUrl`, ch.portraitWideUrl);
     checkFormUrlMap(`${ctx}.formAvatars`, ch.formAvatars);
     checkFormUrlMap(`${ctx}.formPortraits`, ch.formPortraits);
+    const wideFormCount = checkFormUrlMap(`${ctx}.formPortraitsWide`, ch.formPortraitsWide);
 
     if (countAsChar && av && pt && av !== pt) {
       splitAvatarPortraitCount++;
+    }
+    if (countAsChar && (pw || wideFormCount > 0)) {
+      wideCharacterCount++;
     }
 
     const kind = ch.portraitKind;
@@ -1394,7 +1501,7 @@ export function validateRegistryCharacterVisuals(registrySnapshot) {
     }
   }
 
-  return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount };
+  return { errors, checkedCharacters, checkedUrls, standingCount, splitAvatarPortraitCount, wideCharacterCount };
 }
 
 /**
@@ -1534,7 +1641,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.6') {
+function createIdleWorldStatData(cardVersion = '0.3.7') {
   return {
     元数据: {
       schema版本: 1,
@@ -1708,7 +1815,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.6';
+  let resolvedCardVersion = '0.3.7';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -2973,22 +3080,23 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
     });
   }
 
-  // ==================== Gate H: Media URLs, Character Avatar/Portrait Split & Reverse Cross-World Pool Gate ====================
+  // ==================== Gate H: Media URLs, Character Dual-Portrait Split, Zero-Orphan & Reverse Cross-World Pool Gate ====================
   {
     const errors = [];
     let mediaSummary = '未加载';
     let visualSummary = '未加载';
     let poolSummary = '未加载';
+    let loadedMediaMod = null;
+    let mediaAudit = null;
 
     try {
       const mediaUrlsPath = path.join(srcDir, 'registry', 'media-urls.mjs');
       if (!fs.existsSync(mediaUrlsPath)) {
         errors.push('[图床配置] 缺少 src/registry/media-urls.mjs');
       } else {
-        const mediaMod = await import(pathToFileURL(mediaUrlsPath).href);
-        const mediaAudit = validateStage2MediaUrls(mediaMod);
+        loadedMediaMod = await import(pathToFileURL(mediaUrlsPath).href);
+        mediaAudit = validateStage2MediaUrls(loadedMediaMod);
         errors.push(...mediaAudit.errors);
-        mediaSummary = `图床 ${mediaAudit.portraitCount}立绘+${mediaAudit.sceneCount}场景=${mediaAudit.totalCount}`;
       }
     } catch (err) {
       errors.push(`[图床加载] 导入 src/registry/media-urls.mjs 失败: ${err.message}`);
@@ -3002,15 +3110,27 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
       const regSnap = typeof loadedRegistryMod?.getCompiledRegistrySnapshot === 'function'
         ? loadedRegistryMod.getCompiledRegistrySnapshot()
         : loadedRegistryMod?.KS_REGISTRY;
+
+      if (loadedMediaMod) {
+        const orphanAudit = validateMediaOrphans(loadedMediaMod, {
+          worldsDir: path.join(srcDir, 'registry', 'worlds'),
+          registrySnapshot: regSnap,
+        });
+        errors.push(...orphanAudit.errors);
+        if (mediaAudit) {
+          mediaSummary = `图床 ${mediaAudit.portraitCount}竖+${mediaAudit.widePortraitCount}横+${mediaAudit.sceneCount}场景=${mediaAudit.totalCount}(孤儿${orphanAudit.orphanCount})`;
+        }
+      }
+
       const visualAudit = validateRegistryCharacterVisuals(regSnap);
       errors.push(...visualAudit.errors);
-      visualSummary = `视觉 ${visualAudit.checkedCharacters}角色/${visualAudit.checkedUrls}链(分家${visualAudit.splitAvatarPortraitCount})`;
+      visualSummary = `视觉 ${visualAudit.checkedCharacters}角色/${visualAudit.checkedUrls}链(分家${visualAudit.splitAvatarPortraitCount}/横图${visualAudit.wideCharacterCount})`;
 
       const poolAudit = validateReverseCrossWorldPools(loadedRegistryMod);
       errors.push(...poolAudit.errors);
       poolSummary = `跨界池 ${poolAudit.worldCount}世界(各含${poolAudit.peerWorldCount}异界角色+奇物)/${poolAudit.checkedItems}项零泄漏`;
     } catch (err) {
-      errors.push(`[跨界池加载] 校验角色视觉或反向跨界池失败: ${err.message}`);
+      errors.push(`[跨界池加载] 校验角色视觉、孤儿键或反向跨界池失败: ${err.message}`);
     }
 
     gates.push({
