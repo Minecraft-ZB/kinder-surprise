@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.7';
+  const KS_CONSOLE_VERSION = '0.3.8';
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -53,7 +53,7 @@
   const STABLE_CHAR_ID_RE = /^[A-Z]{2,6}-CHAR-[A-Z0-9-]+$/;
   const SPOILER_ROLE_TAGS = new Set(['凶手', '幕后黑手', '详略配对', '单详条目', '多马甲', '前瞻席位', '5★限定', '5★', '4★', '教团', '暗影庭园盟主']);
   const MASKED_EXT_KEY_RE = /(?:动机身份|稀有度|凶手|5★|限定|流亡|阶段差异|表里身份|隐藏身份|真实身份|前世身份|再旅者来源|幕后身份)/;
-  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇|蝼蚁|灰姑娘|UVW|沃什|活体实验|活体提银|砾区工厂|双子禁忌手术|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷|菲兹真实身份|菲兹就是希露菲|实为希露菲|青梅竹马希露菲|白发希露菲|婚后正妻|老鲁迪|未来日记|人神使徒|人神阴谋|贝卡利特战死|再旅者前世|泰拉前世|源石本体真相|终盘反转|跨作真相|未揭晓秘密|严禁提前剧透|前期严禁剧透|严禁提前点破|严禁提前揭晓|严禁提前泄密)/;
+  const MASKED_SPOILER_TEXT_RE = /(?:凶手|5★|限定|石中流火之谜|觉醒形态|红蔷薇.{0,12}(?:雨夜|桥头|照看|线人|接头|暗中|放行|幕后|旧事|庇护|资助)|(?:雨夜|桥头|照看|暗中|放行|幕后|庇护|资助).{0,12}红蔷薇|蝼蚁|灰姑娘|UVW|沃什|活体实验|活体提银|砾区工厂|双子禁忌手术|编号666|666态|666号|666编号|664号|665号|559号|后期入庭后|入庭后|后期流亡|前四幕严禁|暗影亲授|弑父|穿透父王|阶段差异|赐予新生|拯救王国|至高救赎者|暗影大人|宗教般的感恩|截至第6卷|菲兹真实身份|菲兹就是希露菲|实为希露菲|青梅竹马希露菲|白发希露菲|婚后正妻|老鲁迪|未来日记|人神使徒|人神阴谋|贝卡利特战死|再旅者前世|泰拉前世|源石本体真相|终盘反转|跨作真相|未揭晓秘密|严禁提前剧透|前期严禁剧透|严禁提前点破|严禁提前揭晓|严禁提前泄密)/;
   const SYLPHY_CH4_SPOILER_RE = /(?:希露菲叶特|希露菲|青梅竹马|绿发|草绿色|幼年期|幼年鲁迪|童年鲁迪|布耶纳村|鲁迪的童年玩伴|童年救赎者|一生挚爱|旧识身份|菲兹伪装期|伪装期|居家期|绿扣短披肩|正妻|婚后|婚宴|成婚|夫人|妻子|女扮男装|实为女性|真实身份|亲祖母|血缘关系|女儿露西|与鲁迪相认|相认成婚|接纳进家门|同袍姐妹|大家庭秩序|阿斯拉王位战|卸任专职护卫|回归家庭|与鲁迪乌斯同岁|严禁提前点破|严禁提前揭晓)/;
   const NANAHOSHI_PRE5_SPOILER_RE = /(?:七星静香|日本高中生|日本穿越者|日本人身份|转移事件真相|召唤真相|日语|异界同乡|同乡互助|东亚少女|摘下面具时|杜莱病|干枯症|篠原秋人|黑木诚司|现代塑料水瓶|时间停滞沉睡|人神与轮回|希露菲叶特|希露菲)/;
   const MASKED_UNLOCK_LABEL = '随剧情推进解锁';
@@ -99,18 +99,28 @@
       terminalTitle: '白银讯机',
       themeColor: '#60a5fa',
       accentColor: '#c084fc',
-      defaultChapter: 1,
+      defaultChapter: 2,
       maxChapters: 3,
-      defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
-      defaultTime: '0001-01-01 08:00',
+      defaultLocation: { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' },
+      defaultTime: '菲莉亚娜3年 · 秋 09:00',
       chapters: [
         {
           num: 1,
           id: 'SP-C01',
-          title: '序章 浮行之宫授勋遇袭案',
+          title: '序章 · 浮行之宫授勋遇袭案',
           wbId: 200,
           defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
-          summary: '抵达白银城浮行之宫授勋大厅，展开案件调查与同伴协作。',
+          defaultTime: '三年前 · 浮行之宫授勋日 19:30',
+          summary: '在浮行之宫授勋大厅的遇袭风波中稳住局势，护送同伴脱险并查明首批线索。',
+        },
+        {
+          num: 2,
+          id: 'SP-C02',
+          title: '第一章 · 焚尽灰姑娘',
+          wbId: 201,
+          defaultLocation: { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' },
+          defaultTime: '菲莉亚娜3年 · 秋 09:00',
+          summary: '以莫格街数探事务所为起点，查清“灰姑娘”奇案并追查白银城异象脉络。',
         },
       ],
       currency: {
@@ -134,7 +144,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.7',
+        version: '0.3.8',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -688,11 +698,15 @@
 
   function createDefaultStatData(workId = '') {
     const world = getWorldEntry(workId);
-    const ch1 = (world.chapters && world.chapters[0]) || {
-      num: 1,
-      id: 'SP-C01',
-      title: '序章 浮行之宫授勋遇袭案',
-      defaultLocation: world.defaultLocation || { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
+    const preferredChNum = Math.max(1, Math.round(Number(world.defaultChapter) || 1));
+    const defaultCh = (Array.isArray(world.chapters)
+      ? (world.chapters.find(c => Number(c?.num) === preferredChNum) || world.chapters[0])
+      : null) || {
+      num: preferredChNum,
+      id: 'SP-C02',
+      title: '第一章 · 焚尽灰姑娘',
+      defaultLocation: world.defaultLocation || { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' },
+      defaultTime: world.defaultTime || '菲莉亚娜3年 · 秋 09:00',
     };
     const multiCurrencyDefaults = {};
     const curCfg = getWorldCurrencyConfig(world.id);
@@ -702,7 +716,8 @@
     if (multiCurrencyDefaults.cross_beacon === undefined) {
       multiCurrencyDefaults.cross_beacon = 10;
     }
-    const locObj = ch1.defaultLocation || world.defaultLocation || { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' };
+    const locObj = defaultCh.defaultLocation || world.defaultLocation || { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' };
+    const resolvedTime = defaultCh.defaultTime || world.defaultTime || '菲莉亚娜3年 · 秋 09:00';
     return {
       元数据: {
         schema版本: 1,
@@ -733,14 +748,14 @@
         作品ID: world.id,
         大版本: world.name,
         小版本: world.version || `${world.name} / v0.2`,
-        章节号: Number(ch1.num) || 1,
-        章节名: ch1.title || '第一章',
+        章节号: Number(defaultCh.num) || preferredChNum,
+        章节名: defaultCh.title || '第一章',
         地点: { id: locObj.id || '', 显示名: locObj.name || '未记录地点' },
-        时间点: world.defaultTime || '0001-01-01 08:00',
+        时间点: resolvedTime,
         模式: '主线',
       },
       剧情状态: {
-        长期目标: ch1.summary || '探索当前世界并推进主线',
+        长期目标: defaultCh.summary || '探索当前世界并推进主线',
         当前事件: '',
         当前节点: '',
         下一节点: '',
@@ -814,10 +829,60 @@
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
     const msg = chat[floorIdx];
     if (!msg) return null;
-    const swipe = Number(msg.swipe_id ?? 0);
+    const rawSwipe = msg.swipe_id;
+    const swipe = (rawSwipe !== undefined && rawSwipe !== null && rawSwipe !== '' && Number.isInteger(Number(rawSwipe)) && Number(rawSwipe) >= 0)
+      ? Number(rawSwipe)
+      : 0;
     const slot = Array.isArray(msg.variables) ? msg.variables[swipe] : msg.variables;
-    if (slot?.stat_data && typeof slot.stat_data === 'object') return slot.stat_data;
+    if (slot?.stat_data && typeof slot.stat_data === 'object' && Object.keys(slot.stat_data).length > 0) {
+      return slot.stat_data;
+    }
     return null;
+  }
+
+  function findFloorStatDataBefore(floorIdx) {
+    if (!Number.isInteger(floorIdx) || floorIdx <= 0) return null;
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const start = Math.min(floorIdx - 1, chat.length - 1);
+    for (let i = start; i >= 0; i--) {
+      if (chat[i]?.is_system) continue;
+      const st = readFloorStatData(i);
+      if (st) return st;
+    }
+    return null;
+  }
+
+  function hasUpdateVariableTag(messageText) {
+    const text = safeText(messageText);
+    if (!text) return false;
+    return /<\s*update(?:variable)?\b/i.test(text);
+  }
+
+  function isAwaitingMvuVariableUpdate(floorIdx = resolveLatestAiFloorIndex()) {
+    if (!Number.isInteger(floorIdx) || floorIdx < 0) return false;
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const msg = chat[floorIdx];
+    if (!msg || msg.is_user || msg.is_system) return false;
+    const dedupChatKey = resolveChatId() || '__ephemeral__';
+    const floorKey = `${dedupChatKey}::${floorIdx}`;
+    if (isMvuFloorInFlight(floorKey)) return true;
+    if (mvuUpdatedFloorKeys.has(floorKey)) return false;
+    const rawSwipe = msg.swipe_id;
+    const swipe = (rawSwipe !== undefined && rawSwipe !== null && rawSwipe !== '' && Number.isInteger(Number(rawSwipe)) && Number(rawSwipe) >= 0)
+      ? Number(rawSwipe)
+      : 0;
+    const rawMes = safeText(msg.mes || (Array.isArray(msg.swipes) ? msg.swipes[swipe] : ''));
+    if (!hasUpdateVariableTag(rawMes)) return false;
+    const floorStat = readFloorStatData(floorIdx);
+    if (!floorStat) return true;
+    // #A-DIAG Accomplice #1: [Prompt Template] clones previous message variables into chat[floorIdx]
+    // BEFORE GENERATION_ENDED & MagVarUpdate run! Treat an unmodified clone on an un-updated
+    // <UpdateVariable> floor as still awaiting MVU so 900ms fallback/backfill never writes stale data.
+    const prevFloorStat = findFloorStatDataBefore(floorIdx) || preTurnStatSnapshot;
+    if (prevFloorStat && !isStatDifferent(floorStat, prevFloorStat)) return true;
+    return false;
   }
 
   function stampNowIso() {
@@ -1767,11 +1832,30 @@
   }
 
   async function reconcileAndCommitLiveState(options = {}) {
+    if (isAwaitingMvuVariableUpdate()) {
+      return { changed: false, skipped: true, reason: 'awaiting-mvu-update', statData: currentState() };
+    }
+    const ctx = liveContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const latestIdx = getLatestChatFloorIndex();
+    const aiFloorId = resolveLatestAiFloorIndex();
+    const targetOpts = {
+      source: options.source || (options.settleReceipts ? 'reconcile-settle' : 'reconcile-pregen'),
+    };
+    if (
+      latestIdx >= 0
+      && chat[latestIdx]?.is_user === true
+      && aiFloorId >= 0
+      && aiFloorId < latestIdx
+      && readFloorStatData(aiFloorId)
+    ) {
+      targetOpts.message_id = aiFloorId;
+    }
     let report = null;
     const res = await commitMvuChanges(stat => {
       report = reconcileLiveHostStatDataInPlace(stat, options);
       return report.changed;
-    }, { source: options.source || (options.settleReceipts ? 'reconcile-settle' : 'reconcile-pregen') });
+    }, targetOpts);
     if (res?.data?.stat_data) {
       lastCommittedStatData = cloneJson(res.data.stat_data);
     }
@@ -2401,6 +2485,9 @@
   let backfillInFlight = false;
   async function backfillCharacterLoadouts(forceRefreshProfiles = false) {
     if (backfillInFlight) return { ok: false, skipped: true, updatedRoles: [], committed: false, statData: null };
+    if (isAwaitingMvuVariableUpdate()) {
+      return { ok: true, skipped: true, reason: 'awaiting-mvu-update', updatedRoles: [], committed: false, statData: null };
+    }
     backfillInFlight = true;
     try {
       if (forceRefreshProfiles || parsedCharactersById.size === 0) {
@@ -8610,8 +8697,8 @@
     });
   }
 
-  function hydrateRoleSection(root, state, roles) {
-    roleContextByRoot.set(root, { state, roles });
+  function hydrateRoleSection(root, state, roles, options = {}) {
+    roleContextByRoot.set(root, { state, roles, fromOverride: Boolean(options?.fromOverride) });
     const rail = queryOne(root, '[data-field="relationRail"]');
     if (!roles.length) {
       if (rail) {
@@ -8743,13 +8830,15 @@
                 const floorIdx = getStatusRootFloorIndex(root);
                 const floorState = Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null;
                 const liveCandidates = isHistoricalFloor(root)
-                  ? [latestCtx?.state, floorState, currentState()]
-                  : [latestCtx?.state, currentState(), floorState];
+                  ? [latestCtx?.fromOverride ? latestCtx?.state : floorState, latestCtx?.state, floorState, currentState()]
+                  : [latestCtx?.fromOverride ? latestCtx?.state : floorState, latestCtx?.state, currentState(), floorState];
                 const liveState = liveCandidates.find(st => st && st.角色状态?.[role.id])
                   || liveCandidates.find(Boolean)
                   || currentState();
                 const liveRoles = collectMergedRoles(liveState);
-                hydrateRoleSection(root, liveState, liveRoles.length ? liveRoles : (latestCtx?.roles || roles));
+                hydrateRoleSection(root, liveState, liveRoles.length ? liveRoles : (latestCtx?.roles || roles), {
+                  fromOverride: Boolean(latestCtx?.fromOverride && liveState === latestCtx.state),
+                });
               },
             },
           }, [
@@ -9025,7 +9114,8 @@
           const detailText = stripDisplayMarkdown(
             [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；'),
           );
-          if (spoilerMasked && hasSpoilerToken(targetName)) {
+          const isMaskedSecretRelTarget = activeRole.id === 'SP-CHAR-CINDERELLA-001' && targetName === '红蔷薇';
+          if (spoilerMasked && (isMaskedSecretRelTarget || hasSpoilerToken(targetName))) {
             maskedRels += 1;
             return;
           }
@@ -9426,8 +9516,35 @@
       btn.setAttribute?.('aria-disabled', readOnly ? 'true' : 'false');
     });
 
+    const pendingMatch = (
+      pendingLatestFloorStat
+      && pendingLatestFloorStat.chatEpoch === chatEpoch
+      && Number.isInteger(floorIdx)
+      && floorIdx >= 0
+      && pendingLatestFloorStat.floorId === floorIdx
+      && (Date.now() - pendingLatestFloorStat.at) <= 15000
+    )
+      ? pendingLatestFloorStat
+      : null;
+    const rawPersistedFloorState = Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null;
+    // #A-DIAG Accomplice #1 & #2: If [Prompt Template] pre-cloned stale prevStatData OR 「重新处理变量」
+    // transiently wiped chat[floorIdx].variables[swipe].stat_data to null before persistence completes,
+    // hydrate from pendingMatch.statData so MESSAGE_RENDERED never flashes/sticks on stale 19:30 or empty!
+    const persistedIsStalePendingPrev = Boolean(
+      rawPersistedFloorState
+      && pendingMatch?.prevStatData
+      && pendingMatch?.statData
+      && !isStatDifferent(rawPersistedFloorState, pendingMatch.prevStatData)
+      && isStatDifferent(pendingMatch.statData, pendingMatch.prevStatData),
+    );
+    const persistedFloorState = persistedIsStalePendingPrev ? null : rawPersistedFloorState;
+    if (persistedFloorState && pendingMatch) {
+      pendingLatestFloorStat = null;
+    }
+    const pendingFloorState = !persistedFloorState && pendingMatch ? pendingMatch.statData : null;
     const state = overrideState
-      || (Number.isInteger(floorIdx) && floorIdx >= 0 ? readFloorStatData(floorIdx) : null)
+      || persistedFloorState
+      || pendingFloorState
       || currentState();
 
     // Stage 2.8: Keep pre-lock Floor-0 placeholder status bar hidden while Opening Lobby is unlocked
@@ -9455,7 +9572,8 @@
     const holdings = state.持有 || {};
     const worldCfg = getWorldEntry(world.作品ID);
     const roles = collectMergedRoles(state);
-    roleContextByRoot.set(root, { state, roles });
+    const isOverrideLike = Boolean(overrideState || pendingFloorState);
+    roleContextByRoot.set(root, { state, roles, fromOverride: isOverrideLike });
 
     // World-adaptive terminal tooltip & Phase 3 newcomer-friendly topbar copy sync (works on old & new shells!)
     const terminalName = safeText(worldCfg?.terminalTitle || REG?.meta?.terminalTitleFallback || '通讯终端');
@@ -9638,7 +9756,7 @@
     });
 
     // Roles section
-    hydrateRoleSection(root, state, roles);
+    hydrateRoleSection(root, state, roles, { fromOverride: isOverrideLike });
 
     // Phone unread badge & Quick Options count (hide 0 badge cleanly!)
     syncPhoneUnreadBadges(phoneUnreadCount);
@@ -9692,7 +9810,8 @@
       const alreadyHydrated = readDataAttr(root, 'data-ks-hydrated', 'ksHydrated') === '1';
       const wasPrelockHidden = readDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden') === '1';
       if (isLatest || alreadyHydrated || wasPrelockHidden || !statusLazyObserver) {
-        if (hydrateStatusBar(root, isLatest ? overrideState : null)) hydratedCount += 1;
+        const passOverride = isLatest && !isHistoricalFloor(root) ? overrideState : null;
+        if (hydrateStatusBar(root, passOverride)) hydratedCount += 1;
       } else {
         try { statusLazyObserver.observe(root); } catch { hydrateStatusBar(root, null); }
       }
@@ -10146,9 +10265,12 @@
       const fillChapters = wId => {
         clearNode(chapterSelect);
         const w = getWorldEntry(wId);
+        const targetDefaultCh = w.id === activeWorld.id
+          ? curCh
+          : Math.max(1, Math.round(Number(w.defaultChapter) || 1));
         (w.chapters || []).forEach(ch => {
           const opt = el('option', { value: String(ch.num), text: formatChapterDisplay(ch.num, ch.title) });
-          if (w.id === activeWorld.id && Number(ch.num) === curCh) opt.selected = true;
+          if (Number(ch.num) === targetDefaultCh) opt.selected = true;
           chapterSelect.appendChild(opt);
         });
       };
@@ -11515,12 +11637,44 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     }
   }
 
-  // AI-02: Live async MVU subscription + immutable pre-turn snapshot + idempotent per-floor settlement
+  // AI-02 + Stage v0.3.8 (#A-DIAG): Live async MVU subscription + immutable pre-turn snapshot + idempotent per-floor settlement
   let mvuHooksBound = false;
   let preTurnStatSnapshot = null;
   let preTurnFloorId = -1;
   let pendingMirrorSettlement = null;
+  let pendingLatestFloorStat = null;
   const settledMessageIds = new Set();
+  const mvuUpdatedFloorKeys = new Set();
+  const MVU_IN_FLIGHT_TTL_MS = 30000;
+  const mvuInFlightFloorKeys = new Map();
+
+  function isMvuFloorInFlight(floorKey) {
+    if (!floorKey || !mvuInFlightFloorKeys.has(floorKey)) return false;
+    const startedAt = Number(mvuInFlightFloorKeys.get(floorKey) || 0);
+    if (!Number.isFinite(startedAt) || (Date.now() - startedAt) > MVU_IN_FLIGHT_TTL_MS) {
+      mvuInFlightFloorKeys.delete(floorKey);
+      return false;
+    }
+    return true;
+  }
+
+  function rememberPendingLatestFloorStat(floorId, statData, prevStatData = null) {
+    if (!statData || typeof statData !== 'object' || !Number.isInteger(floorId) || floorId < 0) return;
+    pendingLatestFloorStat = {
+      chatEpoch,
+      floorId,
+      statData: cloneJson(statData),
+      prevStatData: prevStatData && typeof prevStatData === 'object' ? cloneJson(prevStatData) : null,
+      at: Date.now(),
+    };
+  }
+
+  function clearPendingLatestFloorStat(floorId = null) {
+    if (!pendingLatestFloorStat) return;
+    if (floorId === null || pendingLatestFloorStat.floorId === floorId) {
+      pendingLatestFloorStat = null;
+    }
+  }
 
   function capturePreTurnSnapshot(statOverride = null) {
     const snap = statOverride || currentState();
@@ -11585,7 +11739,23 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     const dedupChatKey = resolveChatId() || '__ephemeral__';
     const dedupKey = aiFloorId >= 0 ? `${dedupChatKey}::${aiFloorId}` : '';
     if (dedupKey && settledMessageIds.has(dedupKey)) {
-      return { ok: true, skipped: true, reason: 'already-settled', floorId: aiFloorId };
+      // Stage v0.3.8: settledMessageIds ONLY guards idempotent receipt/income accounting — NEVER blocks UI refresh!
+      const refreshStat = incomingVars?.stat_data
+        || (aiFloorId >= 0 ? readFloorStatData(aiFloorId) : null)
+        || (!isAwaitingMvuVariableUpdate(aiFloorId) ? currentState() : null);
+      if (refreshStat) {
+        if (incomingVars?.stat_data) {
+          rememberPendingLatestFloorStat(aiFloorId, incomingVars.stat_data);
+          lastCommittedStatData = cloneJson(incomingVars.stat_data);
+          preTurnStatSnapshot = cloneJson(incomingVars.stat_data);
+        }
+        refreshStatusBars(refreshStat);
+      }
+      return { ok: true, skipped: true, reason: 'already-settled', floorId: aiFloorId, statData: refreshStat || null };
+    }
+    if (!incomingVars?.stat_data && isAwaitingMvuVariableUpdate(aiFloorId)) {
+      refreshStatusBars();
+      return { ok: true, skipped: true, reason: 'awaiting-mvu-update', floorId: aiFloorId };
     }
 
     // Handle BOTH real MagVarUpdate (variables, out_is_updated:boolean) AND legacy (vars, varsBefore:object)
@@ -11762,18 +11932,114 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
         refreshStatusBars(initStat);
       });
     }
+    if (mvu.events.VARIABLE_UPDATE_STARTED) {
+      onTavernEvent(mvu.events.VARIABLE_UPDATE_STARTED, () => {
+        if (destroyed) return;
+        const aiFloorId = resolveLatestAiFloorIndex();
+        if (aiFloorId < 0) return;
+        const dedupChatKey = resolveChatId() || '__ephemeral__';
+        const floorKey = `${dedupChatKey}::${aiFloorId}`;
+        mvuInFlightFloorKeys.set(floorKey, Date.now());
+        mvuUpdatedFloorKeys.delete(floorKey);
+      });
+    }
     if (mvu.events.VARIABLE_UPDATE_ENDED) {
-      // R2-AI-01 (P0): Real MagVarUpdate emits VARIABLE_UPDATE_ENDED(incomingVars, out_is_updated)
-      // BEFORE saving chat[N]! Mutate incomingVars.stat_data SYNCHRONOUSLY before any await so
-      // MagVarUpdate persists the settled _总高潮次数 / 情欲度 / 已完成角色事件 atomically!
+      // R2-AI-01 (P0) + Stage v0.3.8 (#A-DIAG) MVU Sync Closure:
+      // Real MagVarUpdate emits VARIABLE_UPDATE_ENDED(incomingVars, out_is_updated | prevVars) BEFORE saving chat[N]!
+      // 1) Mutate incomingVars.stat_data SYNCHRONOUSLY before any await for idempotent receipt/income settlement.
+      // 2) settledMessageIds ONLY prevents duplicate climax/role-event/asset-income accounting — NEVER blocks
+      //    status-bar refresh, snapshot updates, or syncWorldbook(false) (covers BOTH normal genuinelyAdvancedNoop
+      //    turns AND manual 「重新处理变量」 re-processing on an already-settled floor!).
+      // 3) Post-save macrotask + bounded backoff [150ms, 450ms] re-verifies persisted chat[targetFloorId] WITHOUT
+      //    ever letting [Prompt Template] pre-cloned stale Floor-(N-1) state or transient null-wipe during
+      //    「重新处理变量」 roll back UI or pollute chat[targetFloorId]!
+      const POST_MVU_RETRY_DELAYS = [150, 450];
+      const schedulePostMvuAuthoritativeSync = ({
+        aiFloorId,
+        incomingStat,
+        prevStatRef = null,
+        scheduledEpoch,
+        runMirror = false,
+      }) => {
+        const incomingCopy = incomingStat ? cloneJson(incomingStat) : null;
+        const prevStatCopy = prevStatRef ? cloneJson(prevStatRef) : null;
+        if (incomingCopy) {
+          rememberPendingLatestFloorStat(aiFloorId, incomingCopy, prevStatCopy);
+          refreshStatusBars(incomingCopy);
+        }
+        const runPersistedPass = async (retryIdx) => {
+          if (destroyed || scheduledEpoch !== chatEpoch) return;
+          if (runMirror) {
+            await applyPendingMirrorIfNeeded();
+            if (destroyed || scheduledEpoch !== chatEpoch) return;
+          }
+          const liveAiFloorId = resolveLatestAiFloorIndex();
+          const targetFloorId = liveAiFloorId >= 0 ? liveAiFloorId : aiFloorId;
+          const rawPersisted = targetFloorId >= 0 ? readFloorStatData(targetFloorId) : null;
+          // Guard Model A pre-push timing AND #A-DIAG Accomplice #1 ([Prompt Template] pre-clone):
+          // if rawPersisted still equals prevStatCopy while incomingCopy advanced, treat the new floor as
+          // NOT yet persisted so we NEVER roll preTurnStatSnapshot or UI backward!
+          const persistedIsStalePrev = Boolean(
+            rawPersisted
+            && prevStatCopy
+            && incomingCopy
+            && !isStatDifferent(rawPersisted, prevStatCopy)
+            && isStatDifferent(incomingCopy, prevStatCopy),
+          );
+          const persistedStat = persistedIsStalePrev ? null : rawPersisted;
+          if (persistedStat || targetFloorId < 0) {
+            clearPendingLatestFloorStat(aiFloorId);
+            clearPendingLatestFloorStat(targetFloorId);
+            let finalStat = persistedStat || currentState() || incomingCopy;
+            if (finalStat && hasUnbackfilledRoles(finalStat) && !isAwaitingMvuVariableUpdate(targetFloorId)) {
+              const bf = await backfillCharacterLoadouts(false);
+              if (destroyed || scheduledEpoch !== chatEpoch) return;
+              finalStat = bf?.statData || (targetFloorId >= 0 ? readFloorStatData(targetFloorId) : null) || finalStat;
+            }
+            if (finalStat) {
+              if (!runMirror || !incomingCopy || !isStatDifferent(finalStat, incomingCopy)) {
+                lastCommittedStatData = cloneJson(finalStat);
+                preTurnStatSnapshot = cloneJson(finalStat);
+                if (targetFloorId >= 0) preTurnFloorId = targetFloorId;
+              }
+              refreshStatusBars(finalStat);
+            }
+            await syncWorldbook(false);
+            return;
+          }
+          // Host has not finished persisting chat[targetFloorId].variables yet (or 「重新处理变量」 transiently
+          // wiped chat[targetFloorId].variables[swipe].stat_data): keep rendering fresh incomingStat and NEVER
+          // fall back to stale Floor-(N-1) currentState() or run backfill write onto an unwritten floor!
+          if (incomingCopy) {
+            rememberPendingLatestFloorStat(targetFloorId, incomingCopy, prevStatCopy);
+            refreshStatusBars(incomingCopy);
+          }
+          await syncWorldbook(false);
+          if (retryIdx < POST_MVU_RETRY_DELAYS.length && !destroyed && scheduledEpoch === chatEpoch) {
+            scheduleTimeout(() => {
+              runPersistedPass(retryIdx + 1).catch(() => {});
+            }, POST_MVU_RETRY_DELAYS[retryIdx]);
+          }
+        };
+        scheduleTimeout(() => {
+          runPersistedPass(0).catch(() => {});
+        }, 0);
+      };
+
       onTavernEvent(mvu.events.VARIABLE_UPDATE_ENDED, (vars, secondArg) => {
         if (destroyed) return;
+        const scheduledEpoch = chatEpoch;
         const incomingStat = (vars && typeof vars === 'object' && vars.stat_data && typeof vars.stat_data === 'object')
           ? vars.stat_data
           : null;
         const aiFloorId = resolveLatestAiFloorIndex();
         const dedupChatKey = resolveChatId() || '__ephemeral__';
         const dedupKey = aiFloorId >= 0 ? `${dedupChatKey}::${aiFloorId}` : '';
+        if (dedupKey) {
+          mvuInFlightFloorKeys.delete(dedupKey);
+          mvuUpdatedFloorKeys.add(dedupKey);
+        }
+        const alreadySettled = Boolean(dedupKey && settledMessageIds.has(dedupKey));
 
         const legacyPrev = (secondArg && typeof secondArg === 'object' && secondArg.stat_data && typeof secondArg.stat_data === 'object')
           ? secondArg.stat_data
@@ -11784,9 +12050,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           || lastCommittedStatData;
 
         let syncSettled = false;
+        let syncNoopAdvanced = false;
         let syncReport = null;
         let syncAssetReport = null;
-        if (incomingStat && !(dedupKey && settledMessageIds.has(dedupKey))) {
+        if (incomingStat && !alreadySettled) {
           syncReport = reconcileLiveHostStatDataInPlace(incomingStat, {
             settleReceipts: true,
             prevStatData: prevStat,
@@ -11810,6 +12077,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
             preTurnStatSnapshot = cloneJson(incomingStat);
             if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
           } else if (genuinelyAdvancedNoop) {
+            syncNoopAdvanced = true;
             if (dedupKey) settledMessageIds.add(dedupKey);
             lastCommittedStatData = cloneJson(incomingStat);
             preTurnStatSnapshot = cloneJson(incomingStat);
@@ -11818,21 +12086,41 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
         }
 
         if (syncSettled) {
-          refreshStatusBars(incomingStat);
-          scheduleTimeout(async () => {
-            if (destroyed) return;
-            await applyPendingMirrorIfNeeded();
-            const bf = await backfillCharacterLoadouts(false);
-            refreshStatusBars(bf?.statData || currentState() || incomingStat);
-            await syncWorldbook(false);
-          }, 0);
+          schedulePostMvuAuthoritativeSync({
+            aiFloorId,
+            incomingStat,
+            prevStatRef: prevStat,
+            scheduledEpoch,
+            runMirror: true,
+          });
           return;
+        }
+
+        if (syncNoopAdvanced || (alreadySettled && incomingStat)) {
+          // Normal story turn (time/node/innerThought updated, no receipts) OR manual 「重新处理变量」 re-run:
+          // Refresh UI immediately & re-verify persisted floor in macrotask WITHOUT re-running receipt accounting!
+          lastCommittedStatData = cloneJson(incomingStat);
+          preTurnStatSnapshot = cloneJson(incomingStat);
+          if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
+          schedulePostMvuAuthoritativeSync({
+            aiFloorId,
+            incomingStat,
+            prevStatRef: prevStat,
+            scheduledEpoch,
+            runMirror: false,
+          });
+          return;
+        }
+
+        if (incomingStat) {
+          rememberPendingLatestFloorStat(aiFloorId, incomingStat, prevStat);
+          refreshStatusBars(incomingStat);
         }
 
         // Non-settled / missing incomingStat path: run async settlement with markFloorSettledOnNoop = false
         // so stale pre-save reads NEVER poison settledMessageIds or clobber preTurnStatSnapshot!
         Promise.resolve().then(async () => {
-          if (destroyed) return;
+          if (destroyed || scheduledEpoch !== chatEpoch) return;
           await settleTurnPostMvu({
             incomingVars: vars && typeof vars === 'object' ? vars : null,
             secondArg,
@@ -11954,6 +12242,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       GENERATION_STARTED: teRaw.GENERATION_STARTED || 'generation_started',
       MESSAGE_SENT: teRaw.MESSAGE_SENT || 'message_sent',
       CHARACTER_MESSAGE_RENDERED: teRaw.CHARACTER_MESSAGE_RENDERED || 'character_message_rendered',
+      MESSAGE_RENDERED: teRaw.MESSAGE_RENDERED || 'message_rendered',
       MESSAGE_UPDATED: teRaw.MESSAGE_UPDATED || 'message_updated',
       MESSAGE_SWIPED: teRaw.MESSAGE_SWIPED || 'message_swiped',
       MESSAGE_EDITED: teRaw.MESSAGE_EDITED || 'message_edited',
@@ -11961,11 +12250,25 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       GENERATION_ENDED: teRaw.GENERATION_ENDED || 'generation_ended',
     };
     if (te) {
-      const onRender = () => scheduleTimeout(() => {
-        refreshStatusBars();
-        sanitizeWhisperSpeakers();
-        detectRawStatusPlaceholder();
-      }, 60);
+      let renderDebounceTimer = 0;
+      const clearRenderDebounceTimer = () => {
+        if (renderDebounceTimer) {
+          clearTrackedTimeout(renderDebounceTimer);
+          renderDebounceTimer = 0;
+        }
+      };
+      addDisposer(clearRenderDebounceTimer);
+      const onRender = () => {
+        if (destroyed) return;
+        clearRenderDebounceTimer();
+        renderDebounceTimer = scheduleTimeout(() => {
+          renderDebounceTimer = 0;
+          if (destroyed) return;
+          refreshStatusBars();
+          sanitizeWhisperSpeakers();
+          detectRawStatusPlaceholder();
+        }, 40);
+      };
       const onPreGenAlign = async (_type, _options, dryRun) => {
         if (dryRun) return;
         const epoch = chatEpoch;
@@ -11992,7 +12295,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           preTurnStatSnapshot = null;
           preTurnFloorId = -1;
           pendingMirrorSettlement = null;
+          clearPendingLatestFloorStat();
           settledMessageIds.clear();
+          mvuUpdatedFloorKeys.clear();
+          mvuInFlightFloorKeys.clear();
           lastClickedRoleId = '';
           regexToastDismissed = false;
           await preloadVisualBlobs();
@@ -12031,13 +12337,22 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
         });
       }
       if (te.CHARACTER_MESSAGE_RENDERED) onTavernEvent(te.CHARACTER_MESSAGE_RENDERED, onRender);
+      if (te.MESSAGE_RENDERED && te.MESSAGE_RENDERED !== te.CHARACTER_MESSAGE_RENDERED) {
+        onTavernEvent(te.MESSAGE_RENDERED, onRender);
+      }
       // AI-02: MESSAGE_UPDATED MUST NOT run pre-gen reconcile (avoids pruning climax receipts before settlement or clobbering preTurnStatSnapshot!)
       if (te.MESSAGE_UPDATED) onTavernEvent(te.MESSAGE_UPDATED, onRender);
       if (te.MESSAGE_SWIPED) {
         onTavernEvent(te.MESSAGE_SWIPED, () => {
           const floorId = resolveLatestAiFloorIndex();
           const dedupChatKey = resolveChatId() || '__ephemeral__';
-          if (floorId >= 0) settledMessageIds.delete(`${dedupChatKey}::${floorId}`);
+          if (floorId >= 0) {
+            const floorKey = `${dedupChatKey}::${floorId}`;
+            settledMessageIds.delete(floorKey);
+            mvuUpdatedFloorKeys.delete(floorKey);
+            mvuInFlightFloorKeys.delete(floorKey);
+          }
+          clearPendingLatestFloorStat(floorId >= 0 ? floorId : null);
           onRender();
         });
       }
@@ -12047,18 +12362,24 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           const prefix = `${dedupChatKey}::`;
           const delFloor = Number(deletedIdx);
           const hasFloorNum = Number.isInteger(delFloor) && delFloor >= 0;
-          Array.from(settledMessageIds).forEach(entry => {
-            if (!entry.startsWith(prefix)) return;
-            if (!hasFloorNum) {
-              settledMessageIds.delete(entry);
-              return;
-            }
-            const floorNum = Number(entry.slice(prefix.length));
-            if (!Number.isFinite(floorNum) || floorNum >= delFloor) {
-              settledMessageIds.delete(entry);
-            }
-          });
+          const pruneFloorSet = targetSet => {
+            Array.from(targetSet.keys()).forEach(entry => {
+              if (!entry.startsWith(prefix)) return;
+              if (!hasFloorNum) {
+                targetSet.delete(entry);
+                return;
+              }
+              const floorNum = Number(entry.slice(prefix.length));
+              if (!Number.isFinite(floorNum) || floorNum >= delFloor) {
+                targetSet.delete(entry);
+              }
+            });
+          };
+          pruneFloorSet(settledMessageIds);
+          pruneFloorSet(mvuUpdatedFloorKeys);
+          pruneFloorSet(mvuInFlightFloorKeys);
           pendingMirrorSettlement = null;
+          clearPendingLatestFloorStat();
           preTurnFloorId = -1;
           onRender();
         });
@@ -12069,10 +12390,15 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           const scheduledEpoch = chatEpoch;
           tickTransPromptTurn();
           // Defer fallback settlement so MagVarUpdate's async VARIABLE_UPDATE_ENDED settles first without race;
-          // if VARIABLE_UPDATE_ENDED already settled this floor, applyPendingMirrorIfNeeded ensures detached clones
-          // are persisted without ever double-incrementing, and dedupKey skips redundant settleTurnPostMvu!
+          // Stage v0.3.8 Race #2 guard: NEVER pollute an unwritten AI floor (readFloorStatData === null with
+          // <UpdateVariable> tag) by copying stale Floor-(N-1) state into chat[aiFloorId] via backfill/settle!
           scheduleTimeout(async () => {
             if (destroyed || scheduledEpoch !== chatEpoch) return;
+            const aiFloorId = resolveLatestAiFloorIndex();
+            if (isAwaitingMvuVariableUpdate(aiFloorId)) {
+              refreshStatusBars();
+              return;
+            }
             await applyPendingMirrorIfNeeded();
             if (destroyed || scheduledEpoch !== chatEpoch) return;
             const res = await settleTurnPostMvu({
@@ -12082,7 +12408,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
             });
             if (destroyed || scheduledEpoch !== chatEpoch) return;
             if (res?.skipped || !res?.settledSomething) {
-              await backfillCharacterLoadouts(false);
+              if (!isAwaitingMvuVariableUpdate(aiFloorId)) {
+                await backfillCharacterLoadouts(false);
+              }
               if (destroyed || scheduledEpoch !== chatEpoch) return;
               refreshStatusBars();
               await syncWorldbook(false);
@@ -12101,8 +12429,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     preTurnStatSnapshot = null;
     preTurnFloorId = -1;
     pendingMirrorSettlement = null;
+    pendingLatestFloorStat = null;
     ephemeralChatState = { transPrompt: null, plotBackup: null, stickyQueue: {} };
     settledMessageIds.clear();
+    mvuUpdatedFloorKeys.clear();
+    mvuInFlightFloorKeys.clear();
     clearAllTrackedTimers();
     while (disposers.length) {
       const fn = disposers.pop();

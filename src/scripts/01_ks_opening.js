@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.7';
+  const KS_OPENING_VERSION = '0.3.8';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -246,7 +246,7 @@
         themeColor: '#94a3b8',
         accentColor: '#e2e8f0',
         idPrefix: 'SP',
-        defaultChapter: 1,
+        defaultChapter: 2,
         maxChapters: 3,
         terminalTitle: '白银讯机',
         sceneUrl: '',
@@ -263,12 +263,24 @@
             }),
             summary: '三年前〈高点〉，双子侦探在浮行之宫授勋典礼遭遇突发袭击。',
           }),
+          Object.freeze({
+            num: 2,
+            id: 'SP-C02',
+            title: '第一章 · 焚尽灰姑娘',
+            wbId: 201,
+            defaultTime: '菲莉亚娜3年 · 秋 09:00',
+            defaultLocation: Object.freeze({
+              id: 'SP-LOC-002',
+              name: '白银城-爵区-莫格街-数探事务所',
+            }),
+            summary: '菲莉亚娜3年秋，在莫格街数探事务所重启调查，揭开无名焦尸案与液态白银暗流。',
+          }),
         ]),
         defaultLocation: Object.freeze({
-          id: 'SP-LOC-001',
-          name: '白银城-浮行之宫-授勋大厅',
+          id: 'SP-LOC-002',
+          name: '白银城-爵区-莫格街-数探事务所',
         }),
-        defaultTime: '三年前 · 浮行之宫授勋日 19:30',
+        defaultTime: '菲莉亚娜3年 · 秋 09:00',
         currency: Object.freeze({
           primaryName: '盎司',
           primarySymbol: 'Oz',
@@ -1237,6 +1249,17 @@
     return chapters.some(c => c.num === preferred) ? preferred : chapters[0].num;
   }
 
+  function resolveDefaultChapterObj(world, targetChapterNum = null) {
+    const chapters = getWorldChapters(world);
+    const num = Number(targetChapterNum);
+    if (Number.isFinite(num) && num >= 1) {
+      const exact = chapters.find(c => c.num === Math.trunc(num));
+      if (exact) return exact;
+    }
+    const defNum = resolveDefaultChapterNum(world);
+    return chapters.find(c => c.num === defNum) || chapters[0];
+  }
+
   function getWorldList() {
     const list = Array.isArray(REGISTRY.worldList)
       ? REGISTRY.worldList
@@ -2104,9 +2127,7 @@
   function createBlankStatData() {
     const meta = getRegistryMeta();
     const world = getWorldById(meta.defaultWorldId);
-    const chapters = getWorldChapters(world);
-    const defaultNum = resolveDefaultChapterNum(world);
-    const chapter = chapters.find(c => c.num === defaultNum) || chapters[0];
+    const chapter = resolveDefaultChapterObj(world);
     const multiCurrencies = buildInitialCurrencies(world);
     return {
       元数据: {
@@ -2371,6 +2392,39 @@
     });
   }
 
+  const SP_CH2_DEFAULT_COMPANIONS_SELF = Object.freeze([
+    'SP-CHAR-MUNIN-001',
+    'SP-CHAR-CINDERELLA-001',
+    'SP-CHAR-ALF-001',
+    'SP-CHAR-LORIN-001',
+  ]);
+  const SP_CH2_DEFAULT_COMPANIONS_CANON = Object.freeze([
+    'SP-CHAR-CINDERELLA-001',
+    'SP-CHAR-ALF-001',
+    'SP-CHAR-LORIN-001',
+  ]);
+
+  function applySilverPalaceCh2FallbackPresence(map, chars, worldId, chapterNum, isFreeMode, identityMode) {
+    if (isFreeMode || worldId !== 'silver-palace' || chapterNum !== 2) return;
+    const spChars = chars.filter(c => c.worldId === 'silver-palace');
+    const anyPresent = spChars.some(c => map[c.id]?.present && !isCharDeadAtChapter(c, 2, false));
+    if (anyPresent) return;
+    const candidateIds = identityMode === 'canon'
+      ? SP_CH2_DEFAULT_COMPANIONS_CANON
+      : SP_CH2_DEFAULT_COMPANIONS_SELF;
+    const byId = new Map(spChars.map(c => [c.id, c]));
+    candidateIds.forEach(cid => {
+      const ch = byId.get(cid);
+      if (!ch || ch.defaultDisabled || isCharDeadAtChapter(ch, 2, false)) return;
+      if (!map[cid] || map[cid].presentCustomized) return;
+      map[cid] = {
+        ...map[cid],
+        present: true,
+        autoDefaultedCh2: true,
+      };
+    });
+  }
+
   function buildDefaultCompanionsState(worldId, isFreeMode, chapterNum = 1, identityMode = 'self') {
     const chars = getAllCharacters();
     const map = {};
@@ -2398,8 +2452,13 @@
         trust: effAff.trust,
         affectionCustomized: false,
         trustCustomized: false,
+        presentCustomized: false,
+        autoDefaultedCh2: false,
       };
     });
+    if (pickedCount === 0) {
+      applySilverPalaceCh2FallbackPresence(map, chars, worldId, chapterNum, isFreeMode, identityMode);
+    }
     enforceExclusiveGenderCounterparts(map, chars);
     return map;
   }
@@ -2417,6 +2476,8 @@
         trust: effAff.trust,
         affectionCustomized: false,
         trustCustomized: false,
+        presentCustomized: false,
+        autoDefaultedCh2: false,
       };
       const unlockedForms = getUnlockedFormsForChapter(ch, chapterNum, isFreeMode);
       const preferredForm = prev.formCustomized && prev.form ? prev.form : chapterDefaultForm;
@@ -2424,17 +2485,25 @@
         ? unlockedForms[0]
         : preferredForm;
       let nextPresent = Boolean(prev.present);
+      let nextAutoCh2 = Boolean(prev.autoDefaultedCh2);
       if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) {
         nextPresent = false;
+        nextAutoCh2 = false;
       } else if (!isFreeMode && ch.presenceByChapter && Object.prototype.hasOwnProperty.call(ch.presenceByChapter, chapterNum)) {
         nextPresent = Boolean(ch.presenceByChapter[chapterNum]);
+        nextAutoCh2 = false;
+      } else if (!isFreeMode && worldId === 'silver-palace' && chapterNum !== 2 && prev.autoDefaultedCh2 && !prev.presentCustomized) {
+        nextPresent = false;
+        nextAutoCh2 = false;
       }
       draft.companions[ch.id] = {
         ...prev,
         present: nextPresent,
         form: nextForm,
+        autoDefaultedCh2: nextAutoCh2,
       };
     });
+    applySilverPalaceCh2FallbackPresence(draft.companions, chars, worldId, chapterNum, isFreeMode, idMode);
     enforceExclusiveGenderCounterparts(draft.companions, chars);
   }
 
@@ -3214,8 +3283,7 @@
     const d = preset?.draft || {};
     const w = getWorldById(d.worldId);
     const worldName = safeText(w?.name || d.worldId || '未知世界');
-    const chapters = getWorldChapters(w);
-    const ch = chapters.find(c => c.num === d.chapterNum) || chapters[0];
+    const ch = resolveDefaultChapterObj(w, d.chapterNum);
     const modePart = d.playMode === 'free'
       ? '自由模式'
       : safeText(ch?.title || `第 ${d.chapterNum || 1} 章`);
@@ -3650,9 +3718,8 @@
     const d = normalizeDraft(inputDraft || draft);
     const stat = (finalStatData && typeof finalStatData === 'object') ? finalStatData : null;
     const world = getWorldById(stat?.世界?.作品ID || d.worldId);
-    const chapters = getWorldChapters(world);
-    const chapterNum = clampInt(stat?.世界?.章节号 ?? d.chapterNum, 1, 999, chapters[0]?.num || 1);
-    const chapter = chapters.find(c => c.num === chapterNum) || chapters[0];
+    const chapterNum = clampInt(stat?.世界?.章节号 ?? d.chapterNum, 1, 999, resolveDefaultChapterNum(world));
+    const chapter = resolveDefaultChapterObj(world, chapterNum);
     const isFreeMode = stat ? Boolean(stat?.控制?.自由模式) : (d.playMode === 'free');
     const worldName = safeText(stat?.世界?.大版本 || world?.name || d.worldId);
     const locationName = safeText(
@@ -4297,8 +4364,7 @@
     const d = normalizeDraft(inputDraft);
     const meta = getRegistryMeta();
     const world = getWorldById(d.worldId);
-    const chapters = getWorldChapters(world);
-    const chapter = chapters.find(c => c.num === d.chapterNum) || chapters[0];
+    const chapter = resolveDefaultChapterObj(world, d.chapterNum);
     const isFreeMode = d.playMode === 'free';
     const crossWorldEnabled = isFreeMode ? true : (d.crossWorldEnabled !== false);
     const resolvedPlayerName = safeText(d.playerName).trim() || getHostUserName();
@@ -8166,8 +8232,7 @@
   function updateTopSummaryChips() {
     if (!activeRoot) return;
     const world = getWorldById(draft.worldId);
-    const chapters = getWorldChapters(world);
-    const chapter = chapters.find(c => c.num === draft.chapterNum) || chapters[0];
+    const chapter = resolveDefaultChapterObj(world, draft.chapterNum);
     const currency = getWorldCurrency(world);
     const isFreeMode = draft.playMode === 'free';
     const protags = getWorldProtagonists(world);
@@ -8483,7 +8548,7 @@
     const worlds = getWorldList();
     const world = getWorldById(draft.worldId);
     const chapters = getWorldChapters(world);
-    const chapter = chapters.find(c => c.num === draft.chapterNum) || chapters[0];
+    const chapter = resolveDefaultChapterObj(world, draft.chapterNum);
     const currency = getWorldCurrency(world);
     const isFreeMode = draft.playMode === 'free';
     const protags = getWorldProtagonists(world);
@@ -9049,7 +9114,7 @@
     chapterSelect.value = String(chapter.num);
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
-      draft.chapterNum = clampInt(chapterSelect.value, 1, 999, chapters[0].num);
+      draft.chapterNum = clampInt(chapterSelect.value, 1, 999, resolveDefaultChapterNum(world));
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
       if (draft.identityMode === 'canon' && playedProtag) {
         applyTwinSelectionRules(world, playedProtag);
@@ -9058,7 +9123,17 @@
       persistDraft();
       renderLobby();
     });
-    chapterGrid.appendChild(makeField(isFreeMode ? '起始章节（自由模式不锁章）' : '起始章节', chapterSelect));
+    const chapterField = makeField(isFreeMode ? '起始章节（自由模式不锁章）' : '起始章节', chapterSelect);
+    const worldDefaultChNum = resolveDefaultChapterNum(world);
+    if (!isFreeMode && world.id === 'silver-palace' && worldDefaultChNum === 2 && chapters.some(c => c.num === 1)) {
+      const chHintText = chapter.num === 1
+        ? '当前为三年前飞艇前传（序章）；推荐新玩家切回默认「第一章 · 菲莉亚娜3年」直入主线'
+        : '推荐默认：第一章 · 菲莉亚娜3年（可切换序章体验三年前飞艇前传）';
+      const chHint = el('div', 'ks-opening-note', chHintText);
+      chHint.setAttribute('data-ks-chapter-hint', world.id);
+      chapterField.appendChild(chHint);
+    }
+    chapterGrid.appendChild(chapterField);
 
     const mapLocations = getWorldMapLocations(world, chapter);
     const locDatalist = el('datalist');
@@ -11235,6 +11310,8 @@
             draft.companions[ch.id] = {
               ...(draft.companions[ch.id] || sel),
               present: checked,
+              presentCustomized: true,
+              autoDefaultedCh2: false,
             };
             let switchedExclusiveCounterpart = false;
             if (checked && isExclusiveGenderCounterpart(ch)) {
@@ -11835,6 +11912,8 @@
     getExcludedCharIds,
     getPlayerVisualScopeKey,
     resolveChatId,
+    resolveDefaultChapterNum,
+    resolveDefaultChapterObj,
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,
     resolvePortraitUrlSafe,

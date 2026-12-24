@@ -195,6 +195,17 @@ function normalizeStatusBarConfig(value) {
   };
 }
 
+export function resolveWorldDefaultChapter(world) {
+  const chapters = Array.isArray(world?.chapters) ? world.chapters : [];
+  if (!chapters.length) return null;
+  const defNum = Number(world?.defaultChapter);
+  if (Number.isFinite(defNum)) {
+    const matched = chapters.find((ch) => Number(ch?.num) === defNum);
+    if (matched) return matched;
+  }
+  return chapters[0];
+}
+
 const OPTIONAL_STAGE3_FIELDS = Object.freeze([
   'twinRole',
   'exclusiveTwinId',
@@ -228,7 +239,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.7',
+  version: '0.3.8',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -380,8 +391,22 @@ for (const world of REGISTERED_WORLDS) {
     }
   }
 
+  const defaultChapterObj = resolveWorldDefaultChapter(world);
+  const resolvedDefaultChapter = Number.isFinite(Number(defaultChapterObj?.num))
+    ? Number(defaultChapterObj.num)
+    : (Number.isFinite(Number(world.defaultChapter)) ? Number(world.defaultChapter) : 1);
+  const resolvedDefaultTime = world.defaultTime || defaultChapterObj?.defaultTime || '';
+  const resolvedDefaultLocation = world.defaultLocation && typeof world.defaultLocation === 'object'
+    ? clonePlainData(world.defaultLocation)
+    : (defaultChapterObj?.defaultLocation && typeof defaultChapterObj.defaultLocation === 'object'
+      ? clonePlainData(defaultChapterObj.defaultLocation)
+      : null);
+
   const normalizedWorld = {
     ...world,
+    defaultChapter: resolvedDefaultChapter,
+    defaultTime: resolvedDefaultTime,
+    ...(resolvedDefaultLocation ? { defaultLocation: resolvedDefaultLocation } : {}),
     defaultMoney: resolvedDefaultMoney,
     currency: normalizedCurrency,
     sceneUrls: world.sceneUrls && typeof world.sceneUrls === 'object' ? clonePlainData(world.sceneUrls) : {},

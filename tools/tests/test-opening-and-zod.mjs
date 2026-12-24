@@ -33,9 +33,10 @@ import {
   KS_REGISTRY,
   KS_MAPS,
   getCompiledRegistrySnapshot,
+  resolveWorldDefaultChapter,
 } from '../../src/registry/index.mjs';
 import { computeDueAssetIncome } from '../../src/scripts/shared/economy-helper.js';
-import { validateWorldMaps, validateEconomySchema } from '../validate.mjs';
+import { validateWorldMaps, validateEconomySchema, validateDefaultChapterParity } from '../validate.mjs';
 
 const ATTITUDE_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
 
@@ -66,14 +67,14 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.ok(Object.keys(state.持有.多币种).length >= 12, 'Stage 3 应至少注册 12 种特殊币种');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.3.7');
+  assert.equal(state.元数据.卡版本, '0.3.8');
   assert.equal(state.持有.标准信用点, 0, 'Stage 3.1: 默认持有.标准信用点必须为 0');
 
   // Verify fallback mode (without authoritative KS_REGISTRY) degrades gracefully to { cross_beacon: 10 }
   const { Schema: FallbackSchema } = await loadZodSchemaInMock({ mountRegistry: false });
   const fallbackState = FallbackSchema.parse({});
   assert.deepEqual(fallbackState.持有.多币种, { cross_beacon: 10 }, '无权威注册表回退模式下默认多币种应为 { cross_beacon: 10 }');
-  assert.equal(fallbackState.元数据.卡版本, '0.3.7');
+  assert.equal(fallbackState.元数据.卡版本, '0.3.8');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
@@ -479,7 +480,11 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     env.document.querySelector('[data-ks-play-mode="mainline"]').click();
     assert.equal(env.HOST.__KS_OPENING__.getState().draft.playMode, 'mainline');
 
-    // 3. Silver Palace Twin Mutual Exclusion under 扮演原著主角 (Stage 2.8 Two-Step UI)
+    // 3. Silver Palace defaults to Ch2 (SP-C02); switch to Ch1 Prologue (SP-C01) to verify Twin Mutual Exclusion under 扮演原著主角
+    assert.equal(env.HOST.__KS_OPENING__.getState().draft.chapterNum, 2, 'v0.3.8: 白银之城默认入口章节应为第 2 章（第一章 · 焚尽灰姑娘）');
+    const spChSelPrologue = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSelPrologue.value = '1';
+    spChSelPrologue.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
     env.document.querySelector('[data-ks-identity-mode="canon"]').click();
     const muninPresetBtn = env.document.querySelector('[data-ks-protag-preset="SP-CHAR-MUNIN-001"]');
     const huginPresetBtn = env.document.querySelector('[data-ks-protag-preset="SP-CHAR-HUGIN-001"]');
@@ -580,7 +585,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -829,7 +834,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
   try {
@@ -843,14 +848,25 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     const worldSelectText = envSp.document.getElementById('ks-world-select')?.textContent || '';
     assert.equal(/\(silver-palace\)|\(eminence-in-shadow\)/.test(worldSelectText), false, 'UI-12: 世界下拉框不得暴露内部 slug');
 
-    // Ch1: SP-CHAR-AUGURIA-001 (奥古莉亚三世, deadFromChapter: 2) IS present in Ch1
+    // Default Ch2 (SP-C02): SP-CHAR-AUGURIA-001 (deadFromChapter: 2) MUST already be absent!
+    envSp.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    assert.equal(
+      envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
+      null,
+      'v0.3.8 / AI-05: 白银之城默认第 2 章起奥古莉亚三世已故（deadFromChapter: 2），严禁出现在同伴选择区',
+    );
+
+    // Switch to Ch1 Prologue (SP-C01) -> SP-CHAR-AUGURIA-001 IS present in Ch1!
+    const spChSel1 = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
+    spChSel1.value = '1';
+    spChSel1.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
     envSp.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.ok(
       envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
       'AI-05: 白银之城序章（Ch1）中奥古莉亚三世尚在世，应可出现在同伴区',
     );
 
-    // Switch to Ch2 -> SP-CHAR-AUGURIA-001 MUST disappear!
+    // Switch back to Ch2 -> SP-CHAR-AUGURIA-001 MUST disappear again!
     const spChSel = envSp.document.querySelector('select[data-ks-field="chapterNum"]');
     spChSel.value = '2';
     spChSel.dispatchEvent(new envSp.HOST.Event('change', { bubbles: true }));
@@ -858,7 +874,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     assert.equal(
       envSp.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'),
       null,
-      'AI-05: 白银之城第 2 章起奥古莉亚三世已故（deadFromChapter: 2），严禁出现在同伴选择区',
+      'AI-05: 切回白银之城第 2 章后奥古莉亚三世必须再次消失',
     );
 
     // UI-08: Set draft gender explicitly to '未指定', then choose 扮演原著主角 -> 雾宁 -> gender MUST become '女'!
@@ -915,7 +931,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.3.7');
+    assert.equal(spValidated.元数据.卡版本, '0.3.8');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -944,7 +960,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
   try {
@@ -1009,13 +1025,13 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
   const { Schema } = await loadZodSchemaInMock();
   const parsedEmpty = Schema.parse({});
 
-  // Gate A (v0.3.7): 4 code/card sources match 0.3.7; frozen 0004 [InitVar] remains at 0.3.5 (<= 0.3.7)
-  assert.equal(pkg.version, '0.3.7', 'package.json 版本必须为 0.3.7');
-  assert.equal(cardJson.data.character_version, '0.3.7', 'card.json 版本必须为 0.3.7');
-  assert.equal(KS_REGISTRY.meta.version, '0.3.7', 'KS_REGISTRY.meta.version 必须为 0.3.7');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.3.7', 'Zod 元数据.卡版本 prefault 必须为 0.3.7');
+  // Gate A (v0.3.8): ALL 5 sources match 0.3.8 (incl. updated 0004 [InitVar] aligned to Silver Palace Ch2 SP-C02)
+  assert.equal(pkg.version, '0.3.8', 'package.json 版本必须为 0.3.8');
+  assert.equal(cardJson.data.character_version, '0.3.8', 'card.json 版本必须为 0.3.8');
+  assert.equal(KS_REGISTRY.meta.version, '0.3.8', 'KS_REGISTRY.meta.version 必须为 0.3.8');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.3.8', 'Zod 元数据.卡版本 prefault 必须为 0.3.8');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
-  assert.equal(initVerMatch[1], '0.3.5', 'v0.3.7 冻结世界书 0004 [InitVar] 卡版本保持 0.3.5 基线 (<= 0.3.7)');
+  assert.equal(initVerMatch[1], '0.3.8', 'v0.3.8 0004 [InitVar] 卡版本必须同步为 0.3.8');
   for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
     assert.equal(
       KS_REGISTRY.worlds[wid]?.statusBarConfig?.showBondAffinity,
@@ -1090,7 +1106,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7', 'HOST.__KS_OPENING__.version 必须为 0.3.7');
+    assert.equal(api.version, '0.3.8', 'HOST.__KS_OPENING__.version 必须为 0.3.8');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1163,7 +1179,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.3.7');
+    assert.equal(expOne.payload.appVersion, '0.3.8');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1283,7 +1299,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
   try {
@@ -1367,7 +1383,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1671,7 +1687,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1799,7 +1815,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
@@ -2008,7 +2024,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     await flushMicrotasks(12);
 
     const authReg = env.HOST.__KS_REGISTRY__;
-    assert.ok(authReg && authReg.meta?.version === '0.3.7', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.7 注册表');
+    assert.ok(authReg && authReg.meta?.version === '0.3.8', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.8 注册表');
     assert.equal(authReg.worldList?.length, 4, '权威 KS_REGISTRY 必须包含 4 个正式世界');
 
     // (a) 03_zod_schema.js woken -> rebuilt & re-registered authoritative schema (all 12 currencies + MT-CHAR-LUCIE-001 protection)
@@ -2032,7 +2048,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
 
     // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.4
     const consoleApi = env.HOST.__KS_CONSOLE__;
-    assert.equal(consoleApi.version, '0.3.7');
+    assert.equal(consoleApi.version, '0.3.8');
     assert.equal(consoleApi.getLiveRegistry()?.worldList?.length, 4, '唤醒后 02_ks_console.js 必须通过 getLiveRegistry() 读取 4 世界权威表');
 
     // (c) 04_ks_phone.js woken -> cross-world pools for arknights-endfield populated with ALL 3 peer worlds!
@@ -2404,7 +2420,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     userName: '创世旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
   const sharedLocalStorage = env.HOST.localStorage;
@@ -2425,7 +2441,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     // 1. Live ◈ conversion across Eminence (30000 default Sony -> 1,500 ◈; 35 Sony -> 1.75 ◈) & Mushoku (300 Cu -> 1,500 ◈)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
@@ -2539,7 +2555,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.持有.标准信用点, 0, 'v0.3.4 方案 B: 0 楼新开局落盘 /持有/标准信用点 必须恒为 0');
     assert.ok(validated.持有.装备[firstCatalogEq.name], '精选初始装备必须写入 /持有/装备');
     assert.ok(validated.持有.装备['手工刻纹折光罗盘'], '手动自定义初始装备必须写入 /持有/装备');
@@ -2702,7 +2718,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-D-other' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2727,7 +2743,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-A' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2753,7 +2769,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     userName: '预设测试者',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
 
@@ -2775,7 +2791,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     // Exported pure helpers check
     for (const fnName of ['normalizePresetNameKey', 'findPresetByName', 'makeUniquePresetName']) {
@@ -2929,7 +2945,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     userName: '方案B测试旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.7', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
     },
   });
 
@@ -2939,7 +2955,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     // 1. #ks-initial-credits & [data-ks-field="initialCredits"] strictly removed!
     assert.equal(env.document.getElementById('ks-initial-credits'), null, '方案 B: 不得渲染 #ks-initial-credits');
@@ -2981,7 +2997,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.持有.标准信用点, 0, '方案 B: 0 楼落盘 持有.标准信用点 必须恒为 0');
     assert.equal(validated.持有.多币种.cross_beacon, 99);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3221,13 +3237,13 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
     assert.equal(Object.prototype.hasOwnProperty.call(c, 'protectedDesireUntilChapter'), false, `方案 2: 角色 ${c.id} 严禁残存 protectedDesireUntilChapter`);
   }
 
-  // 2. 0004 [InitVar]: v0.3.5, default 存在且不顶替, 排除角色ID列表, ZERO 特殊角色情欲保护!
+  // 2. 0004 [InitVar]: v0.3.8, default 存在且不顶替, 排除角色ID列表, ZERO 特殊角色情欲保护!
   const initVarMd = fs.readFileSync(
     path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'variables', '0004_id4_世界初始设定.md'),
     'utf8',
   );
   assert.equal(initVarMd.includes('特殊角色情欲保护'), false, '方案 2: 0004 [InitVar] 严禁残存 特殊角色情欲保护');
-  assert.ok(/卡版本\s*:\s*['"]?0\.3\.5['"]?/.test(initVarMd), '0004 [InitVar] 卡版本必须为 0.3.5');
+  assert.ok(/卡版本\s*:\s*['"]?0\.3\.8['"]?/.test(initVarMd), '0004 [InitVar] 卡版本必须为 0.3.8');
   assert.ok(/原著主角处理模式\s*:\s*存在且不顶替/.test(initVarMd), 'B2-02: 0004 [InitVar] 默认原著主角处理模式应为 存在且不顶替');
   assert.ok(initVarMd.includes('排除角色ID列表') && initVarMd.includes('排除后主线交接策略'), 'B1-01: 0004 [InitVar] 应包含排除角色列表与交接策略字段');
 
@@ -3250,7 +3266,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     // Plan 2 DOM checks
     assert.equal(env.document.getElementById('ks-protection-switch'), null, '方案 2: 开局大厅严禁渲染 #ks-protection-switch');
@@ -3286,7 +3302,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
       assert.equal(Object.prototype.hasOwnProperty.call(rec || {}, '保护锁'), false, `方案 2: 0 楼落盘角色 ${cid} 严禁写入 保护锁`);
     }
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.7');
+    assert.equal(validated.元数据.卡版本, '0.3.8');
     assert.equal(validated.世界线.原著主角处理模式, '存在且不顶替', 'B2-02: 0 楼落盘默认应写入 世界线.原著主角处理模式 === 存在且不顶替');
     assert.deepEqual([...validated.世界线.排除角色ID列表], []);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3407,7 +3423,7 @@ test('Stage v0.3.6/v0.3.7 (Shift-Left 永久回归): 头像/立绘分家注册�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
     const chSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
@@ -3623,6 +3639,171 @@ test('Stage v0.3.7 (Shift-Left 永久回归): getCharacterWidePortraitUrl 精确
     const sylphyCh4Img = env.document.querySelector('[data-ks-companion-card="MT-CHAR-SYLPHY-001"] img');
     assert.ok(sylphyCh4Img && sylphyCh4Img.src === mtP['02b-sylphiette-fitz.png'], `无职 Ch4 希露菲同伴头像应展示菲兹学长 02b，实际：${sylphyCh4Img?.src}`);
     assert.notEqual(sylphyCh4Img.src, mtP['02c-sylphiette-married.png'], '无职 Ch4 严禁泄露婚后头像');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑤): mvu-bridge v1.2.1 负索引 -1 解析、显式楼层并发写入零误抛 KS_STALE_TARGET 与 display_data/delta_data 保留', async () => {
+  assert.equal(KS_MVU_BRIDGE_VERSION, '1.2.1', 'mvu-bridge 版本应升级至 1.2.1');
+  const env = createMockHost({
+    chatMetadata: { chat_id: 'v038-bridge-neg-idx' },
+    initialMvuData: {
+      initialized_lorebooks: ['KinderSurprise'],
+      schema: { version: 1 },
+      display_data: { 世界: { 时间点: '菲莉亚娜3年 · 秋 09:00' } },
+      delta_data: { 世界: { 时间点: '09:00 -> 09:05' } },
+      stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:00' } },
+    },
+  });
+  // Add Floor 1 (user) & Floor 2 (assistant) with distinct variables
+  env.chat.push({ name: '玩家', is_user: true, mes: '走吧' });
+  env.chat.push({
+    name: 'KinderSurprise',
+    is_user: false,
+    swipe_id: 0,
+    mes: '好的',
+    variables: [{
+      initialized_lorebooks: ['KinderSurprise'],
+      display_data: { 世界: { 时间点: '09:10' } },
+      delta_data: { 世界: { 时间点: '09:00 -> 09:10' } },
+      stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:10' } },
+    }],
+  });
+
+  let appendTailDuringNativeReplace = false;
+  const origNativeReplace = env.HOST.Mvu.replaceMvuData.bind(env.HOST.Mvu);
+  env.HOST.Mvu.replaceMvuData = async (data, opts) => {
+    const res = await origNativeReplace(data, opts);
+    if (appendTailDuringNativeReplace) {
+      env.chat.push({ name: '玩家', is_user: true, mes: `并发新增楼层 ${env.chat.length}` });
+    }
+    return res;
+  };
+
+  installKsMvuHostBridge(env.HOST, {
+    getContext: () => env.stContext,
+    mvu: env.HOST.Mvu,
+  });
+  try {
+    // 1. Negative index -1 reads & writes chat[chat.length - 1] cleanly without KS_STALE_TARGET!
+    const negRead = env.HOST.Mvu.getMvuData({ type: 'message', message_id: -1 });
+    assert.equal(negRead?.stat_data?.世界?.时间点, '09:10', '负索引 message_id=-1 必须精准读取尾楼层 chat[2]');
+    const negWrite = await env.HOST.Mvu.replaceMvuData(
+      { stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:15' } } },
+      { type: 'message', message_id: -1 },
+    );
+    assert.equal(negWrite, true, '负索引 message_id=-1 写入必须成功');
+    assert.equal(env.chat[2].variables[0].stat_data.世界.时间点, '09:15', '负索引写入应落盘到 chat[2]');
+    assert.deepEqual(env.chat[2].variables[0].display_data, { 世界: { 时间点: '09:10' } }, 'mvu-bridge 必须保留宿主 display_data');
+    assert.deepEqual(env.chat[2].variables[0].delta_data, { 世界: { 时间点: '09:00 -> 09:10' } }, 'mvu-bridge 必须保留宿主 delta_data');
+    assert.deepEqual(env.chat[2].variables[0].initialized_lorebooks, ['KinderSurprise'], 'mvu-bridge 必须保留 initialized_lorebooks');
+
+    // 2. Explicit non-negative message_id=0 concurrent mutation succeeds even when a new tail message is appended mid-flight!
+    appendTailDuringNativeReplace = true;
+    const explicitPromise = enqueueKsMvuMutation(
+      () => env.HOST.Mvu.replaceMvuData(
+        { stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:01' } } },
+        { type: 'message', message_id: 0 },
+      ),
+      env.HOST,
+    );
+    assert.equal(await explicitPromise, true, '显式非负楼层 message_id=0 在写入中途有新尾楼层追加时仍应成功落盘，不得误抛 KS_STALE_TARGET');
+    assert.equal(env.chat[0].variables[0].stat_data.世界.时间点, '09:01');
+    assert.equal(env.chat.length, 4, '应已模拟写入中途并发追加新尾楼层');
+
+    // 3. Relative tail ('latest' / -1) STILL rejects with KS_STALE_TARGET if tail changes mid-flight!
+    await assert.rejects(
+      () => enqueueKsMvuMutation(
+        () => env.HOST.Mvu.replaceMvuData(
+          { stat_data: { 世界: { 时间点: '99:99' } } },
+          { type: 'message', message_id: -1 },
+        ),
+        env.HOST,
+      ),
+      err => err && err.code === 'KS_STALE_TARGET',
+      '相对尾楼层(-1/latest)在写入中途队尾变更后仍须安全抛出 KS_STALE_TARGET',
+    );
+  } finally {
+    appendTailDuringNativeReplace = false;
+    uninstallKsMvuHostBridge(env.HOST);
+    env.cleanupAllTimers();
+  }
+});
+
+test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑥): 白银默认第2章 SP-C02（Zod/0004/注册表/开局大厅全链路一致）、Ch2禁现奥古莉亚与失联海基、序章可选切回及 validateDefaultChapterParity 正反门禁', async () => {
+  const snapshot = getCompiledRegistrySnapshot();
+  const initVarMd = fs.readFileSync(
+    path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'variables', '0004_id4_世界初始设定.md'),
+    'utf8',
+  );
+
+  // 1. Registry 4-world defaultChapter & resolveWorldDefaultChapter contracts
+  const spWorld = snapshot.worlds['silver-palace'];
+  assert.equal(spWorld.defaultChapter, 2, '白银之城 defaultChapter 必须为 2（第一章 · 焚尽灰姑娘）');
+  assert.equal(resolveWorldDefaultChapter(spWorld)?.id, 'SP-C02');
+  assert.equal(spWorld.defaultLocation?.id, 'SP-LOC-002');
+  assert.equal(spWorld.defaultTime, '菲莉亚娜3年 · 秋 09:00');
+  assert.ok(spWorld.chapters.some(c => c.id === 'SP-C01' && c.num === 1 && c.wbId === 200), 'SP-C01 序章(num:1, wbId:200)必须完整保留');
+  assert.ok(spWorld.chapters.some(c => c.id === 'SP-C02' && c.num === 2 && c.wbId === 201), 'SP-C02 第一章(num:2, wbId:201)必须完整保留');
+  assert.equal(snapshot.worlds['arknights-endfield'].defaultChapter, 1, '终末地保持 defaultChapter === 1');
+  assert.equal(snapshot.worlds['eminence-in-shadow'].defaultChapter, 2, '影之实力者保持 defaultChapter === 2');
+  assert.equal(snapshot.worlds['mushoku-tensei'].defaultChapter, 4, '无职转生保持 defaultChapter === 4');
+
+  // 2. 03_zod_schema.js BOTH registry-backed AND cold-start (mountRegistry: false) default to SP-C02 / SP-LOC-002 / 菲莉亚娜3年 · 秋 09:00
+  for (const mountRegistry of [true, false]) {
+    const { Schema } = await loadZodSchemaInMock({ mountRegistry });
+    const parsed = Schema.parse({});
+    assert.equal(parsed.元数据.卡版本, '0.3.8');
+    assert.equal(parsed.世界.作品ID, 'silver-palace');
+    assert.equal(parsed.世界.章节号, 2, `mountRegistry=${mountRegistry}: Zod 默认章节号必须为 2`);
+    assert.equal(parsed.世界.章节名, '第一章 · 焚尽灰姑娘');
+    assert.equal(parsed.世界.地点.id, 'SP-LOC-002');
+    assert.equal(parsed.世界.时间点, '菲莉亚娜3年 · 秋 09:00');
+  }
+
+  // 3. validateDefaultChapterParity positive & negative gates!
+  const parityOk = validateDefaultChapterParity(snapshot, initVarMd);
+  assert.deepEqual(parityOk.errors, [], `真实 v0.3.8 快照与 0004 必须 0 错误通过 validateDefaultChapterParity：${parityOk.errors.join('; ')}`);
+  assert.equal(parityOk.checkedWorlds, 4);
+
+  const badSnapSp1 = structuredClone(snapshot);
+  badSnapSp1.worlds['silver-palace'].defaultChapter = 1;
+  badSnapSp1.worldList.find(w => w.id === 'silver-palace').defaultChapter = 1;
+  assert.ok(validateDefaultChapterParity(badSnapSp1, initVarMd).errors.length >= 1, 'validateDefaultChapterParity 必须拦截白银退回 defaultChapter=1');
+
+  const badInitVar = initVarMd.replace(/章节号\s*:\s*2/, '章节号: 1').replace(/SP-LOC-002/, 'SP-LOC-001');
+  assert.ok(validateDefaultChapterParity(snapshot, badInitVar).errors.length >= 1, 'validateDefaultChapterParity 必须拦截 0004 章节号/地点漂移');
+
+  // 4. Opening Lobby (01_ks_opening.js): Ch2 default, hint badge, ZERO Auguria III & Hugin in Ch2 default companions, Ch2 Ashley mask intact, Ch1 switch reveals Auguria III
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: '白银默认章测试',
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v038-sp-default-ch2' },
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_OPENING__;
+    const initDraft = api.getState().draft;
+    assert.equal(initDraft.worldId, 'silver-palace');
+    assert.equal(initDraft.chapterNum, 2, '开局大厅白银之城默认选中第 2 章（SP-C02）');
+    assert.ok(env.document.querySelector('[data-ks-chapter-hint="silver-palace"]'), '白银主线下应展示默认第一章提示胶囊');
+    assert.notEqual(initDraft.companions['SP-CHAR-AUGURIA-001']?.present, true, '白银 Ch2 默认同行严禁塞入已故奥古莉亚三世');
+    assert.notEqual(initDraft.companions['SP-CHAR-HUGIN-001']?.present, true, '白银 Ch2 默认同行严禁塞入失联双子海基');
+    assert.equal(initDraft.companions['SP-CHAR-CINDERELLA-001']?.form, '厄什栗', '白银 Ch2 厄什栗默认形态必须锁定表层防剧透');
+
+    // Switch to SP-C01 Prologue -> Auguria III appears!
+    const chSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
+    chSel.value = '1';
+    chSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
+    env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
+    assert.ok(env.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'), '切回序章 SP-C01 后奥古莉亚三世必须可选');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

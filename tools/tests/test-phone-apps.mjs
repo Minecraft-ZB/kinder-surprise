@@ -24,7 +24,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.7',
+      卡版本: '0.3.8',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -217,7 +217,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -542,7 +542,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -1057,7 +1057,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1186,7 +1186,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.7');
+      assert.equal(phone.version, '0.3.8');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1931,7 +1931,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -2220,7 +2220,7 @@ test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     phone.open();
 
     // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
@@ -2883,7 +2883,7 @@ test('04_ks_phone.js (Stage v0.3.5 Shift-Left 永久回归): 方案 2 零情欲�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     phone.open();
     await flushMicrotasks(4);
 
@@ -3176,7 +3176,7 @@ test('04_ks_phone.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 通讯录/�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     phone.open();
 
     const spP = KS_MEDIA_URLS['silver-palace'].portraits;
@@ -3397,7 +3397,7 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.7');
+    assert.equal(phone.version, '0.3.8');
     assert.equal(typeof phone.resolveDualDomainWidePortraitUrl, 'function');
     assert.equal(typeof phone.getPreferredLightboxVariant, 'function');
 
@@ -3495,6 +3495,39 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
     await env.HOST.Mvu.replaceMvuData({ stat_data: eisFree }, { type: 'message', message_id: 0 });
     assert.equal(phone.resolveDualDomainWidePortraitUrl('EIS-CHAR-ROSE-001', '萝丝·奥里亚纳'), eisW['hd-eis_rose-h.webp']);
     assert.equal(phone.resolveDualDomainWidePortraitUrl('EIS-CHAR-ROSE-001', '编号666'), eisW['hd-eis_rose_666-h.webp']);
+
+    // 3. Stage v0.3.8 (#953 组⑤ / #945): Fallback lightbox Escape closes ONLY lightbox first, second Escape closes phone overlay!
+    const spEscStat = makePhoneBaseStatData({
+      角色状态: {
+        'SP-CHAR-MUNIN-001': { 显示名: '雾宁', 当前在场: true, 好感度: 30, 信任度: 30, 情欲度: 0, 已知信息: {} },
+      },
+    });
+    await env.HOST.Mvu.replaceMvuData({ stat_data: spEscStat }, { type: 'message', message_id: 0 });
+    phone.switchApp('home');
+    phone.switchApp('contacts');
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-card="SP-CHAR-MUNIN-001"]').querySelectorAll('button').find(b => (b.textContent || '').includes('档案')).click();
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-portrait]').click();
+    await flushMicrotasks(2);
+    assert.ok(env.document.querySelector('[data-ks-phone-lightbox="1"]'), '兜底灯箱必须已打开');
+    assert.ok(env.document.getElementById('ks-phone-overlay'), '手机浮层必须已打开');
+
+    // First Escape closes ONLY the fallback lightbox, keeping phone overlay open in contacts!
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.querySelector('[data-ks-phone-lightbox="1"]')), false, 'v0.3.8 组⑤: 兜底灯箱打开时按 Escape 必须优先关闭灯箱');
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), true, 'v0.3.8 组⑤: 首次 Escape 仅关闭灯箱，严禁误关整机浮层');
+
+    // Second Escape returns from contacts app to home desktop (keeping phone open)!
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), true, 'v0.3.8 组⑤: 二次 Escape 从通讯录返回手机桌面');
+
+    // Third Escape from home closes the phone overlay cleanly!
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), false, 'v0.3.8 组⑤: 桌面态按 Escape 应正常关闭整机浮层');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_PHONE__?.destroy?.();

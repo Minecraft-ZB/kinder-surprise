@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.7';
+  const KS_PHONE_VERSION = '0.3.8';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -150,7 +150,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.7',
+      version: '0.3.8',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -170,8 +170,9 @@
         walletAppName: '爵区银库账簿',
         themeColor: '#94a3b8',
         accentColor: '#38bdf8',
-        defaultLocation: { id: 'SP-LOC-001', name: '白银城-浮行之宫-授勋大厅' },
-        defaultTime: '0001-01-01 08:00',
+        defaultChapter: 2,
+        defaultLocation: { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' },
+        defaultTime: '菲莉亚娜3年 · 秋 09:00',
         currency: {
           primaryName: '盎司',
           primarySymbol: 'Oz',
@@ -219,7 +220,7 @@
             name: '白银晨报与爵区动态',
             desc: '白银城爵区动态与街巷传闻',
             starterPosts: [
-              { id: 'sp-post-1', boardId: 'sp-morning-post', author: '白银晨报编辑部', authorId: '', title: '浮行之宫授勋典礼筹备通告', body: '各爵区液银灯塔已完成巡检，请通行旅人留意礼宾路线。', likes: 12, createdAt: '0001-01-01 08:10' },
+              { id: 'sp-post-1', boardId: 'sp-morning-post', author: '白银晨报编辑部', authorId: '', title: '白银城爵区与莫格街秋日巡查简报', body: '各爵区液银灯塔已完成秋季巡检，莫格街商铺与事务所通行顺畅，请旅人留意晚间街区通告。', likes: 12, createdAt: '菲莉亚娜3年 · 秋 08:40' },
             ],
           },
         ],
@@ -800,8 +801,11 @@
 
   function getCurrentChapterNum(stat = null) {
     const s = stat || getLiveStatData();
-    const n = Math.trunc(Number(s?.世界?.章节号) || 1);
-    return n > 0 ? n : 1;
+    const raw = Number(s?.世界?.章节号);
+    if (Number.isFinite(raw) && Math.trunc(raw) > 0) return Math.trunc(raw);
+    const w = getActiveWorld(s);
+    const defCh = Math.trunc(Number(w?.defaultChapter) || 1);
+    return defCh > 0 ? defCh : 1;
   }
 
   function sanitizePlayerFacingText(raw) {
@@ -1826,17 +1830,26 @@
     (world?.currency?.specialCurrencies || []).forEach(c => {
       if (c?.id) specialMap[c.id] = Math.max(0, Math.trunc(Number(c.defaultAmount) || 0));
     });
+    const defaultChapterNum = Math.max(1, Math.trunc(Number(world?.defaultChapter) || 1));
+    const defaultChapterObj = (Array.isArray(world?.chapters) && world.chapters.find(c => Number(c?.num) === defaultChapterNum))
+      || world?.chapters?.[0]
+      || null;
+    const fallbackLoc = defaultChapterObj?.defaultLocation || world?.defaultLocation || { id: 'SP-LOC-002', name: '白银城-爵区-莫格街-数探事务所' };
+    const fallbackTime = defaultChapterObj?.defaultTime || world?.defaultTime || '菲莉亚娜3年 · 秋 09:00';
+    const fallbackChapterTitle = safeText(
+      defaultChapterObj?.title || (world?.id === 'silver-palace' ? '第一章 · 焚尽灰姑娘' : '序章'),
+    ).trim();
     return {
       元数据: { schema版本: 1, 框架: 'kinder-surprise', 卡版本: VERSION, 身份锁定: false, 最后更新: '', 跨界嘉宾配置: {} },
-      身份: { 姓名: '旅人', 性别与代词: '中', 年龄或外观年龄: 18, 所在地点: world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅', 当前目标: '' },
+      身份: { 姓名: '旅人', 性别与代词: '中', 年龄或外观年龄: 18, 所在地点: fallbackLoc.name || '白银城-爵区-莫格街-数探事务所', 当前目标: '' },
       世界: {
         作品ID: world?.id || 'silver-palace',
         大版本: world?.name || '白银之城',
         小版本: world?.version || '白银之城 / 公测 1.0',
-        章节号: world?.defaultChapter || 1,
-        章节名: world?.chapters?.[0]?.title || '序章 浮行之宫授勋遇袭案',
-        地点: { id: world?.defaultLocation?.id || 'SP-LOC-001', 显示名: world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅' },
-        时间点: world?.defaultTime || '0001-01-01 08:00',
+        章节号: defaultChapterNum,
+        章节名: fallbackChapterTitle,
+        地点: { id: fallbackLoc.id || 'SP-LOC-002', 显示名: fallbackLoc.name || '白银城-爵区-莫格街-数探事务所' },
+        时间点: fallbackTime,
         模式: '主线',
       },
       剧情状态: { 长期目标: '', 当前事件: '', 当前节点: '', 待处理事件: {}, 已完成角色事件: {}, 剧情触发器: {} },
@@ -11011,8 +11024,11 @@
         mvuEvents?.VARIABLE_INITIALIZED,
         mvuEvents?.VARIABLE_UPDATE_ENDED,
         events.VARIABLE_INITIALIZED,
+        events.VARIABLE_UPDATE_ENDED,
         'VARIABLE_INITIALIZED',
+        'VARIABLE_UPDATE_ENDED',
         'mvu_variable_initialized',
+        'mvu_variable_update_ended',
       ].forEach(ev => bind(ev, onMvuVars));
       bind('ks:opening-locked', onOpeningLocked);
       bind('ks:opening-mounted', onOpeningMounted);
@@ -11021,7 +11037,10 @@
     const onKeyDown = e => {
       if (e?.key === 'Escape' && uiState.open) {
         try { e.preventDefault?.(); } catch {}
-        if (uiState.openChatKey) {
+        if (uiState.portraitLightbox) {
+          uiState.portraitLightbox = null;
+          renderPhone();
+        } else if (uiState.openChatKey) {
           uiState.openChatKey = '';
           renderPhone();
         } else if (uiState.activeApp !== 'home') {

@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.7',
+      卡版本: '0.3.8',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2030,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -3053,7 +3053,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3686,7 +3686,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3933,7 +3933,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4317,7 +4317,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4493,7 +4493,7 @@ test('02_ks_console.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 头像/立
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
 
     // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
@@ -4744,7 +4744,7 @@ test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 A): 双端舞台引
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.7');
+    assert.equal(api.version, '0.3.8');
     assert.equal(typeof api.openImageLightbox, 'function', 'HOST.__KS_CONSOLE__ 必须导出 openImageLightbox');
     assert.equal(typeof api.resolveStageMode, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveStageMode');
 
@@ -5043,5 +5043,536 @@ test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 B): 跨世界防剧
   } finally {
     envMt.HOST.__KS_CONSOLE__?.destroy?.();
     envMt.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.8 Shift-Left 永久回归 A · #953 组①+④): 常规剧情回合 genuinelyAdvancedNoop (19:30→19:35 + 3名在场角色心里话) 立即刷新 DOM 且多角色胶囊切换全部展示最新心里话', async () => {
+  const makeFloorStat = (timeStr, thoughts) => {
+    const s = buildInitialStatData();
+    s.世界 = {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 1,
+      章节名: '序章 · 浮行之宫授勋遇袭案',
+      地点: { id: 'SP-LOC-001', 显示名: '白银城-浮行之宫-授勋大厅' },
+      时间点: timeStr,
+      模式: '主线',
+    };
+    s.剧情状态.当前节点 = timeStr.includes('19:35') ? '授勋大厅察觉蜡油异味与巡检空档' : '第 1 章开局阶段';
+    s.角色状态 = {
+      'SP-CHAR-MUNIN-001': makeRoleStub({ 显示名: '雾宁', 当前在场: true, 初始装备已载入: true, 心里话: thoughts.munin }),
+      'SP-CHAR-CINDERELLA-001': makeRoleStub({ 显示名: '厄什栗', 当前形态: '厄什栗', 可用形态: ['厄什栗'], 当前在场: true, 初始装备已载入: true, 心里话: thoughts.ashley }),
+      'SP-CHAR-REDROSE-001': makeRoleStub({ 显示名: '红蔷薇', 当前在场: true, 初始装备已载入: true, 心里话: thoughts.redrose }),
+    };
+    return s;
+  };
+
+  const floor0Stat = makeFloorStat('三年前 · 浮行之宫授勋日 19:30', { munin: '', ashley: '', redrose: '' });
+  const floor2StalePreClone = structuredClone(floor0Stat);
+  const floor2New1935 = makeFloorStat('三年前 · 浮行之宫授勋日 19:35', {
+    munin: '蜡油味道不对劲，先盯住东侧廊柱后的侍者。',
+    ashley: '厅里人太多了，我得抓紧把账单清单递到后廊。',
+    redrose: '这批受邀名流里混进了三个生面孔，真有趣。',
+  });
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([200, 220, 224, 226]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(floor0Stat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v038-mvu-sync-noop' },
+  });
+  // Build chat[0] (Floor 0), chat[1] (user), chat[2] (AI floor with [Prompt Template] pre-cloned stale 19:30!)
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(floor0Stat) }];
+  env.chat.push({ name: '玩家', is_user: true, mes: '环顾大厅，观察异常细节。' });
+  env.chat.push({
+    name: 'KinderSurprise',
+    is_user: false,
+    swipe_id: 0,
+    mes: '灯火摇曳间，你嗅到一丝刺鼻蜡油味。<UpdateVariable><JSONPatch>[{"op":"replace","path":"/世界/时间点","value":"三年前 · 浮行之宫授勋日 19:35"}]</JSONPatch></UpdateVariable>',
+    variables: [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(floor2StalePreClone) }],
+  });
+
+  try {
+    const chatContainer = env.document.createElement('div');
+    chatContainer.id = 'chat';
+    const mes0 = env.document.createElement('div');
+    mes0.className = 'mes';
+    mes0.setAttribute('mesid', '0');
+    mountHtml(mes0, STATUS_SHELL_HTML);
+    const mes2 = env.document.createElement('div');
+    mes2.className = 'mes';
+    mes2.setAttribute('mesid', '2');
+    mountHtml(mes2, STATUS_SHELL_HTML);
+    chatContainer.appendChild(mes0);
+    chatContainer.appendChild(mes2);
+    env.document.body.appendChild(chatContainer);
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    const root0 = mes0.querySelector('[data-ks-status="1"]');
+    const root2 = mes2.querySelector('[data-ks-status="1"]');
+    api.hydrateStatusBar(root0);
+    api.hydrateStatusBar(root2);
+    root2.querySelector('[data-ks-tab="roles"]').click();
+
+    // Before MVU finishes, Floor 2 still shows pre-cloned 19:30
+    assert.ok((root2.querySelector('[data-field="time"]')?.textContent || '').includes('19:30'));
+
+    // Fire VARIABLE_UPDATE_STARTED -> VARIABLE_UPDATE_ENDED (genuinelyAdvancedNoop=true: only time/node/3 inner thoughts changed, zero receipts!)
+    // Note: chat[2].variables[0] STILL holds stale 19:30 synchronously during VARIABLE_UPDATE_ENDED (exact #A-DIAG timing)!
+    const incomingVars = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(floor2New1935) };
+    const prevVars = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(floor0Stat) };
+    env.HOST.eventEmit(env.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    env.HOST.eventEmit(env.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, incomingVars, prevVars);
+
+    // 1. Immediately after VARIABLE_UPDATE_ENDED (zero waiting), Floor 2 DOM MUST show 19:35 and fresh thought (NEVER '本轮心里话尚未更新')!
+    const timeNow = root2.querySelector('[data-field="time"]')?.textContent || '';
+    assert.ok(timeNow.includes('19:35'), `组①: genuinelyAdvancedNoop 回合必须立即刷新 DOM 时间点至 19:35，实际：${timeNow}`);
+    const thoughtImmediate = root2.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.equal(thoughtImmediate.includes('本轮心里话尚未更新'), false, `组①: 严禁残留「本轮心里话尚未更新」，实际：${thoughtImmediate}`);
+    assert.match(thoughtImmediate, /蜡油味道不对劲|账单清单递到后廊|三个生面孔/, `组①: 当前激活角色胶囊心里话应即时更新，实际：${thoughtImmediate}`);
+
+    // 2. Host persists chat[2].variables[0] slightly later -> macrotask sync must keep Floor 2 at 19:35 and Floor 0 untouched at 19:30!
+    env.chat[2].variables[0] = structuredClone(incomingVars);
+    await new Promise(r => setTimeout(r, 40));
+    await flushMicrotasks(6);
+    assert.ok((root2.querySelector('[data-field="time"]')?.textContent || '').includes('19:35'));
+    assert.ok((root0.querySelector('[data-field="time"]')?.textContent || '').includes('19:30'), 'Floor 0 历史楼层严禁被 Floor 2 刷新污染');
+
+    // 3. Group ④: Switch role pills across ALL 3 present characters (1st/2nd/3rd) -> EVERY pill shows its exact fresh Turn-1 thought!
+    const muninPill = root2.querySelector('[data-ks-role-id="SP-CHAR-MUNIN-001"]');
+    const ashleyPill = root2.querySelector('[data-ks-role-id="SP-CHAR-CINDERELLA-001"]');
+    const redrosePill = root2.querySelector('[data-ks-role-id="SP-CHAR-REDROSE-001"]');
+    assert.ok(muninPill && ashleyPill && redrosePill, '状态栏角色轨应完整渲染全部 3 位在场角色胶囊');
+
+    muninPill.click();
+    const thought1 = root2.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.ok(thought1.includes('蜡油味道不对劲'), `组④: 切至雾宁必须显示其最新心里话，实际：${thought1}`);
+    assert.equal(thought1.includes('本轮心里话尚未更新'), false);
+
+    ashleyPill.click();
+    const thought2 = root2.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.ok(thought2.includes('账单清单递到后廊'), `组④: 切至厄什栗必须显示其最新心里话，实际：${thought2}`);
+    assert.equal(thought2.includes('本轮心里话尚未更新'), false);
+
+    redrosePill.click();
+    const thought3 = root2.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.ok(thought3.includes('三个生面孔'), `组④: 切至红蔷薇必须显示其最新心里话，实际：${thought3}`);
+    assert.equal(thought3.includes('本轮心里话尚未更新'), false);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.8 Shift-Left 永久回归 B · #953 组②+③): 手动「重新处理变量」(stat_data置空+123ms重建空白DOM+高潮/资产零双算) 与 GENERATION_ENDED 抢跑竞态(空楼层+预克隆19:30双路径防污染)', async () => {
+  // --------------------------------------------------------------------------
+  // Sub-case A (组②): Manual 「重新处理变量」 on an ALREADY-SETTLED floor!
+  //   - Floor 2 already settled climax (+1 -> total 1) & asset income;
+  //   - Reprocess triggers VARIABLE_UPDATE_STARTED -> wipes chat[2].variables[0].stat_data = undefined
+  //     -> emits VARIABLE_UPDATE_ENDED(19:48 + new thought + same climax receipt)
+  //     -> +123ms later replaces Floor 2 DOM with blank unhydrated .ks-status-root & emits MESSAGE_RENDERED!
+  // --------------------------------------------------------------------------
+  const makeReprocStat = (timeStr, thought, climaxCount, pendingClimax) => {
+    const s = buildInitialStatData();
+    s.世界 = {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-爵区-莫格街-数探事务所' },
+      时间点: timeStr,
+      模式: '主线',
+    };
+    s.角色状态 = {
+      'SP-CHAR-MUNIN-001': makeRoleStub({
+        显示名: '雾宁',
+        当前在场: true,
+        初始装备已载入: true,
+        情欲度: pendingClimax ? 100 : 35,
+        私密档案: { 性爱经验: '', 持久痕迹: '', _总高潮次数: climaxCount },
+        心里话: thought,
+      }),
+    };
+    if (pendingClimax) {
+      s.剧情状态.待处理事件 = { '高潮事件::SP-CHAR-MUNIN-001': true };
+    }
+    return s;
+  };
+
+  // Floor 0 has pending climax receipt; Turn 1 AI removes receipt -> settles _总高潮次数 0 -> 1!
+  const f0Reproc = makeReprocStat('菲莉亚娜3年 · 秋 09:00', '', 0, true);
+  const f2First = makeReprocStat('菲莉亚娜3年 · 秋 09:30', '首轮结算后的雾宁心里话。', 0, false);
+  const f2Reprocessed = makeReprocStat('菲莉亚娜3年 · 秋 09:48', '手动重新处理变量后的最新心里话！', 1, false);
+
+  const envA = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([201, 220]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(f0Reproc) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v038-reprocess-case' },
+  });
+  envA.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(f0Reproc) }];
+  envA.chat.push({ name: '玩家', is_user: true, mes: '继续调查' });
+  envA.chat.push({
+    name: 'KinderSurprise',
+    is_user: false,
+    swipe_id: 0,
+    mes: '案情推进。<UpdateVariable><JSONPatch>[]</JSONPatch></UpdateVariable>',
+    variables: [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(f0Reproc) }],
+  });
+
+  try {
+    const chatBox = envA.document.createElement('div');
+    chatBox.id = 'chat';
+    const mes2 = envA.document.createElement('div');
+    mes2.className = 'mes';
+    mes2.setAttribute('mesid', '2');
+    mountHtml(mes2, STATUS_SHELL_HTML);
+    chatBox.appendChild(mes2);
+    envA.document.body.appendChild(chatBox);
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envA);
+    await flushMicrotasks(8);
+    const apiA = envA.HOST.__KS_CONSOLE__;
+    const root2Initial = mes2.querySelector('[data-ks-status="1"]');
+    apiA.hydrateStatusBar(root2Initial);
+
+    // First Turn settlement -> settles climax receipt once (0 -> 1) and marks Floor 2 in settledMessageIds
+    const vars1 = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(f2First) };
+    envA.HOST.eventEmit(envA.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    envA.HOST.eventEmit(envA.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, vars1, { stat_data: structuredClone(f0Reproc) });
+    assert.equal(vars1.stat_data.角色状态['SP-CHAR-MUNIN-001'].私密档案._总高潮次数, 1, '首次结算应将 _总高潮次数 从 0 累增至 1');
+    envA.chat[2].variables[0] = structuredClone(vars1);
+    await new Promise(r => setTimeout(r, 30));
+
+    // Manual 「重新处理变量」 on SAME already-settled Floor 2:
+    // 1) VARIABLE_UPDATE_STARTED & MagVarUpdate transiently wipes chat[2].variables[0].stat_data = undefined!
+    envA.HOST.eventEmit(envA.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    envA.chat[2].variables[0] = { initialized_lorebooks: ['KinderSurprise'], stat_data: undefined };
+    const vars2 = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(f2Reprocessed) };
+    envA.HOST.eventEmit(envA.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, vars2, { stat_data: structuredClone(f0Reproc) });
+
+    // Must NOT double-count climax on already-settled floor (stays 1, NOT 2)!
+    assert.equal(vars2.stat_data.角色状态['SP-CHAR-MUNIN-001'].私密档案._总高潮次数, 1, '组②: 手动「重新处理变量」严禁在已结算楼层重复累加 _总高潮次数');
+
+    // 2) +123ms later (exact #A-DIAG timing), ST replaces .mes[mesid="2"] with a brand-new blank .ks-status-root & fires message_rendered while stat_data is STILL undefined!
+    await new Promise(r => setTimeout(r, 125));
+    while (mes2.firstChild) mes2.removeChild(mes2.firstChild);
+    mountHtml(mes2, STATUS_SHELL_HTML);
+    envA.HOST.eventEmit('message_rendered', 2);
+    await new Promise(r => setTimeout(r, 70));
+    await flushMicrotasks(6);
+
+    const rebuiltRoot2 = mes2.querySelector('[data-ks-status="1"]');
+    rebuiltRoot2.querySelector('[data-ks-tab="roles"]').click();
+    const reprocTime = rebuiltRoot2.querySelector('[data-field="time"]')?.textContent || '';
+    const reprocThought = rebuiltRoot2.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.ok(reprocTime.includes('09:48'), `组②: 「重新处理变量」重建空白 DOM 后必须精准水合 09:48，实际：${reprocTime}`);
+    assert.ok(reprocThought.includes('手动重新处理变量后的最新心里话'), `组②: 重建 DOM 后必须呈现最新心里话而非空白，实际：${reprocThought}`);
+    assert.equal(reprocThought.includes('本轮心里话尚未更新'), false);
+  } finally {
+    envA.HOST.__KS_CONSOLE__?.destroy?.();
+    envA.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Sub-case B (组③): GENERATION_ENDED fires BEFORE VARIABLE_UPDATE_ENDED (>900ms slow MVU!)
+  //   Tests BOTH (3a) empty chat[2].variables=[] AND (3b) [Prompt Template] pre-cloned stale 19:30!
+  // --------------------------------------------------------------------------
+  for (const mode of ['empty-floor', 'prompt-template-preclone']) {
+    const base1930 = makeReprocStat('三年前 · 浮行之宫授勋日 19:30', '', 0, false);
+    // Mark unbackfilled so any premature backfill write would be caught immediately!
+    base1930.角色状态['SP-CHAR-MUNIN-001'].初始装备已载入 = false;
+    const delayed1935 = makeReprocStat('三年前 · 浮行之宫授勋日 19:35', `慢速MVU延迟落盘心里话(${mode})`, 0, false);
+
+    const envB = createMockHost({
+      worldbookEntries: loadManifestWorldbookEntries([200, 220]),
+      initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(base1930) },
+      chatMetadata: { world_info: 'KinderSurprise', chat_id: `v038-race-${mode}` },
+    });
+    envB.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(base1930) }];
+    envB.chat.push({ name: '玩家', is_user: true, mes: '前进' });
+    envB.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      swipe_id: 0,
+      mes: '慢速响应内容。<UpdateVariable><JSONPatch>[{"op":"replace","path":"/世界/时间点","value":"三年前 · 浮行之宫授勋日 19:35"}]</JSONPatch></UpdateVariable>',
+      variables: mode === 'empty-floor'
+        ? []
+        : [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(base1930) }],
+    });
+
+    try {
+      const chatBox = envB.document.createElement('div');
+      chatBox.id = 'chat';
+      const mes2 = envB.document.createElement('div');
+      mes2.className = 'mes';
+      mes2.setAttribute('mesid', '2');
+      mountHtml(mes2, STATUS_SHELL_HTML);
+      chatBox.appendChild(mes2);
+      envB.document.body.appendChild(chatBox);
+
+      await runScriptInMockHost('src/scripts/02_ks_console.js', envB);
+      await flushMicrotasks(8);
+      const apiB = envB.HOST.__KS_CONSOLE__;
+      const root2 = mes2.querySelector('[data-ks-status="1"]');
+      apiB.hydrateStatusBar(root2);
+
+      // Spy on replaceMvuData to confirm 900ms fallback writes ZERO times onto awaiting chat[2]!
+      let prematureWrites = 0;
+      const origReplace = envB.HOST.Mvu.replaceMvuData;
+      envB.HOST.Mvu.replaceMvuData = async (...args) => {
+        prematureWrites++;
+        return origReplace(...args);
+      };
+
+      // Emit GENERATION_ENDED and wait 1050ms (> 900ms fallback timer!)
+      envB.HOST.eventEmit('generation_ended');
+      await new Promise(r => setTimeout(r, 1050));
+      await flushMicrotasks(4);
+
+      assert.equal(prematureWrites, 0, `组③(${mode}): 等待 MVU 期间 900ms 兜底严禁抢跑写入 chat[2]，实际写入 ${prematureWrites} 次`);
+      if (mode === 'empty-floor') {
+        assert.equal(envB.chat[2].variables.length, 0, '组③(empty-floor): chat[2].variables 严禁被 0 楼旧快照提前污染');
+      } else {
+        assert.equal(
+          envB.chat[2].variables[0].stat_data.角色状态['SP-CHAR-MUNIN-001'].初始装备已载入,
+          false,
+          '组③(prompt-template-preclone): 预克隆旧 19:30 副本严禁被 900ms 回填提前覆写',
+        );
+      }
+
+      // Restore replaceMvuData & emit delayed VARIABLE_UPDATE_ENDED -> DOM MUST immediately render 19:35 + fresh thought!
+      envB.HOST.Mvu.replaceMvuData = origReplace;
+      const delayedVars = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(delayed1935) };
+      envB.HOST.eventEmit(envB.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, delayedVars, { stat_data: structuredClone(base1930) });
+      envB.chat[2].variables = [structuredClone(delayedVars)];
+      await new Promise(r => setTimeout(r, 30));
+      await flushMicrotasks(4);
+
+      root2.querySelector('[data-ks-tab="roles"]').click();
+      assert.ok((root2.querySelector('[data-field="time"]')?.textContent || '').includes('19:35'), `组③(${mode}): 延迟 MVU 事件到达后时间点必须精准刷新为 19:35`);
+      assert.ok(
+        (root2.querySelector('[data-field="innerThought"]')?.textContent || '').includes(`慢速MVU延迟落盘心里话(${mode})`),
+        `组③(${mode}): 延迟 MVU 事件到达后心里话必须精准刷新`,
+      );
+    } finally {
+      envB.HOST.__KS_CONSOLE__?.destroy?.();
+      envB.cleanupAllTimers();
+    }
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-01] 预克隆未落盘窗口双路径连点3角色胶囊零回弹 + [B-P2-1] mvuInFlightFloorKeys 30s TTL防常驻锁死 + [A-P2-1/B-P2-3] 厄什栗Ch2公开提及红蔷薇零误裁且剧透语境与静态关系仍严密遮罩', async () => {
+  const makeCh2Stat = (timeStr, thoughts, { backfillDone = true } = {}) => {
+    const s = buildInitialStatData();
+    s.元数据.卡版本 = '0.3.8';
+    s.元数据.当前世界ID = 'silver-palace';
+    s.世界 = {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-爵区-莫格街-数探事务所' },
+      时间点: timeStr,
+      模式: '主线',
+    };
+    s.剧情状态.当前节点 = timeStr.includes('09:15') ? '莫格街事务所首轮案卷核查' : '第一章开局';
+    s.角色状态 = {
+      'SP-CHAR-MUNIN-001': makeRoleStub({ 显示名: '雾宁', 当前在场: true, 初始装备已载入: backfillDone, 心里话: thoughts.munin }),
+      'SP-CHAR-CINDERELLA-001': makeRoleStub({ 显示名: '厄什栗', 当前形态: '厄什栗', 可用形态: ['厄什栗'], 当前在场: true, 初始装备已载入: backfillDone, 心里话: thoughts.ashley }),
+      'SP-CHAR-REDROSE-001': makeRoleStub({ 显示名: '红蔷薇', 当前在场: true, 初始装备已载入: backfillDone, 心里话: thoughts.redrose }),
+    };
+    return s;
+  };
+
+  const stale0900 = makeCh2Stat('菲莉亚娜3年 · 秋 09:00', { munin: '', ashley: '', redrose: '' });
+  const fresh0915 = makeCh2Stat('菲莉亚娜3年 · 秋 09:15', {
+    munin: '莫格街案卷刚摊开，先核对焦尸检验记录。',
+    ashley: '楼下的红蔷薇女士刚才递来一张账单，得先收进抽屉里。',
+    redrose: '事务所的门铃响了三声，看来他们已经接手这桩案子。',
+  });
+
+  // --------------------------------------------------------------------------
+  // Part A ([A-P1-01]) + Part B ([A-P2-1 / B-P2-3])
+  // --------------------------------------------------------------------------
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([201, 220, 224, 226]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(stale0900) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v038-r2-from-override-and-rose' },
+  });
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(stale0900) }];
+  env.chat.push({ name: '玩家', is_user: true, mes: '核查焦尸案卷并询问在场同伴。' });
+  // Deliberately keep chat[2].variables[0] as STALE [Prompt Template] pre-clone (09:00, blank inner thoughts)!
+  env.chat.push({
+    name: 'KinderSurprise',
+    is_user: false,
+    swipe_id: 0,
+    mes: '雾宁推来焦尸案卷，楼下传来访客声。<UpdateVariable><JSONPatch>[{"op":"replace","path":"/世界/时间点","value":"菲莉亚娜3年 · 秋 09:15"}]</JSONPatch></UpdateVariable>',
+    variables: [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(stale0900) }],
+  });
+
+  try {
+    const chatBox = env.document.createElement('div');
+    chatBox.id = 'chat';
+    const mes2 = env.document.createElement('div');
+    mes2.className = 'mes';
+    mes2.setAttribute('mesid', '2');
+    mountHtml(mes2, STATUS_SHELL_HTML);
+    chatBox.appendChild(mes2);
+    env.document.body.appendChild(chatBox);
+
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    const root2 = mes2.querySelector('[data-ks-status="1"]');
+    api.hydrateStatusBar(root2);
+    root2.querySelector('[data-ks-tab="roles"]').click();
+
+    const assertAll3PillsFresh = (rootEl, phaseLabel) => {
+      const checks = [
+        ['SP-CHAR-MUNIN-001', '莫格街案卷刚摊开，先核对焦尸检验记录'],
+        ['SP-CHAR-CINDERELLA-001', '楼下的红蔷薇女士刚才递来一张账单'],
+        ['SP-CHAR-REDROSE-001', '事务所的门铃响了三声'],
+        // Click back to verify fromOverride survives repeated switches (not consumed on 1st click!)
+        ['SP-CHAR-MUNIN-001', '莫格街案卷刚摊开，先核对焦尸检验记录'],
+        ['SP-CHAR-CINDERELLA-001', '楼下的红蔷薇女士刚才递来一张账单'],
+      ];
+      for (const [roleId, expectedSnippet] of checks) {
+        const pill = rootEl.querySelector(`[data-ks-role-id="${roleId}"]`);
+        assert.ok(pill, `${phaseLabel}: 应渲染角色胶囊 ${roleId}`);
+        pill.click();
+        const thought = rootEl.querySelector('[data-field="innerThought"]')?.textContent || '';
+        assert.equal(
+          thought.includes('本轮心里话尚未更新'),
+          false,
+          `${phaseLabel} (${roleId}): 预克隆未落盘窗口内点击胶囊严禁回弹为「本轮心里话尚未更新」，实际：${thought}`,
+        );
+        assert.ok(
+          thought.includes(expectedSnippet),
+          `${phaseLabel} (${roleId}): 应保持最新心里话片段「${expectedSnippet}」，实际：${thought}`,
+        );
+      }
+    };
+
+    // Path 1: VARIABLE_UPDATE_ENDED fired while chat[2].variables[0] STILL holds stale 09:00 pre-clone!
+    const incomingVars = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(fresh0915) };
+    const prevVars = { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(stale0900) };
+    env.HOST.eventEmit(env.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    env.HOST.eventEmit(env.HOST.Mvu.events.VARIABLE_UPDATE_ENDED, incomingVars, prevVars);
+
+    assert.equal(env.chat[2].variables[0].stat_data.世界.时间点, '菲莉亚娜3年 · 秋 09:00', '前提校验：chat[2].variables[0] 此时仍未落盘');
+    assertAll3PillsFresh(root2, 'A-P1-01 Path1(VARIABLE_UPDATE_ENDED未落盘窗口)');
+
+    // [A-P2-1 / B-P2-3] On Ch2, Ashley's public mention of 红蔷薇 is preserved, while her static Ch2 secret relationship with 红蔷薇 remains masked!
+    const ashleyRelText = root2.querySelector('[data-field="roleRelationships"]')?.textContent || '';
+    assert.equal(ashleyRelText.includes('红蔷薇'), false, `A-P2-1: 厄什栗 Ch2 静态秘密关系「红蔷薇」仍须严密遮罩，实际：${ashleyRelText}`);
+    assert.ok(ashleyRelText.includes('随剧情推进解锁'), `A-P2-1: 厄什栗 Ch2 遮罩关系行应显示「随剧情推进解锁」，实际：${ashleyRelText}`);
+
+    // Path 2: Host wipes & rebuilds blank DOM on Floor 2 and emits MESSAGE_RENDERED while chat[2].variables[0] STILL holds stale 09:00!
+    mes2.children.length = 0;
+    mountHtml(mes2, STATUS_SHELL_HTML);
+    env.HOST.eventEmit('message_rendered', 2);
+    await flushMicrotasks(4);
+    const root2Rebuilt = mes2.querySelector('[data-ks-status="1"]');
+    assert.ok(root2Rebuilt, 'MESSAGE_RENDERED 应能重建并水合 Floor 2 状态栏');
+    root2Rebuilt.querySelector('[data-ks-tab="roles"]').click();
+    assertAll3PillsFresh(root2Rebuilt, 'A-P1-01 Path2(MESSAGE_RENDERED pendingFloorState未落盘窗口)');
+
+    // [A-P2-1 / B-P2-3] Real spoiler context mentioning 红蔷薇 + 灰姑娘 / 石中流火 MUST STILL be masked on Ch2!
+    const spoilerStat = structuredClone(fresh0915);
+    spoilerStat.角色状态['SP-CHAR-CINDERELLA-001'].心里话 = '雨夜桥头红蔷薇暗中放行，灰姑娘与石中流火之谜绝不能被发现。';
+    api.hydrateStatusBar(root2Rebuilt, spoilerStat);
+    root2Rebuilt.querySelector('[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    const maskedThought = root2Rebuilt.querySelector('[data-field="innerThought"]')?.textContent || '';
+    assert.equal(maskedThought.includes('雨夜桥头红蔷薇暗中放行'), false, `A-P2-1: 红蔷薇真实剧透语境必须被屏蔽，实际：${maskedThought}`);
+    assert.equal(maskedThought.includes('灰姑娘'), false, `A-P2-1: 灰姑娘剧透词必须被屏蔽，实际：${maskedThought}`);
+    assert.equal(maskedThought.includes('石中流火之谜'), false, `A-P2-1: 石中流火之谜剧透词必须被屏蔽，实际：${maskedThought}`);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+
+  // --------------------------------------------------------------------------
+  // Part C ([B-P2-1]): mvuInFlightFloorKeys 30s TTL auto-expiry + MESSAGE_DELETED Map prune
+  // --------------------------------------------------------------------------
+  const origDateNow = Date.now;
+  let fakeNow = origDateNow.call(Date);
+  const ttlFloor0Stat = makeCh2Stat('菲莉亚娜3年 · 秋 09:00', {
+    munin: '开局已就绪。',
+    ashley: '账本齐备。',
+    redrose: '静观其变。',
+  }, { backfillDone: true });
+  const ttlFloor2Stat = makeCh2Stat('菲莉亚娜3年 · 秋 09:20', {
+    munin: '先确认物证袋是否封口。',
+    ashley: '账本我已按日期理好。',
+    redrose: '今晚雾气会很重。',
+  }, { backfillDone: false });
+
+  const envTtl = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([201, 220, 224, 226]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(ttlFloor0Stat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v038-r2-in-flight-ttl' },
+  });
+  envTtl.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(ttlFloor0Stat) }];
+  // Expose outer Date into vm sandbox so Date.now() inside 02_ks_console.js tracks fakeNow deterministically
+  envTtl.HOST.Date = Date;
+  let replaceCalls = 0;
+  const origNativeReplace = envTtl.HOST.Mvu.replaceMvuData.bind(envTtl.HOST.Mvu);
+  envTtl.HOST.Mvu.replaceMvuData = async (...args) => {
+    replaceCalls += 1;
+    return origNativeReplace(...args);
+  };
+
+  try {
+    Date.now = () => fakeNow;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', envTtl);
+    await flushMicrotasks(8);
+    replaceCalls = 0;
+
+    // Push Floor 1 (user) + Floor 2 (AI with backfillDone:false & NO <UpdateVariable> tag) AFTER boot
+    envTtl.chat.push({ name: '玩家', is_user: true, mes: '检查装备清单。' });
+    envTtl.chat.push({
+      name: 'KinderSurprise',
+      is_user: false,
+      swipe_id: 0,
+      mes: '桌上摊开着几份普通物证登记表。',
+      variables: [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(ttlFloor2Stat) }],
+    });
+
+    // 1. Trigger VARIABLE_UPDATE_STARTED without ever firing VARIABLE_UPDATE_ENDED (host crash simulation)
+    envTtl.HOST.eventEmit(envTtl.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    fakeNow += 5000; // Still well inside 30s TTL
+    envTtl.HOST.eventEmit('generation_ended');
+    await new Promise(r => setTimeout(r, 980));
+    await flushMicrotasks(6);
+    assert.equal(replaceCalls, 0, 'B-P2-1: 30s TTL 内处于 MVU in-flight 期间应保持兜底锁写，不得提前回填');
+    assert.equal(
+      envTtl.chat[2].variables[0].stat_data.角色状态['SP-CHAR-MUNIN-001'].初始装备已载入,
+      false,
+      'B-P2-1: TTL 未过期前不得提前写入初始装备',
+    );
+
+    // 2. Advance clock past 30s TTL -> stale in-flight lock MUST auto-expire so fallback backfill resumes cleanly!
+    fakeNow += 31000;
+    envTtl.HOST.eventEmit('generation_ended');
+    await new Promise(r => setTimeout(r, 980));
+    await flushMicrotasks(8);
+    assert.ok(replaceCalls >= 1, `B-P2-1: 超过 30s TTL 后陈旧 in-flight 锁必须自动释放并允许兜底回填，实际写入 ${replaceCalls} 次`);
+    assert.equal(
+      envTtl.chat[2].variables[0].stat_data.角色状态['SP-CHAR-MUNIN-001'].初始装备已载入,
+      true,
+      'B-P2-1: TTL 释放后角色初始装备回填应正常完成',
+    );
+
+    // 3. Re-mark in-flight and verify MESSAGE_DELETED safely prunes Map via .keys() without throwing!
+    envTtl.HOST.eventEmit(envTtl.HOST.Mvu.events.VARIABLE_UPDATE_STARTED);
+    assert.doesNotThrow(() => envTtl.HOST.eventEmit('message_deleted', 2), 'B-P2-1: MESSAGE_DELETED 清理 Map 型 mvuInFlightFloorKeys 不得抛错');
+  } finally {
+    Date.now = origDateNow;
+    envTtl.HOST.__KS_CONSOLE__?.destroy?.();
+    envTtl.cleanupAllTimers();
   }
 });

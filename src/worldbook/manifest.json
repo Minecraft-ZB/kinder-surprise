@@ -13476,7 +13476,7 @@
       "constant": true,
       "selective": false,
       "insertion_order": 101,
-      "enabled": true,
+      "enabled": false,
       "position": "after_char",
       "use_regex": true,
       "extensions": {
@@ -13522,7 +13522,7 @@
       "constant": true,
       "selective": false,
       "insertion_order": 102,
-      "enabled": false,
+      "enabled": true,
       "position": "after_char",
       "use_regex": true,
       "extensions": {
@@ -14320,7 +14320,7 @@
         "边沁",
         "红蔷薇",
         "双子互斥",
-        "弑君者",
+        "飞艇灾星",
         "刻纹弹壳",
         "埃德加·威廉姆斯",
         "绯落拉家族·埃德加",
@@ -14950,7 +14950,7 @@
       "keys": [
         "雷可司",
         "黑与白的秤尺",
-        "雷可司督察",
+        "雷可司警司",
         "/\\bRex\\b/i",
         "レックス"
       ],
@@ -15002,7 +15002,7 @@
       "keys": [
         "雷可司",
         "黑与白的秤尺",
-        "雷可司督察",
+        "雷可司警司",
         "/\\bRex\\b/i",
         "レックス"
       ],

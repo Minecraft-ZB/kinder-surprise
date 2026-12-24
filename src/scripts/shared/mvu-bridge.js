@@ -1,7 +1,7 @@
 // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-export const KS_MVU_BRIDGE_VERSION = '1.2.0';
+export const KS_MVU_BRIDGE_VERSION = '1.2.1';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -71,6 +71,13 @@ function _ksBridgeCloneClean(value) {
   return cloned;
 }
 
+function _ksBridgeNormalizeSwipe(message) {
+  const raw = message?.swipe_id;
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
 function _ksBridgeMsgIndex(context, option = {}) {
   const messages = Array.isArray(context?.chat) ? context.chat : [];
   if (messages.length === 0) return -1;
@@ -82,12 +89,14 @@ function _ksBridgeMsgIndex(context, option = {}) {
     return messages.length - 1;
   }
   const numeric = Number(requested);
-  return Number.isInteger(numeric) && numeric >= 0 && numeric < messages.length ? numeric : -1;
+  if (!Number.isInteger(numeric)) return -1;
+  const resolved = numeric < 0 ? messages.length + numeric : numeric;
+  return resolved >= 0 && resolved < messages.length ? resolved : -1;
 }
 
 function _ksBridgeReadMessageSlotRaw(message) {
   if (!message || typeof message !== 'object') return null;
-  const swipe = Number(message.swipe_id ?? 0);
+  const swipe = _ksBridgeNormalizeSwipe(message);
   const slot = Array.isArray(message.variables)
     ? message.variables[swipe]
     : message.variables;
@@ -130,6 +139,8 @@ function _ksBridgePreserveEnvelope(cleaned, ...sources) {
   if (!cleaned || typeof cleaned !== 'object' || Array.isArray(cleaned)) return cleaned;
   let mergedLorebooks = cleaned.initialized_lorebooks;
   let preservedSchema = cleaned.schema;
+  let preservedDisplayData = cleaned.display_data;
+  let preservedDeltaData = cleaned.delta_data;
 
   for (const src of sources) {
     if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
@@ -140,6 +151,14 @@ function _ksBridgePreserveEnvelope(cleaned, ...sources) {
       && src.schema !== undefined && src.schema !== null) {
       preservedSchema = _ksBridgeCloneClean(src.schema);
     }
+    if ((preservedDisplayData === undefined || preservedDisplayData === null)
+      && src.display_data && typeof src.display_data === 'object' && !Array.isArray(src.display_data)) {
+      preservedDisplayData = _ksBridgeCloneClean(src.display_data);
+    }
+    if ((preservedDeltaData === undefined || preservedDeltaData === null)
+      && src.delta_data && typeof src.delta_data === 'object' && !Array.isArray(src.delta_data)) {
+      preservedDeltaData = _ksBridgeCloneClean(src.delta_data);
+    }
   }
 
   if (mergedLorebooks !== undefined) {
@@ -147,6 +166,12 @@ function _ksBridgePreserveEnvelope(cleaned, ...sources) {
   }
   if (preservedSchema !== undefined && preservedSchema !== null) {
     cleaned.schema = preservedSchema;
+  }
+  if (preservedDisplayData !== undefined && preservedDisplayData !== null) {
+    cleaned.display_data = preservedDisplayData;
+  }
+  if (preservedDeltaData !== undefined && preservedDeltaData !== null) {
+    cleaned.delta_data = preservedDeltaData;
   }
   return cleaned;
 }
@@ -156,6 +181,17 @@ function _ksBridgeReadMessageSlot(message) {
   return slot && slot.stat_data && typeof slot.stat_data === 'object'
     ? slot
     : null;
+}
+
+function _ksBridgeFindNearestStoredMessageData(context, startIndex) {
+  const messages = Array.isArray(context?.chat) ? context.chat : [];
+  const start = Math.min(messages.length - 1, Number.isInteger(startIndex) ? startIndex : messages.length - 1);
+  for (let i = start; i >= 0; i -= 1) {
+    if (messages[i]?.is_system) continue;
+    const slot = _ksBridgeReadMessageSlot(messages[i]);
+    if (slot && Object.keys(slot.stat_data).length > 0) return slot;
+  }
+  return null;
 }
 
 function _ksBridgeGetStoredHostData(context, option = {}) {
@@ -217,8 +253,15 @@ function _ksBridgeCaptureTarget(host, request, getContextFn) {
     : { ...req, type: 'message', message_id: index });
   const initialChatId = _ksBridgeChatIdentity(context);
   const initialCharId = context.characterId;
-  const swipe = Number(message?.swipe_id ?? 0);
-  const latestSwipe = Number(latest?.swipe_id ?? 0);
+  const swipe = _ksBridgeNormalizeSwipe(message);
+  const latestSwipe = _ksBridgeNormalizeSwipe(latest);
+  const requestedId = req.message_id;
+  const isRelativeTail = scope === 'message' && (
+    requestedId === undefined
+    || requestedId === null
+    || requestedId === 'latest'
+    || (Number.isInteger(Number(requestedId)) && Number(requestedId) < 0)
+  );
 
   function assertCurrent() {
     const live = _ksBridgeLiveContext(host, getContextFn);
@@ -231,11 +274,10 @@ function _ksBridgeCaptureTarget(host, request, getContextFn) {
       || (scope === 'chat' && (liveMeta !== metadata || !liveMeta))
       || (scope === 'message' && (
         live.chat !== chat
-        || liveTail !== latest
-        || Number(liveTail?.swipe_id ?? 0) !== latestSwipe
+        || (isRelativeTail && (liveTail !== latest || _ksBridgeNormalizeSwipe(liveTail) !== latestSwipe))
         || !message
         || chat[index] !== message
-        || Number(message.swipe_id ?? 0) !== swipe
+        || _ksBridgeNormalizeSwipe(message) !== swipe
       ));
     if (stale) {
       const error = new Error('聊天、楼层或回复分支已切换，已取消过期的变量写入。');
@@ -261,7 +303,7 @@ function _ksBridgeWriteHostSlot(context, stored, option) {
   const index = _ksBridgeMsgIndex(context, option);
   const message = index >= 0 ? messages[index] : null;
   if (!message) return false;
-  const swipe = Number(message.swipe_id ?? 0);
+  const swipe = _ksBridgeNormalizeSwipe(message);
   if (!Array.isArray(message.variables)) message.variables = [];
   const swipeCount = Math.max(1, Array.isArray(message.swipes) ? message.swipes.length : 1, swipe + 1);
   for (let slot = 0; slot < swipeCount; slot += 1) {
@@ -431,6 +473,14 @@ export function installKsMvuHostBridge(hostRef, options = {}) {
       } catch {
         // iframe helper 可能在初始化间隙抛出空聊天异常
       }
+    }
+    const reqId = option?.message_id;
+    const isRelativeLatest = option?.type !== 'chat'
+      && (reqId === undefined || reqId === null || reqId === 'latest');
+    if (isRelativeLatest && context) {
+      const latestIdx = _ksBridgeMsgIndex(context, option);
+      const nearest = _ksBridgeFindNearestStoredMessageData(context, latestIdx - 1);
+      if (nearest?.stat_data && typeof nearest.stat_data === 'object') return nearest;
     }
     return makeFallbackData();
   }

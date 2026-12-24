@@ -120,7 +120,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.7 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.8 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -132,7 +132,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.7');
+  assert.equal(card?.data?.character_version, '0.3.8');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
@@ -1086,4 +1086,79 @@ test('Stage v0.3.7 Shift-Left CSS 契约: status-bar-shell.html 双写 .ks-*/.cu
   const idxMobile = shellHtml.indexOf('[data-ks-stage-mode="mobile-hero"]');
   const idxPureArt = shellHtml.indexOf('.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"]{');
   assert.ok(idxCinema > 0 && idxMobile > idxCinema && idxPureArt > idxMobile, '纯赏图 [data-ui-visible="false"] 规则必须严格排在 cinema-wide 与 mobile-hero 之后以保持单调级联');
+});
+
+test('Stage v0.3.8 Shift-Left 永久护栏 (#953 组⑥): 白银之城 14 项客观勘误清零(零督察/零弑君者/零摄政首相/零麻醉弹/零起死回生)与 0201 前后半幕 EJS 防剧透隔离', () => {
+  const ERRATA_BANNED_RE = /督察|弑君者|摄政首相|麻醉弹|起死回生|共享余命/;
+  const PROHIBITION_LINE_RE = /严禁|禁止|禁用|绝无|彻底删除|彻底废除|禁称|非代谢|并非|而非|不可/;
+
+  // 1. Strict ZERO hits in Silver Palace registry, world/char JSON manifests, ALL 43 SP character .md files, and core scripts 01/02/04!
+  const strictZeroFiles = [
+    path.join(SRC_DIR, 'registry', 'worlds', 'silver-palace.mjs'),
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'world-entries.json'),
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'char-entries.json'),
+    path.join(SRC_DIR, 'scripts', '01_ks_opening.js'),
+    path.join(SRC_DIR, 'scripts', '02_ks_console.js'),
+    path.join(SRC_DIR, 'scripts', '04_ks_phone.js'),
+    ...walkTextFiles(path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'characters')),
+  ];
+  const strictViolations = [];
+  for (const fp of strictZeroFiles) {
+    const content = fs.readFileSync(fp, 'utf8');
+    const rel = path.relative(PROJECT_ROOT, fp);
+    const m = content.match(ERRATA_BANNED_RE);
+    if (m) strictViolations.push(`${rel} 命中淘汰旧口径: ${m[0]}`);
+  }
+  assert.deepEqual(strictViolations, [], `白银之城注册表/角色档案/脚本严禁残存 14 项勘误淘汰旧词：\n${strictViolations.join('\n')}`);
+
+  // 2. Non-character SP worldbook entries (chapters/rules/resources/locations): ZERO non-prohibition hits!
+  const spOtherDirs = ['chapters', 'rules', 'resources', 'locations']
+    .map(d => path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', d))
+    .filter(d => fs.existsSync(d));
+  const narrativeViolations = [];
+  for (const dir of spOtherDirs) {
+    for (const fp of walkTextFiles(dir)) {
+      const rel = path.relative(PROJECT_ROOT, fp);
+      const lines = fs.readFileSync(fp, 'utf8').split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (ERRATA_BANNED_RE.test(line) && !PROHIBITION_LINE_RE.test(line)) {
+          narrativeViolations.push(`${rel}:${idx + 1}: ${line.trim().slice(0, 80)}`);
+        }
+      });
+    }
+  }
+  assert.deepEqual(narrativeViolations, [], `白银之城章节/规则/地点非禁令行严禁使用已勘误旧口径：\n${narrativeViolations.join('\n')}`);
+
+  // 3. Verify 0201 retains <% if (!_spCh2Unlocked) %> spoiler isolation & renders cleanly in Ch2 locked vs Ch3 unlocked!
+  const ch201 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'worlds', 'silver-palace', 'chapters', '0201_id201_SP-C02_第一章_焚尽灰姑娘.md'),
+    'utf8',
+  );
+  assert.ok(ch201.includes('<% if (!_spCh2Unlocked) { %>') || ch201.includes('_spCh2Unlocked'), '0201 必须保留 _spCh2Unlocked 前后半幕防剧透 EJS 门控');
+  const common0010 = fs.readFileSync(
+    path.join(SRC_DIR, 'worldbook', 'core', 'variables', '0010_id10_公共函数.md'),
+    'utf8',
+  );
+  const runCh201 = statData => {
+    const scope = {
+      getvar: key => (key === 'stat_data' ? statData : undefined),
+      define: (k, v) => { scope[k] = v; },
+    };
+    renderSimpleEjsTemplate(common0010, scope);
+    return renderSimpleEjsTemplate(ch201, scope);
+  };
+  const lockedOut = runCh201({
+    世界: { 作品ID: 'silver-palace', 章节号: 2, 模式: '主线' },
+    控制: { 自由模式: false },
+    剧情状态: { 当前节点: '莫格街初访' },
+  });
+  assert.ok(lockedOut.length > 1000, '0201 锁定态应正常渲染一～三幕剧情');
+  assert.equal(lockedOut.includes('第六幕') || lockedOut.includes('UVW 地下车间'), false, '0201 锁定态严禁泄露第四～六幕剧透');
+
+  const unlockedOut = runCh201({
+    世界: { 作品ID: 'silver-palace', 章节号: 3, 模式: '主线' },
+    控制: { 自由模式: false },
+    剧情状态: { 当前节点: '终局摊牌' },
+  });
+  assert.ok(unlockedOut.includes('非代谢神经电击拘束弹'), '0201 解锁态应包含校准后的非代谢神经电击拘束弹口径');
 });

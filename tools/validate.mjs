@@ -1096,6 +1096,177 @@ function extractInitVarCardVersion(initVarContent) {
   return String(m[1] ?? m[2] ?? m[3] ?? '').trim();
 }
 
+function stripYamlScalarQuotes(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) ||
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function extractInitVarWorldDefaults(initVarContent) {
+  const lines = String(initVarContent || '').split(/\r?\n/);
+  const result = {
+    worldId: '',
+    chapterNum: null,
+    chapterName: '',
+    locationId: '',
+    locationName: '',
+    timePoint: '',
+  };
+  let inWorld = false;
+  let inLocation = false;
+
+  for (const line of lines) {
+    if (/^\s*$/.test(line) || /^\s*#/.test(line)) continue;
+    const indentMatch = line.match(/^([ \t]*)/);
+    const indent = indentMatch ? indentMatch[1].length : 0;
+    const trimmed = line.trim();
+
+    if (indent === 0) {
+      inWorld = /^世界\s*[:：]\s*$/.test(trimmed);
+      inLocation = false;
+      continue;
+    }
+    if (!inWorld) continue;
+
+    if (indent <= 2) {
+      inLocation = false;
+      const kv = trimmed.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
+      if (!kv) continue;
+      const key = kv[1].trim();
+      const val = stripYamlScalarQuotes(kv[2]);
+      if (key === '作品ID') result.worldId = val;
+      else if (key === '章节号') {
+        const n = Number(val);
+        result.chapterNum = Number.isFinite(n) ? Math.trunc(n) : null;
+      } else if (key === '章节名') result.chapterName = val;
+      else if (key === '时间点') result.timePoint = val;
+      else if (key === '地点' && !val) inLocation = true;
+      continue;
+    }
+
+    if (inLocation) {
+      const kv = trimmed.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
+      if (!kv) continue;
+      const key = kv[1].trim();
+      const val = stripYamlScalarQuotes(kv[2]);
+      if (key === 'id') result.locationId = val;
+      else if (key === '显示名') result.locationName = val;
+    }
+  }
+
+  return result;
+}
+
+function normalizeChapterTitleForCompare(title) {
+  return String(title || '').replace(/[\s·•・\-—:：]+/g, '').trim();
+}
+
+/**
+ * 校验各世界 defaultChapter / defaultTime / defaultLocation 与 chapters[] 的一致性，
+ * 以及 0004_id4_世界初始设定.md ([InitVar]) 与默认世界默认章节的一致性（含白银之城默认第 2 章 SP-C02 门禁）。
+ */
+export function validateDefaultChapterParity(registrySnapshot, initVarContent = '') {
+  const errors = [];
+  let checkedWorlds = 0;
+
+  const worldList = Array.isArray(registrySnapshot?.worldList) ? registrySnapshot.worldList : [];
+  for (const world of worldList) {
+    if (!world || typeof world !== 'object') continue;
+    checkedWorlds++;
+    const wId = world.id || '(unknown)';
+    const chapters = Array.isArray(world.chapters) ? world.chapters : [];
+    if (!chapters.length) {
+      errors.push(`[默认章节] 世界 "${wId}" 缺少 chapters 数组`);
+      continue;
+    }
+    const defNum = Number(world.defaultChapter);
+    if (!Number.isFinite(defNum) || defNum < 1) {
+      errors.push(`[默认章节] 世界 "${wId}" 的 defaultChapter 非法: ${JSON.stringify(world.defaultChapter)}`);
+      continue;
+    }
+    const matched = chapters.find((ch) => Number(ch?.num) === defNum);
+    if (!matched) {
+      errors.push(
+        `[默认章节] 世界 "${wId}" 的 defaultChapter=${defNum} 未匹配任何 chapters[].num（可用: ${chapters.map((c) => c?.num).join(',')}）`
+      );
+      continue;
+    }
+    if (world.defaultLocation?.id && matched.defaultLocation?.id && world.defaultLocation.id !== matched.defaultLocation.id) {
+      errors.push(
+        `[默认章节] 世界 "${wId}" defaultLocation.id (${world.defaultLocation.id}) 与默认章节 #${defNum} (${matched.defaultLocation.id}) 不一致`
+      );
+    }
+    if (world.defaultTime && matched.defaultTime && world.defaultTime !== matched.defaultTime) {
+      errors.push(
+        `[默认章节] 世界 "${wId}" defaultTime (${world.defaultTime}) 与默认章节 #${defNum} (${matched.defaultTime}) 不一致`
+      );
+    }
+    if (wId === 'silver-palace') {
+      if (defNum !== 2) {
+        errors.push(`[默认章节] 白银之城 (silver-palace) defaultChapter 应为 2 (SP-C02)，实际为 ${defNum}`);
+      }
+      const spC01 = chapters.find((c) => c?.id === 'SP-C01' && Number(c?.num) === 1 && Number(c?.wbId) === 200);
+      const spC02 = chapters.find((c) => c?.id === 'SP-C02' && Number(c?.num) === 2 && Number(c?.wbId) === 201);
+      if (!spC01) {
+        errors.push('[默认章节] 白银之城必须保留序章 SP-C01 (num: 1, wbId: 200) 供玩家自由切换');
+      }
+      if (!spC02) {
+        errors.push('[默认章节] 白银之城缺少默认第一章 SP-C02 (num: 2, wbId: 201)');
+      }
+    }
+  }
+
+  const defaultWorldId = String(registrySnapshot?.meta?.defaultWorldId || 'silver-palace').trim();
+  const defaultWorld = registrySnapshot?.worlds?.[defaultWorldId] || worldList.find((w) => w?.id === defaultWorldId) || null;
+  if (initVarContent && defaultWorld) {
+    const initWorld = extractInitVarWorldDefaults(initVarContent);
+    const defCh = (Array.isArray(defaultWorld.chapters) ? defaultWorld.chapters : []).find(
+      (c) => Number(c?.num) === Number(defaultWorld.defaultChapter)
+    );
+    if (initWorld.worldId && initWorld.worldId !== defaultWorld.id) {
+      errors.push(
+        `[初始设定一致] 0004_InitVar 世界.作品ID (${initWorld.worldId}) 与默认世界 (${defaultWorld.id}) 不一致`
+      );
+    }
+    if (initWorld.chapterNum === null) {
+      errors.push('[初始设定一致] 0004_InitVar 缺少可解析的 世界.章节号');
+    } else if (initWorld.chapterNum !== Number(defaultWorld.defaultChapter)) {
+      errors.push(
+        `[初始设定一致] 0004_InitVar 世界.章节号 (${initWorld.chapterNum}) 与默认世界 "${defaultWorld.id}" defaultChapter (${defaultWorld.defaultChapter}) 不一致`
+      );
+    }
+    const expectedLocId = defaultWorld.defaultLocation?.id || defCh?.defaultLocation?.id || '';
+    if (expectedLocId && initWorld.locationId !== expectedLocId) {
+      errors.push(
+        `[初始设定一致] 0004_InitVar 世界.地点.id (${initWorld.locationId || '(空)'}) 与默认章节地点 (${expectedLocId}) 不一致`
+      );
+    }
+    const expectedTime = defaultWorld.defaultTime || defCh?.defaultTime || '';
+    if (expectedTime && initWorld.timePoint !== expectedTime) {
+      errors.push(
+        `[初始设定一致] 0004_InitVar 世界.时间点 (${initWorld.timePoint || '(空)'}) 与默认章节时间 (${expectedTime}) 不一致`
+      );
+    }
+    const expectedTitle = defCh?.title || '';
+    if (
+      expectedTitle &&
+      initWorld.chapterName &&
+      normalizeChapterTitleForCompare(initWorld.chapterName) !== normalizeChapterTitleForCompare(expectedTitle)
+    ) {
+      errors.push(
+        `[初始设定一致] 0004_InitVar 世界.章节名 (${initWorld.chapterName}) 与默认章节标题 (${expectedTitle}) 不一致`
+      );
+    }
+  }
+
+  return { errors, checkedWorlds };
+}
+
 /**
  * 校验编译后全卡 5 份 Tavern Helper 脚本中 `const KS_REGISTRY = Object.freeze(` 恰好出现 1 次且仅位于 `01_ks_opening.js`（Shift-Left 单份注册表去重门禁）。
  * @param {Array<{ id?: string, name?: string, content?: string }>} thScripts
@@ -1641,14 +1812,14 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.7') {
+function createIdleWorldStatData(cardVersion = '0.3.8') {
   return {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
       卡版本: cardVersion,
       身份锁定: true,
-      最后更新: '1896-03-14 09:00',
+      最后更新: '菲莉亚娜3年 · 秋 09:00',
       跨界嘉宾配置: {},
     },
     身份: {
@@ -1658,27 +1829,27 @@ function createIdleWorldStatData(cardVersion = '0.3.7') {
       种族或出身: '白银城侦探事务所成员',
       性格: '沉稳敏锐',
       外观与衣着: '深灰风衣与银扣怀表',
-      当前目标: '调查浮行之宫授勋遇袭案线索',
-      所在地点: '白银城-浮行之宫-授勋大厅',
+      当前目标: '调查莫格街与仓库焦尸案线索',
+      所在地点: '白银城-爵区-莫格街-数探事务所',
       身份来历: '原作世界本地人',
-      开局设定摘要: '受邀出席浮行之宫授勋仪式。',
+      开局设定摘要: '重启莫格街数探事务所，接手仓库无名焦尸案。',
     },
     世界: {
       作品ID: 'silver-palace',
       大版本: '白银之城',
       小版本: '白银之城 / 公测 1.0',
-      章节号: 1,
-      章节名: '序章 浮行之宫授勋遇袭案',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
       地点: {
-        id: 'SP-LOC-001',
-        显示名: '白银城-浮行之宫-授勋大厅',
+        id: 'SP-LOC-002',
+        显示名: '白银城-爵区-莫格街-数探事务所',
       },
-      时间点: '1896-03-14 09:00',
+      时间点: '菲莉亚娜3年 · 秋 09:00',
       模式: '主线',
     },
     剧情状态: {
-      当前进展: '抵达浮行之宫授勋大厅',
-      终止条件: '完成授勋遇袭案现场勘察',
+      当前进展: '抵达莫格街数探事务所，开启第一章调查',
+      终止条件: '查明仓库焦尸案与失窃白银线索',
       章节可推进: false,
       章节推进依据: '',
       待处理事件: {},
@@ -1705,10 +1876,10 @@ function createIdleWorldStatData(cardVersion = '0.3.7') {
         _信任阶段: '有限协作',
         情欲度: 0,
         _情欲阶段: '平静克制',
-        当前态度: '称呼：你；语气：温和沉着；行为：协同核对证物；边界：保持礼貌；变化原因：授勋仪式同行办案',
-        心里话: '大厅里的液态白银波动不太对劲，得留神周围。',
+        当前态度: '称呼：你；语气：温和沉着；行为：协同核对证物；边界：保持礼貌；变化原因：事务所重开同行办案',
+        心里话: '莫格街刚重开张就撞上这起古怪案子，得留神周围。',
         生死状态: '存活',
-        所在地点: '白银城-浮行之宫-授勋大厅',
+        所在地点: '白银城-爵区-莫格街-数探事务所',
         当前关系标签: {},
         即时状态: {},
         已知信息: {},
@@ -1735,7 +1906,7 @@ function createIdleWorldStatData(cardVersion = '0.3.7') {
         _情欲阶段: '平静克制',
         当前态度: '称呼：你；语气：直率冷静；行为：在外围接应；边界：尊重隐私；变化原因：分头核查线索',
         生死状态: '存活',
-        所在地点: '白银城-侦探事务所',
+        所在地点: '白银城-爵区-莫格街-数探事务所',
         当前关系标签: {},
         即时状态: {},
         已知信息: { 初遇缘由: '事务所搭档' },
@@ -1815,7 +1986,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.7';
+  let resolvedCardVersion = '0.3.8';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -1990,10 +2161,11 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // A3: Official 4-World Registration, `maps: []` Slot & Stage 3.1 Economy Benchmark Validation
+      // A3: Official 4-World Registration, Default Chapter Parity, `maps: []` Slot & Stage 3.1 Economy Benchmark Validation
       let mapCount = 0;
       let worldCount = 0;
       let economyOk = false;
+      let defaultChapterOk = false;
       if (registrySnapshot) {
         const mountedWorlds = Array.isArray(registrySnapshot.worldList) ? registrySnapshot.worldList : [];
         worldCount = mountedWorlds.length;
@@ -2006,6 +2178,13 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
             errors.push(`[世界注册] KS_REGISTRY.worlds 缺少必填正式世界映射 "${requiredWorld}"`);
           }
         }
+        const defaultChapterAudit = validateDefaultChapterParity(
+          registrySnapshot,
+          initVarEntry ? String(initVarEntry.content || '') : ''
+        );
+        defaultChapterOk = defaultChapterAudit.errors.length === 0;
+        errors.push(...defaultChapterAudit.errors);
+
         const mapAudit = validateWorldMaps(registrySnapshot);
         mapCount = mapAudit.mapCount;
         errors.push(...mapAudit.errors);
@@ -2015,7 +2194,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         errors.push(...econAudit.errors);
       }
 
-      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
+      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 默认章(${defaultChapterOk ? 'OK' : 'FAIL'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';

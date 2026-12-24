@@ -1686,6 +1686,7 @@ export function createMockHost(options = {}) {
   const Mvu = {
     events: {
       VARIABLE_INITIALIZED: 'mvu:variable_initialized',
+      VARIABLE_UPDATE_STARTED: 'mvu:variable_update_started',
       VARIABLE_UPDATE_ENDED: 'mvu:variable_update_ended',
       SINGLE_VARIABLE_UPDATED: 'mvu:single_variable_updated',
     },

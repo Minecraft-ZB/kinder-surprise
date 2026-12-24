@@ -1,6 +1,6 @@
 import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
 
-const KS_SCHEMA_VERSION = '0.3.7';
+const KS_SCHEMA_VERSION = '0.3.8';
 
 const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
@@ -529,18 +529,26 @@ const resolveDefaultWorldMeta = (reg = getRegistry()) => {
   const world = reg?.worlds?.[worldId]
     || (Array.isArray(reg?.worldList) ? reg.worldList.find(w => w?.id === worldId) : null)
     || null;
-  const chapter1 = Array.isArray(world?.chapters) ? (world.chapters[0] || null) : null;
-  const locId = String(chapter1?.defaultLocation?.id || world?.defaultLocation?.id || 'SP-LOC-001').trim() || 'SP-LOC-001';
-  const locName = String(chapter1?.defaultLocation?.name || world?.defaultLocation?.name || '白银城-浮行之宫-授勋大厅').trim() || '白银城-浮行之宫-授勋大厅';
+  const chapters = Array.isArray(world?.chapters) ? world.chapters : [];
+  const rawDefaultChapter = world?.defaultChapter;
+  const preferredChapterNum = (rawDefaultChapter !== null && rawDefaultChapter !== undefined && rawDefaultChapter !== '')
+    ? Number(rawDefaultChapter)
+    : NaN;
+  const defaultChapter = (Number.isFinite(preferredChapterNum)
+    ? chapters.find(c => Number(c?.num) === preferredChapterNum)
+    : null) || chapters[0] || null;
+  const locId = String(defaultChapter?.defaultLocation?.id || world?.defaultLocation?.id || 'SP-LOC-002').trim() || 'SP-LOC-002';
+  const locName = String(defaultChapter?.defaultLocation?.name || world?.defaultLocation?.name || '白银城-爵区-莫格街-数探事务所').trim() || '白银城-爵区-莫格街-数探事务所';
+  const defaultTime = String(defaultChapter?.defaultTime || world?.defaultTime || '菲莉亚娜3年 · 秋 09:00').trim() || '菲莉亚娜3年 · 秋 09:00';
   return {
     worldId,
     worldName: String(world?.name || '白银之城').trim() || '白银之城',
     worldVersion: String(world?.version || '白银之城 / 公测 1.0').trim() || '白银之城 / 公测 1.0',
-    chapterNum: Number.isFinite(Number(chapter1?.num)) ? clampNumber(Math.trunc(Number(chapter1.num)), 0, 999) : 1,
-    chapterName: String(chapter1?.title || '序章 浮行之宫授勋遇袭案').trim() || '序章 浮行之宫授勋遇袭案',
+    chapterNum: Number.isFinite(Number(defaultChapter?.num)) ? clampNumber(Math.trunc(Number(defaultChapter.num)), 0, 999) : 2,
+    chapterName: String(defaultChapter?.title || '第一章 · 焚尽灰姑娘').trim() || '第一章 · 焚尽灰姑娘',
     locId,
     locName,
-    defaultTime: String(world?.defaultTime || '0001-01-01 08:00').trim() || '0001-01-01 08:00',
+    defaultTime,
   };
 };
 
@@ -567,7 +575,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.3.7'),
+      卡版本: z.string().prefault('0.3.8'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
