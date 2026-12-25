@@ -27,6 +27,9 @@ import {
   getCharacterPortraitUrl,
   getCharacterWidePortraitUrl,
   getCharacterAvatarCrop,
+  getCharacterVariantCatalog,
+  resolveAutoVariantId,
+  resolveMaskToggledVariant,
 } from '../../src/scripts/shared/media-helper.js';
 import { KS_MEDIA_URLS } from '../../src/registry/media-urls.mjs';
 import {
@@ -67,14 +70,14 @@ test('03_zod_schema.js: 9 大顶层域完整初始化、单源注册、默认白
   assert.ok(Object.keys(state.持有.多币种).length >= 12, 'Stage 3 应至少注册 12 种特殊币种');
   assert.equal(state.元数据.框架, 'kinder-surprise');
   assert.equal(state.元数据.schema版本, 1);
-  assert.equal(state.元数据.卡版本, '0.3.8');
+  assert.equal(state.元数据.卡版本, '0.3.9');
   assert.equal(state.持有.标准信用点, 0, 'Stage 3.1: 默认持有.标准信用点必须为 0');
 
   // Verify fallback mode (without authoritative KS_REGISTRY) degrades gracefully to { cross_beacon: 10 }
   const { Schema: FallbackSchema } = await loadZodSchemaInMock({ mountRegistry: false });
   const fallbackState = FallbackSchema.parse({});
   assert.deepEqual(fallbackState.持有.多币种, { cross_beacon: 10 }, '无权威注册表回退模式下默认多币种应为 { cross_beacon: 10 }');
-  assert.equal(fallbackState.元数据.卡版本, '0.3.8');
+  assert.equal(fallbackState.元数据.卡版本, '0.3.9');
   assert.deepEqual(state.元数据.跨界嘉宾配置, {}, 'D-05: 跨界嘉宾配置默认对象');
   assert.deepEqual([...state.世界线.排除角色ID列表], [], 'Stage 2.8: 默认排除角色ID列表必须为空数组');
   assert.equal(state.世界线.排除后主线交接策略, '平滑交棒', 'Stage 2.8: 默认排除后主线交接策略必须为「平滑交棒」');
@@ -585,7 +588,7 @@ test('01_ks_opening.js (Stage 2): 双世界卡带、白银双子互斥、影实 
     const validated = Schema.parse(mvuWritten.stat_data);
 
     assert.equal(validated.元数据.身份锁定, true, '元数据.身份锁定 必须为 true');
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.ok(validated.元数据.跨界嘉宾配置 && typeof validated.元数据.跨界嘉宾配置 === 'object', 'D-05: 跨界嘉宾配置存在');
     assert.equal(validated.身份.姓名, '艾琳');
     assert.equal(validated.世界.作品ID, 'silver-palace');
@@ -834,7 +837,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '测试访客',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
   try {
@@ -931,7 +934,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     await flushMicrotasks(10);
 
     const spValidated = Schema.parse(envSp.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(spValidated.元数据.卡版本, '0.3.8');
+    assert.equal(spValidated.元数据.卡版本, '0.3.9');
     assert.equal(spValidated.身份.性别与代词, '女', 'UI-08: 锁定后雾宁性别必须为「女」而非「未指定」');
     assert.equal(spValidated.角色状态['SP-CHAR-AUGURIA-001'], undefined, 'AI-05: Ch2 锁定后奥古莉亚三世严禁写入 角色状态');
     assert.equal(
@@ -960,7 +963,7 @@ test('01_ks_opening.js (Stage 2.9/3 QA 回归 v0.3.0): 未指定性别填充、�
     userName: '米德加见习骑士',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
   try {
@@ -1026,12 +1029,12 @@ test('Stage 3.1 (v0.3.1): 4 源版本一致 + 0004 冻结基线校验、4 世界
   const parsedEmpty = Schema.parse({});
 
   // Gate A (v0.3.8): ALL 5 sources match 0.3.8 (incl. updated 0004 [InitVar] aligned to Silver Palace Ch2 SP-C02)
-  assert.equal(pkg.version, '0.3.8', 'package.json 版本必须为 0.3.8');
-  assert.equal(cardJson.data.character_version, '0.3.8', 'card.json 版本必须为 0.3.8');
-  assert.equal(KS_REGISTRY.meta.version, '0.3.8', 'KS_REGISTRY.meta.version 必须为 0.3.8');
-  assert.equal(parsedEmpty.元数据.卡版本, '0.3.8', 'Zod 元数据.卡版本 prefault 必须为 0.3.8');
+  assert.equal(pkg.version, '0.3.9', 'package.json 版本必须为 0.3.8');
+  assert.equal(cardJson.data.character_version, '0.3.9', 'card.json 版本必须为 0.3.8');
+  assert.equal(KS_REGISTRY.meta.version, '0.3.9', 'KS_REGISTRY.meta.version 必须为 0.3.8');
+  assert.equal(parsedEmpty.元数据.卡版本, '0.3.9', 'Zod 元数据.卡版本 prefault 必须为 0.3.8');
   assert.ok(initVerMatch && /^\d+\.\d+\.\d+$/.test(initVerMatch[1]), '0004 [InitVar] 卡版本必须为合法 semver');
-  assert.equal(initVerMatch[1], '0.3.8', 'v0.3.8 0004 [InitVar] 卡版本必须同步为 0.3.8');
+  assert.equal(initVerMatch[1], '0.3.9', 'v0.3.8 0004 [InitVar] 卡版本必须同步为 0.3.8');
   for (const wid of ['silver-palace', 'eminence-in-shadow', 'arknights-endfield', 'mushoku-tensei']) {
     assert.equal(
       KS_REGISTRY.worlds[wid]?.statusBarConfig?.showBondAffinity,
@@ -1106,7 +1109,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     await flushMicrotasks(6);
 
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8', 'HOST.__KS_OPENING__.version 必须为 0.3.8');
+    assert.equal(api.version, '0.3.9', 'HOST.__KS_OPENING__.version 必须为 0.3.8');
     for (const fnName of [
       'buildOpeningPromptText',
       'listPresets',
@@ -1179,7 +1182,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 多槽位预设库 CRUD/导入导出�
     assert.equal(expOne.ok, true);
     assert.equal(expOne.payload.format, 'kinder-surprise-opening-presets');
     assert.equal(expOne.payload.schemaVersion, 1);
-    assert.equal(expOne.payload.appVersion, '0.3.8');
+    assert.equal(expOne.payload.appVersion, '0.3.9');
     assert.equal(expOne.payload.presets.length, 1);
 
     const expAll = api.exportPresets('all');
@@ -1299,7 +1302,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     userName: '白银侦探',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
   try {
@@ -1383,7 +1386,7 @@ test('01_ks_opening.js (Stage 2.7 v0.2.3): 开场引导词自动发送/非空输
     // Verify Floor-0 MVU stat_data with ALL 4 custom blocks passes Zod v0.2.3!
     const rawStat = envA.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.身份.语言口音与称呼偏好, '语气温和、带一点古典推理腔，习惯让助手直呼侦探');
     assert.ok(validated.身份.开局设定摘要.includes('银蜡信函'), '开局设定摘要应吸收自定义开场情景');
     assert.ok(validated.能力.能力条目['微痕推理'], '自定义初始能力必须写入 能力.能力条目');
@@ -1687,7 +1690,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 全面所见即能改（0元/自定�
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
 
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.持有.金钱, 0, 'Pillar A: 0 元身无分文开局必须精确写入 持有.金钱 === 0（不得回退为 1500）');
     assert.equal(validated.持有.多币种.cross_beacon, 25, 'Pillar A: 自定义多币种数量必须精确写入');
     assert.equal(validated.世界.时间点, '菲莉亚娜3年 · 深秋 21:45', 'H-01: 自定义起始时间必须写入 世界.时间点');
@@ -1815,7 +1818,7 @@ test('01_ks_opening.js (Stage 2.8 v0.2.4): 跨世界本人常驻人设(my-person
 
     const rawStat = env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data;
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.世界线.排除后主线交接策略, '自由蝴蝶效应', 'Zod 世界线.排除后主线交接策略必须精确写入「自由蝴蝶效应」');
     for (const id of ['SP-CHAR-MUNIN-001', 'SP-CHAR-HUGIN-001', 'SP-CHAR-KABOOM-001']) {
       assert.ok(validated.世界线.排除角色ID列表.includes(id), `世界线.排除角色ID列表必须包含 ${id}`);
@@ -2024,7 +2027,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
     await flushMicrotasks(12);
 
     const authReg = env.HOST.__KS_REGISTRY__;
-    assert.ok(authReg && authReg.meta?.version === '0.3.8', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.8 注册表');
+    assert.ok(authReg && authReg.meta?.version === '0.3.9', '01_ks_opening.js 必须向 HOST.__KS_REGISTRY__ 发布权威 v0.3.8 注册表');
     assert.equal(authReg.worldList?.length, 4, '权威 KS_REGISTRY 必须包含 4 个正式世界');
 
     // (a) 03_zod_schema.js woken -> rebuilt & re-registered authoritative schema (all 12 currencies + MT-CHAR-LUCIE-001 protection)
@@ -2048,7 +2051,7 @@ test('Stage 3 (v0.3.0): KS_REGISTRY 单份去重与乱序启动握手（03/02/04
 
     // (b) 02_ks_console.js woken -> live registry proxy resolves all 4 worlds & v0.3.4
     const consoleApi = env.HOST.__KS_CONSOLE__;
-    assert.equal(consoleApi.version, '0.3.8');
+    assert.equal(consoleApi.version, '0.3.9');
     assert.equal(consoleApi.getLiveRegistry()?.worldList?.length, 4, '唤醒后 02_ks_console.js 必须通过 getLiveRegistry() 读取 4 世界权威表');
 
     // (c) 04_ks_phone.js woken -> cross-world pools for arknights-endfield populated with ALL 3 peer worlds!
@@ -2420,7 +2423,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     userName: '创世旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
   const sharedLocalStorage = env.HOST.localStorage;
@@ -2441,7 +2444,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     // 1. Live ◈ conversion across Eminence (30000 default Sony -> 1,500 ◈; 35 Sony -> 1.75 ◈) & Mushoku (300 Cu -> 1,500 ◈)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();
@@ -2555,7 +2558,7 @@ test('01_ks_opening.js (Stage 3.1 v0.3.1): 原创主角立绘(__KS_PLAYER__)、�
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.持有.标准信用点, 0, 'v0.3.4 方案 B: 0 楼新开局落盘 /持有/标准信用点 必须恒为 0');
     assert.ok(validated.持有.装备[firstCatalogEq.name], '精选初始装备必须写入 /持有/装备');
     assert.ok(validated.持有.装备['手工刻纹折光罗盘'], '手动自定义初始装备必须写入 /持有/装备');
@@ -2718,7 +2721,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-D-other' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2743,7 +2746,7 @@ test('01_ks_opening.js + 02_ks_console.js (Stage 3.1 Round 2 S31-P1-CUSTOM-PLAYE
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 's31-scope-chat-A' },
     initialMvuData: {
       stat_data: {
-        元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: true },
+        元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: true },
         身份: { 姓名: '顾怀安' },
         世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 章节号: 1, 模式: '主线' },
         世界线: { 是否是原著主角: false, 扮演原著主角ID: '' },
@@ -2769,7 +2772,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     userName: '预设测试者',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
 
@@ -2791,7 +2794,7 @@ test('01_ks_opening.js (Stage v0.3.2 任务一): 开局预设库彻底防重名�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     // Exported pure helpers check
     for (const fnName of ['normalizePresetNameKey', 'findPresetByName', 'makeUniquePresetName']) {
@@ -2945,7 +2948,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     userName: '方案B测试旅人',
     initialMvuData: {
       initialized_lorebooks: ['KinderSurprise'],
-      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.8', 身份锁定: false } },
+      stat_data: { 元数据: { schema版本: 1, 卡版本: '0.3.9', 身份锁定: false } },
     },
   });
 
@@ -2955,7 +2958,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     // 1. #ks-initial-credits & [data-ks-field="initialCredits"] strictly removed!
     assert.equal(env.document.getElementById('ks-initial-credits'), null, '方案 B: 不得渲染 #ks-initial-credits');
@@ -2997,7 +3000,7 @@ test('01_ks_opening.js (Stage v0.3.4 方案 B 纯标尺对齐): 移除 #ks-initi
     const lockRes = await api.lockOpening(null, { autoSend: false });
     assert.equal(lockRes.ok, true);
     const validated = Schema.parse(env.HOST.Mvu.getMvuData({ type: 'message', message_id: 0 }).stat_data);
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.持有.标准信用点, 0, '方案 B: 0 楼落盘 持有.标准信用点 必须恒为 0');
     assert.equal(validated.持有.多币种.cross_beacon, 99);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3065,9 +3068,9 @@ test('Stage v0.3.4 Phase 3 (A 类 P0/P1 永久回归): mvu-bridge 引用计数�
   assert.equal(mtCh4Desire.角色状态['MT-CHAR-RUDEUS-001'].情欲度, 65, 'v0.3.5 方案 2: 移除情欲保护锁后 Ch4 保持自然情欲值');
   assert.equal(mtCh4Desire.角色状态['MT-CHAR-LUCIE-001'].情欲度, 50, 'v0.3.5 方案 2: 移除情欲保护锁后旧档不再强制归零');
 
-  // 3. Registry checks: Endfield 30/30 + mutual exclusion, Silver Palace forum timestamps <= 09:00, Mushoku metadata fixes
+  // 3. Registry checks: Endfield 44/44 + mutual exclusion, Silver Palace forum timestamps <= 09:00, Mushoku metadata fixes
   const efChars = Object.values(KS_REGISTRY.characters).filter(c => c.worldId === 'arknights-endfield');
-  assert.equal(efChars.length, 30, '终末地必须完整注册全部 30 名配对角色');
+  assert.equal(efChars.length, 44, '终末地必须完整注册全部 44 名配对角色');
   for (const newId of [
     'EF-CHAR-ARDASHIR-001',
     'EF-CHAR-NEFARITH-001',
@@ -3229,21 +3232,21 @@ test('Stage v0.3.4 Round 3 (Shift-Left 永久回归): 01 窄屏 <=520px 顶栏�
 });
 
 test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清零（注册表/开局/Zod/0004）与 B2-02 默认自建共存模式', async () => {
-  // 1. Plan 2: ZERO protectedDesire / protectedDesireUntilChapter across ALL 112 registered characters!
+  // 1. Plan 2: ZERO protectedDesire / protectedDesireUntilChapter across ALL 149 registered characters!
   const allChars = Object.values(KS_REGISTRY.characters);
-  assert.equal(allChars.length, 112, '四世界注册表应包含 112 名角色');
+  assert.equal(allChars.length, 149, '四世界注册表应包含 149 名角色');
   for (const c of allChars) {
     assert.equal(Object.prototype.hasOwnProperty.call(c, 'protectedDesire'), false, `方案 2: 角色 ${c.id} 严禁残存 protectedDesire`);
     assert.equal(Object.prototype.hasOwnProperty.call(c, 'protectedDesireUntilChapter'), false, `方案 2: 角色 ${c.id} 严禁残存 protectedDesireUntilChapter`);
   }
 
-  // 2. 0004 [InitVar]: v0.3.8, default 存在且不顶替, 排除角色ID列表, ZERO 特殊角色情欲保护!
+  // 2. 0004 [InitVar]: v0.3.9, default 存在且不顶替, 排除角色ID列表, ZERO 特殊角色情欲保护!
   const initVarMd = fs.readFileSync(
     path.join(PROJECT_ROOT, 'src', 'worldbook', 'core', 'variables', '0004_id4_世界初始设定.md'),
     'utf8',
   );
   assert.equal(initVarMd.includes('特殊角色情欲保护'), false, '方案 2: 0004 [InitVar] 严禁残存 特殊角色情欲保护');
-  assert.ok(/卡版本\s*:\s*['"]?0\.3\.8['"]?/.test(initVarMd), '0004 [InitVar] 卡版本必须为 0.3.8');
+  assert.ok(/卡版本\s*:\s*['"]?0\.3\.9['"]?/.test(initVarMd), '0004 [InitVar] 卡版本必须为 0.3.9');
   assert.ok(/原著主角处理模式\s*:\s*存在且不顶替/.test(initVarMd), 'B2-02: 0004 [InitVar] 默认原著主角处理模式应为 存在且不顶替');
   assert.ok(initVarMd.includes('排除角色ID列表') && initVarMd.includes('排除后主线交接策略'), 'B1-01: 0004 [InitVar] 应包含排除角色列表与交接策略字段');
 
@@ -3266,7 +3269,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     // Plan 2 DOM checks
     assert.equal(env.document.getElementById('ks-protection-switch'), null, '方案 2: 开局大厅严禁渲染 #ks-protection-switch');
@@ -3302,7 +3305,7 @@ test('Stage v0.3.5 (Shift-Left 永久回归): 方案 2 全域情欲保护锁清�
       assert.equal(Object.prototype.hasOwnProperty.call(rec || {}, '保护锁'), false, `方案 2: 0 楼落盘角色 ${cid} 严禁写入 保护锁`);
     }
     const validated = Schema.parse(rawStat);
-    assert.equal(validated.元数据.卡版本, '0.3.8');
+    assert.equal(validated.元数据.卡版本, '0.3.9');
     assert.equal(validated.世界线.原著主角处理模式, '存在且不顶替', 'B2-02: 0 楼落盘默认应写入 世界线.原著主角处理模式 === 存在且不顶替');
     assert.deepEqual([...validated.世界线.排除角色ID列表], []);
     assert.equal(env.document._innerHtmlWriteCount, 0);
@@ -3423,7 +3426,7 @@ test('Stage v0.3.6/v0.3.7 (Shift-Left 永久回归): 头像/立绘分家注册�
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_OPENING__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     env.document.querySelector('[data-ks-world-card="silver-palace"]').click();
     const chSel = env.document.querySelector('select[data-ks-field="chapterNum"]');
@@ -3655,7 +3658,7 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑤): mvu-bridge v1.2.1 负�
       schema: { version: 1 },
       display_data: { 世界: { 时间点: '菲莉亚娜3年 · 秋 09:00' } },
       delta_data: { 世界: { 时间点: '09:00 -> 09:05' } },
-      stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:00' } },
+      stat_data: { 元数据: { 卡版本: '0.3.9' }, 世界: { 时间点: '09:00' } },
     },
   });
   // Add Floor 1 (user) & Floor 2 (assistant) with distinct variables
@@ -3669,7 +3672,7 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑤): mvu-bridge v1.2.1 负�
       initialized_lorebooks: ['KinderSurprise'],
       display_data: { 世界: { 时间点: '09:10' } },
       delta_data: { 世界: { 时间点: '09:00 -> 09:10' } },
-      stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:10' } },
+      stat_data: { 元数据: { 卡版本: '0.3.9' }, 世界: { 时间点: '09:10' } },
     }],
   });
 
@@ -3692,7 +3695,7 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑤): mvu-bridge v1.2.1 负�
     const negRead = env.HOST.Mvu.getMvuData({ type: 'message', message_id: -1 });
     assert.equal(negRead?.stat_data?.世界?.时间点, '09:10', '负索引 message_id=-1 必须精准读取尾楼层 chat[2]');
     const negWrite = await env.HOST.Mvu.replaceMvuData(
-      { stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:15' } } },
+      { stat_data: { 元数据: { 卡版本: '0.3.9' }, 世界: { 时间点: '09:15' } } },
       { type: 'message', message_id: -1 },
     );
     assert.equal(negWrite, true, '负索引 message_id=-1 写入必须成功');
@@ -3705,7 +3708,7 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑤): mvu-bridge v1.2.1 负�
     appendTailDuringNativeReplace = true;
     const explicitPromise = enqueueKsMvuMutation(
       () => env.HOST.Mvu.replaceMvuData(
-        { stat_data: { 元数据: { 卡版本: '0.3.8' }, 世界: { 时间点: '09:01' } } },
+        { stat_data: { 元数据: { 卡版本: '0.3.9' }, 世界: { 时间点: '09:01' } } },
         { type: 'message', message_id: 0 },
       ),
       env.HOST,
@@ -3756,7 +3759,7 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑥): 白银默认第2章 SP
   for (const mountRegistry of [true, false]) {
     const { Schema } = await loadZodSchemaInMock({ mountRegistry });
     const parsed = Schema.parse({});
-    assert.equal(parsed.元数据.卡版本, '0.3.8');
+    assert.equal(parsed.元数据.卡版本, '0.3.9');
     assert.equal(parsed.世界.作品ID, 'silver-palace');
     assert.equal(parsed.世界.章节号, 2, `mountRegistry=${mountRegistry}: Zod 默认章节号必须为 2`);
     assert.equal(parsed.世界.章节名, '第一章 · 焚尽灰姑娘');
@@ -3804,6 +3807,148 @@ test('Stage v0.3.8 Shift-Left 永久回归 (#953 组⑥): 白银默认第2章 SP
     chSel.dispatchEvent(new env.HOST.Event('change', { bubbles: true }));
     env.document.querySelector('[data-ks-comp-filter="all"]')?.click();
     assert.ok(env.document.querySelector('[data-ks-companion-card="SP-CHAR-AUGURIA-001"]'), '切回序章 SP-C01 后奥古莉亚三世必须可选');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_OPENING__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('Stage v0.3.9 Shift-Left 永久回归 (#1004 组③④⑤⑦): media-helper 方案A自动匹配 + 女管理员6对面具互切 + 儿童安全/防剧透formScope隔离 + 开局portraitVariants透传与P2-1默认占位符', async () => {
+  const snap = getCompiledRegistrySnapshot();
+
+  // 1. Group ③: Plan A auto-matching on EF-CHAR-ENDMIN-F-001 & SP-CHAR-CINDERELLA-001 (3 desire tiers + climax + 5 SFW scenes + no-hit fallback + safeMode hard cap)
+  const ashleyCatAll = getCharacterVariantCatalog('SP-CHAR-CINDERELLA-001', '厄什栗', { safeMode: false }, snap);
+  const ashleyCatSafe = getCharacterVariantCatalog('SP-CHAR-CINDERELLA-001', '厄什栗', { safeMode: true }, snap);
+  assert.equal(ashleyCatAll.length, 14, '厄什栗全量目录应为 1 默认 + 13 变体 = 14');
+  assert.ok(ashleyCatSafe.length < ashleyCatAll.length && ashleyCatSafe.every(v => v.safe === true), '安全模式目录必须剔除全部 safe:false 条目');
+
+  // Desire 0–39 (ordinary scene) -> slot 0 ('default')
+  assert.equal(
+    resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 25, 即时状态: {} }, { 地点: { 显示名: '莫格街事务所' }, 时间点: '菲莉亚娜3年 · 秋 10:00' }, ashleyCatAll, { safeMode: false }),
+    'default',
+    '组③: 情欲度 0–39 且无明确场景词必须稳停槽位 0 (default)',
+  );
+  // Desire 40–69 -> intimate_s1 (or intimate_preview fallback)
+  const pickS1 = resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 55, 即时状态: {} }, { 地点: { 显示名: '书房' } }, ashleyCatAll, { safeMode: false });
+  assert.equal(ashleyCatAll.find(v => v.id === pickS1)?.group, 'intimate_s1', `组③: 情欲度 40–69 应命中 intimate_s1，实际：${pickS1}`);
+  // Desire 70–99 or 性爱场景 -> intimate_s2
+  const pickS2 = resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 78, 即时状态: {} }, { 地点: { 显示名: '卧室' } }, ashleyCatAll, { safeMode: false });
+  assert.equal(ashleyCatAll.find(v => v.id === pickS2)?.group, 'intimate_s2', `组③: 情欲度 70–99 应命中 intimate_s2，实际：${pickS2}`);
+  const pickSexMode = resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 20, 即时状态: {} }, { 模式: '性爱场景' }, ashleyCatAll, { safeMode: false });
+  assert.equal(ashleyCatAll.find(v => v.id === pickSexMode)?.group, 'intimate_s2', `组③: 模式=性爱场景 应命中 intimate_s2，实际：${pickSexMode}`);
+  // Climax / afterglow / pending climax receipt -> intimate_s3
+  const pickS3Climax = resolveAutoVariantId(
+    'SP-CHAR-CINDERELLA-001',
+    { 情欲度: 30, 即时状态: { 高潮余韵: true } },
+    { 地点: { 显示名: '卧室' } },
+    ashleyCatAll,
+    { safeMode: false },
+  );
+  assert.equal(ashleyCatAll.find(v => v.id === pickS3Climax)?.group, 'intimate_s3', `组③: 高潮/余韵应命中 intimate_s3，实际：${pickS3Climax}`);
+  const pickS3Receipt = resolveAutoVariantId(
+    'SP-CHAR-CINDERELLA-001',
+    { 情欲度: 20, 即时状态: {} },
+    { 地点: { 显示名: '卧室' } },
+    ashleyCatAll,
+    { safeMode: false, plotState: { 待处理事件: { '高潮事件::SP-CHAR-CINDERELLA-001': true } } },
+  );
+  assert.equal(ashleyCatAll.find(v => v.id === pickS3Receipt)?.group, 'intimate_s3', `组③: 待处理高潮回执应命中 intimate_s3，实际：${pickS3Receipt}`);
+  // Safe mode overrides even climax/desire=100 back to SFW ('default')!
+  assert.equal(
+    resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 100, 即时状态: { 高潮: true } }, { 模式: '性爱场景' }, ashleyCatAll, { safeMode: true }),
+    'default',
+    '组③: 安全模式开启时即使情欲 100+高潮也必须硬阻断全部私密差分回落 default',
+  );
+  // 5 gentle SFW scene keywords (winter / bath / summer / sleep / wakeup)
+  assert.equal(resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 10 }, { 地点: { 显示名: '露天温泉浴池' } }, ashleyCatAll, { safeMode: true }), 'sp_ashley_bath', '组③: 温泉/浴池应温和命中 bath');
+  assert.equal(resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 10 }, { 天气: '暴雪', 季节: '冬季' }, ashleyCatAll, { safeMode: true }), 'sp_ashley_winter', '组③: 冬季/暴雪应温和命中 winter');
+  assert.equal(resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 10 }, { 地点: { 显示名: '盛夏海滩泳池' } }, ashleyCatAll, { safeMode: true }), 'sp_ashley_summer', '组③: 海滩/盛夏应温和命中 summer');
+  assert.equal(resolveAutoVariantId('SP-CHAR-CINDERELLA-001', { 情欲度: 10 }, { 当前场景: '深夜入睡就寝' }, ashleyCatAll, { safeMode: true }), 'sp_ashley_sleep_bed', '组③: 入睡/就寝应温和命中 sleep_bed');
+  const endminCatAll = getCharacterVariantCatalog('EF-CHAR-ENDMIN-F-001', '', { safeMode: false }, snap);
+  assert.equal(resolveAutoVariantId('EF-CHAR-ENDMIN-F-001', { 情欲度: 10 }, { 时间点: '清晨刚起床' }, endminCatAll, { safeMode: true }), 'ef_endministrator_f_wakeup', '组③: 清晨/刚起床应温和命中 wakeup');
+
+  // 2. Group ④: EF-CHAR-ENDMIN-F-001 ALL 6 pairKey round-trips + 5 unpaired smooth fallbacks (zero deadlock/null!)
+  assert.equal(endminCatAll.length, 20, '女管理员全量目录应为 1 默认 + 19 变体 = 20');
+  const expectedPairs = [
+    ['default', 'ef_endministrator_f_masked', 'base'],
+    ['ef_endministrator_f_alt', 'ef_endministrator_f_alt_masked', 'alt'],
+    ['ef_endministrator_f_bath', 'ef_endministrator_f_masked_bath', 'bath'],
+    ['ef_endministrator_f_nsfw', 'ef_endministrator_f_s1_masked', 's1'],
+    ['ef_endministrator_f_s2_unmasked', 'ef_endministrator_f_s2_masked', 's2'],
+    ['ef_endministrator_f_s3_unmasked', 'ef_endministrator_f_s3_masked', 's3'],
+  ];
+  for (const [unmaskedId, maskedId, pk] of expectedPairs) {
+    const toMasked = resolveMaskToggledVariant(unmaskedId, true, endminCatAll);
+    assert.equal(toMasked?.id, maskedId, `组④: pairKey=${pk} 戴面具应由 ${unmaskedId} 精准切至 ${maskedId}`);
+    assert.equal(toMasked?.masked, true);
+    const backUnmasked = resolveMaskToggledVariant(toMasked, false, endminCatAll);
+    assert.equal(backUnmasked?.id, unmaskedId, `组④: pairKey=${pk} 摘面具应由 ${maskedId} 精准切回 ${unmaskedId}`);
+    assert.equal(backUnmasked?.masked, false);
+  }
+  const unpairedCases = [
+    ['ef_endministrator_f_lounge', true],
+    ['ef_endministrator_f_summer', true],
+    ['ef_endministrator_f_winter_masked', false],
+    ['ef_endministrator_f_collar', false],
+    ['ef_endministrator_f_undress', false],
+  ];
+  for (const [startId, wantMasked] of unpairedCases) {
+    const fallback = resolveMaskToggledVariant(startId, wantMasked, endminCatAll);
+    assert.ok(fallback && fallback.id && fallback.id !== startId, `组④: 非成对图 ${startId} 切面具(${wantMasked}) 必须平滑回落到合法有效变体，不得死锁或空图`);
+    assert.equal(Boolean(fallback.masked), wantMasked, `组④: 非成对图 ${startId} 回落目标应满足 masked=${wantMasked}`);
+    assert.ok(fallback.v || fallback.h, `组④: 非成对图 ${startId} 回落目标必须有有效外链`);
+  }
+
+  // 3. Group ⑤: Child-safety & anti-spoiler formScope isolation across Silver Palace, Mushoku Tensei & Eminence in Shadow
+  const cindCat = getCharacterVariantCatalog('SP-CHAR-CINDERELLA-001', '灰姑娘', { safeMode: false }, snap);
+  assert.equal(ashleyCatAll.filter(v => !v.isDefault).length, 13, '厄什栗应精准挂载 13 条变体');
+  assert.equal(ashleyCatAll.some(v => v.id.startsWith('sp_cinderella')), false, '组⑤: 厄什栗目录严禁混入 sp_cinderella* 变体');
+  assert.equal(cindCat.filter(v => !v.isDefault).length, 6, '灰姑娘应精准挂载 6 条变体');
+  assert.equal(cindCat.some(v => v.id.startsWith('sp_ashley')), false, '组⑤: 灰姑娘目录严禁混入 sp_ashley* 变体');
+
+  assert.deepEqual(getCharacterVariantCatalog('MT-CHAR-SYLPHY-001', '幼年', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤儿童安全: 希露菲「幼年」形态严禁露出任何成年/私密变体');
+  assert.deepEqual(getCharacterVariantCatalog('MT-CHAR-SYLPHY-001', '菲兹学长', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤防剧透: 希露菲「菲兹学长」形态严禁露出任何婚后变体');
+  assert.equal(getCharacterVariantCatalog('MT-CHAR-SYLPHY-001', '婚后', { safeMode: false }, snap).filter(v => !v.isDefault).length, 13, '希露菲「婚后」应完整提供 13 条变体');
+
+  assert.deepEqual(getCharacterVariantCatalog('MT-CHAR-ERIS-001', '少年旅途', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤儿童安全: 艾莉丝「少年旅途」形态严禁露出任何成年/私密变体');
+  assert.equal(getCharacterVariantCatalog('MT-CHAR-ERIS-001', '狂剑王', { safeMode: false }, snap).filter(v => !v.isDefault).length, 13, '艾莉丝「狂剑王」应完整提供 13 条变体');
+
+  assert.deepEqual(getCharacterVariantCatalog('MT-CHAR-NANAHOSHI-001', '白面具', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤防剧透: 七星「白面具」形态严禁露出摘面具变体');
+  assert.equal(getCharacterVariantCatalog('MT-CHAR-NANAHOSHI-001', '摘面具', { safeMode: false }, snap).filter(v => !v.isDefault).length, 3, '七星「摘面具」应完整提供 3 条变体');
+
+  // Eminence in Shadow disguise isolation
+  assert.deepEqual(getCharacterVariantCatalog('EIS-CHAR-BETA-001', '夏目香织', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤影实伪装隔离: 贝塔「夏目香织」伪装态不混入贝塔本尊变体');
+  assert.equal(getCharacterVariantCatalog('EIS-CHAR-BETA-001', '贝塔', { safeMode: false }, snap).filter(v => !v.isDefault).length, 13);
+  assert.deepEqual(getCharacterVariantCatalog('EIS-CHAR-GAMMA-001', '露娜', { safeMode: false }, snap).filter(v => !v.isDefault).map(v => v.id), ['eis_gamma_formal'], '组⑤影实伪装隔离: 伽玛「露娜」仅露 formal');
+  assert.deepEqual(getCharacterVariantCatalog('EIS-CHAR-EPSILON-001', '希龙', { safeMode: false }, snap).filter(v => !v.isDefault).map(v => v.id), ['eis_epsilon_formal'], '组⑤影实伪装隔离: 伊普西隆「希龙」仅露 formal');
+  assert.deepEqual(getCharacterVariantCatalog('EIS-CHAR-ROSE-001', '编号666', { safeMode: false }, snap).map(v => v.id), ['default'], '组⑤影实伪装隔离: 萝丝「编号666」不混入王女萝丝变体');
+
+  // 4. Group ⑦: 01_ks_opening.js portraitVariants passthrough + P2-1 compact "默认：" placeholder (zero "留空默认：")
+  const firstMesHtml = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'card', 'first_mes.html'), 'utf8');
+  const env = createMockHost({
+    firstMes: firstMesHtml,
+    userName: 'v039开局校验',
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v039-opening-variants-p21' },
+  });
+  try {
+    mountHtml(env.document.body, firstMesHtml);
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
+    await flushMicrotasks(8);
+    const regPublished = env.HOST.__KS_REGISTRY__;
+    assert.equal(regPublished?.meta?.version, '0.3.9');
+    const pubEndmin = regPublished?.characters?.['EF-CHAR-ENDMIN-F-001'];
+    assert.equal(pubEndmin?.portraitVariants?.length, 19, '01_ks_opening.js 发布的权威注册表必须无损透传女管理员 19 条 portraitVariants');
+    assert.equal(pubEndmin.portraitVariants.some(v => v.safe === false), true, '透传 portraitVariants 必须保留 safe:false');
+    assert.equal(pubEndmin.portraitVariants.some(v => v.masked === true && v.pairKey === 'base'), true, '透传 portraitVariants 必须保留 masked/pairKey');
+
+    const locInput = env.document.getElementById('ks-location-input');
+    const timeInput = env.document.getElementById('ks-time-input');
+    assert.ok(locInput && locInput.placeholder.startsWith('默认：'), `组⑦(P2-1): 初始地点占位符应以「默认：」开头，实际：${locInput?.placeholder}`);
+    assert.ok(timeInput && timeInput.placeholder.startsWith('默认：'), `组⑦(P2-1): 起始时间占位符应以「默认：」开头，实际：${timeInput?.placeholder}`);
+    assert.equal(locInput.placeholder.includes('留空默认：'), false, 'P2-1: 初始地点占位符不得残存「留空默认：」');
+    assert.equal(timeInput.placeholder.includes('留空默认：'), false, 'P2-1: 起始时间占位符不得残存「留空默认：」');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

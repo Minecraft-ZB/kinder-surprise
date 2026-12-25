@@ -24,7 +24,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.8',
+      卡版本: '0.3.9',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -217,7 +217,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -542,7 +542,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -1057,7 +1057,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1186,7 +1186,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.3.8');
+      assert.equal(phone.version, '0.3.9');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1931,7 +1931,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -2220,7 +2220,7 @@ test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     phone.open();
 
     // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
@@ -2883,7 +2883,7 @@ test('04_ks_phone.js (Stage v0.3.5 Shift-Left 永久回归): 方案 2 零情欲�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     phone.open();
     await flushMicrotasks(4);
 
@@ -3176,7 +3176,7 @@ test('04_ks_phone.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 通讯录/�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     phone.open();
 
     const spP = KS_MEDIA_URLS['silver-palace'].portraits;
@@ -3397,7 +3397,7 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.3.8');
+    assert.equal(phone.version, '0.3.9');
     assert.equal(typeof phone.resolveDualDomainWidePortraitUrl, 'function');
     assert.equal(typeof phone.getPreferredLightboxVariant, 'function');
 
@@ -3531,6 +3531,342 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.9 永久回归 · #1004 组①⑤⑥): Console↔Phone 安全模式双向同步 + Ch2 厄什栗防剧透隔离 + [⤢大图] 委托透传与独立兜底灯箱胶片条/面具/安全模式/3段Escape', async () => {
+  const baseStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-爵区-莫格街-数探事务所' },
+      时间点: '菲莉亚娜3年 · 秋 09:30',
+      模式: '主线',
+    },
+    角色状态: {
+      'SP-CHAR-CINDERELLA-001': {
+        显示名: '厄什栗',
+        当前形态: '厄什栗',
+        可用形态: ['厄什栗', '灰姑娘'],
+        当前在场: true,
+        好感度: 40,
+        信任度: 45,
+        情欲度: 0,
+        已知信息: {},
+      },
+      'EF-CHAR-ENDMIN-F-001': {
+        显示名: '女管理员',
+        当前在场: true,
+        好感度: 55,
+        信任度: 60,
+        情欲度: 80,
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(baseStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v039-phone-variants' },
+  });
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(baseStat) }];
+
+  // Mount lightweight Console stub to verify bidirectional Safe Mode sync & [⤢ 大图] delegation
+  let stubConsoleSafe = false;
+  const stubConsoleSafeSetCalls = [];
+  const stubLightboxCalls = [];
+  env.HOST.__KS_CONSOLE__ = {
+    getSafeMode: () => stubConsoleSafe,
+    setSafeMode: val => {
+      stubConsoleSafe = Boolean(val);
+      stubConsoleSafeSetCalls.push(stubConsoleSafe);
+      return stubConsoleSafe;
+    },
+    openImageLightbox: opts => {
+      stubLightboxCalls.push(opts);
+      return { ok: true };
+    },
+  };
+
+  try {
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phone = env.HOST.__KS_PHONE__;
+    assert.equal(phone.version, '0.3.9');
+    phone.open();
+    await flushMicrotasks(2);
+
+    // 1. Group ⑤: Ch2 mainline Ashley catalog in Phone has ONLY sp_ashley_* (0 sp_cinderella_* leak!)
+    const ashleyPhoneCat = phone.getSafeVariantCatalog('SP-CHAR-CINDERELLA-001', '灰姑娘', baseStat, { safeMode: false });
+    assert.equal(ashleyPhoneCat.some(v => v.id.startsWith('sp_cinderella')), false, '组⑤: 白银 Ch2 主线通讯录严禁向厄什栗泄露灰姑娘形态变体');
+
+    // 2. Group ①: Console -> Phone Safe Mode sync drops locked unsafe variant immediately!
+    phone.selectContactVariant('EF-CHAR-ENDMIN-F-001', '', 'ef_endministrator_f_s2_unmasked');
+    assert.equal(phone.resolveActiveContactVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_s2_unmasked');
+
+    stubConsoleSafe = true;
+    env.HOST.dispatchEvent(new env.HOST.CustomEvent('ks:safe-mode-changed', {
+      detail: { enabled: true, safeMode: true, source: 'console' },
+    }));
+    await flushMicrotasks(2);
+    assert.equal(phone.getSafeMode(), true, '组①: Console 开启老板键必须实时同步到 Phone');
+    assert.equal(env.document.getElementById('ks-phone-overlay')?.getAttribute('data-ks-safe-mode'), 'true');
+    assert.equal(
+      phone.resolveActiveContactVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.safe,
+      true,
+      '组①: Console 开启老板键后 Phone 已锁定的私密图必须秒退 SFW',
+    );
+
+    // Phone -> Console Safe Mode sync
+    phone.setSafeMode(false);
+    await flushMicrotasks(2);
+    assert.equal(phone.getSafeMode(), false);
+    assert.equal(stubConsoleSafe, false, '组①: Phone 关闭老板键必须双向同步至 Console');
+    assert.equal(stubConsoleSafeSetCalls.at(-1), false);
+    assert.equal(
+      env.HOST.localStorage.getItem('kinder-surprise:safe-mode:v1'),
+      'false',
+      '组①/B-P2-1: localStorage[\'kinder-surprise:safe-mode:v1\'] 必须统一写入 \'false\'',
+    );
+
+    // 3. Group ⑥a: Contacts [⤢ 大图] delegates full multi-variant payload to HOST.__KS_CONSOLE__.openImageLightbox
+    phone.switchApp('contacts');
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-card="EF-CHAR-ENDMIN-F-001"]').querySelectorAll('button').find(b => (b.textContent || '').includes('档案')).click();
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-portrait]').click();
+    await flushMicrotasks(2);
+
+    assert.equal(stubLightboxCalls.length, 1, '组⑥: 存在 Console 时点通讯录立绘应委托 HOST.__KS_CONSOLE__.openImageLightbox');
+    const delegated = stubLightboxCalls[0];
+    assert.equal(delegated.charId, 'EF-CHAR-ENDMIN-F-001');
+    assert.equal(delegated.catalog?.length, 20, '组⑥: 委托灯箱应透传完整 20 条女管理员目录');
+    assert.equal(typeof delegated.onSelectVariant, 'function', '组⑥: 委托灯箱必须透传 onSelectVariant 反向同步回调');
+    delegated.onSelectVariant('ef_endministrator_f_alt');
+    assert.equal(phone.resolveActiveContactVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_alt');
+
+    // 4. Group ⑥b: Standalone Fallback Phone Lightbox (NO Console) -> Filmstrip + Mask + Safe Mode + 3-step Escape!
+    delete env.HOST.__KS_CONSOLE__;
+    env.document.querySelector('[data-ks-contact-portrait]').click();
+    await flushMicrotasks(2);
+    const lb1 = env.document.querySelector('[data-ks-phone-lightbox="1"]');
+    assert.ok(lb1, '组⑥: 无 Console 时应打开独立兜底灯箱');
+    const strip = lb1.querySelector('[data-ks-phone-lightbox-filmstrip="1"]');
+    assert.ok(strip, '组⑥: 独立兜底灯箱必须渲染底部缩略图胶片条');
+    const thumbs = strip.querySelectorAll('.ks-p-lightbox-thumb');
+    assert.equal(thumbs.length, 20, '组⑥: 独立兜底灯箱非安全模式下应展示 20 张缩略图');
+    for (const im of strip.querySelectorAll('img')) {
+      assert.equal(im.getAttribute('loading'), 'lazy', '组⑥: 独立灯箱缩略图必须 loading="lazy"');
+      assert.equal(im.getAttribute('decoding'), 'async', '组⑥: 独立灯箱缩略图必须 decoding="async"');
+    }
+
+    // Select unsafe s2 thumb -> toggle mask -> toggles precisely to s2_masked!
+    lb1.querySelector('[data-ks-lightbox-thumb-id="ef_endministrator_f_s2_unmasked"]').click();
+    await flushMicrotasks(2);
+    assert.equal(env.document.querySelector('[data-ks-phone-lightbox="1"]')?.dataset?.ksVariantId, 'ef_endministrator_f_s2_unmasked');
+    env.document.querySelector('[data-ks-action="toggle-phone-lightbox-mask"]').click();
+    await flushMicrotasks(2);
+    const lbMasked = env.document.querySelector('[data-ks-phone-lightbox="1"]');
+    assert.equal(lbMasked?.dataset?.ksVariantId, 'ef_endministrator_f_s2_masked', '组⑥: 独立灯箱面具按钮必须精准互切至 ef_endministrator_f_s2_masked');
+    assert.equal(lbMasked.querySelector('[data-ks-action="toggle-phone-lightbox-mask"]')?.getAttribute('aria-pressed'), 'true');
+
+    // Toggle Boss Key inside standalone fallback lightbox -> shrinks filmstrip to 13 SFW thumbs & rolls back from s2_masked!
+    lbMasked.querySelector('[data-ks-action="toggle-phone-safe-mode"]').click();
+    await flushMicrotasks(2);
+    const lbSafe = env.document.querySelector('[data-ks-phone-lightbox="1"]');
+    assert.equal(phone.getSafeMode(), true);
+    assert.equal(lbSafe?.dataset?.ksSafeMode, 'true');
+    assert.equal(lbSafe.querySelectorAll('.ks-p-lightbox-thumb').length, 13, '组⑥: 独立灯箱开老板键后缩略图胶片条必须实时缩减为 13 张 SFW');
+    assert.equal(lbSafe.querySelectorAll('.ks-p-lightbox-thumb[data-ks-safe="false"]').length, 0);
+    assert.equal(phone.resolveActiveContactVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.safe, true);
+
+    // 3-step Escape cascade still 100% preserved!
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.querySelector('[data-ks-phone-lightbox="1"]')), false, 'Escape 1 必须优先仅关兜底灯箱');
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), true, 'Escape 1 严禁误关手机浮层');
+
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), true, 'Escape 2 从通讯录退回主桌面');
+
+    env.document.dispatchEvent(new env.HOST.Event('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushMicrotasks(2);
+    assert.equal(Boolean(env.document.getElementById('ks-phone-overlay')), false, 'Escape 3 关闭手机浮层');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('04_ks_phone.js (Stage v0.3.9 Round 2 永久回归 · #1022 真Console+真Phone联调): A-P1-01恢复自动防假锁 + A-P1-02三处桥接与对象载荷 + B-P2-1/2统一存储与同文档零双绑 + A-P1-2/A-P2-2/B-P2-3竖屏与双角标', async () => {
+  const baseStat = makePhoneBaseStatData({
+    世界: {
+      作品ID: 'silver-palace',
+      大版本: '白银之城',
+      小版本: '白银之城',
+      章节号: 2,
+      章节名: '第一章 · 焚尽灰姑娘',
+      地点: { id: 'SP-LOC-002', 显示名: '白银城-爵区-莫格街-数探事务所' },
+      时间点: '菲莉亚娜3年 · 秋 09:30',
+      模式: '主线',
+    },
+    角色状态: {
+      'SP-CHAR-MUNIN-001': {
+        显示名: '雾宁',
+        当前形态: '常态',
+        当前在场: true,
+        好感度: 50,
+        信任度: 55,
+        情欲度: 10,
+        已知信息: {},
+      },
+      'EF-CHAR-ENDMIN-F-001': {
+        显示名: '女管理员',
+        当前在场: true,
+        好感度: 55,
+        信任度: 60,
+        情欲度: 10,
+        已知信息: {},
+      },
+    },
+  });
+
+  const env = createMockHost({
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(baseStat) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v039-r2-cross-script-sync' },
+  });
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(baseStat) }];
+
+  try {
+    env.document._innerHtmlWriteCount = 0;
+
+    // 1. Boot REAL 02_ks_console.js first and lock Munin to sp_munin_alt BEFORE Phone boots (A-P1-02 cold sync!)
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const consoleApi = env.HOST.__KS_CONSOLE__;
+    assert.ok(consoleApi, '真实 02_ks_console.js 必须挂载 HOST.__KS_CONSOLE__');
+    const preLock = consoleApi.selectCharacterVariant('SP-CHAR-MUNIN-001', 'sp_munin_alt');
+    assert.equal(preLock.ok, true);
+
+    // Boot REAL 04_ks_phone.js in the SAME host!
+    await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
+    await flushMicrotasks(8);
+    const phoneApi = env.HOST.__KS_PHONE__;
+    assert.ok(phoneApi, '真实 04_ks_phone.js 必须挂载 HOST.__KS_PHONE__');
+
+    // A-P1-02 Bridge #3: Cold-start read via cb.resolveCharacterActiveVariant inherits Console manual lock!
+    const coldMunin = phoneApi.resolveActiveContactVariant('SP-CHAR-MUNIN-001');
+    assert.equal(coldMunin?.activeVariant?.id, 'sp_munin_alt', 'A-P1-02: Phone 冷启动必须通过 cb.resolveCharacterActiveVariant 继承 Console 手动锁 sp_munin_alt');
+    assert.equal(coldMunin?.isManual, true);
+
+    // A-P1-02 Bridge #1 & #2: selectContactVariant accepts OBJECT { id } (0 "[object Object]") & writes Console via cb.selectCharacterVariant!
+    const objWrite = phoneApi.selectContactVariant('SP-CHAR-MUNIN-001', '', { id: 'sp_munin_mood_winter' });
+    assert.equal(objWrite?.ok, true, 'A-P1-02: selectContactVariant 必须兼容对象 { id } 入参');
+    assert.equal(objWrite?.variantId, 'sp_munin_mood_winter');
+    assert.equal(
+      consoleApi.resolveCharacterActiveVariant('SP-CHAR-MUNIN-001', null, '常态')?.activeVariant?.id,
+      'sp_munin_mood_winter',
+      'A-P1-02: Phone 切换变体必须直接通过 cb.selectCharacterVariant 同步至 Console',
+    );
+
+    // Delegated Console Lightbox from Phone Contacts: clean title (0 "· 立绘") + clicking thumb fires onSelectVariant(variantObj) back to Phone!
+    phoneApi.open();
+    phoneApi.switchApp('contacts');
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-card="SP-CHAR-MUNIN-001"]').querySelectorAll('button').find(b => (b.textContent || '').includes('档案')).click();
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-portrait]').click();
+    await flushMicrotasks(2);
+    const realLb = env.document.getElementById('ks-lightbox-overlay');
+    assert.ok(realLb, '真实 Console 灯箱必须由 Phone 委托打开');
+    const realLbTitle = realLb.querySelector('.ks-lightbox-title')?.textContent || '';
+    assert.equal(realLbTitle.includes('· 立绘'), false, `A-P2-2: Phone 委托 Console 灯箱标题不得含「· 立绘」叠词，实际：${realLbTitle}`);
+    const thumbBtns = realLb.querySelectorAll('[data-ks-lightbox-thumb="1"]');
+    assert.ok(thumbBtns.length >= 2);
+    thumbBtns[1].click();
+    await flushMicrotasks(2);
+    const consoleAfterLb = consoleApi.resolveCharacterActiveVariant('SP-CHAR-MUNIN-001', null, '常态')?.activeVariant?.id;
+    const phoneAfterLb = phoneApi.resolveActiveContactVariant('SP-CHAR-MUNIN-001')?.activeVariant?.id;
+    assert.equal(phoneAfterLb, consoleAfterLb, 'A-P1-02: 委托灯箱点击缩略图传入对象后 Console 与 Phone 必须精准一致同步');
+    consoleApi.closeLightbox();
+
+    // 2. A-P1-01: Console resetCharacterVariantAuto clears Phone lock cleanly (ZERO false lock on 'default'!) -> desire=80 advances BOTH to sp_munin_s2!
+    consoleApi.resetCharacterVariantAuto('SP-CHAR-MUNIN-001');
+    await flushMicrotasks(2);
+    assert.equal(phoneApi.resolveActiveContactVariant('SP-CHAR-MUNIN-001')?.isManual, false, 'A-P1-01: Console 恢复自动广播后 Phone 必须彻底清除本地锁而非假锁 default');
+
+    const hotStat = structuredClone(baseStat);
+    hotStat.角色状态['SP-CHAR-MUNIN-001'].情欲度 = 80;
+    await env.HOST.Mvu.replaceMvuData({ stat_data: hotStat }, { type: 'message', message_id: 0 });
+    await flushMicrotasks(2);
+    assert.equal(consoleApi.resolveCharacterActiveVariant('SP-CHAR-MUNIN-001', null, '常态')?.activeVariant?.id, 'sp_munin_s2', 'A-P1-01: 雾宁情欲升至 80 后 Console 应自动切至 sp_munin_s2');
+    assert.equal(phoneApi.resolveActiveContactVariant('SP-CHAR-MUNIN-001')?.activeVariant?.id, 'sp_munin_s2', 'A-P1-01: 雾宁情欲升至 80 后 Phone 应同步自动切至 sp_munin_s2（无假锁拦截）');
+
+    // 3. B-P2-1 & B-P2-2: Unified 'true'/'false' storage, ZERO redundant localStorage write on fromExternal, ZERO duplicate same-doc event dispatch!
+    let lsWrites = 0;
+    const origSetItem = env.HOST.localStorage.setItem.bind(env.HOST.localStorage);
+    env.HOST.localStorage.setItem = (k, v) => {
+      if (k === 'kinder-surprise:safe-mode:v1') lsWrites += 1;
+      return origSetItem(k, v);
+    };
+    const safeDispatches = [];
+    env.HOST.addEventListener('ks:safe-mode-changed', ev => safeDispatches.push(ev.detail));
+
+    phoneApi.setSafeMode(true);
+    assert.equal(env.HOST.localStorage.getItem('kinder-surprise:safe-mode:v1'), 'true', 'B-P2-1: Phone 老板键开启必须统一写入 \'true\'');
+    assert.equal(consoleApi.getSafeMode(), true);
+    phoneApi.setSafeMode(false);
+    assert.equal(env.HOST.localStorage.getItem('kinder-surprise:safe-mode:v1'), 'false', 'B-P2-1: Phone 老板键关闭必须统一写入 \'false\'');
+
+    // fromExternal: true MUST write localStorage 0 times!
+    lsWrites = 0;
+    phoneApi.setSafeMode(true, { fromExternal: true });
+    assert.equal(lsWrites, 0, 'B-P2-1: Phone 处理外部安全模式事件 (fromExternal:true) 严禁冗余写盘 localStorage');
+    phoneApi.setSafeMode(false, { fromExternal: true });
+    assert.equal(lsWrites, 0);
+
+    // Same-document (DOC === HOST.document) Phone dispatch fires ONCE on HOST (zero duplicate DOC dispatch)!
+    consoleApi.destroy();
+    const docSafeDispatches = [];
+    env.document.addEventListener('ks:safe-mode-changed', ev => docSafeDispatches.push(ev.detail));
+    safeDispatches.length = 0;
+    phoneApi.setSafeMode(true);
+    const phoneOnlyDispatches = safeDispatches.filter(d => d?.source === 'phone');
+    assert.equal(phoneOnlyDispatches.length, 1, `B-P2-2: 同文档下 Phone 自身派发 ks:safe-mode-changed 必须严格仅触发 1 次，实际 ${phoneOnlyDispatches.length} 次`);
+    assert.equal(docSafeDispatches.filter(d => d?.source === 'phone').length, 0, 'B-P2-2: DOC === HOST.document 时 Phone 严禁向 DOC 重复双发');
+    phoneApi.setSafeMode(false);
+
+    // 4. A-P1-2 / A-P2-2 / B-P2-3: Standalone fallback lightbox on 390x844 -> vertical default, short labels, >=4 dual badges!
+    env.HOST.innerWidth = 390;
+    env.HOST.innerHeight = 844;
+    phoneApi.switchApp('home');
+    phoneApi.switchApp('contacts');
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-card="EF-CHAR-ENDMIN-F-001"]').querySelectorAll('button').find(b => (b.textContent || '').includes('档案')).click();
+    await flushMicrotasks(2);
+    env.document.querySelector('[data-ks-contact-portrait]').click();
+    await flushMicrotasks(2);
+    const fbLb = env.document.querySelector('[data-ks-phone-lightbox="1"]');
+    assert.ok(fbLb);
+    assert.equal(fbLb.dataset.ksLightboxVariant, 'vertical', 'A-P2-2: 390x844 独立兜底灯箱应默认落 vertical（竖版立绘）');
+    for (const lblEl of fbLb.querySelectorAll('.ks-p-lightbox-thumb-label')) {
+      assert.equal(/^(?:女管理员|管理员)[·\-]/.test(lblEl.textContent || ''), false, `A-P1-2: 独立灯箱缩略图标签不得残留角色名前缀：${lblEl.textContent}`);
+    }
+    const fbDual = Array.from(fbLb.querySelectorAll('.ks-p-lightbox-thumb-badges')).filter(
+      b => b.querySelector('.is-intimate') && b.querySelector('.is-masked'),
+    );
+    assert.ok(fbDual.length >= 4, `B-P2-3: 独立灯箱女管理员应有 >=4 张 [私密]+[面具] 双角标并列，实际：${fbDual.length}`);
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_PHONE__?.destroy?.();
+    env.HOST.__KS_CONSOLE__?.destroy?.();
     env.cleanupAllTimers();
   }
 });

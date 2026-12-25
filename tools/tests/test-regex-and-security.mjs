@@ -14,6 +14,7 @@ import {
   validateWorldbookEntryKeys,
   validatePlayerFacingRegistryCopy,
   validateChapterWorldbookComments,
+  validatePortraitVariants,
 } from '../validate.mjs';
 import * as mediaMod from '../../src/registry/media-urls.mjs';
 import * as registryMod from '../../src/registry/index.mjs';
@@ -120,7 +121,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、320 条四世界世界书、v0.3.8 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与打包产物校验：精确 12 条局部正则、394 条四世界世界书、v0.3.9 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -132,11 +133,11 @@ test('正则清单与打包产物校验：精确 12 条局部正则、320 条四
   assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(stats.regexScripts, 12);
   assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.8');
+  assert.equal(card?.data?.character_version, '0.3.9');
   assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
 
   const wbEntries = card?.data?.character_book?.entries || [];
-  assert.equal(wbEntries.length, 320, 'Stage 3 四世界组装产出的世界书必须精确包含 320 条条目');
+  assert.equal(wbEntries.length, 394, 'Stage v0.3.9 四世界组装产出的世界书必须精确包含 394 条条目');
 
   // Stage 3 Shift-Left Gate: Single-copy KS_REGISTRY deduplication across all 5 compiled tavern_helper scripts!
   const scriptsManifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'scripts', 'manifest.json'), 'utf8'));
@@ -444,12 +445,12 @@ test('Stage 2.5 Shift-Left QA 门禁 (AI-01/AI-03/AI-04)：严禁单字CJK与<=2
   assert.deepEqual(validateWorldbookEntryKeys(goodRegexKey), [], 'AI-01: 正则词边界 /\\bNu\\b/ 与无歧义多字词应通过校验');
 
   const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
-  assert.equal(manifest.entries.length, 320, 'src/worldbook/manifest.json 必须精确包含 320 条四世界条目');
+  assert.equal(manifest.entries.length, 394, 'src/worldbook/manifest.json 必须精确包含 394 条四世界条目');
   const keyViolations = [];
   for (const entry of manifest.entries) {
     keyViolations.push(...validateWorldbookEntryKeys(entry));
   }
-  assert.deepEqual(keyViolations, [], `AI-01: 320 条世界书关键词存在违规：\n${keyViolations.join('\n')}`);
+  assert.deepEqual(keyViolations, [], `AI-01: 394 条世界书关键词存在违规：\n${keyViolations.join('\n')}`);
 
   const nuEntries = manifest.entries.filter(e => e.id === 348 || e.id === 349);
   assert.equal(nuEntries.length, 2);
@@ -654,12 +655,12 @@ test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇�
   assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
   assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
 
-  // 4. Stage 3 / v0.3.7 Media URL registry: exact 288/288 valid primary URLs across all 4 worlds (190 portraits + 84 portraitsWide + 14 scenes, 0 orphans)
+  // 4. Stage v0.3.9 Media URL registry: exact 1,290/1,290 valid primary URLs across all 4 worlds (691 portraits + 585 portraitsWide + 14 scenes, 0 orphans)
   const mediaRes = validateStage2MediaUrls(mediaMod);
   assert.deepEqual(mediaRes.errors, [], `validateStage2MediaUrls 报错：${mediaRes.errors.join('; ')}`);
-  assert.equal(mediaRes.totalCount, 288, 'v0.3.7 四世界媒体注册表必须精确包含 288 条有效图床链接（190 竖/官图 + 84 横版 + 14 场景）');
-  assert.equal(mediaRes.portraitCount, 190, 'v0.3.7 竖版/官图总数必须为 190（106 官图 + 84 竖版高清）');
-  assert.equal(mediaRes.widePortraitCount, 84, 'v0.3.7 横版 16:9 高清总数必须为 84（白银 19 + 影实 27 + 终末地 20 + 无职 18）');
+  assert.equal(mediaRes.totalCount, 1290, 'v0.3.9 四世界媒体注册表必须精确包含 1,290 条有效图床链接（691 竖/官图 + 585 横版 + 14 场景）');
+  assert.equal(mediaRes.portraitCount, 691, 'v0.3.9 竖版/官图总数必须为 691');
+  assert.equal(mediaRes.widePortraitCount, 585, 'v0.3.9 横版 16:9 高清总数必须为 585');
   assert.equal(mediaRes.sceneCount, 14, 'Stage 3 场景图总数必须为 14');
 
   for (const worldGroup of Object.values(mediaMod.KS_MEDIA_URLS)) {
@@ -850,9 +851,9 @@ test('Stage v0.3.5 B1-11 正则边界永久回归: #3/#4 串联收敛 </UpdateVa
   }
 });
 
-test('Stage v0.3.5 世界书解冻治理永久护栏（方案 2 全 320 条清零 + B1-01/02/04/05/07/08/09/12 常驻预算 < 15,000 字）', () => {
+test('Stage v0.3.5/v0.3.9 世界书解冻治理永久护栏（方案 2 全 394 条清零 + B1-01/02/04/05/07/08/09/12 常驻预算 < 15,000 字）', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'worldbook', 'manifest.json'), 'utf8'));
-  assert.equal(manifest.entries.length, 320, 'manifest.json 必须包含 320 条世界书条目');
+  assert.equal(manifest.entries.length, 394, 'manifest.json 必须包含 394 条世界书条目');
   const byId = Object.fromEntries(manifest.entries.map(e => [e.id, e]));
   const readEntry = id => fs.readFileSync(path.join(SRC_DIR, byId[id].contentFile), 'utf8');
 
@@ -974,13 +975,13 @@ test('Stage v0.3.5 世界书解冻治理永久护栏（方案 2 全 320 条清�
   }
 });
 
-test('Stage v0.3.6/v0.3.7 Gate H 永久回归: validateRegistryCharacterVisuals 与 validateMediaOrphans 零孤儿门禁（实时 288 媒体全引用 + 孤儿/死链/非法横图精准拦截）', () => {
+test('Stage v0.3.6/v0.3.9 Gate H 永久回归: validateRegistryCharacterVisuals 与 validateMediaOrphans 零孤儿门禁（实时 1,290 媒体全引用 + 孤儿/死链/非法横图精准拦截）', () => {
   const snapshot = registryMod.getCompiledRegistrySnapshot();
   const okRes = validateRegistryCharacterVisuals(snapshot);
-  assert.deepEqual(okRes.errors, [], `真实 v0.3.7 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
-  assert.equal(okRes.checkedCharacters, 112, '应校验全部 112 名角色');
-  assert.equal(okRes.splitAvatarPortraitCount, 65, `v0.3.7 四世界头像/立绘分家角色应为 65，实际：${okRes.splitAvatarPortraitCount}`);
-  assert.equal(okRes.wideCharacterCount, 74, `v0.3.7 四世界横版高清角色应为 74，实际：${okRes.wideCharacterCount}`);
+  assert.deepEqual(okRes.errors, [], `真实 v0.3.9 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
+  assert.equal(okRes.checkedCharacters, 149, '应校验全部 149 名角色');
+  assert.equal(okRes.splitAvatarPortraitCount, 65, `v0.3.9 四世界头像/立绘分家角色应为 65，实际：${okRes.splitAvatarPortraitCount}`);
+  assert.equal(okRes.wideCharacterCount, 107, `v0.3.9 四世界横版高清角色应为 107，实际：${okRes.wideCharacterCount}`);
 
   // Negative 1: Illegal portraitKind ('banner') must be rejected!
   const badKindSnap = structuredClone(snapshot);
@@ -1002,11 +1003,11 @@ test('Stage v0.3.6/v0.3.7 Gate H 永久回归: validateRegistryCharacterVisuals 
     assert.ok(badUrlRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非白名单外链 URL');
   }
 
-  // 3. Zero-Orphan Gate (validateMediaOrphans): live v0.3.7 snapshot MUST have 0 orphans across all 288 keys!
+  // 3. Zero-Orphan Gate (validateMediaOrphans): live v0.3.9 snapshot MUST have 0 orphans across all 1,290 keys!
   const orphanOk = validateMediaOrphans(mediaMod, { registrySnapshot: snapshot });
-  assert.deepEqual(orphanOk.errors, [], `真实 v0.3.7 媒体表应 0 孤儿通过 validateMediaOrphans：${orphanOk.errors.join('; ')}`);
-  assert.equal(orphanOk.checkedKeys, 288, 'validateMediaOrphans 必须全检 288 个媒体键');
-  assert.equal(orphanOk.orphanCount, 0, '真实 v0.3.7 媒体表孤儿数必须严格为 0');
+  assert.deepEqual(orphanOk.errors, [], `真实 v0.3.9 媒体表应 0 孤儿通过 validateMediaOrphans：${orphanOk.errors.join('; ')}`);
+  assert.equal(orphanOk.checkedKeys, 1290, 'validateMediaOrphans 必须全检 1,290 个媒体键');
+  assert.equal(orphanOk.orphanCount, 0, '真实 v0.3.9 媒体表孤儿数必须严格为 0');
 
   // Negative 3a: Injected unreferenced orphan key in portraits / portraitsWide / scenes MUST be caught!
   for (const [worldId, bucket, key] of [
@@ -1161,4 +1162,143 @@ test('Stage v0.3.8 Shift-Left 永久护栏 (#953 组⑥): 白银之城 14 项客
     剧情状态: { 当前节点: '终局摊牌' },
   });
   assert.ok(unlockedOut.includes('非代谢神经电击拘束弹'), '0201 解锁态应包含校准后的非代谢神经电击拘束弹口径');
+});
+
+test('Stage v0.3.9 Shift-Left 永久回归 (#1004 组⑤⑦): Gate H validatePortraitVariants 全量正反对抗门禁 + status-bar-shell 双写 CSS/老板键/胶片条与 P2-2 14px 渐隐遮罩', () => {
+  const snapshot = registryMod.getCompiledRegistrySnapshot();
+
+  // 1. Positive live gate: 82 chars / 468 variants / 115 unsafe / 9 masked / 0 errors
+  const pvOk = validatePortraitVariants(snapshot);
+  assert.deepEqual(pvOk.errors, [], `真实 v0.3.9 快照必须 0 错误通过 validatePortraitVariants：${pvOk.errors.join('; ')}`);
+  assert.equal(pvOk.variantCharacterCount, 82, '多差分角色总数必须为 82');
+  assert.equal(pvOk.totalVariants, 468, '四世界 portraitVariants 总数必须为 468');
+  assert.equal(pvOk.unsafeVariants, 115, '私密 (safe:false) 变体总数必须为 115');
+  assert.equal(pvOk.maskedVariants, 9, '女管理员戴面具 (masked:true) 变体总数必须为 9');
+
+  // 2. Negative adversarial mutations MUST all be rejected by validatePortraitVariants!
+  const negCases = [
+    [
+      'intimate_s2 误标 safe:true 必拦',
+      s => {
+        const hit = s.characters['SP-CHAR-CINDERELLA-001'].portraitVariants.find(v => v.group === 'intimate_s2');
+        hit.safe = true;
+      },
+    ],
+    [
+      'MT-CHAR-SYLPHY-001 幼年形态挂载变体必拦',
+      s => {
+        s.characters['MT-CHAR-SYLPHY-001'].portraitVariants[0].formScope = '幼年';
+      },
+    ],
+    [
+      'MT-CHAR-SYLPHY-001 菲兹学长形态挂载变体必拦',
+      s => {
+        s.characters['MT-CHAR-SYLPHY-001'].portraitVariants[0].formScope = '菲兹学长';
+      },
+    ],
+    [
+      'MT-CHAR-ERIS-001 少年旅途形态挂载变体必拦',
+      s => {
+        s.characters['MT-CHAR-ERIS-001'].portraitVariants[0].formScope = '少年旅途';
+      },
+    ],
+    [
+      'MT-CHAR-NANAHOSHI-001 白面具形态挂载变体必拦',
+      s => {
+        s.characters['MT-CHAR-NANAHOSHI-001'].portraitVariants[0].formScope = '白面具';
+      },
+    ],
+    [
+      'SP-CHAR-CINDERELLA-001 灰姑娘变体串入厄什栗 formScope 必拦',
+      s => {
+        const cindVar = s.characters['SP-CHAR-CINDERELLA-001'].portraitVariants.find(v => v.id.startsWith('sp_cinderella'));
+        cindVar.formScope = '厄什栗';
+      },
+    ],
+    [
+      'EF-CHAR-ENDMIN-F-001 缺失 6 对 pairKey 之一 (s2_masked) 必拦',
+      s => {
+        s.characters['EF-CHAR-ENDMIN-F-001'].portraitVariants = s.characters['EF-CHAR-ENDMIN-F-001'].portraitVariants.filter(
+          v => v.id !== 'ef_endministrator_f_s2_masked',
+        );
+      },
+    ],
+    [
+      'EF-CHAR-ENDMIN-F-001 collar/undress 丢失 masked:true 必拦',
+      s => {
+        const collar = s.characters['EF-CHAR-ENDMIN-F-001'].portraitVariants.find(v => v.id === 'ef_endministrator_f_collar');
+        collar.masked = false;
+      },
+    ],
+  ];
+  for (const [label, mutate] of negCases) {
+    const mutated = structuredClone(snapshot);
+    mutate(mutated);
+    const res = validatePortraitVariants(mutated);
+    assert.ok(res.errors.length >= 1, `Gate H 对抗负例未拦截：${label}`);
+  }
+
+  // 3. status-bar-shell.html v0.3.9 dual-written CSS & DOM contract + P2-2 14px bottom fade mask
+  const shellHtml = fs.readFileSync(path.join(SRC_DIR, 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
+  for (const token of [
+    'data-ks-safe-mode="false"',
+    '[data-ks-safe-mode="true"] [data-ks-safe="false"]',
+    'data-ks-status-action="toggle-safe-mode"',
+    '.ks-variant-stage-dock',
+    '.custom-ks-variant-stage-dock',
+    '.ks-variant-capsule',
+    '.custom-ks-variant-capsule',
+    '.ks-variant-mask-btn',
+    '.custom-ks-variant-mask-btn',
+    '.ks-variant-popover',
+    '.custom-ks-variant-popover',
+    '.ks-lightbox-filmstrip',
+    '.custom-ks-lightbox-filmstrip',
+  ]) {
+    assert.ok(shellHtml.includes(token), `status-bar-shell.html 必须包含 v0.3.9 契约片段：${token}`);
+  }
+  assert.ok(
+    /mask-image\s*:\s*linear-gradient\([^)]*calc\(100%\s*-\s*14px\)/i.test(shellHtml),
+    '组⑦(P2-2): status-bar-shell.html cinema-wide 左栏必须包含 14px 底缘柔隐遮罩',
+  );
+  assert.equal(/position\s*:\s*fixed/i.test(shellHtml), false, 'status-bar-shell.html 严禁出现 position:fixed');
+});
+
+test('Stage v0.3.9 Round 2 永久回归 (#1022 A-P1-1/A-P2-1/B-P2-3): status-bar-shell 与 02_ks_console 三保险 CSS 双写一致(安全钮第2位/480px右14px渐隐/mobile-hero不换行/选单头不折行/选单底12px渐隐/双角标容器)', () => {
+  const shellHtml = fs.readFileSync(path.join(SRC_DIR, 'ui', 'templates', 'status-bar-shell.html'), 'utf8');
+  const consoleSrc = fs.readFileSync(path.join(SRC_DIR, 'scripts', '02_ks_console.js'), 'utf8');
+
+  // 1. A-P1-1: safeModeBtn is strictly the 2nd button inside .ks-status-quick-actions in status-bar-shell.html
+  const quickMatch = shellHtml.match(/<div\s+class="ks-status-quick-actions"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(quickMatch, 'status-bar-shell.html 必须包含 .ks-status-quick-actions 工具栏');
+  const btnTags = quickMatch[1].match(/<button\b[^>]*>/g) || [];
+  assert.ok(btnTags.length >= 2, '.ks-status-quick-actions 至少包含 2 枚按钮');
+  assert.ok(btnTags[1].includes('data-field="safeModeBtn"'), `A-P1-1: safeModeBtn 必须为 .ks-status-quick-actions 第 2 枚按钮，实际第 2 枚：${btnTags[1]}`);
+
+  // 2. Both status-bar-shell.html AND 02_ks_console.js triple-insurance CSS mirror all Round 2 rules!
+  for (const [name, content] of [
+    ['status-bar-shell.html', shellHtml],
+    ['02_ks_console.js', consoleSrc],
+  ]) {
+    assert.ok(
+      /\.ks-variant-popover-head,\.custom-ks-variant-popover-head\{[^}]*flex-wrap:nowrap/.test(content),
+      `A-P2-1 (${name}): .ks-variant-popover-head 必须声明 flex-wrap:nowrap 防折行`,
+    );
+    assert.ok(
+      /\.ks-variant-popover-body,\.custom-ks-variant-popover-body\{[^}]*calc\(100%\s*-\s*12px\)/.test(content),
+      `A-P2-1 (${name}): .ks-variant-popover-body 必须含底缘 12px 渐隐遮罩`,
+    );
+    assert.ok(
+      content.includes('.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges'),
+      `B-P2-3 (${name}): 必须双写 .ks-lightbox-thumb-badges 与 .custom-ks-lightbox-thumb-badges 防角标叠压`,
+    );
+    assert.ok(
+      /@media\s*\(max-width:480px\)\{[\s\S]*?\.ks-role-mobile-hero-actions[\s\S]*?flex-wrap:nowrap/.test(content),
+      `A-P1-1 (${name}): @media (max-width:480px) 必须包含 .ks-role-mobile-hero-actions flex-wrap:nowrap`,
+    );
+    assert.ok(
+      /@media\s*\(max-width:480px\)\{[\s\S]*?\.ks-status-quick-actions[\s\S]*?linear-gradient\(to right,\s*#000 calc\(100%\s*-\s*14px\)/.test(content),
+      `A-P1-1 (${name}): @media (max-width:480px) 必须包含 .ks-status-quick-actions 右侧 14px 横滑渐隐遮罩`,
+    );
+  }
 });

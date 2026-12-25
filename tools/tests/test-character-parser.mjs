@@ -330,15 +330,15 @@ test('双轨初始装备（轨道 1 — 雾宁/灰姑娘/希德含结构化 YAML
   assert.ok(cid.initialLoadout.素材['高纯度史莱姆核心液'], '希德应解析出素材条目');
 });
 
-test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索引（detail || brief）', () => {
+test('Stage 3 / v0.3.9 全量 275 份四世界角色档案批量解析与放宽配对索引（detail || brief）', () => {
   const spFiles = fs.readdirSync(SP_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
   const eisFiles = fs.readdirSync(EIS_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
   const efFiles = fs.readdirSync(EF_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
   const mtFiles = fs.readdirSync(MT_CHAR_DIR).filter(f => f.endsWith('.md')).sort();
-  assert.equal(spFiles.length, 43, '白银之城 characters/ 必须包含精确 43 份档案');
-  assert.equal(eisFiles.length, 46, '影之实力者 characters/ 必须包含精确 46 份档案');
-  assert.equal(efFiles.length, 60, '明日方舟：终末地 characters/ 必须包含精确 60 份档案');
-  assert.equal(mtFiles.length, 52, '无职转生 characters/ 必须包含精确 52 份档案');
+  assert.equal(spFiles.length, 45, '白银之城 characters/ 必须包含精确 45 份档案');
+  assert.equal(eisFiles.length, 68, '影之实力者 characters/ 必须包含精确 68 份档案');
+  assert.equal(efFiles.length, 88, '明日方舟：终末地 characters/ 必须包含精确 88 份档案');
+  assert.equal(mtFiles.length, 74, '无职转生 characters/ 必须包含精确 74 份档案');
 
   const allEntries = [];
   let track1Count = 0;
@@ -379,7 +379,7 @@ test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索�
     }
   }
 
-  assert.equal(allEntries.length, 201, '全量四世界角色档案总数必须为 201');
+  assert.equal(allEntries.length, 275, '全量四世界角色档案总数必须为 275');
   assert.ok(track1Count >= 40 && track2Count >= 40, `双轨覆盖不足：Track1=${track1Count}, Track2=${track2Count}`);
 
   // Add non-character entry and synthetic brief-only guest to verify relaxed pairing rules
@@ -407,7 +407,7 @@ test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索�
 
   const index = buildCharacterPairingIndex([nonCharLocation, ...allEntries, briefOnlySynthetic]);
   assert.equal(index.has('SP-LOC-001'), false, '非角色地点条目不应进入角色配对索引');
-  assert.equal(Object.keys(index).length, 113, '201 份真实四世界角色档案（112 组）+ 1 份合成单略版角色应共索引 113 组');
+  assert.equal(Object.keys(index).length, 150, '275 份真实四世界角色档案（149 组）+ 1 份合成单略版角色应共索引 150 组');
 
   // Verify new Stage 3 flagship pairings: Endfield Endministrator F/M + Si, Mushoku Rudeus/Sylphy/Paul
   assert.equal(index.get('EF-CHAR-ENDMIN-F-001')?.canSwitch, true);
@@ -455,7 +455,7 @@ test('Stage 3 全量 201 份四世界角色档案批量解析与放宽配对索�
 });
 
 test('Stage v0.3.5 角色世界书永久护栏（方案 2 零情欲锁 + B1-03 影实索尼校准 + B1-06 防剧透净化 + B1-10 关键词收敛）', () => {
-  // 1. Plan 2: ALL 201 character .md files across 4 worlds have ZERO 保护锁 / 特殊角色情欲保护 / protectedDesire
+  // 1. Plan 2: ALL 275 character .md files across 4 worlds have ZERO 保护锁 / 特殊角色情欲保护 / protectedDesire
   const charDirs = [SP_CHAR_DIR, EIS_CHAR_DIR, EF_CHAR_DIR, MT_CHAR_DIR];
   let totalCharFiles = 0;
   for (const dir of charDirs) {
@@ -468,7 +468,7 @@ test('Stage v0.3.5 角色世界书永久护栏（方案 2 零情欲锁 + B1-03 �
       assert.equal(parsed.meta.protectedDesire, undefined);
     }
   }
-  assert.equal(totalCharFiles, 201, '四世界角色档案总数必须为 201');
+  assert.equal(totalCharFiles, 275, '四世界角色档案总数必须为 275');
   const parserSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'character-parser.js'), 'utf8');
   assert.equal(parserSrc.includes('protectedDesire'), false, 'v0.3.5 R2 (#814 A-P2-01): character-parser.js 严禁残存 protectedDesire 死代码');
 

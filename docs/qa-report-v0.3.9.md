@@ -1,0 +1,95 @@
+# KinderSurprise v0.3.9 Pristine-Config 6-Track Adversarial Live Acceptance QA Report
+
+> [!IMPORTANT]
+> **Authoritative Stage `v0.3.9` Acceptance Report**: This report records the complete **Round 1 -> Round 2** pristine-config live acceptance of **`KinderSurprise v0.3.9`** (**501-Pair / 1,002-Image 2K Multi-Variant & Wardrobe Expansion** to **`1,290`** zero-orphan dual-domain media, **Option 1 Roster Expansion (`+37` roles -> `149` characters / `394` worldbook entries, incl. 36/36 launched Endfield operators + Warfarin)**, **`468` `portraitVariants` across `82` roles**, **Global Safe Mode / Boss Key**, **`‹ 1/N ›` Capsule + 3-Group Variant Popover**, **Female Endministrator 6-Pair 1-Tap Mask Toggle**, **Plan A Auto-Matching**, **Lazy-Loading Lightbox Filmstrip**, and **Phone `[⤢ 大图]` Delegated Multi-Variant Lightbox**) under the user's completely untouched SillyTavern test-host configuration (`oai_settings` bit-for-bit identical across **8/8** logged checkpoints and dual independent disk audits).
+> - **Frozen Red-Line & Read-Only Source Gallery Preservation**: Relative to `v0.3.8` (`40152a2`), `src/scripts/00_mvu_loader.js`, `src/regex/` (`12` entries), core entries `0000`/`0001`/`0002`/`0010`/`0011`, Silver Palace `0200–0262`, and all legacy `B1-13` (`tier:`/`战力等级`/`T0~T7`) fields have strictly **`0` lines** changed (`0004` version `+1/-1` only); all **3 read-only source image galleries** (`Anima_Final_HD`, `Anima_Variants_HD`, `Anima_Wardrobe_HD`) remain millisecond-identical (`0` files added, deleted, or modified).
+> - Prior Stage 2.5 Flash report ([qa-report-v0.2.1.md](qa-report-v0.2.1.md)) remains formally **`VOIDED / INVALIDATED`**.
+> - **Driver Acceptance Boundary**: Automated live testing ran exclusively inside isolated `st-test-env` (`port 8123`); final human acceptance on the author's primary SillyTavern instance has not yet been confirmed by the author, so automation does **not** set `driver-accepted`.
+
+---
+
+## 1. Release, Media & Roster Scale, Frozen Boundary & Zero-Tamper Metadata
+
+| Field | Verified Value |
+|---|---|
+| **Release Artifact** | `KinderSurprise v0.3.9` (1,002-Image 2K Multi-Variant/Wardrobe Library, `+37` Roster Expansion, Global Boss Key, `‹ 1/N ›` Variant Selector, Mask Toggle & Lazy Filmstrip Lightbox — Round 2 Final Build; upgraded from `v0.3.8` `40152a2`) |
+| **PNG Artifact & SHA-256** | `dist/KinderSurprise-v0.3.9.png` (`19,537,720` bytes, 5 valid chunks, `allCrcOk=true`, `tEXt[chara]` & `tEXt[ccv3]` byte-exact)<br>`93380EC1E17262F202AFEABE663D98CD58EB48BB3FE8EC404E1B4DB501848AAF` |
+| **JSON Artifact & SHA-256** | `dist/KinderSurprise-v0.3.9.json` (`7,262,806` bytes, deterministic dual-build verified)<br>`AA754F363D37DFB2C71CD5A6F421F254DF61FAAF415364D266250465DC2C8BC1` |
+| **4-World Scale & Wiring** | **`149`** Characters (`+37`: Silver Palace `29`, Eminence in Shadow `39`, Arknights: Endfield `44` [36/36 launched operators + Warfarin], Mushoku Tensei `37`) · **`394`** WB · `12` Regexes · `5` Helper Scripts (`isMvuEventsBound=true`, all 4 APIs `v0.3.9`, `MVU_EXACT=true`, `status-bar-shell.html` SSOT exact, `0` unresolved placeholders) |
+| **Single-Registry & Helper Dedup** | `KS_REGISTRY` strictly **1** copy inside `01_ks_opening.js` (`0` copies in the other 4 scripts); `economy-helper.js` & `media-helper.js` cleanly inlined into `01_ks_opening.js`, `02_ks_console.js`, and `04_ks_phone.js` |
+| **2K Dual-Domain Media & Variants** | **`501` pairs (`1,002` images)** of 2K WebP hosted in isolated library `lib_e0bc2db9d180` (`2,004/2,004` dual-domain HTTP 200); total merged `KS_MEDIA_URLS` = **`1,290`** unique entries (`691` vertical + `585` horizontal + `14` scenes, **`0` orphans**, **`0` duplicates**); `149` roles / `3,255` visual links; **`468` `portraitVariants` across `82` roles**; `618` cross-world pool items zero-leak |
+| **Frozen Boundary Proof** | Relative to `40152a2`: `00_mvu_loader.js`, `src/regex/`, core `0000`/`0001`/`0002`/`0010`/`0011`, Silver Palace `0200–0262`, and legacy `B1-13` `tier:`/`战力等级`/`T0~T7` strictly **`0` lines** changed (`0004` version `+1/-1` only); `xenoblade-world/`, blueprint PNG (`56B83A8B...`), and 4-world work libraries untouched; all `101` modified/added files pure LF (`CRLF=0`, `BOM=0`) |
+| **Official 4-Command Pipeline** | Exit `0`: `sync-worldbook-manifest --check` **PASS** (`394` entries / `9` fragments, `0` drift); `validate.mjs` **8/8 PASS (`High=0`, ReDoS max `0.32ms < 50ms`)**; `verify-roundtrip.mjs` **PASS** (3-way byte-exact + deterministic dual-build SHA-256); `run-tests.mjs` **6/6 suites / `130/130` tests PASS** (`character-parser` `9/9`, `opening-and-zod` `32/32`, `console-ui` `39/39`, `phone-apps` `26/26`, `economy` `7/7`, `regex-and-security` `17/17`; `+7` tests vs `v0.3.8`, `0` fail, `0` skip) |
+| **Test Runtime & Shutdown** | Isolated local `st-test-env` (`port 8123`, SillyTavern `1.19.1`, JS-Slash-Runner `4.13.0`, ST-Prompt-Template `1.17.10.1`, `0-LLM` visual/asset/interaction sprint inheriting `v0.3.8` live-streaming proof); cleanly shut down after R1 & R2 (`LISTEN_8123=0`, `LISTEN_9333=0`, `NETSTAT_8123=0`, `NETSTAT_9333=0`) |
+| **Final Release Verdict** | **`UNANIMOUS 6/6 SIGN-OFF (MEAN 9.54 / 10 — ALL VETOS LIFTED, 0 P0 / 0 P1)` + `2/2` `@verifier` `100% PASS`** |
+
+### Zero-Tamper `oai_settings` & Read-Only Source Galleries Proof (Dimension 5 — `PASS`)
+
+- **Zero-Tamper `oai_settings` (`8/8` Logged Checkpoints + Dual `verifier` Disk Audits)**:
+  - Round 1 (`4/4`) + Round 2 (`4/4`: `preStart`, `afterImport`, `midTest`, `postShutdown`) + live disk verification ALL strictly === `AD34205DB70110540B1E7EF0BD9666A23F1A5581B4461E59BF4AF4872105F695` (canonical deep-sorted `C9933E50...` identical), preserving all 7 untouched user fields (`gemini-4-argon-low`, `咩咩预设 - ver 6.1.2(小猫之神x我即浪潮) - Single`, `stream_openai=true`, `function_calling=true`, `65535`, `top_p=1`, `top_k=0`); `OpenAI Settings/` `TOUCHED_AFTER_BACKUP=0`; `LISTEN_8123=0`, `LISTEN_9333=0`, `NETSTAT_8123=0`, `NETSTAT_9333=0`.
+- **3 Read-Only Source Image Galleries Zero-Modification Proof** (millisecond-exact parity across Wave 4 & Round 2):
+  - `Anima_Final_HD`: `264` PNGs / `1,644,571,307 B` / `maxMtimeMs = 1798064371822` (`EXACT MATCH`)
+  - `Anima_Variants_HD`: `218` PNGs / `1,239,319,929 B` / `maxMtimeMs = 1798154117899` (`EXACT MATCH`)
+  - `Anima_Wardrobe_HD`: `752` PNGs / `4,562,610,918 B` / `maxMtimeMs = 1798206776298` (`EXACT MATCH`)
+- **Evidence Sanitization & Blind Isolation**: `0` secret/token/private-host leaks across R1 & R2 evidence bundles, `0` source/backdoor identifiers in blind `player-journey-trace.json` files, and **`26/26`** valid exact-dimension PNGs (`IHDR` verified: `18` R1 + `8` R2; `0` console errors, `0` exceptions, `0` broken images, `0` horizontal overflow).
+
+---
+
+## 2. 6-Track Adversarial Swarm Round 1 -> Round 2 Score & Sign-Off Matrix
+
+| Track / Auditor Seat | Isolation | Round 1 | **Round 2 Final** | Blocking (`P0` / `P1`) | Final Verdict |
+|---|---|---|---|---:|---|
+| **1. `audit-opening`** *(Default Ch2, P2-1 & New Names)* | Zero-Source Blind | **`9.25 / 10`** (`9.0/9.2/9.4/9.4`) | **Held (`9.25`)** | `0` / `0` | **`SIGN-OFF`** |
+| **2. `audit-status-bar`** *(Boss Key, Popover & Dual CSS)* | Read-Only Visual | `8.68 / 10` *(VETO: `A-P1-1/2`, `A-P2-1/2`)* | **`9.55 / 10`** (`9.5/9.6/9.55/9.55`, **`+0.87`**) | `0` / `0` | **`SIGN-OFF (VETO LIFTED)`** |
+| **3. `audit-phone-economy`** *(Phone Delegated LB & Filmstrip)* | Zero-Source Blind | `8.6 / 10` *(SIGN-OFF)* | **`9.4 / 10`** (`9.6/9.5/9.6/9.0`, **`+0.80`**) | `0` / `0` | **`SIGN-OFF`** |
+| **4. `audit-worldbook-ai`** *(394 WB, +37 Roles & Child Safety)* | Read-Only Deep | **`9.58 / 10`** | **Held (`9.58`)** | `0` / `0` | **`SIGN-OFF`** |
+| **5. `audit-scripts-stability`** *(Cross-Script Contracts & Fuzz)* | Read-Only + Fuzz | `8.5 / 10` *(VETO: `A-P1-01/02`, `B-P2-1~3`)* | **`9.8 / 10`** (`19/19` fuzz, `130/130` tests, **`+1.30`**) | `0` / `0` | **`SIGN-OFF (VETO LIFTED)`** |
+| **6. `audit-newcomer-e2e`** *(3s Newcomer & Boss Key Safety)* | Zero-Source Blind | `9.3 / 10` *(SIGN-OFF)* | **`9.63 / 10`** (`9.6/9.7/9.6`, **`+0.33`**) | `0` / `0` | **`SIGN-OFF`** |
+| **Independent `verifier`** *(6/6 Hard Metrics & Galleries)* | Read-Only Disk | **PASS** (`18/18` PNG, `127/127`) | **PASS** (`8/8` PNG, `130/130` tests) | `0` / `0` | **`2/2 100% PASS` (`26/26` PNG)** |
+| **6-Track Unanimous Mean** | — | — | **`9.54 / 10`** | **`0` / `0`** | **`6/6 UNANIMOUS SIGN-OFF`** |
+
+---
+
+## 3. Core Stage `v0.3.9` Feature Matrix & Round 1 -> Round 2 Closure Log
+
+### 3.1 Verified Core Feature Matrix (`26/26` Exact IHDR PNGs)
+- **Global Safe Mode (Boss Key) & Plan A Auto-Matching**: Non-safe mode automatically advances Munin `情欲度=55 -> s1 (12/14)`, `80 -> s2 (13/14)`, `100+afterglow -> s3 (14/14)` (`v039-04-d1440-sp-munin-nsfw-s2.png`). Tapping topbar slot #2 **`● 安全模式`** instantly retreats to SFW base `1/10` (`0ms`, `data-ks-safe-mode="true"`, hides entire `私密进阶` group, `unsafeCount=0`, writes strict `'true'/'false'` literal to `localStorage`, syncs Console + Phone + Lightbox `20 -> 13` thumbnails; `v039-05-d1440-sp-munin-bosskey-on.png`, `r2-04-d1440-sp-munin-popover-bosskey.png`, `r2-01-m390-status-hero-bosskey.png`).
+- **`‹ 1/N ›` Capsule, 3-Group Popover & Prefix-Stripped Short Labels**: Smooth stepping & grouped popover (`常服 / 衣柜`, `心情互动`, `私密进阶`, `恢复自动`) verified across all 4 worlds (`v039-02-d1440-sp-munin-popover.png`, `r2-02-d1440-mt-sylphy-popover-shortlabels.png`, `r2-03-d1440-sp-ashley-popover-singlehead.png`).
+- **Female Endministrator 6-Pair 1-Tap Mask Toggle**: Toggling `面具: 摘 <-> 面具: 戴` passed across all **6/6** `pairKey` pairs (`base`, `alt`, `bath`, `s1`, `s2`, `s3`) plus graceful fallback on 2 unpaired variants (`lounge`, `collar`) with zero deadlock (`v039-09-d1440-ef-endmin-unmasked.png`, `v039-10-d1440-ef-endmin-masked.png`).
+- **Strict `formScope` Anti-Spoiler & Child-Safety Isolation**: Silver Palace Ch2 Ashley (`10` SFW / `14` total, `0` Cinderella URLs, `v039-06-d1440-sp-ch2-ashley-scope.png`) vs. Free Cinderella (`4` SFW / `7` total, `0` Ashley URLs, `v039-07-d1440-sp-free-cinderella-scope.png`); Mushoku child Sylphy (`1`, pill hidden, `v039-16-d1440-mt-sylphy-child-safe.png`), Fitz (`1`, hidden), young Eris (`1`, hidden), masked Nanahoshi (`1`, hidden) strictly isolated from adult/married (`14`/`4`, `v039-17-d1440-mt-sylphy-married-variants.png`).
+- **Option 1 `+37` New Characters & `v0.3.8` Zero-Regression**: Spot-checked across all 4 worlds (`布莱奥妮` `0` `布莱妮` in `v039-08-d1440-sp-new-bryony.png`; `诀`/`秋栗`/`华法琳` + `明河` monogram in `v039-11-d1440-ef-new-arcane.png`; `拉拉`/`水神列妲` in `v039-16`/`17`; `凯`/`欧米茄`/`吸血鬼猎人·玛丽` `0` English slug in `v039-18-d1440-eis-new-mary-and-alpha.png`); `v039-01-d1440-opening-ch2-p21.png` confirmed shortened `默认：` P2-1 placeholders & default Ch2; `v039-03-d1280-sp-munin-p22-mask.png` & `r2-08-d1280-sp-munin-p22-mask.png` confirmed `14px` left-scroll fade & `footB=629 <= sendT=646`.
+- **Lazy Filmstrip Lightbox & Phone `[⤢ 大图]` Delegation**: `20/20` thumbnails render `loading="lazy"` + `decoding="async"`, mobile `390×844` auto-defaults to `竖版立绘`, dual `[面具]`+`[私密]` badges sit side-by-side non-overlapping, and Phone `[⤢ 大图]` delegates cleanly to Console Lightbox with live thumbnail-click bidirectional sync (`v039-12`..`v039-15`, `r2-05`..`r2-07`).
+
+### 3.2 Round 1 VETO -> Round 2 Remediation Closure Log (`4 P1` + `5 P2` Closed)
+
+| ID | Orig Sev | Round 1 Finding | Round 2 Fix & Independent Proof (`r2-01`..`r2-08` + `130/130` Tests + `19/19` Fuzz) | Status |
+|---|---|---|---|---|
+| **`A-P1-1`** (`#1015`) | **P1 (VETO)** | On `390×844` mobile, Boss Key sat off-screen at slot #7 with no scroll fade, and 4 `mobile-hero` pills wrapped `[纯赏]` onto a 2nd line near the character's chin (`v039-14`). | Moved `safeModeBtn` to topbar slot #2 + added `14px` right scroll fade; compacted 4 `mobile-hero` pills (`flex-wrap: nowrap`, `面具:摘`) onto a single bottom row (`top=345/346/346/346`, `r2-01-m390-status-hero-bosskey.png`). | **CLOSED (R2)** |
+| **`A-P1-2`** (`#1015`, `#1012`) | **P1 (VETO)** | Popover buttons & filmstrip thumbnails repeated character/form prefixes (`希露菲(婚后)·拉诺...`, `女管理员-摘...`), causing identical truncated labels. | Added `formatShortVariantLabel(rawLabel, displayName)` stripping redundant prefixes while retaining full titles in tooltips/header; verified `0` label collisions across all 14 Sylphy / 14 Ashley / 10 Munin / 20 Endmin items (`r2-02`, `r2-03`, `r2-04`, `r2-05`, `r2-07`). | **CLOSED (R2)** |
+| **`A-P1-01`** (`#1017`) | **P1 (VETO)** | Console `resetCharacterVariantAuto` lacked `{ resetAuto: true, manual: false }`, leaving Phone stuck on a false `'default'` lock when desire later rose to 80. | Broadcast `{ resetAuto: true, manual: false }` from Console & cleared Phone locks via `clearCharVariantLocks(cid)`; verified live & in Test 26 (`desire=80` auto-switches both Console `sp_munin_s2` & Phone `⤢ 大图 · 13/14`). | **CLOSED (R2)** |
+| **`A-P1-02`** (`#1017`) | **P1 (VETO)** | Three Phone <-> Console direct-bridge mismatches: object payload passed to `selectContactVariant`, non-authoritative write sync, and missing cold-boot read inheritance. | Added `extractVariantId()` in `04_ks_phone.js`, wired `cb.selectCharacterVariant` / `cb.resetCharacterVariantAuto` / `cb.resolveCharacterActiveVariant`, verified live (`r2-07` thumb 3 sync `3/20`) & `19/19` fuzz PASS. | **CLOSED (R2)** |
+| **`A-P2-1`** (`#1015`) | P2 | `>=3`-char popover headers wrapped `[恢复自动] [✕]` to line 2; popover bottom edge hard-clipped text. | Shortened header to `${displayName} (${count})` with `flex-wrap: nowrap` (`34px` single row, `[✕]` top-right) + `12px` bottom fade (`r2-02`, `r2-03`, `r2-04`). | **CLOSED (R2)** |
+| **`A-P2-2`** (`#1015`, `#1012`) | P2 | `390×844` Lightbox defaulted to narrow horizontal CG; dual `面具`+`私密` badges suppressed one badge. | Auto-defaulted `innerHeight > innerWidth` Lightbox to `竖版立绘` (`r2-06`) and rendered side-by-side `.ks-lightbox-thumb-badges` (`4/4` non-overlapping, `r2-05`). | **CLOSED (R2)** |
+| **`B-P2-1` / `B-P2-2` / `B-P2-3`** (`#1017`, `#1012`) | P2 (×3) | Phone external sync rewrote `safe-mode` `'true'` -> `'1'`; same-document double listener fired `renderPhone()` twice; Phone delegated Lightbox kept redundant `· 立绘 ·`. | Guarded write with `!fromExternal` (strict `'true'/'false'`), skipped duplicate `HOST.document` binding when `DOC === HOST.document`, and stripped redundant `· 立绘` (`r2-04`, `r2-07`). | **CLOSED (R2)** |
+
+### 3.3 Exact IHDR Screenshot Basename Inventory (`18` R1 + `8` R2 = `26/26` PNGs)
+- **Round 1 (`18/18` — `1440×900` ×15, `1280×800` ×1, `390×844` ×2)**: `v039-01-d1440-opening-ch2-p21.png`, `v039-02-d1440-sp-munin-popover.png`, `v039-03-d1280-sp-munin-p22-mask.png`, `v039-04-d1440-sp-munin-nsfw-s2.png`, `v039-05-d1440-sp-munin-bosskey-on.png`, `v039-06-d1440-sp-ch2-ashley-scope.png`, `v039-07-d1440-sp-free-cinderella-scope.png`, `v039-08-d1440-sp-new-bryony.png`, `v039-09-d1440-ef-endmin-unmasked.png`, `v039-10-d1440-ef-endmin-masked.png`, `v039-11-d1440-ef-new-arcane.png`, `v039-12-d1440-lightbox-filmstrip.png`, `v039-13-m390-lightbox-filmstrip.png`, `v039-14-m390-status-variant-hero.png`, `v039-15-d1440-phone-bigpic-delegate.png`, `v039-16-d1440-mt-sylphy-child-safe.png`, `v039-17-d1440-mt-sylphy-married-variants.png`, `v039-18-d1440-eis-new-mary-and-alpha.png`.
+- **Round 2 (`8/8` — `1440×900` ×5, `1280×800` ×1, `390×844` ×2)**: `r2-01-m390-status-hero-bosskey.png`, `r2-02-d1440-mt-sylphy-popover-shortlabels.png`, `r2-03-d1440-sp-ashley-popover-singlehead.png`, `r2-04-d1440-sp-munin-popover-bosskey.png`, `r2-05-d1440-lightbox-filmstrip-dualbadge.png`, `r2-06-m390-lightbox-vertical-default.png`, `r2-07-d1440-phone-bigpic-delegate-r2.png`, `r2-08-d1280-sp-munin-p22-mask.png`.
+
+---
+
+## 4. Remaining Non-Blocking P2 Micro-Notes & Explicit Untested Boundaries
+
+### 4.1 Remaining Non-Blocking P2 & C-Class Observations (`0 P0 / 0 P1`)
+1. **`64px` Mobile Filmstrip Dual-Badge Wrap (`r2-06-m390-lightbox-vertical-default.png`)**: On `390×844` mobile, 64px thumbnails showing both `[面具]` and `[私密]` stay completely non-overlapping and legible, wrapping cleanly to 2-char stacked pills (`面/具`, `私/密`); optional `white-space: nowrap; font-size: 8px` polish deferred.
+2. **Opening Section 02 Micro-Margin (`v039-01-d1440-opening-ch2-p21.png`)**: Shortened `默认：白银城-爵区-莫格街-数探事务所` now displays all 17 chars unclipped, with final char `所` ~1px from the right border and minor 2-column bottom whitespace asymmetry.
+3. **Mobile `390×844` Collapsed FAB Position (`r2-01`, C-Class)**: Collapsed floating Phone button rests lightly near ST's native `1/1 >` swipe arrow without blocking any Status Bar control or bottom 4 tabs; 20-thumbnail filmstrip uses native `loading="lazy"` + `decoding="async"` with `0` stutter and zero quality degradation.
+
+### 4.2 Explicit Untested Boundaries
+1. **0-LLM Visual, Asset & Interaction Sprint (Inheriting `v0.3.8` Live Streaming Proof)**: Because `v0.3.9` focused on 2K multi-variant media, `+37` character expansion, Boss Key, variant selectors, and Lightbox UX while keeping frozen core rules (`0000`/`0001`/`0002`/`0010`/`0011`), regexes (`12`), `00_mvu_loader.js`, and Silver Palace `0200–0262` strictly `0` diff, live LLM streaming was not re-run in `v0.3.9` (live 2-turn streaming & MVU sync remain backed by [qa-report-v0.3.8.md](qa-report-v0.3.8.md)); the 37 newly added roles have not yet been individually live-streamed across multi-turn LLM dialogues.
+2. **Secondary Visual Screens Not Re-Captured in This Batch**: Opening Section 05 companion grid, `390×844` Opening page, expanded Phone Contacts profile card (`⤢ 大图` source slot), and Phone Wallet/Gacha screens were verified via automated tests (`130/130`), telemetry, and prior `v0.3.7`–`v0.3.8` baselines rather than separate screenshots in this 26-image set.
+3. **Author's Primary SillyTavern Instance (`port 8000`) & Human Acceptance (`driver-accepted`)**: Strictly untouched by isolation policy; final manual import, visual trial, and human sign-off on the author's primary SillyTavern host remain pending confirmation by the author (automation does **not** mark `driver-accepted`).
+
+---
+
+**Final Acceptance Decision**: **`APPROVED FOR RELEASE (`KinderSurprise v0.3.9`)`** — Zero-Tamper Hard Gate (`AD34205D...` **`8/8`** logged checkpoints + **`2×`** independent `verifier`), 3 Read-Only Source Galleries Millisecond-Exact Untouched, Frozen Red Lines (`0` diff), **`1,290`** Zero-Orphan 2K Media / **`149`** Roles / **`394`** WB / **`468`** Variants (`82` roles), Official 4-Command Pipeline PASS (**`8/8 High=0`**, lossless roundtrip, **`130/130`** tests), and **Unanimous 6/6 Adversarial Swarm Sign-Off** (Mean **`9.54 / 10`**: `audit-opening` `9.25`, `audit-status-bar` `9.55`, `audit-phone-economy` `9.4`, `audit-worldbook-ai` `9.58`, `audit-scripts-stability` `9.8`, `audit-newcomer-e2e` `9.63`; **`26/26`** exact IHDR PNGs, **0 P0 / 0 P1**; awaiting final human confirmation on the author's main SillyTavern host).

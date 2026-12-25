@@ -10,7 +10,7 @@ const TESTS_DIR = path.join(__dirname, 'tests');
 const SUITES = [
   {
     id: 'character-parser',
-    label: '角色标准格式 v1 解析器（201 份四世界档案全检）',
+    label: '角色标准格式 v1 解析器（275 份四世界档案全检）',
     file: path.join(TESTS_DIR, 'test-character-parser.mjs'),
   },
   {
@@ -91,7 +91,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.8）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.9）');
   console.log('====================================================================');
 
   const results = [];

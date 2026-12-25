@@ -79,6 +79,33 @@ function normalizeStringMap(value) {
   return out;
 }
 
+function normalizePortraitVariants(value) {
+  if (!Array.isArray(value) || value.length === 0) return [];
+  const out = [];
+  const seenIds = new Set();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const id = normalizeUrlString(item.id);
+    const v = normalizeUrlString(item.v);
+    const h = normalizeUrlString(item.h);
+    if (!id || (!v && !h) || seenIds.has(id)) continue;
+    seenIds.add(id);
+    out.push({
+      id,
+      key: normalizeUrlString(item.key) || id,
+      label: normalizeUrlString(item.label) || id,
+      group: normalizeUrlString(item.group) || 'wardrobe',
+      safe: item.safe !== false,
+      masked: item.masked === true,
+      formScope: normalizeUrlString(item.formScope),
+      pairKey: normalizeUrlString(item.pairKey),
+      v,
+      h,
+    });
+  }
+  return out;
+}
+
 function resolveSplitVisualFields(entry, ref = null) {
   const avatarCrop = normalizeAvatarCrop(entry?.avatarCrop || ref?.avatarCrop);
   const rawAvatarUrl = normalizeUrlString(entry?.avatarUrl);
@@ -239,7 +266,7 @@ const REGISTERED_WORLDS = [
 export const KS_META = deepFreeze({
   cardName: 'KinderSurprise',
   displayName: '多世界冒险系统',
-  version: '0.3.8',
+  version: '0.3.9',
   worldbookName: 'KinderSurprise',
   namespace: 'ks',
   defaultMoney: 1500,
@@ -302,6 +329,7 @@ for (const world of REGISTERED_WORLDS) {
       const starterEquipment = normalizeStarterContainer(ch.starterEquipment);
       const starterBag = normalizeStarterContainer(ch.starterBag);
       const visual = resolveSplitVisualFields(ch);
+      const portraitVariants = normalizePortraitVariants(ch.portraitVariants);
       const normalized = {
         ...ch,
         worldId: ch.worldId || world.id,
@@ -311,6 +339,7 @@ for (const world of REGISTERED_WORLDS) {
         formAvatars: visual.formAvatars,
         formPortraits: visual.formPortraits,
         formPortraitsWide: visual.formPortraitsWide,
+        portraitVariants,
         portraitKind: visual.portraitKind,
         forms: Array.isArray(ch.forms) ? [...ch.forms] : [],
         defaultForm: ch.defaultForm || '',
@@ -355,6 +384,9 @@ for (const world of REGISTERED_WORLDS) {
       const starterEquipment = normalizeStarterContainer(p.starterEquipment ?? refChar?.starterEquipment);
       const starterBag = normalizeStarterContainer(p.starterBag ?? refChar?.starterBag);
       const visual = resolveSplitVisualFields(p, refChar);
+      const portraitVariants = Array.isArray(p.portraitVariants)
+        ? normalizePortraitVariants(p.portraitVariants)
+        : (Array.isArray(refChar?.portraitVariants) ? clonePlainData(refChar.portraitVariants) : []);
       const normalizedProtag = {
         ...p,
         worldId: p.worldId || world.id,
@@ -364,6 +396,7 @@ for (const world of REGISTERED_WORLDS) {
         formAvatars: visual.formAvatars,
         formPortraits: visual.formPortraits,
         formPortraitsWide: visual.formPortraitsWide,
+        portraitVariants,
         portraitKind: visual.portraitKind,
         publicCodename: p.publicCodename ?? refChar?.publicCodename ?? '',
         publicIdentityTag: p.publicIdentityTag ?? refChar?.publicIdentityTag ?? '',

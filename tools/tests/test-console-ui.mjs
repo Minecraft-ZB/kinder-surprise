@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.3.8',
+      卡版本: '0.3.9',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2030,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2391,7 +2391,10 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 2): 清晰角色/主角立绘展�
     assert.equal(lbPlayer.ok, true);
     const lbOverlay = env.document.getElementById('ks-lightbox-overlay');
     assert.ok(lbOverlay);
-    assert.ok(lbOverlay.textContent.includes('雾宁 · 主角立绘'), '灯箱主角项标题必须为「雾宁 · 主角立绘」');
+    assert.ok(
+      lbOverlay.textContent.includes('雾宁 · 主角立绘') || lbOverlay.textContent.includes('雾宁 · 默认常服'),
+      `灯箱主角项标题必须为雾宁主角/多立绘标题，实际：${lbOverlay.textContent}`,
+    );
     assert.equal(lbOverlay.textContent.includes('身份徽章'), false, '有真实主角立绘时灯箱不得退化为「身份徽章」');
     const lbImg = lbOverlay.querySelector('img');
     assert.ok(
@@ -3053,7 +3056,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3686,7 +3689,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3933,7 +3936,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4317,7 +4320,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4493,7 +4496,7 @@ test('02_ks_console.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 头像/立
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
 
     // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
@@ -4744,7 +4747,7 @@ test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 A): 双端舞台引
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.3.8');
+    assert.equal(api.version, '0.3.9');
     assert.equal(typeof api.openImageLightbox, 'function', 'HOST.__KS_CONSOLE__ 必须导出 openImageLightbox');
     assert.equal(typeof api.resolveStageMode, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveStageMode');
 
@@ -5367,7 +5370,7 @@ test('02_ks_console.js (Stage v0.3.8 Shift-Left 永久回归 B · #953 组②+�
 test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-01] 预克隆未落盘窗口双路径连点3角色胶囊零回弹 + [B-P2-1] mvuInFlightFloorKeys 30s TTL防常驻锁死 + [A-P2-1/B-P2-3] 厄什栗Ch2公开提及红蔷薇零误裁且剧透语境与静态关系仍严密遮罩', async () => {
   const makeCh2Stat = (timeStr, thoughts, { backfillDone = true } = {}) => {
     const s = buildInitialStatData();
-    s.元数据.卡版本 = '0.3.8';
+    s.元数据.卡版本 = '0.3.9';
     s.元数据.当前世界ID = 'silver-palace';
     s.世界 = {
       作品ID: 'silver-palace',
@@ -5574,5 +5577,337 @@ test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-0
     Date.now = origDateNow;
     envTtl.HOST.__KS_CONSOLE__?.destroy?.();
     envTtl.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 安全模式(老板键)0延迟强退与持久化 + ‹1/N›胶囊/分组选单/手动锁释放 + 女管理员舞台面具互切 + 灯箱懒加载胶片条与P2-2镜像样式', async () => {
+  const s0 = buildInitialStatData();
+  s0.元数据.卡版本 = '0.3.9';
+  s0.元数据.当前世界ID = 'arknights-endfield';
+  s0.世界 = {
+    作品ID: 'arknights-endfield',
+    大版本: '明日方舟：终末地',
+    小版本: '明日方舟：终末地',
+    章节号: 1,
+    章节名: '第一章 · 谷地唤醒',
+    地点: { id: 'EF-LOC-001', 显示名: '四号谷地-帝江号舰桥' },
+    时间点: '新历 · 10:00',
+    模式: '自由',
+  };
+  s0.角色状态 = {
+    'EF-CHAR-ENDMIN-F-001': makeRoleStub({ 显示名: '女管理员', 当前在场: true, 初始装备已载入: true, 情欲度: 10, 心里话: '舰桥终端读数稳定。' }),
+    'SP-CHAR-CINDERELLA-001': makeRoleStub({ 显示名: '厄什栗', 当前形态: '厄什栗', 可用形态: ['厄什栗', '灰姑娘'], 当前在场: true, 初始装备已载入: true, 情欲度: 80, 心里话: '茶水已经备好了。' }),
+  };
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([201, 224, 225, 400, 436, 437]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(s0) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v039-console-variants-chat-a' },
+  });
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(s0) }];
+
+  try {
+    const chatBox = env.document.createElement('div');
+    chatBox.id = 'chat';
+    const mes0 = env.document.createElement('div');
+    mes0.className = 'mes';
+    mes0.setAttribute('mesid', '0');
+    mountHtml(mes0, STATUS_SHELL_HTML);
+    chatBox.appendChild(mes0);
+    env.document.body.appendChild(chatBox);
+
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    assert.equal(api.version, '0.3.9');
+
+    const root = mes0.querySelector('[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+    root.querySelector('[data-ks-role-id="EF-CHAR-ENDMIN-F-001"]').click();
+
+    // 1. Group ② & ④: Stage ‹ 1/N › capsule + mask toggle visible for EF-CHAR-ENDMIN-F-001
+    const capsule = root.querySelector('[data-field="variantCapsule"]');
+    const counter = root.querySelector('[data-field="variantCounter"]');
+    const maskBtn = root.querySelector('[data-field="maskToggleBtn"]');
+    assert.ok(capsule && capsule.hidden === false, '组②: 多差分女管理员必须显示 ‹1/N› 立绘切换胶囊');
+    assert.equal(counter?.textContent, '1/20', `组②: 非安全模式下女管理员应显示 1/20，实际：${counter?.textContent}`);
+    assert.ok(maskBtn && maskBtn.hidden === false, '组④: 女管理员舞台必须自动显示一键面具开关');
+    assert.equal(maskBtn.getAttribute('aria-pressed'), 'false');
+
+    // Cycle next -> prev -> prev (wrap to 20/20) -> reset auto
+    root.querySelector('[data-ks-status-action="variant-next"]').click();
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '2/20', '点击 › 应切至 2/20');
+    root.querySelector('[data-ks-status-action="variant-prev"]').click();
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '1/20', '点击 ‹ 应退回 1/20');
+    root.querySelector('[data-ks-status-action="variant-prev"]').click();
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '20/20', '1/20 点 ‹ 应循环绕回 20/20');
+    root.querySelector('[data-ks-status-action="variant-reset-auto"]').click();
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '1/20', '点「恢复自动」应释放手动锁并回归默认槽位 1/20');
+
+    // Stage one-click mask toggle on base (default <-> ef_endministrator_f_masked) and intimate s2 pair
+    maskBtn.click();
+    assert.equal(api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_masked', '组④: 常态点面具必须切至 ef_endministrator_f_masked');
+    assert.equal(maskBtn.getAttribute('aria-pressed'), 'true');
+    assert.ok((maskBtn.textContent || '').includes('戴'));
+    maskBtn.click();
+    assert.equal(api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'default', '组④: 再次点面具必须精准切回 default');
+    assert.equal(maskBtn.getAttribute('aria-pressed'), 'false');
+
+    // 2. Group ①: Manually lock unsafe s2 -> open popover -> trigger Boss Key -> 0ms rollback to SFW + localStorage + event!
+    const lockRes = api.selectCharacterVariant('EF-CHAR-ENDMIN-F-001', 'ef_endministrator_f_s2_unmasked');
+    assert.equal(lockRes.ok, true);
+    assert.equal(api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_s2_unmasked');
+    // Mask toggle on s2 pair works cleanly!
+    maskBtn.click();
+    assert.equal(api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_s2_masked', '组④: s2 私密态点面具必须精准切至 ef_endministrator_f_s2_masked');
+
+    // Open grouped variant menu popover -> verify all 3 groups appear when safeMode=false
+    root.querySelector('[data-ks-status-action="toggle-variant-menu"]').click();
+    const popover = root.querySelector('[data-field="variantPopover"]');
+    assert.ok(popover && popover.hidden === false, '组②: 点击胶囊中央应展开立绘分组选单浮层');
+    const popTextOpen = popover.textContent || '';
+    assert.ok(popTextOpen.includes('常服 / 衣柜') && popTextOpen.includes('心情互动') && popTextOpen.includes('私密进阶'), '非安全模式下选单应完整呈现三大分组');
+    assert.ok(popover.querySelectorAll('[data-ks-safe="false"]').length >= 1, '非安全模式下应包含私密变体项');
+
+    const safeEvents = [];
+    env.HOST.addEventListener('ks:safe-mode-changed', ev => safeEvents.push(ev.detail));
+
+    // Click topbar Boss Key (安全模式)
+    root.querySelector('[data-ks-status-action="toggle-safe-mode"]').click();
+    assert.equal(api.getSafeMode(), true, '组①: 点击顶栏老板键后 getSafeMode 必须为 true');
+    assert.equal(env.HOST.localStorage.getItem('kinder-surprise:safe-mode:v1'), 'true', '组①: 老板键状态必须持久化至 kinder-surprise:safe-mode:v1');
+    assert.equal(root.getAttribute('data-ks-safe-mode'), 'true', '组①: 状态栏根节点必须挂 data-ks-safe-mode="true"');
+    assert.equal(safeEvents.length, 1);
+    assert.equal(safeEvents[0]?.enabled, true);
+
+    // Locked unsafe s2 MUST have been instantly rolled back to SFW & unsafe selection rejected!
+    const afterSafeInfo = api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001');
+    assert.equal(afterSafeInfo?.activeVariant?.safe, true, '组①: 开启老板键后已手动锁定的私密图必须 0 延迟回落 SFW 常服');
+    assert.equal(afterSafeInfo?.isManualLocked, false, '组①: 被老板键拦截的私密手动锁必须同步清除');
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '1/13', '组①: 开启老板键后女管理员胶囊总数应即时缩减为 13 条 SFW');
+    assert.equal((popover.textContent || '').includes('私密进阶'), false, '组①: 安全模式下选单浮层严禁显示「私密进阶」分组');
+    assert.equal(popover.querySelectorAll('[data-ks-safe="false"]').length, 0, '组①: 安全模式下选单浮层严禁残存任何 safe=false 选项');
+    assert.equal(api.selectCharacterVariant('EF-CHAR-ENDMIN-F-001', 'ef_endministrator_f_s2_unmasked').ok, false, '组①: 安全模式下手动选择私密变体必须被拦截');
+
+    // Turn Boss Key OFF -> full catalog restored
+    root.querySelector('[data-ks-status-action="toggle-safe-mode"]').click();
+    assert.equal(api.getSafeMode(), false);
+    assert.equal(env.HOST.localStorage.getItem('kinder-surprise:safe-mode:v1'), 'false');
+    assert.equal(root.querySelector('[data-field="variantCounter"]')?.textContent, '1/20');
+
+    // 3. Group ②: Per-chat/form lock isolation + form change & chat switch release
+    root.querySelector('[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
+    const ashleyAuto = api.resolveCharacterActiveVariant('SP-CHAR-CINDERELLA-001', null, '厄什栗');
+    assert.equal(ashleyAuto?.activeVariant?.group, 'intimate_s2', '组③联动: 情欲度 80 非安全模式下厄什栗应自动命中 intimate_s2');
+    api.selectCharacterVariant('SP-CHAR-CINDERELLA-001', 'sp_ashley_winter', { formName: '厄什栗' });
+    assert.equal(api.resolveCharacterActiveVariant('SP-CHAR-CINDERELLA-001', null, '厄什栗')?.isManualLocked, true);
+    // Switching form to 灰姑娘 isolates lock cleanly and exposes only 7 灰姑娘 entries
+    const cindInfo = api.resolveCharacterActiveVariant('SP-CHAR-CINDERELLA-001', null, '灰姑娘');
+    assert.equal(cindInfo?.catalog?.length, 7, '灰姑娘目录应为 1 默认 + 6 变体 = 7');
+    assert.equal(cindInfo?.isManualLocked, false, '组②: 切换形态不得沿用旧形态手动锁');
+    // Switching chat releases previous chat's manual locks automatically!
+    env.chatMetadata.chat_id = 'v039-console-variants-chat-b';
+    env.HOST.eventEmit('chat_id_changed');
+    assert.equal(api.resolveCharacterActiveVariant('SP-CHAR-CINDERELLA-001', null, '厄什栗')?.isManualLocked, false, '组②: 切换聊天后旧聊天手动锁必须自动隔离/释放');
+
+    // 4. Group ⑥: Fullscreen Lightbox bottom lazy-loaded Filmstrip + reverse sync + Boss Key + Mask toggle inside Lightbox
+    const pickedVariants = [];
+    const lbCatalog = api.getCharacterVariantCatalog('EF-CHAR-ENDMIN-F-001', '', { safeMode: false });
+    const lbRes = api.openImageLightbox({
+      title: '女管理员',
+      charId: 'EF-CHAR-ENDMIN-F-001',
+      formName: '',
+      catalog: lbCatalog,
+      activeVariantId: 'default',
+      onSelectVariant: v => {
+        pickedVariants.push(typeof v === 'string' ? v : v?.id);
+      },
+    });
+    assert.equal(lbRes?.ok, true, '组⑥: 多差分全屏灯箱 openImageLightbox 必须返回 ok: true');
+    const lbOverlay = env.document.getElementById('ks-lightbox-overlay');
+    assert.ok(lbOverlay, '组⑥: 多差分全屏灯箱 DOM 必须成功挂载');
+    const strip = lbOverlay.querySelector('[data-ks-lightbox-filmstrip="1"]');
+    assert.ok(strip && strip.hidden === false, '组⑥: 底部横向缩略图胶片条必须显示');
+    const thumbs = lbOverlay.querySelectorAll('[data-ks-lightbox-thumb="1"]');
+    assert.equal(thumbs.length, 20, '组⑥: 非安全模式下女管理员灯箱胶片条应含 20 张缩略图');
+    for (const im of strip.querySelectorAll('img')) {
+      assert.equal(im.getAttribute('loading'), 'lazy', '组⑥: 胶片条缩略图必须强制 loading="lazy"');
+      assert.equal(im.getAttribute('decoding'), 'async', '组⑥: 胶片条缩略图必须强制 decoding="async"');
+    }
+    // Click 2nd thumb (ef_endministrator_f_alt) -> reverse syncs to status bar!
+    thumbs[1].click();
+    assert.equal(pickedVariants.at(-1), 'ef_endministrator_f_alt', '组⑥: 点击胶片条缩略图必须触发 onSelectVariant 回调');
+    assert.equal(thumbs[1].getAttribute('aria-current'), 'true', '组⑥: 当前激活缩略图必须标 aria-current="true"');
+    assert.equal(api.resolveCharacterActiveVariant('EF-CHAR-ENDMIN-F-001')?.activeVariant?.id, 'ef_endministrator_f_alt', '组⑥: 灯箱点缩略图必须反向同步到状态栏');
+
+    // Lightbox mask toggle switches alt -> alt_masked cleanly!
+    const lbMaskBtn = lbOverlay.querySelector('[data-ks-lightbox-action="toggle-mask"]');
+    assert.ok(lbMaskBtn && lbMaskBtn.hidden === false, '组⑥: 女管理员灯箱顶栏必须显示面具按钮');
+    lbMaskBtn.click();
+    assert.equal(pickedVariants.at(-1), 'ef_endministrator_f_alt_masked', '组⑥: 灯箱内点面具必须精准切换至 ef_endministrator_f_alt_masked');
+    assert.equal(lbMaskBtn.getAttribute('aria-pressed'), 'true');
+
+    // Lightbox Boss Key live-filters filmstrip from 20 down to 13 SFW thumbs!
+    lbOverlay.querySelector('[data-ks-lightbox-action="toggle-safe-mode"]').click();
+    assert.equal(api.getSafeMode(), true);
+    assert.equal(lbOverlay.getAttribute('data-ks-safe-mode'), 'true');
+    const safeThumbs = lbOverlay.querySelectorAll('[data-ks-lightbox-thumb="1"]');
+    assert.equal(safeThumbs.length, 13, '组⑥: 灯箱内开老板键必须实时将胶片条缩减为 13 张 SFW 缩略图');
+    assert.equal(lbOverlay.querySelectorAll('[data-ks-lightbox-thumb="1"][data-ks-safe="false"]').length, 0);
+    api.closeLightbox();
+
+    // 5. Group ⑦: Triple-insurance #ks-console-style mirror includes v0.3.9 + P2-2 14px fade mask & zero innerHTML
+    const styleEl = env.document.getElementById('ks-console-style');
+    const cssText = styleEl?.textContent || '';
+    for (const token of ['data-ks-safe-mode="true"', '.ks-variant-stage-dock', '.ks-lightbox-filmstrip', 'calc(100% - 14px)']) {
+      assert.ok(cssText.includes(token), `组⑦: #ks-console-style 三保险镜像必须包含 ${token}`);
+    }
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
+  }
+});
+
+test('02_ks_console.js (Stage v0.3.9 Round 2 永久回归 · #1022): A-P1-2 formatShortVariantLabel(婚后希露菲14项前6字0撞名/女管理员20项0前缀) + A-P1-1/A-P2-1安全钮第2位与选单头去叠词 + A-P2-2/B-P2-3竖屏默认竖版与双角标 + A-P1-01恢复自动广播', async () => {
+  const s0 = buildInitialStatData();
+  s0.元数据.卡版本 = '0.3.9';
+  s0.元数据.当前世界ID = 'mushoku-tensei';
+  s0.世界 = {
+    作品ID: 'mushoku-tensei',
+    大版本: '无职转生',
+    小版本: '无职转生',
+    章节号: 5,
+    章节名: '第五章 · 家族新篇',
+    地点: { id: 'MT-LOC-001', 显示名: '拉诺亚魔法大学-宅邸' },
+    时间点: '甲龙历 422 年 · 10:00',
+    模式: '自由',
+  };
+  s0.角色状态 = {
+    'MT-CHAR-SYLPHY-001': makeRoleStub({ 显示名: '希露菲叶特', 当前形态: '婚后', 可用形态: ['幼年', '菲兹学长', '婚后'], 当前在场: true, 初始装备已载入: true, 情欲度: 10, 心里话: '今天家里很安静。' }),
+    'EF-CHAR-ENDMIN-F-001': makeRoleStub({ 显示名: '女管理员', 当前在场: true, 初始装备已载入: true, 情欲度: 10, 心里话: '系统参数一切正常。' }),
+  };
+
+  const env = createMockHost({
+    worldbookEntries: loadManifestWorldbookEntries([436, 437, 542, 543]),
+    initialMvuData: { initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(s0) },
+    chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v039-r2-console-guards' },
+  });
+  env.chat[0].variables = [{ initialized_lorebooks: ['KinderSurprise'], stat_data: structuredClone(s0) }];
+
+  try {
+    const chatBox = env.document.createElement('div');
+    chatBox.id = 'chat';
+    const mes0 = env.document.createElement('div');
+    mes0.className = 'mes';
+    mes0.setAttribute('mesid', '0');
+    mountHtml(mes0, STATUS_SHELL_HTML);
+    chatBox.appendChild(mes0);
+    env.document.body.appendChild(chatBox);
+
+    env.document._innerHtmlWriteCount = 0;
+    await runScriptInMockHost('src/scripts/02_ks_console.js', env);
+    await flushMicrotasks(8);
+    const api = env.HOST.__KS_CONSOLE__;
+    const root = mes0.querySelector('[data-ks-status="1"]');
+    api.hydrateStatusBar(root);
+    root.querySelector('[data-ks-tab="roles"]').click();
+
+    // 1. A-P1-1: safeModeBtn is strictly the 2nd button inside .ks-status-quick-actions!
+    const quickBtns = Array.from(root.querySelectorAll('.ks-status-quick-actions > button'));
+    assert.equal(quickBtns[1]?.getAttribute('data-field'), 'safeModeBtn', 'A-P1-1: safeModeBtn 必须前置位于 .ks-status-quick-actions 第 2 位');
+
+    // 2. A-P1-2 & A-P2-1: Married Sylphy 14 variants have ZERO role/form prefix redundancy, 14/14 distinct 8-char prefixes (SFW 6-char 0 collisions) & concise popover header
+    const sylphyCat = api.getCharacterVariantCatalog('MT-CHAR-SYLPHY-001', '婚后', { safeMode: false });
+    assert.equal(sylphyCat.length, 14, '婚后希露菲应有 14 条目录项');
+    const sylphyFullSet = new Set();
+    const sylphyPrefix8 = new Set();
+    const sylphySfwPrefix6 = new Set();
+    for (const item of sylphyCat) {
+      const shortLbl = api.formatShortVariantLabel(item.label, '希露菲叶特', item);
+      assert.ok(shortLbl.length > 0, `shortLabel 不得为空：${item.id}`);
+      assert.equal(/^(?:希露菲|婚后)[·\-]/.test(shortLbl), false, `A-P1-2: 婚后希露菲短标不得残留角色/形态前缀：${shortLbl}`);
+      assert.equal(sylphyFullSet.has(shortLbl), false, `A-P1-2: 婚后希露菲选单短标不得重名：「${shortLbl}」`);
+      sylphyFullSet.add(shortLbl);
+      const p8 = shortLbl.slice(0, 8);
+      assert.equal(sylphyPrefix8.has(p8), false, `A-P1-2: 婚后希露菲选单短标前 8 字撞名：「${p8}」(完整短标：${shortLbl})`);
+      sylphyPrefix8.add(p8);
+      if (item.safe !== false) {
+        const p6 = shortLbl.slice(0, 6);
+        assert.equal(sylphySfwPrefix6.has(p6), false, `A-P1-2: 婚后希露菲常服/心情短标前 6 字撞名：「${p6}」(完整短标：${shortLbl})`);
+        sylphySfwPrefix6.add(p6);
+      }
+    }
+
+    root.querySelector('[data-ks-role-id="MT-CHAR-SYLPHY-001"]').click();
+    root.querySelector('[data-ks-status-action="toggle-variant-menu"]').click();
+    const popTitle = root.querySelector('[data-field="variantPopoverTitle"]')?.textContent || '';
+    assert.equal(popTitle, '希露菲叶特 (14)', `A-P2-1: 分组选单标题应精简为「希露菲叶特 (14)」，实际：${popTitle}`);
+    assert.equal(popTitle.includes('· 立绘'), false, 'A-P2-1: 分组选单标题不得包含冗余「· 立绘」');
+
+    // Verify Endministrator-F 20 items have 0 redundant role prefix & mobileMaskToggleBtn uses compact copy
+    const endminCat = api.getCharacterVariantCatalog('EF-CHAR-ENDMIN-F-001', '', { safeMode: false });
+    assert.equal(endminCat.length, 20);
+    for (const item of endminCat) {
+      const shortLbl = api.formatShortVariantLabel(item.label, '女管理员', item);
+      assert.equal(/^(?:女管理员|管理员)[·\-]/.test(shortLbl), false, `A-P1-2: 女管理员短标不得残留角色前缀：${shortLbl}`);
+    }
+    root.querySelector('[data-ks-role-id="EF-CHAR-ENDMIN-F-001"]').click();
+    const mobMaskBtn = root.querySelector('[data-field="mobileMaskToggleBtn"]');
+    assert.ok(mobMaskBtn && (mobMaskBtn.textContent === '面具:摘' || mobMaskBtn.textContent === '面具:戴'), `A-P1-1: 手机端面具按钮应使用紧凑文案，实际：${mobMaskBtn?.textContent}`);
+
+    // 3. A-P2-2 & B-P2-3: Portrait viewport (390x844) defaults to vertical, deduped title, dual badges [私密]+[面具]
+    env.HOST.innerWidth = 390;
+    env.HOST.innerHeight = 844;
+    const lbPortRes = api.openImageLightbox({
+      title: '女管理员 · 立绘',
+      charId: 'EF-CHAR-ENDMIN-F-001',
+      catalog: endminCat,
+      activeVariantId: 'default',
+    });
+    assert.equal(lbPortRes?.ok, true);
+    const lbPort = env.document.getElementById('ks-lightbox-overlay');
+    assert.equal(lbPort?.getAttribute('data-ks-lightbox-active-variant'), 'vertical', 'A-P2-2: 390x844 竖屏灯箱默认应落 vertical（竖版立绘）');
+    const lbTitleText = lbPort.querySelector('.ks-lightbox-title')?.textContent || lbPort.textContent || '';
+    assert.equal(lbTitleText.includes('· 立绘'), false, `A-P2-2: 委托/目录灯箱标题严禁残存「· 立绘」叠词，实际：${lbTitleText}`);
+    const dualBadgeThumbs = Array.from(lbPort.querySelectorAll('.ks-lightbox-thumb-badges')).filter(
+      box => box.querySelector('.is-intimate') && box.querySelector('.is-masked'),
+    );
+    assert.ok(dualBadgeThumbs.length >= 4, `B-P2-3: 女管理员胶片条应有 >=4 张同时展示 [私密]+[面具] 双角标，实际：${dualBadgeThumbs.length}`);
+    api.closeLightbox();
+
+    // Desktop 1440x900 still defaults to wide
+    env.HOST.innerWidth = 1440;
+    env.HOST.innerHeight = 900;
+    api.openImageLightbox({ title: '女管理员', charId: 'EF-CHAR-ENDMIN-F-001', catalog: endminCat, activeVariantId: 'default' });
+    assert.equal(env.document.getElementById('ks-lightbox-overlay')?.getAttribute('data-ks-lightbox-active-variant'), 'wide', '桌面 1440x900 灯箱应默认落 wide（横版 CG）');
+    api.closeLightbox();
+
+    // 4. A-P1-01: resetCharacterVariantAuto broadcasts { resetAuto: true, manual: false }
+    const variantEvents = [];
+    env.HOST.addEventListener('ks:variant-changed', ev => variantEvents.push(ev.detail));
+    api.selectCharacterVariant('EF-CHAR-ENDMIN-F-001', 'ef_endministrator_f_alt');
+    api.resetCharacterVariantAuto('EF-CHAR-ENDMIN-F-001');
+    const lastVarEv = variantEvents.at(-1);
+    assert.equal(lastVarEv?.resetAuto, true, 'A-P1-01: resetCharacterVariantAuto 广播必须带 resetAuto: true');
+    assert.equal(lastVarEv?.manual, false, 'A-P1-01: resetCharacterVariantAuto 广播必须带 manual: false');
+
+    // 5. A-P1-1 / A-P2-1 / B-P2-3: #ks-console-style triple-insurance mirror assertions
+    const cssText = env.document.getElementById('ks-console-style')?.textContent || '';
+    for (const token of [
+      '.ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap',
+      'calc(100% - 12px)',
+      '.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges',
+      'to right,#000 calc(100% - 14px)',
+    ]) {
+      assert.ok(cssText.includes(token), `Round 2 #ks-console-style 必须镜像样式片段：${token}`);
+    }
+    assert.ok(/@media\s*\(max-width:480px\)[\s\S]*\.ks-role-mobile-hero-actions[\s\S]*flex-wrap:nowrap/.test(cssText), 'A-P1-1: #ks-console-style <=480px 必须包含 .ks-role-mobile-hero-actions flex-wrap:nowrap');
+    assert.equal(env.document._innerHtmlWriteCount, 0);
+  } finally {
+    env.HOST.__KS_CONSOLE__?.destroy?.();
+    env.cleanupAllTimers();
   }
 });

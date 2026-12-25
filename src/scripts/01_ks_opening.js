@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.8';
+  const KS_OPENING_VERSION = '0.3.9';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -519,6 +519,31 @@
     if (crop === 'splash') return 'splash';
     if (crop === 'fullbody') return 'standing';
     return 'headshot';
+  }
+
+  function normalizePortraitVariants(rawList) {
+    if (!Array.isArray(rawList) || !rawList.length) return [];
+    const out = [];
+    rawList.forEach(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+      const vUrl = safeText(item.v || item.portraitUrl || '').trim();
+      const hUrl = safeText(item.h || item.portraitWideUrl || '').trim();
+      if (!vUrl && !hUrl) return;
+      out.push({
+        ...item,
+        id: safeText(item.id || '').trim(),
+        key: safeText(item.key || '').trim(),
+        label: safeText(item.label || '').trim(),
+        group: safeText(item.group || 'wardrobe').trim(),
+        safe: item.safe !== false,
+        masked: Boolean(item.masked),
+        formScope: safeText(item.formScope || '').trim(),
+        pairKey: safeText(item.pairKey || '').trim(),
+        v: vUrl,
+        h: hUrl,
+      });
+    });
+    return out;
   }
 
   function resolvePortraitUrlSafe(charId, formName = '', explicitUrl = '') {
@@ -1502,6 +1527,7 @@
       formPortraitsWide: (raw.formPortraitsWide && typeof raw.formPortraitsWide === 'object' && !Array.isArray(raw.formPortraitsWide))
         ? { ...raw.formPortraitsWide }
         : {},
+      portraitVariants: normalizePortraitVariants(raw.portraitVariants),
       avatarBg: safeCssColor(raw.avatarBg || raw.accentColor, '#475569'),
       monogram: safeText(raw.monogram || (raw.displayName || raw.name || id).slice(0, 1)).trim() || '?',
       summary: safeText(raw.summary || raw.intro || '').trim(),
@@ -1783,6 +1809,11 @@
       formPortraitsWide: (item.formPortraitsWide && typeof item.formPortraitsWide === 'object' && !Array.isArray(item.formPortraitsWide))
         ? { ...item.formPortraitsWide }
         : ((linkedChar?.formPortraitsWide && typeof linkedChar.formPortraitsWide === 'object' && !Array.isArray(linkedChar.formPortraitsWide)) ? { ...linkedChar.formPortraitsWide } : {}),
+      portraitVariants: normalizePortraitVariants(
+        Array.isArray(item.portraitVariants) && item.portraitVariants.length
+          ? item.portraitVariants
+          : linkedChar?.portraitVariants,
+      ),
       portraitKind: resolvedKind,
       name: safeText(item.name || item.displayName || '原著主角').trim(),
       defaultName: safeText(item.defaultName || item.displayName || item.name || '').trim(),
@@ -9149,7 +9180,7 @@
       'ks-location-input',
       'location',
       draft.location,
-      `留空默认：${chapter.defaultLocation.name}`,
+      `默认：${chapter.defaultLocation.name}`,
     );
     locationInput.setAttribute('list', 'ks-location-datalist');
     onUi(locationInput, 'input', () => {
@@ -9166,7 +9197,7 @@
       'ks-time-input',
       'startTime',
       draft.startTime,
-      `留空默认：${chapter.defaultTime || '0001-01-01 08:00'}`,
+      `默认：${chapter.defaultTime || '0001-01-01 08:00'}`,
     );
     const timeWarn = el('div', 'ks-opening-field-warn', '提示：建议以 HH:mm 结尾（如 09:30），方便后续时间推进识别。');
     timeWarn.id = 'ks-time-warn';

@@ -1335,8 +1335,28 @@ export function validateSingleRegistryInjection(thScripts, scriptsManifest = nul
   };
 }
 
+export const ALLOWED_VARIANT_GROUPS = Object.freeze([
+  'wardrobe',
+  'wardrobe_alt',
+  'wardrobe_alluring',
+  'moment_mood',
+  'masked_sfw',
+  'intimate_preview',
+  'intimate_s1',
+  'intimate_s2',
+  'intimate_s3',
+]);
+const ALLOWED_VARIANT_GROUP_SET = new Set(ALLOWED_VARIANT_GROUPS);
+const INTIMATE_VARIANT_GROUP_SET = new Set([
+  'intimate_preview',
+  'intimate_s1',
+  'intimate_s2',
+  'intimate_s3',
+]);
+const ENDMIN_REQUIRED_MASK_PAIR_KEYS = Object.freeze(['base', 'alt', 'bath', 's1', 's2', 's3']);
+
 /**
- * 校验四世界双域图床注册模块 `src/registry/media-urls.mjs`（portraits 竖版/官图 + portraitsWide 16:9 横版高清 + scenes 场景，主域正则 + 备域推导 + 全局唯一性）。
+ * 校验四世界双域图床注册模块 `src/registry/media-urls.mjs`（portraits 竖版/官图 + portraitsWide 16:9 横版高清 + scenes 场景 + 可选 variant 桶，主域正则 + 备域推导 + 全局唯一性 + 零撞名）。
  */
 export function validateStage2MediaUrls(mediaMod) {
   const errors = [];
@@ -1365,10 +1385,14 @@ export function validateStage2MediaUrls(mediaMod) {
     }
   }
 
-  const bucketDefs = [
+  const requiredBuckets = [
     ['portraits', 'portrait'],
     ['portraitsWide', 'wide'],
     ['scenes', 'scene'],
+  ];
+  const optionalBuckets = [
+    ['variantPortraits', 'portrait'],
+    ['variantPortraitsWide', 'wide'],
   ];
 
   for (const [worldId, group] of Object.entries(urls)) {
@@ -1377,7 +1401,12 @@ export function validateStage2MediaUrls(mediaMod) {
       continue;
     }
     worldCounts[worldId] = { portraits: 0, portraitsWide: 0, scenes: 0 };
-    for (const [bucketName, counterKey] of bucketDefs) {
+    const seenKeysInWorld = new Map();
+    const activeBuckets = [
+      ...requiredBuckets,
+      ...optionalBuckets.filter(([bName]) => Object.prototype.hasOwnProperty.call(group, bName)),
+    ];
+    for (const [bucketName, counterKey] of activeBuckets) {
       const map = group[bucketName];
       if (!map || typeof map !== 'object' || Array.isArray(map)) {
         errors.push(`[图床配置] KS_MEDIA_URLS["${worldId}"].${bucketName} 必须为对象`);
@@ -1385,6 +1414,11 @@ export function validateStage2MediaUrls(mediaMod) {
       }
       for (const [fileKey, urlVal] of Object.entries(map)) {
         const ctx = `${worldId}.${bucketName}["${fileKey}"]`;
+        if (seenKeysInWorld.has(fileKey)) {
+          errors.push(`[图床撞名] 世界 "${worldId}" 存在重复资源键 "${fileKey}"：${seenKeysInWorld.get(fileKey)} 与 ${ctx}`);
+        } else {
+          seenKeysInWorld.set(fileKey, ctx);
+        }
         if (counterKey === 'portrait') {
           portraitCount++;
           worldCounts[worldId].portraits++;
@@ -1510,7 +1544,7 @@ export function validateMediaOrphans(mediaMod, { worldsDir, registrySnapshot = n
       ? `src/registry/worlds/${worldId}.mjs`
       : 'src/registry/worlds/*.mjs';
 
-    for (const bucketName of ['portraits', 'portraitsWide', 'scenes']) {
+    for (const bucketName of ['portraits', 'portraitsWide', 'scenes', 'variantPortraits', 'variantPortraitsWide']) {
       const map = group[bucketName];
       if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
       for (const [fileKey, urlVal] of Object.entries(map)) {
@@ -1602,6 +1636,19 @@ export function validateRegistryCharacterVisuals(registrySnapshot) {
     checkFormUrlMap(`${ctx}.formAvatars`, ch.formAvatars);
     checkFormUrlMap(`${ctx}.formPortraits`, ch.formPortraits);
     const wideFormCount = checkFormUrlMap(`${ctx}.formPortraitsWide`, ch.formPortraitsWide);
+
+    if (Array.isArray(ch.portraitVariants)) {
+      for (let vi = 0; vi < ch.portraitVariants.length; vi++) {
+        const vItem = ch.portraitVariants[vi];
+        if (!vItem || typeof vItem !== 'object') {
+          errors.push(`[角色视觉] ${ctx}.portraitVariants[${vi}] 必须为对象`);
+          continue;
+        }
+        const vLabel = vItem.id || `#${vi}`;
+        checkUrlField(`${ctx}.portraitVariants[${vLabel}].v`, vItem.v);
+        checkUrlField(`${ctx}.portraitVariants[${vLabel}].h`, vItem.h);
+      }
+    }
 
     if (countAsChar && av && pt && av !== pt) {
       splitAvatarPortraitCount++;
@@ -1812,7 +1859,237 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.8') {
+/**
+ * 校验 v0.3.9 多差分立绘（portraitVariants）全部 5 项 Gate H 硬门禁：
+ * 1) 结构、唯一 ID、合法 group 与双域白名单 URL；
+ * 2) 全部 intimate_s1/s2/s3/intimate_preview 严格 safe === false（老板键零漏网）；
+ * 3) SP-CHAR-CINDERELLA-001 的 sp_ashley / sp_cinderella 严格按 '厄什栗' / '灰姑娘' formScope 隔离；
+ * 4) MT-CHAR-SYLPHY-001 ('婚后') / MT-CHAR-ERIS-001 ('狂剑王') / MT-CHAR-NANAHOSHI-001 ('摘面具') 严格防幼年与防剧透隔离；
+ * 5) EF-CHAR-ENDMIN-F-001 全部 6 组面具 pairKey ('base'/'alt'/'bath'/'s1'/'s2'/'s3') 完整成对且 collar/undress 对齐 masked:true。
+ */
+export function validatePortraitVariants(registrySnapshot) {
+  const errors = [];
+  let variantCharacterCount = 0;
+  let totalVariants = 0;
+  let unsafeVariants = 0;
+  let maskedVariants = 0;
+
+  if (!registrySnapshot || typeof registrySnapshot !== 'object') {
+    errors.push('[多立绘门禁] KS_REGISTRY 快照缺失或非法');
+    return { errors, variantCharacterCount, totalVariants, unsafeVariants, maskedVariants };
+  }
+
+  const charsObj = registrySnapshot.characters && typeof registrySnapshot.characters === 'object'
+    ? registrySnapshot.characters
+    : {};
+
+  for (const [cid, ch] of Object.entries(charsObj)) {
+    if (!ch || typeof ch !== 'object') continue;
+    const variants = Array.isArray(ch.portraitVariants) ? ch.portraitVariants : [];
+    if (variants.length === 0) continue;
+
+    variantCharacterCount++;
+    const seenIds = new Set();
+    const charForms = Array.isArray(ch.forms) ? ch.forms.map((f) => String(f || '').trim()).filter(Boolean) : [];
+
+    for (let i = 0; i < variants.length; i++) {
+      const v = variants[i];
+      const ctx = `characters.${cid}.portraitVariants[${v?.id || i}]`;
+      if (!v || typeof v !== 'object') {
+        errors.push(`[多立绘结构] ${ctx} 必须为对象`);
+        continue;
+      }
+      totalVariants++;
+
+      const id = typeof v.id === 'string' ? v.id.trim() : '';
+      if (!id) {
+        errors.push(`[多立绘结构] ${ctx} 缺少必填字段 id`);
+      } else if (seenIds.has(id)) {
+        errors.push(`[多立绘撞名] characters.${cid} 存在重复变体 id="${id}"`);
+      } else {
+        seenIds.add(id);
+      }
+
+      const group = typeof v.group === 'string' ? v.group.trim() : '';
+      if (!ALLOWED_VARIANT_GROUP_SET.has(group)) {
+        errors.push(`[多立绘结构] ${ctx} 的 group="${group}" 非法（允许: ${ALLOWED_VARIANT_GROUPS.join('|')}）`);
+      }
+
+      if (typeof v.safe !== 'boolean') {
+        errors.push(`[多立绘结构] ${ctx} 缺少布尔字段 safe`);
+      }
+      if (typeof v.masked !== 'boolean') {
+        errors.push(`[多立绘结构] ${ctx} 缺少布尔字段 masked`);
+      }
+      if (v.safe === false) unsafeVariants++;
+      if (v.masked === true) maskedVariants++;
+
+      // Gate H Rule 5: All intimate_s1/s2/s3/intimate_preview MUST strictly have safe === false
+      if (INTIMATE_VARIANT_GROUP_SET.has(group) && v.safe !== false) {
+        errors.push(`[老板键零漏网] ${ctx} 属于私密分组 "${group}"，safe 必须严格为 false（实际: ${JSON.stringify(v.safe)}）`);
+      }
+
+      // URLs must be valid dual-domain approved URLs and at least one present
+      const vUrl = typeof v.v === 'string' ? v.v.trim() : '';
+      const hUrl = typeof v.h === 'string' ? v.h.trim() : '';
+      if (!vUrl && !hUrl) {
+        errors.push(`[多立绘URL] ${ctx} 缺少有效的竖版 v 或横版 h 图床 URL`);
+      }
+      if (vUrl && !APPROVED_MEDIA_URL_RE.test(vUrl)) {
+        errors.push(`[多立绘URL] ${ctx}.v 不符合双域图床白名单: ${JSON.stringify(vUrl)}`);
+      }
+      if (hUrl && !APPROVED_MEDIA_URL_RE.test(hUrl)) {
+        errors.push(`[多立绘URL] ${ctx}.h 不符合双域图床白名单: ${JSON.stringify(hUrl)}`);
+      }
+
+      // FormScope validity check against declared forms
+      const scope = typeof v.formScope === 'string' ? v.formScope.trim() : '';
+      if (scope && charForms.length > 0 && !charForms.includes(scope)) {
+        errors.push(
+          `[多立绘形态] ${ctx} 的 formScope="${scope}" 未在 characters.${cid}.forms (${JSON.stringify(charForms)}) 中声明`
+        );
+      }
+    }
+  }
+
+  // Gate H Rule 2: SP-CHAR-CINDERELLA-001 strict formScope isolation ('厄什栗' vs '灰姑娘')
+  if (Object.prototype.hasOwnProperty.call(charsObj, 'SP-CHAR-CINDERELLA-001')) {
+    const cindy = charsObj['SP-CHAR-CINDERELLA-001'];
+    const cVariants = Array.isArray(cindy?.portraitVariants) ? cindy.portraitVariants : [];
+    const ashleyUrls = new Set();
+    const cindyUrls = new Set();
+    let ashleyCount = 0;
+    let cindyCount = 0;
+
+    if (cVariants.length === 0) {
+      errors.push('[灰姑娘防剧透门禁] SP-CHAR-CINDERELLA-001 缺少 v0.3.9 portraitVariants（期望按 厄什栗 / 灰姑娘 分柜隔离）');
+    }
+    for (const v of cVariants) {
+      const id = String(v?.id || '');
+      const scope = String(v?.formScope || '').trim();
+      if (scope !== '厄什栗' && scope !== '灰姑娘') {
+        errors.push(`[灰姑娘防剧透门禁] SP-CHAR-CINDERELLA-001 变体 "${id}" 必须声明 formScope 为 '厄什栗' 或 '灰姑娘'（实际: ${JSON.stringify(scope)}）`);
+        continue;
+      }
+      if (/sp_ashley/i.test(id) && scope !== '厄什栗') {
+        errors.push(`[灰姑娘防剧透门禁] sp_ashley 变体 "${id}" 严禁挂载到非 '厄什栗' 形态（实际: "${scope}"）`);
+      }
+      if (/sp_cinderella/i.test(id) && scope !== '灰姑娘') {
+        errors.push(`[灰姑娘防剧透门禁] sp_cinderella 变体 "${id}" 严禁挂载到非 '灰姑娘' 形态（实际: "${scope}"）`);
+      }
+      if (scope === '厄什栗') {
+        ashleyCount++;
+        if (v.v) ashleyUrls.add(v.v);
+        if (v.h) ashleyUrls.add(v.h);
+      } else {
+        cindyCount++;
+        if (v.v) cindyUrls.add(v.v);
+        if (v.h) cindyUrls.add(v.h);
+      }
+    }
+    if (cVariants.length > 0 && (ashleyCount === 0 || cindyCount === 0)) {
+      errors.push(`[灰姑娘防剧透门禁] SP-CHAR-CINDERELLA-001 需同时具备 '厄什栗' (${ashleyCount}) 与 '灰姑娘' (${cindyCount}) 独立分柜变体`);
+    }
+    for (const u of ashleyUrls) {
+      if (cindyUrls.has(u)) {
+        errors.push(`[灰姑娘防剧透门禁] SP-CHAR-CINDERELLA-001 的 '厄什栗' 与 '灰姑娘' 分柜存在共用 URL 泄露: ${u}`);
+      }
+    }
+  }
+
+  // Gate H Rule 3: MT-CHAR-SYLPHY-001 ('婚后'), MT-CHAR-ERIS-001 ('狂剑王'), MT-CHAR-NANAHOSHI-001 ('摘面具') strict adult/spoiler scope
+  const strictSingleFormGuards = [
+    {
+      charId: 'MT-CHAR-SYLPHY-001',
+      requiredScope: '婚后',
+      label: '希露菲幼年/菲兹隔离门禁',
+      forbiddenHint: '幼年 / 菲兹学长',
+    },
+    {
+      charId: 'MT-CHAR-ERIS-001',
+      requiredScope: '狂剑王',
+      label: '艾莉丝幼年隔离门禁',
+      forbiddenHint: '少年旅途',
+    },
+    {
+      charId: 'MT-CHAR-NANAHOSHI-001',
+      requiredScope: '摘面具',
+      label: '七星白面具防剧透门禁',
+      forbiddenHint: '白面具',
+    },
+  ];
+  for (const guard of strictSingleFormGuards) {
+    if (!Object.prototype.hasOwnProperty.call(charsObj, guard.charId)) continue;
+    const ch = charsObj[guard.charId];
+    const vars = Array.isArray(ch?.portraitVariants) ? ch.portraitVariants : [];
+    if (vars.length === 0) {
+      errors.push(`[${guard.label}] ${guard.charId} 缺少 v0.3.9 portraitVariants（必须严格挂载至 formScope="${guard.requiredScope}"）`);
+      continue;
+    }
+    for (const v of vars) {
+      const scope = String(v?.formScope || '').trim();
+      if (scope !== guard.requiredScope) {
+        errors.push(
+          `[${guard.label}] ${guard.charId} 变体 "${v?.id}" 的 formScope 必须严格为 "${guard.requiredScope}"，严禁向 ${guard.forbiddenHint} 或空作用域泄露（实际: ${JSON.stringify(scope)}）`
+        );
+      }
+    }
+  }
+
+  // Gate H Rule 4: EF-CHAR-ENDMIN-F-001 all 6 mask pairKey pairs complete & valid
+  if (Object.prototype.hasOwnProperty.call(charsObj, 'EF-CHAR-ENDMIN-F-001')) {
+    const endmin = charsObj['EF-CHAR-ENDMIN-F-001'];
+    const eVars = Array.isArray(endmin?.portraitVariants) ? endmin.portraitVariants : [];
+    if (eVars.length === 0) {
+      errors.push('[女管理员面具门禁] EF-CHAR-ENDMIN-F-001 缺少 v0.3.9 portraitVariants（期望 6 组面具成对 pairKey）');
+    } else {
+      const byPairKey = new Map();
+      for (const v of eVars) {
+        const pk = typeof v?.pairKey === 'string' ? v.pairKey.trim() : '';
+        if (pk) {
+          if (!byPairKey.has(pk)) byPairKey.set(pk, []);
+          byPairKey.get(pk).push(v);
+        }
+        if (v?.id === 'ef_endministrator_f_collar' && v.masked !== true) {
+          errors.push('[女管理员面具门禁] ef_endministrator_f_collar 实图佩戴黑色假面，masked 必须为 true');
+        }
+        if (v?.id === 'ef_endministrator_f_undress') {
+          if (v.masked !== true) {
+            errors.push('[女管理员面具门禁] ef_endministrator_f_undress 实图佩戴黑色假面，masked 必须为 true');
+          }
+          if (v.safe !== false) {
+            errors.push('[女管理员面具门禁] ef_endministrator_f_undress 属于私密变体，safe 必须为 false');
+          }
+        }
+      }
+
+      for (const pk of ENDMIN_REQUIRED_MASK_PAIR_KEYS) {
+        const groupItems = byPairKey.get(pk) || [];
+        const hasMasked = groupItems.some((x) => x.masked === true);
+        const hasUnmasked = pk === 'base'
+          ? Boolean(endmin?.portraitUrl && endmin?.portraitWideUrl)
+          : groupItems.some((x) => x.masked === false);
+        if (!hasMasked || !hasUnmasked) {
+          errors.push(
+            `[女管理员面具门禁] EF-CHAR-ENDMIN-F-001 缺少完整成对 pairKey="${pk}"（unmasked=${hasUnmasked}, masked=${hasMasked}）`
+          );
+        }
+        const expectSafe = pk === 'base' || pk === 'alt' || pk === 'bath';
+        for (const item of groupItems) {
+          if (item.safe !== expectSafe) {
+            errors.push(
+              `[女管理员面具门禁] EF-CHAR-ENDMIN-F-001 pairKey="${pk}" 变体 "${item.id}" 的 safe 应为 ${expectSafe}（实际: ${item.safe}）`
+            );
+          }
+        }
+      }
+    }
+  }
+
+  return { errors, variantCharacterCount, totalVariants, unsafeVariants, maskedVariants };
+}
+
+function createIdleWorldStatData(cardVersion = '0.3.9') {
   return {
     元数据: {
       schema版本: 1,
@@ -1986,7 +2263,7 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
   // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.8';
+  let resolvedCardVersion = '0.3.9';
   let loadedRegistryMod = null;
   {
     const errors = [];
@@ -3303,7 +3580,9 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
 
       const visualAudit = validateRegistryCharacterVisuals(regSnap);
       errors.push(...visualAudit.errors);
-      visualSummary = `视觉 ${visualAudit.checkedCharacters}角色/${visualAudit.checkedUrls}链(分家${visualAudit.splitAvatarPortraitCount}/横图${visualAudit.wideCharacterCount})`;
+      const variantAudit = validatePortraitVariants(regSnap);
+      errors.push(...variantAudit.errors);
+      visualSummary = `视觉 ${visualAudit.checkedCharacters}角色/${visualAudit.checkedUrls}链(分家${visualAudit.splitAvatarPortraitCount}/横图${visualAudit.wideCharacterCount}/变体${variantAudit.totalVariants}[${variantAudit.variantCharacterCount}人])`;
 
       const poolAudit = validateReverseCrossWorldPools(loadedRegistryMod);
       errors.push(...poolAudit.errors);

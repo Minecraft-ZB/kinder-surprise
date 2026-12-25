@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.8';
+  const KS_CONSOLE_VERSION = '0.3.9';
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -31,6 +31,7 @@
   const WB_CTRL_KEY = `${STORAGE_PREFIX}wb-ctrl:v1`;
   const PLOT_BACKUP_KEY = `${STORAGE_PREFIX}plot-backup:v1`;
   const TRANS_PROMPT_KEY = `${STORAGE_PREFIX}trans-prompt:v1`;
+  const SAFE_MODE_STORAGE_KEY = `${STORAGE_PREFIX}safe-mode:v1`;
   const TRANS_PROMPT_INJECT_ID = '_ks_trans_prompt';
   const PENDING_CLIMAX_PREFIX = '高潮事件::';
   const PENDING_CHAR_EVENT_PREFIX = '角色事件::';
@@ -144,7 +145,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.8',
+        version: '0.3.9',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -3414,6 +3415,7 @@
     }, { source: 'switch-character-form' });
 
     const nextStat = res?.data?.stat_data || null;
+    clearManualVariantLock(charId, null);
     refreshStatusBars(nextStat);
     const nextVis = resolveCharacterVisual(charId, profile, canonical, nextStat);
     const portraitUrl = nextVis.portraitUrl || resolveMediaHelper().getCharacterPortraitUrl(charId, canonical, REG);
@@ -4109,6 +4111,13 @@
       }
       return resolveWidePortraitFromRecord(ch, formName);
     };
+    const fallbackGetVariantCatalog = () => [];
+    const fallbackResolveAutoVariant = (_charId, _roleState, _worldState, catalog) => {
+      const list = Array.isArray(catalog) ? catalog : [];
+      const def = list.find(x => x && (x.isDefault || x.id === 'default')) || list[0];
+      return def?.id || 'default';
+    };
+    const fallbackResolveMaskToggle = () => null;
     if (typeof attachDualDomainImage === 'function' && typeof getCharacterPortraitUrl === 'function') {
       return {
         toFallbackMediaUrl: typeof toFallbackMediaUrl === 'function' ? toFallbackMediaUrl : () => '',
@@ -4121,6 +4130,15 @@
           ? getCharacterWidePortraitUrl
           : fallbackWidePortrait,
         getCharacterAvatarCrop: typeof getCharacterAvatarCrop === 'function' ? getCharacterAvatarCrop : fallbackCrop,
+        getCharacterVariantCatalog: typeof getCharacterVariantCatalog === 'function'
+          ? getCharacterVariantCatalog
+          : fallbackGetVariantCatalog,
+        resolveAutoVariantId: typeof resolveAutoVariantId === 'function'
+          ? resolveAutoVariantId
+          : fallbackResolveAutoVariant,
+        resolveMaskToggledVariant: typeof resolveMaskToggledVariant === 'function'
+          ? resolveMaskToggledVariant
+          : fallbackResolveMaskToggle,
       };
     }
     const primaryOrigin = safeText(REG?.mediaHosts?.primary || '').replace(/\/+$/, '');
@@ -4195,6 +4213,9 @@
       getCharacterPortraitUrl: fallbackPortrait,
       getCharacterWidePortraitUrl: fallbackWidePortrait,
       getCharacterAvatarCrop: fallbackCrop,
+      getCharacterVariantCatalog: fallbackGetVariantCatalog,
+      resolveAutoVariantId: fallbackResolveAutoVariant,
+      resolveMaskToggledVariant: fallbackResolveMaskToggle,
     };
   }
 
@@ -4304,6 +4325,313 @@
     return rawForm || fallbackForm;
   }
 
+  // =========================================================================
+  // 10b. Stage v0.3.9 Global Safe Mode (Boss Key), Multi-Variant Catalog,
+  //      Per-Chat Manual Lock & Endministrator Mask Toggle
+  // =========================================================================
+  let globalSafeMode = false;
+  const manualVariantLocks = new Map();
+  let activeLightboxController = null;
+
+  function parseSafeModeStoredValue(raw) {
+    if (raw === true || raw === 1) return true;
+    if (raw === false || raw === 0 || raw === null || raw === undefined) return false;
+    if (typeof raw === 'object') return Boolean(raw.enabled ?? raw.safeMode);
+    const s = safeText(raw).trim().toLowerCase();
+    if (!s || s === 'false' || s === '0' || s === 'off' || s === 'no') return false;
+    if (s === 'true' || s === '1' || s === 'on' || s === 'yes') return true;
+    try {
+      const parsed = JSON.parse(s);
+      if (typeof parsed === 'boolean') return parsed;
+      if (parsed && typeof parsed === 'object') return Boolean(parsed.enabled ?? parsed.safeMode);
+    } catch {}
+    return false;
+  }
+
+  function loadSafeModePreference() {
+    try {
+      const raw = HOST.localStorage?.getItem?.(SAFE_MODE_STORAGE_KEY);
+      globalSafeMode = parseSafeModeStoredValue(raw);
+    } catch {
+      globalSafeMode = false;
+    }
+    return globalSafeMode;
+  }
+
+  function getSafeMode() {
+    return Boolean(globalSafeMode);
+  }
+
+  function buildVariantLockKey(charId, effectiveForm = '') {
+    const cid = safeText(charId).trim();
+    if (!cid) return '';
+    const chatKey = resolveChatId() || `__ephemeral_${chatEpoch}__`;
+    const formPart = normalizeFormLookupKey(effectiveForm || '') || '__base__';
+    return `${chatKey}::${cid}::${formPart}`;
+  }
+
+  function getManualVariantLock(charId, effectiveForm = '') {
+    const key = buildVariantLockKey(charId, effectiveForm);
+    return key ? safeText(manualVariantLocks.get(key)?.variantId || '').trim() : '';
+  }
+
+  function setManualVariantLock(charId, effectiveForm = '', variantId = '') {
+    const key = buildVariantLockKey(charId, effectiveForm);
+    if (!key) return '';
+    const vid = safeText(variantId).trim();
+    if (!vid) {
+      manualVariantLocks.delete(key);
+      return '';
+    }
+    manualVariantLocks.set(key, {
+      charId: safeText(charId).trim(),
+      effectiveForm: safeText(effectiveForm).trim(),
+      variantId: vid,
+      at: Date.now(),
+    });
+    return vid;
+  }
+
+  function clearManualVariantLock(charId, effectiveForm = null) {
+    const cid = safeText(charId).trim();
+    if (!cid) return;
+    if (effectiveForm !== null && effectiveForm !== undefined) {
+      const key = buildVariantLockKey(cid, effectiveForm);
+      if (key) manualVariantLocks.delete(key);
+      return;
+    }
+    const chatKey = resolveChatId() || `__ephemeral_${chatEpoch}__`;
+    const prefix = `${chatKey}::${cid}::`;
+    for (const k of Array.from(manualVariantLocks.keys())) {
+      if (k.startsWith(prefix)) manualVariantLocks.delete(k);
+    }
+  }
+
+  function isVariantEntrySafe(item) {
+    if (!item || typeof item !== 'object') return false;
+    if (item.safe === false) return false;
+    const grp = safeText(item.group).trim();
+    if (grp === 'intimate_preview' || grp === 'intimate_s1' || grp === 'intimate_s2' || grp === 'intimate_s3') {
+      return false;
+    }
+    return true;
+  }
+
+  function pruneUnsafeManualVariantLocks() {
+    const media = resolveMediaHelper();
+    for (const [lockKey, entry] of Array.from(manualVariantLocks.entries())) {
+      if (!entry || !entry.charId || !entry.variantId) {
+        manualVariantLocks.delete(lockKey);
+        continue;
+      }
+      const safeCatalog = media.getCharacterVariantCatalog(
+        entry.charId,
+        entry.effectiveForm || '',
+        { safeMode: true },
+        REG,
+      );
+      const stillValid = Array.isArray(safeCatalog) && safeCatalog.some(v => v && v.id === entry.variantId && isVariantEntrySafe(v));
+      if (!stillValid) {
+        manualVariantLocks.delete(lockKey);
+      }
+    }
+  }
+
+  function resolveCharacterActiveVariant(charId, profile = null, currentForm = '', stateOverride = null, options = {}) {
+    const cid = safeText(charId).trim();
+    const opts = options && typeof options === 'object' ? options : {};
+    const safeMode = opts.safeMode !== undefined ? Boolean(opts.safeMode) : getSafeMode();
+    const state = stateOverride || currentState();
+    const resolvedProfile = profile || (cid ? getParsedCharacter(cid) : null);
+    const effForm = resolveSpoilerSafeVisualForm(cid, currentForm, resolvedProfile, state);
+    const media = resolveMediaHelper();
+    const rawCatalog = cid
+      ? media.getCharacterVariantCatalog(cid, effForm, { safeMode }, REG)
+      : [];
+    const catalog = Array.isArray(rawCatalog)
+      ? rawCatalog.filter(v => v && typeof v === 'object' && v.id && (!safeMode || isVariantEntrySafe(v)))
+      : [];
+
+    let lockedVariant = null;
+    if (cid && !opts.ignoreManualLock) {
+      const lockedId = getManualVariantLock(cid, effForm);
+      if (lockedId) {
+        lockedVariant = catalog.find(v => v.id === lockedId) || null;
+        if (!lockedVariant) {
+          // Boss-key enforcement or form switch invalidated stale/unsafe lock immediately!
+          clearManualVariantLock(cid, effForm);
+        }
+      }
+    }
+
+    const roleRec = cid ? (state?.角色状态?.[cid] || null) : null;
+    const worldObj = state?.世界 || null;
+    const autoVariantId = catalog.length
+      ? safeText(media.resolveAutoVariantId(cid, roleRec, worldObj, catalog, {
+          safeMode,
+          plotState: state?.剧情状态 || null,
+        })).trim()
+      : 'default';
+
+    const autoVariant = catalog.find(v => v.id === autoVariantId) || catalog[0] || null;
+    const activeVariant = lockedVariant || autoVariant || null;
+    const activeIndex = activeVariant ? Math.max(0, catalog.findIndex(v => v.id === activeVariant.id)) : 0;
+
+    return {
+      charId: cid,
+      effectiveForm: effForm,
+      catalog,
+      activeVariant,
+      activeIndex,
+      autoVariantId: autoVariant?.id || 'default',
+      isManualLocked: Boolean(lockedVariant),
+      hasMultiple: catalog.length >= 2,
+      hasMaskedVariants: catalog.some(v => v.masked === true),
+      safeMode,
+    };
+  }
+
+  function syncSafeModeDomForRoot(root) {
+    if (!root) return;
+    const enabled = getSafeMode();
+    writeDataAttr(root, 'data-ks-safe-mode', 'ksSafeMode', enabled ? 'true' : 'false');
+    queryAll(root, '[data-field="safeModeBtn"], [data-ks-status-action="toggle-safe-mode"], [data-ks-action="toggle-safe-mode"]').forEach(btn => {
+      btn.setAttribute?.('aria-pressed', enabled ? 'true' : 'false');
+      btn.classList?.toggle?.('is-active', enabled);
+      btn.classList?.toggle?.('custom-is-active', enabled);
+    });
+    queryAll(root, '[data-field="safeModeLabel"]').forEach(lbl => {
+      lbl.textContent = enabled ? '安全模式·开' : '安全模式';
+    });
+  }
+
+  function setSafeMode(nextVal, options = {}) {
+    const enabled = Boolean(nextVal);
+    const prev = globalSafeMode;
+    globalSafeMode = enabled;
+    try {
+      HOST.localStorage?.setItem?.(SAFE_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch {}
+    if (enabled) {
+      pruneUnsafeManualVariantLocks();
+    }
+    if (DOC && !destroyed) {
+      queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+        syncSafeModeDomForRoot(root);
+        syncStatusRootBackdrop(root);
+      });
+    }
+    if (activeLightboxController && typeof activeLightboxController.syncSafeMode === 'function') {
+      try { activeLightboxController.syncSafeMode(enabled); } catch {}
+    }
+    if (options?.silent !== true) {
+      dispatchHostEvent('ks:safe-mode-changed', {
+        enabled,
+        safeMode: enabled,
+        changed: enabled !== prev,
+        source: safeText(options?.source || 'console'),
+      });
+    }
+    return enabled;
+  }
+
+  function toggleSafeMode(options = {}) {
+    return setSafeMode(!getSafeMode(), options);
+  }
+
+  function refreshBackdropsForChar(charId, sourceRoot = null) {
+    if (!DOC || destroyed) return;
+    const roots = queryAll(DOC, STATUS_ROOT_SELECTOR);
+    roots.forEach(root => {
+      const bState = backdropStateByRoot.get(root);
+      if (root === sourceRoot || !charId || bState?.targetRoleId === charId || bState?.variantTarget?.charId === charId) {
+        syncStatusRootBackdrop(root);
+      }
+    });
+  }
+
+  function selectCharacterVariant(charId, variantId, options = {}) {
+    const cid = safeText(charId).trim();
+    const vid = safeText(variantId).trim();
+    if (!cid || !vid) return { ok: false, reason: '缺少角色ID或立绘ID' };
+    const state = options.state || currentState();
+    const profile = getParsedCharacter(cid);
+    const roleRec = state?.角色状态?.[cid] || null;
+    const rawForm = safeText(options.formName ?? roleRec?.当前形态 ?? '').trim();
+    const info = resolveCharacterActiveVariant(cid, profile, rawForm, state, { ignoreManualLock: true });
+    const target = info.catalog.find(v => v.id === vid) || null;
+    if (!target) {
+      return { ok: false, reason: getSafeMode() ? '安全模式下已拦截非安全立绘或目标不存在' : '未找到目标立绘变体' };
+    }
+    if (options.manual !== false) {
+      setManualVariantLock(cid, info.effectiveForm, target.id);
+    }
+    refreshBackdropsForChar(cid, options.sourceRoot || null);
+    if (options.silent !== true) {
+      dispatchHostEvent('ks:variant-changed', {
+        charId: cid,
+        formName: info.effectiveForm,
+        variantId: target.id,
+        variant: target,
+        manual: options.manual !== false,
+        source: safeText(options.source || 'console'),
+      });
+    }
+    return { ok: true, charId: cid, effectiveForm: info.effectiveForm, variant: target, catalog: info.catalog };
+  }
+
+  function resetCharacterVariantAuto(charId, formName = '', options = {}) {
+    const cid = safeText(charId).trim();
+    if (!cid) return { ok: false, reason: '缺少角色ID' };
+    const state = options.state || currentState();
+    const profile = getParsedCharacter(cid);
+    const roleRec = state?.角色状态?.[cid] || null;
+    const rawForm = safeText(formName || roleRec?.当前形态 || '').trim();
+    const effForm = resolveSpoilerSafeVisualForm(cid, rawForm, profile, state);
+    clearManualVariantLock(cid, effForm);
+    refreshBackdropsForChar(cid, options.sourceRoot || null);
+    const resolved = resolveCharacterActiveVariant(cid, profile, effForm, state);
+    if (options.silent !== true) {
+      dispatchHostEvent('ks:variant-changed', {
+        charId: cid,
+        formName: resolved.effectiveForm,
+        variantId: resolved.activeVariant?.id || 'default',
+        variant: resolved.activeVariant,
+        resetAuto: true,
+        manual: false,
+        source: safeText(options.source || 'console-auto'),
+      });
+    }
+    return { ok: true, ...resolved };
+  }
+
+  function toggleCharacterMask(charId, formName = '', stateOverride = null, options = {}) {
+    const cid = safeText(charId).trim();
+    if (!cid) return { ok: false, reason: '缺少角色ID' };
+    const state = stateOverride || currentState();
+    const profile = getParsedCharacter(cid);
+    const roleRec = state?.角色状态?.[cid] || null;
+    const rawForm = safeText(formName || roleRec?.当前形态 || '').trim();
+    const info = resolveCharacterActiveVariant(cid, profile, rawForm, state);
+    if (!info.hasMaskedVariants || !info.catalog.length) {
+      return { ok: false, reason: '当前角色无可用面具变体' };
+    }
+    const media = resolveMediaHelper();
+    const curVar = info.activeVariant || info.catalog[0];
+    const targetMasked = typeof options.targetMasked === 'boolean' ? options.targetMasked : !Boolean(curVar?.masked);
+    const nextVar = media.resolveMaskToggledVariant(curVar, targetMasked, info.catalog);
+    if (!nextVar || !nextVar.id) {
+      return { ok: false, reason: '未找到目标面具状态立绘' };
+    }
+    return selectCharacterVariant(cid, nextVar.id, {
+      ...options,
+      formName: info.effectiveForm,
+      state,
+      manual: true,
+      source: options.source || 'console-mask-toggle',
+    });
+  }
+
   function resolveCharacterVisual(charId, profile, currentForm = '', stateOverride = null) {
     const cfg = customVisualConfig.characters?.[charId] || {};
     const avatarLocal = cfg.avatarLocalId ? blobUrlMap.get(cfg.avatarLocalId) : '';
@@ -4361,14 +4689,22 @@
       profile?.avatarBg || regChar?.avatarBg || '#0ea5e9',
       getWorldEntry(profile?.workId || regChar?.worldId)?.accentColor || '#f59e0b',
     );
+    const variantInfo = resolveCharacterActiveVariant(charId, profile, currentForm, stateOverride);
+    const activeVariant = !customPortraitUrl ? variantInfo.activeVariant : null;
+    const variantVerticalUrl = (activeVariant && !activeVariant.isDefault) ? pickValid(activeVariant.v) : '';
+    const variantWideUrl = (activeVariant && !activeVariant.isDefault) ? pickValid(activeVariant.h) : '';
+    const useVariantArt = Boolean(!customPortraitUrl && activeVariant && !activeVariant.isDefault && (variantVerticalUrl || variantWideUrl));
+
     const resolvedAvatar = customAvatarUrl || regAvatarUrl || fallbackSvg;
-    const resolvedPortrait = customPortraitUrl || regPortraitUrl || '';
-    const resolvedWidePortrait = customPortraitUrl ? '' : regWidePortraitUrl;
+    const resolvedPortrait = customPortraitUrl || (useVariantArt ? (variantVerticalUrl || variantWideUrl) : regPortraitUrl) || '';
+    const resolvedWidePortrait = customPortraitUrl
+      ? ''
+      : (useVariantArt ? variantWideUrl : regWidePortraitUrl);
     return {
       avatarUrl: resolvedAvatar,
       avatarIsDualDomain: !customAvatarUrl && Boolean(regAvatarUrl),
       portraitUrl: resolvedPortrait,
-      portraitIsDualDomain: !customPortraitUrl && Boolean(regPortraitUrl),
+      portraitIsDualDomain: !customPortraitUrl && Boolean(resolvedPortrait),
       portraitWideUrl: resolvedWidePortrait,
       portraitWideIsDualDomain: !customPortraitUrl && Boolean(resolvedWidePortrait),
       hasWidePortrait: Boolean(resolvedWidePortrait),
@@ -4381,6 +4717,13 @@
       registryAvatarUrl: regAvatarUrl,
       registryPortraitUrl: regPortraitUrl,
       registryPortraitWideUrl: regWidePortraitUrl,
+      variantInfo,
+      variantCatalog: variantInfo.catalog,
+      activeVariant: variantInfo.activeVariant,
+      activeVariantId: variantInfo.activeVariant?.id || 'default',
+      isVariantManualLocked: variantInfo.isManualLocked,
+      hasMultipleVariants: variantInfo.hasMultiple,
+      hasMaskedVariants: variantInfo.hasMaskedVariants,
       fallbackSvg,
       monogram: profile?.monogram || profile?.displayName?.slice(0, 1) || regChar?.name?.slice(0, 1) || '?',
       avatarBg: profile?.avatarBg || regChar?.avatarBg || '#0ea5e9',
@@ -4485,7 +4828,14 @@
         || pickValid(regChar?.avatarUrl)
         || pickValid(worldProtag?.avatarUrl)
         || rawPortraitUrl;
-      if (rawPortraitUrl || rawWidePortraitUrl) {
+      const protagVariantInfo = resolveCharacterActiveVariant(protagId, parsedCharactersById.get(protagId), protagForm, state);
+      const protagActiveVar = protagVariantInfo.activeVariant;
+      const protagVarV = (protagActiveVar && !protagActiveVar.isDefault) ? pickValid(protagActiveVar.v) : '';
+      const protagVarH = (protagActiveVar && !protagActiveVar.isDefault) ? pickValid(protagActiveVar.h) : '';
+      const useProtagVar = Boolean(protagActiveVar && !protagActiveVar.isDefault && (protagVarV || protagVarH));
+      const finalProtagPortrait = useProtagVar ? (protagVarV || protagVarH) : rawPortraitUrl;
+      const finalProtagWide = useProtagVar ? protagVarH : rawWidePortraitUrl;
+      if (finalProtagPortrait || finalProtagWide) {
         const crop = worldProtag?.avatarCrop === 'splash' || regChar?.avatarCrop === 'splash'
           ? 'splash'
           : (worldProtag?.avatarCrop === 'fullbody' || regChar?.avatarCrop === 'fullbody'
@@ -4494,13 +4844,13 @@
         const portraitKind = normalizePortraitKind(regChar?.portraitKind || worldProtag?.portraitKind, crop);
         return {
           hasPortrait: true,
-          portraitUrl: rawPortraitUrl || rawWidePortraitUrl,
-          portraitWideUrl: rawWidePortraitUrl,
-          hasWidePortrait: Boolean(rawWidePortraitUrl),
-          avatarUrl: rawAvatarUrl || rawPortraitUrl || rawWidePortraitUrl,
+          portraitUrl: finalProtagPortrait || finalProtagWide,
+          portraitWideUrl: finalProtagWide,
+          hasWidePortrait: Boolean(finalProtagWide),
+          avatarUrl: rawAvatarUrl || finalProtagPortrait || finalProtagWide,
           isDualDomain: true,
-          portraitIsDualDomain: Boolean(rawPortraitUrl),
-          portraitWideIsDualDomain: Boolean(rawWidePortraitUrl),
+          portraitIsDualDomain: Boolean(finalProtagPortrait),
+          portraitWideIsDualDomain: Boolean(finalProtagWide),
           avatarIsDualDomain: Boolean(rawAvatarUrl),
           portraitKind,
           effectiveForm: protagForm,
@@ -4511,6 +4861,12 @@
           displayName: playerName || safeText(regChar?.name || worldProtag?.defaultName || '主角'),
           charId: protagId,
           scopeKey,
+          variantInfo: protagVariantInfo,
+          variantCatalog: protagVariantInfo.catalog,
+          activeVariant: protagVariantInfo.activeVariant,
+          activeVariantId: protagVariantInfo.activeVariant?.id || 'default',
+          hasMultipleVariants: protagVariantInfo.hasMultiple,
+          hasMaskedVariants: protagVariantInfo.hasMaskedVariants,
         };
       }
     }
@@ -5393,6 +5749,14 @@
     return 0;
   }
 
+  function measureViewportHeight() {
+    const vhRaw = Number(HOST?.innerHeight);
+    if (Number.isFinite(vhRaw) && vhRaw > 0) return vhRaw;
+    const docH = Number(DOC?.documentElement?.clientHeight);
+    if (Number.isFinite(docH) && docH > 0) return docH;
+    return 0;
+  }
+
   function measureStageWidth(root = null, stageEl = null) {
     const candidates = [root, stageEl];
     for (const node of candidates) {
@@ -5469,6 +5833,19 @@
     return { crop, kind, fit };
   }
 
+  function bindRootActionNodes(container, root) {
+    if (!container || !root) return;
+    queryAll(container, '[data-ks-action], [data-ks-status-action], [data-action]').forEach(btn => {
+      bindOnce(btn, 'click', ev => {
+        ev.stopPropagation?.();
+        const act = readDataAttr(btn, 'data-ks-action', 'ksAction')
+          || readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction')
+          || readDataAttr(btn, 'data-action', 'action');
+        if (act) handleStatusBarAction(act, root, btn);
+      });
+    });
+  }
+
   function ensureMobileHeroAnchor(root) {
     if (!root || !DOC) return null;
     let hero = queryOne(root, '[data-ks-mobile-hero="1"], .ks-role-mobile-hero, .custom-ks-role-mobile-hero');
@@ -5486,6 +5863,47 @@
           },
         }, [
           el('div', { className: 'ks-role-mobile-hero-actions' }, [
+            el('div', {
+              className: 'ks-variant-capsule ks-variant-capsule--mobile',
+              dataset: { field: 'mobileVariantCapsule' },
+              attrs: { role: 'group', 'aria-label': '立绘切换' },
+              hidden: true,
+            }, [
+              el('button', {
+                type: 'button',
+                className: 'ks-variant-nav-btn',
+                text: '‹',
+                title: '上一张立绘',
+                attrs: { 'aria-label': '上一张立绘' },
+                dataset: { ksStatusAction: 'variant-prev' },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ks-variant-trigger-btn',
+                title: '展开立绘分组选单',
+                attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': '展开立绘分组选单' },
+                dataset: { ksStatusAction: 'toggle-variant-menu', field: 'mobileVariantTrigger' },
+              }, [
+                el('span', { className: 'ks-variant-counter', text: '1/1', dataset: { field: 'mobileVariantCounter' } }),
+              ]),
+              el('button', {
+                type: 'button',
+                className: 'ks-variant-nav-btn',
+                text: '›',
+                title: '下一张立绘',
+                attrs: { 'aria-label': '下一张立绘' },
+                dataset: { ksStatusAction: 'variant-next' },
+              }),
+            ]),
+            el('button', {
+              type: 'button',
+              className: 'ks-role-hero-pill ks-variant-mask-btn',
+              text: '面具:摘',
+              title: '一键戴上或摘下面具',
+              attrs: { 'aria-pressed': 'false', 'aria-label': '切换面具状态' },
+              dataset: { ksStatusAction: 'toggle-mask', field: 'mobileMaskToggleBtn' },
+              hidden: true,
+            }),
             el('button', {
               type: 'button',
               className: 'ks-role-hero-pill',
@@ -5509,14 +5927,55 @@
         } else {
           rolesPane.appendChild(hero);
         }
-        // Bind freshly injected mobile hero action buttons immediately
-        queryAll(hero, '[data-ks-status-action]').forEach(btn => {
-          bindOnce(btn, 'click', ev => {
-            ev.stopPropagation?.();
-            const act = readDataAttr(btn, 'data-ks-status-action', 'ksStatusAction');
-            if (act) handleStatusBarAction(act, root, btn);
-          });
+        bindRootActionNodes(hero, root);
+      }
+    } else {
+      const actionsBox = queryOne(hero, '.ks-role-mobile-hero-actions, .custom-ks-role-mobile-hero-actions');
+      if (actionsBox && !queryOne(actionsBox, '[data-field="mobileVariantCapsule"]')) {
+        const mobCapsule = el('div', {
+          className: 'ks-variant-capsule ks-variant-capsule--mobile',
+          dataset: { field: 'mobileVariantCapsule' },
+          attrs: { role: 'group', 'aria-label': '立绘切换' },
+          hidden: true,
+        }, [
+          el('button', {
+            type: 'button',
+            className: 'ks-variant-nav-btn',
+            text: '‹',
+            title: '上一张立绘',
+            attrs: { 'aria-label': '上一张立绘' },
+            dataset: { ksStatusAction: 'variant-prev' },
+          }),
+          el('button', {
+            type: 'button',
+            className: 'ks-variant-trigger-btn',
+            title: '展开立绘分组选单',
+            attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': '展开立绘分组选单' },
+            dataset: { ksStatusAction: 'toggle-variant-menu', field: 'mobileVariantTrigger' },
+          }, [
+            el('span', { className: 'ks-variant-counter', text: '1/1', dataset: { field: 'mobileVariantCounter' } }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'ks-variant-nav-btn',
+            text: '›',
+            title: '下一张立绘',
+            attrs: { 'aria-label': '下一张立绘' },
+            dataset: { ksStatusAction: 'variant-next' },
+          }),
+        ]);
+        const mobMaskBtn = el('button', {
+          type: 'button',
+          className: 'ks-role-hero-pill ks-variant-mask-btn',
+          text: '面具:摘',
+          title: '一键戴上或摘下面具',
+          attrs: { 'aria-pressed': 'false', 'aria-label': '切换面具状态' },
+          dataset: { ksStatusAction: 'toggle-mask', field: 'mobileMaskToggleBtn' },
+          hidden: true,
         });
+        actionsBox.insertBefore(mobMaskBtn, actionsBox.firstChild || null);
+        actionsBox.insertBefore(mobCapsule, mobMaskBtn);
+        bindRootActionNodes(actionsBox, root);
       }
     }
     if (hero) {
@@ -5532,6 +5991,337 @@
       });
     }
     return hero;
+  }
+
+  function ensureVariantControlsOnRoot(root) {
+    if (!root || !DOC) return;
+    const stageBody = queryOne(root, '[data-ks-stage-body="1"], .ks-status-stage-body, .custom-ks-status-stage-body');
+    if (stageBody) {
+      if (!queryOne(stageBody, '[data-field="variantDock"]')) {
+        const dock = el('div', {
+          className: 'ks-variant-stage-dock',
+          dataset: { field: 'variantDock', ksVariantDock: 'stage' },
+          hidden: true,
+        }, [
+          el('div', {
+            className: 'ks-variant-capsule',
+            dataset: { field: 'variantCapsule' },
+            attrs: { role: 'group', 'aria-label': '立绘切换' },
+            hidden: true,
+          }, [
+            el('button', {
+              type: 'button',
+              className: 'ks-variant-nav-btn',
+              text: '‹',
+              title: '上一张立绘',
+              attrs: { 'aria-label': '上一张立绘' },
+              dataset: { ksStatusAction: 'variant-prev' },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ks-variant-trigger-btn',
+              title: '展开立绘分组选单',
+              attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': '展开立绘分组选单' },
+              dataset: { ksStatusAction: 'toggle-variant-menu', field: 'variantTrigger' },
+            }, [
+              el('span', { className: 'ks-variant-label', text: '默认常服', dataset: { field: 'variantLabel' } }),
+              el('span', { className: 'ks-variant-counter', text: '1/1', dataset: { field: 'variantCounter' } }),
+            ]),
+            el('button', {
+              type: 'button',
+              className: 'ks-variant-nav-btn',
+              text: '›',
+              title: '下一张立绘',
+              attrs: { 'aria-label': '下一张立绘' },
+              dataset: { ksStatusAction: 'variant-next' },
+            }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'ks-variant-mask-btn',
+            text: '面具: 摘',
+            title: '一键戴上或摘下面具',
+            attrs: { 'aria-pressed': 'false', 'aria-label': '切换面具状态' },
+            dataset: { ksStatusAction: 'toggle-mask', field: 'maskToggleBtn' },
+            hidden: true,
+          }),
+        ]);
+        const scrollEl = queryOne(stageBody, '.ks-status-scroll, .custom-ks-status-scroll');
+        if (scrollEl && scrollEl.parentNode === stageBody) stageBody.insertBefore(dock, scrollEl);
+        else stageBody.appendChild(dock);
+        bindRootActionNodes(dock, root);
+      }
+      if (!queryOne(stageBody, '[data-field="variantPopover"]')) {
+        const popover = el('div', {
+          className: 'ks-variant-popover',
+          dataset: { field: 'variantPopover', ksVariantPopover: '1' },
+          attrs: { role: 'dialog', 'aria-label': '立绘分组选单' },
+          hidden: true,
+        }, [
+          el('div', { className: 'ks-variant-popover-head' }, [
+            el('div', { className: 'ks-variant-popover-title-wrap' }, [
+              el('strong', { className: 'ks-variant-popover-title', text: '立绘切换', dataset: { field: 'variantPopoverTitle' } }),
+              el('span', { className: 'ks-variant-mode-tag', text: '自动匹配', dataset: { field: 'variantModeTag' } }),
+            ]),
+            el('div', { className: 'ks-variant-popover-tools' }, [
+              el('button', {
+                type: 'button',
+                className: 'ks-variant-auto-btn',
+                text: '恢复自动',
+                title: '恢复按剧情与状态自动匹配立绘',
+                attrs: { 'aria-pressed': 'true', 'aria-label': '恢复自动匹配' },
+                dataset: { ksStatusAction: 'variant-reset-auto', field: 'variantAutoBtn' },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ks-variant-close-btn',
+                text: '✕',
+                title: '关闭立绘选单',
+                attrs: { 'aria-label': '关闭立绘选单' },
+                dataset: { ksStatusAction: 'close-variant-menu' },
+              }),
+            ]),
+          ]),
+          el('div', { className: 'ks-variant-popover-body', dataset: { field: 'variantPopoverBody' } }),
+        ]);
+        const scrollEl = queryOne(stageBody, '.ks-status-scroll, .custom-ks-status-scroll');
+        if (scrollEl && scrollEl.parentNode === stageBody) stageBody.insertBefore(popover, scrollEl);
+        else stageBody.appendChild(popover);
+        bindRootActionNodes(popover, root);
+      }
+    }
+    const quickBar = queryOne(root, '.ks-status-quick-actions, .custom-ks-status-quick-actions');
+    if (quickBar && !queryOne(quickBar, '[data-field="safeModeBtn"], [data-ks-status-action="toggle-safe-mode"]')) {
+      const safeBtn = el('button', {
+        type: 'button',
+        className: 'ks-status-quick-button ks-status-safe-btn',
+        title: '安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服',
+        attrs: { 'aria-pressed': 'false', 'aria-label': '切换安全模式（老板键）' },
+        dataset: { ksStatusAction: 'toggle-safe-mode', field: 'safeModeBtn' },
+      }, [
+        el('span', { className: 'ks-safe-dot', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { text: '安全模式', dataset: { field: 'safeModeLabel' } }),
+      ]);
+      const firstQuickBtn = quickBar.firstElementChild || quickBar.firstChild || null;
+      if (firstQuickBtn && firstQuickBtn.nextSibling && firstQuickBtn.parentNode === quickBar) {
+        quickBar.insertBefore(safeBtn, firstQuickBtn.nextSibling);
+      } else if (firstQuickBtn && firstQuickBtn.parentNode === quickBar) {
+        quickBar.appendChild(safeBtn);
+      } else {
+        quickBar.insertBefore(safeBtn, quickBar.firstChild || null);
+      }
+      bindRootActionNodes(safeBtn.parentNode, root);
+    }
+  }
+
+  function formatShortVariantLabel(rawLabel, displayName = '', variant = null) {
+    const raw = safeText(rawLabel).trim();
+    if (!raw) return '';
+    let s = raw;
+    // Strip canonical "<character/form>·" prefix (e.g. "希露菲(婚后)·拉诺亚...", "女管理员(面具)·...", "雾宁·...")
+    s = s.replace(/^[^·]{1,20}·\s*/, '');
+    // Defensive fallback for external catalogs using hyphen/colon/space after displayName
+    const cleanName = safeText(displayName).replace(/\s*[·•\-—]\s*(?:立绘|头像|视觉预览|视觉)\s*$/, '').trim();
+    if (cleanName) {
+      const esc = cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      s = s.replace(new RegExp(`^${esc}(?:[（(][^）)]{1,14}[）)])?[·\\-—:：\\s]+`), '');
+    }
+    // Strip redundant mask-action prefixes already expressed by [面具] tag or mask toggle button
+    s = s.replace(/^(?:摘假面|戴假面|摘面具|戴面具)[·\-—\s]*/, '');
+    s = s.replace(/^(浴后)(?:戴面具|戴假面|摘面具|摘假面)/, '$1');
+    // Strip repetitive "变身礼服" prefix when followed by specific scene text (e.g. Cinderella)
+    s = s.replace(/^变身礼服(?=[\u4e00-\u9fa5]{4,})/, '');
+    if (variant && variant.masked === true) {
+      s = s.replace(/\s*[（(]面具[）)]\s*$/, '');
+    }
+    const cleaned = s.trim();
+    return cleaned || raw;
+  }
+
+  function classifyVariantMenuGroup(item) {
+    if (!item || typeof item !== 'object') return 'wardrobe';
+    if (!isVariantEntrySafe(item)) return 'intimate';
+    if (safeText(item.group).trim() === 'moment_mood') return 'mood';
+    return 'wardrobe';
+  }
+
+  function closeVariantPopover(root) {
+    if (!root) return;
+    const popover = queryOne(root, '[data-field="variantPopover"]');
+    if (popover) popover.hidden = true;
+    queryAll(root, '[data-field="variantTrigger"], [data-field="mobileVariantTrigger"]').forEach(btn => {
+      btn.setAttribute?.('aria-expanded', 'false');
+    });
+  }
+
+  function renderVariantPopoverBody(root) {
+    if (!root) return false;
+    const popover = queryOne(root, '[data-field="variantPopover"]');
+    const body = popover ? queryOne(popover, '[data-field="variantPopoverBody"]') : null;
+    if (!popover || !body) return false;
+    const bState = backdropStateByRoot.get(root);
+    const vTarget = bState?.variantTarget || null;
+    const vInfo = vTarget?.variantInfo || null;
+    const catalog = Array.isArray(vInfo?.catalog) ? vInfo.catalog : [];
+    if (!vTarget || catalog.length < 2) {
+      closeVariantPopover(root);
+      return false;
+    }
+
+    const activeId = vInfo.activeVariant?.id || 'default';
+    setFieldText(popover, 'variantPopoverTitle', `${safeText(vTarget.displayName || '角色')} (${catalog.length})`);
+    setFieldText(popover, 'variantModeTag', vInfo.isManualLocked ? '手动锁定' : '自动匹配');
+    const autoBtn = queryOne(popover, '[data-field="variantAutoBtn"]');
+    if (autoBtn) {
+      const isAuto = !vInfo.isManualLocked;
+      autoBtn.setAttribute?.('aria-pressed', isAuto ? 'true' : 'false');
+      autoBtn.classList?.toggle?.('is-active', isAuto);
+      autoBtn.classList?.toggle?.('custom-is-active', isAuto);
+    }
+
+    const buckets = [
+      { key: 'wardrobe', title: '常服 / 衣柜', items: [] },
+      { key: 'mood', title: '心情互动', items: [] },
+      { key: 'intimate', title: '私密进阶', items: [] },
+    ];
+    const safeModeOn = getSafeMode();
+    catalog.forEach(item => {
+      const gKey = classifyVariantMenuGroup(item);
+      if (gKey === 'intimate' && safeModeOn) return;
+      const bucket = buckets.find(b => b.key === gKey) || buckets[0];
+      bucket.items.push(item);
+    });
+
+    clearNode(body);
+    buckets.forEach(bucket => {
+      if (!bucket.items.length) return;
+      const grid = el('div', { className: 'ks-variant-grid' });
+      bucket.items.forEach(item => {
+        const isActive = item.id === activeId;
+        const isSafe = isVariantEntrySafe(item);
+        const rawItemLabel = safeText(item.label || item.id);
+        const shortItemLabel = formatShortVariantLabel(rawItemLabel, vTarget.displayName, item);
+        const children = [
+          el('span', { className: 'ks-variant-option-label', text: shortItemLabel }),
+        ];
+        if (item.masked === true) {
+          children.push(el('span', { className: 'ks-variant-option-tag is-masked', text: '面具' }));
+        }
+        if (!isSafe) {
+          children.push(el('span', { className: 'ks-variant-option-tag is-intimate', text: '私密' }));
+        }
+        const optBtn = el('button', {
+          type: 'button',
+          className: `ks-variant-option${isActive ? ' is-active' : ''}`,
+          dataset: {
+            ksVariantId: item.id,
+            ksSafe: isSafe ? 'true' : 'false',
+          },
+          attrs: {
+            'aria-pressed': isActive ? 'true' : 'false',
+            'aria-selected': isActive ? 'true' : 'false',
+            title: safeText(item.label || item.id),
+          },
+          on: {
+            click: ev => {
+              ev.stopPropagation?.();
+              selectCharacterVariant(vTarget.charId, item.id, {
+                formName: vTarget.effectiveForm,
+                state: vTarget.state,
+                manual: true,
+                sourceRoot: root,
+                source: 'console-variant-popover',
+              });
+            },
+          },
+        }, children);
+        grid.appendChild(optBtn);
+      });
+      body.appendChild(el('div', {
+        className: 'ks-variant-group',
+        dataset: {
+          ksVariantGroup: bucket.key,
+          ksSafe: bucket.key === 'intimate' ? 'false' : 'true',
+        },
+      }, [
+        el('div', { className: 'ks-variant-group-head' }, [
+          el('span', { text: bucket.title }),
+          el('span', { text: String(bucket.items.length) }),
+        ]),
+        grid,
+      ]));
+    });
+    return true;
+  }
+
+  function syncVariantControlsForRoot(root, target, state, activeTab) {
+    if (!root) return;
+    syncSafeModeDomForRoot(root);
+    const entry = backdropStateByRoot.get(root);
+    const isAllowedTab = activeTab === 'roles' || activeTab === 'overview';
+    const hasVariantTarget = Boolean(
+      isAllowedTab
+      && target
+      && target.charId
+      && !target.hasCustomPortrait
+      && target.variantInfo,
+    );
+    const vInfo = hasVariantTarget ? target.variantInfo : null;
+    const catalog = Array.isArray(vInfo?.catalog) ? vInfo.catalog : [];
+    const activeVar = vInfo?.activeVariant || catalog[0] || null;
+    const activeIdx = vInfo ? vInfo.activeIndex : 0;
+    const showCapsule = Boolean(hasVariantTarget && catalog.length >= 2);
+    const showMask = Boolean(hasVariantTarget && vInfo?.hasMaskedVariants);
+    const showDock = showCapsule || showMask;
+
+    if (entry) {
+      entry.variantTarget = hasVariantTarget
+        ? {
+            charId: target.charId,
+            displayName: target.alt || '',
+            effectiveForm: vInfo.effectiveForm || '',
+            variantInfo: vInfo,
+            state,
+          }
+        : null;
+    }
+
+    const counterText = catalog.length ? `${activeIdx + 1}/${catalog.length}` : '1/1';
+    const rawLabelText = activeVar ? safeText(activeVar.label || activeVar.id) : '默认常服';
+    const labelText = activeVar ? formatShortVariantLabel(rawLabelText, target.alt || '', activeVar) : '默认常服';
+    const isMasked = Boolean(activeVar?.masked === true);
+    const desktopMaskText = isMasked ? '面具: 戴' : '面具: 摘';
+    const mobileMaskText = isMasked ? '面具:戴' : '面具:摘';
+
+    queryAll(root, '[data-field="variantDock"]').forEach(node => { node.hidden = !showDock; });
+    queryAll(root, '[data-field="variantCapsule"]').forEach(node => { node.hidden = !showCapsule; });
+    queryAll(root, '[data-field="variantLabel"]').forEach(node => { node.textContent = labelText; });
+    queryAll(root, '[data-field="variantTrigger"]').forEach(btn => {
+      btn.title = rawLabelText ? `展开立绘分组选单 · ${rawLabelText}` : '展开立绘分组选单';
+    });
+    queryAll(root, '[data-field="variantCounter"]').forEach(node => { node.textContent = counterText; });
+    queryAll(root, '[data-field="mobileVariantCapsule"]').forEach(node => { node.hidden = !showCapsule; });
+    queryAll(root, '[data-field="mobileVariantCounter"]').forEach(node => { node.textContent = counterText; });
+    queryAll(root, '[data-field="maskToggleBtn"]').forEach(btn => {
+      btn.hidden = !showMask;
+      btn.textContent = desktopMaskText;
+      btn.setAttribute?.('aria-pressed', isMasked ? 'true' : 'false');
+      btn.classList?.toggle?.('is-active', isMasked);
+      btn.classList?.toggle?.('custom-is-active', isMasked);
+    });
+    queryAll(root, '[data-field="mobileMaskToggleBtn"]').forEach(btn => {
+      btn.hidden = !showMask;
+      btn.textContent = mobileMaskText;
+      btn.setAttribute?.('aria-pressed', isMasked ? 'true' : 'false');
+      btn.classList?.toggle?.('is-active', isMasked);
+      btn.classList?.toggle?.('custom-is-active', isMasked);
+    });
+
+    const popover = queryOne(root, '[data-field="variantPopover"]');
+    if (popover && !popover.hidden) {
+      if (!showCapsule) closeVariantPopover(root);
+      else renderVariantPopoverBody(root);
+    }
   }
 
   function observeStatusRootResize(root) {
@@ -5701,11 +6491,14 @@
               isDualDomain: vis.portraitIsDualDomain,
               wideIsDualDomain: Boolean(vis.portraitWideIsDualDomain),
               allowTrustedBlob: vis.hasCustomPortrait && Boolean(vis.portraitUrl) && vis.portraitUrl.startsWith('blob:'),
+              hasCustomPortrait: Boolean(vis.hasCustomPortrait),
               alt: activeRole.displayName,
               baseCrop,
               portraitKind: vis.hasCustomPortrait ? 'headshot' : vis.portraitKind,
               kind: 'role',
               roleId: activeRole.id,
+              charId: activeRole.id,
+              variantInfo: vis.variantInfo || null,
             };
           }
           if ((vis.hasCustomAvatar || vis.avatarIsDualDomain) && vis.avatarUrl) {
@@ -5715,11 +6508,14 @@
               isDualDomain: vis.avatarIsDualDomain,
               wideIsDualDomain: false,
               allowTrustedBlob: vis.hasCustomAvatar && vis.avatarUrl.startsWith('blob:'),
+              hasCustomPortrait: Boolean(vis.hasCustomPortrait),
               alt: activeRole.displayName,
               baseCrop,
               portraitKind: 'headshot',
               kind: 'role',
               roleId: activeRole.id,
+              charId: activeRole.id,
+              variantInfo: vis.variantInfo || null,
             };
           }
         }
@@ -5736,11 +6532,14 @@
         isDualDomain: playerVis.isDualDomain,
         wideIsDualDomain: Boolean(playerVis.portraitWideIsDualDomain),
         allowTrustedBlob: playerVis.source === 'custom' && Boolean(playerVis.portraitUrl) && playerVis.portraitUrl.startsWith('blob:'),
+        hasCustomPortrait: playerVis.source === 'custom',
         alt: playerVis.displayName,
         baseCrop: playerVis.crop || 'headshot',
         portraitKind: playerVis.portraitKind || normalizePortraitKind('', playerVis.crop || 'headshot'),
         kind: 'player',
         roleId: playerVis.charId || '',
+        charId: playerVis.source === 'canon' ? (playerVis.charId || '') : '',
+        variantInfo: playerVis.source === 'canon' ? (playerVis.variantInfo || null) : null,
       };
     }
     return null;
@@ -5828,6 +6627,7 @@
       }
       setRootPortraitFlags(root, false, true);
       writeDataAttr(root, 'data-ks-stage-mode', 'ksStageMode', 'layout-a');
+      syncVariantControlsForRoot(root, null, state, activeTab);
       return { mode: 'custom-bg', stageMode: 'layout-a', hasPortrait: false, hasCustomBg: true, activeTab };
     }
 
@@ -5840,6 +6640,7 @@
     if (!target || (!target.url && !target.wideUrl) || !currImg) {
       entry.token = (entry.token || 0) + 1;
       fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, entry);
+      syncVariantControlsForRoot(root, null, state, activeTab);
       return {
         mode: worldSceneUrl ? 'world-scene' : 'none',
         stageMode: 'layout-a',
@@ -5856,6 +6657,7 @@
       if (stage.style) stage.style.backgroundImage = '';
     }
     setRootPortraitFlags(root, true, false);
+    syncVariantControlsForRoot(root, target, state, activeTab);
 
     // Stage v0.3.7 Dual-Platform Stage Mode Engine:
     // - width >= 720px && target.wideUrl -> 'cinema-wide' (16:9 wide CG, unobstructed right zone)
@@ -6235,6 +7037,7 @@
 
   function setStatusRootTab(root, tabName, options = {}) {
     const tab = normalizeTabName(tabName);
+    closeVariantPopover(root);
     writeDataAttr(root, 'data-tab', 'tab', tab);
     queryAll(root, '[data-ks-tab], [data-tab]').forEach(btn => {
       if (btn === root) return;
@@ -8227,6 +9030,7 @@
   let lightboxKeyHandler = null;
 
   function closeLightbox() {
+    activeLightboxController = null;
     if (lightboxKeyHandler) {
       try { DOC?.removeEventListener?.('keydown', lightboxKeyHandler); } catch {}
       try { HOST?.removeEventListener?.('keydown', lightboxKeyHandler); } catch {}
@@ -8368,18 +9172,111 @@
     if (pref === 'wide' || pref === 'horizontal' || pref === 'cg' || pref === 'landscape') return 'wide';
     if (pref === 'vertical' || pref === 'portrait' || pref === 'standing') return 'vertical';
     const vw = measureViewportWidth() || measureStageWidth(null, null);
+    const vh = measureViewportHeight();
+    if ((vw > 0 && vw <= 640) || (vh > 0 && vw > 0 && vh > vw)) {
+      return 'vertical';
+    }
     return vw >= STAGE_MOBILE_VIEWPORT_BREAKPOINT ? 'wide' : 'vertical';
   }
 
   function mountLightboxGallery(items, initialIndex = 0, options = {}) {
-    if (destroyed || !DOC || !DOC.body || !Array.isArray(items) || !items.length) return null;
+    if (destroyed || !DOC || !DOC.body) return null;
+    const opts = options && typeof options === 'object' ? options : {};
+    const media = resolveMediaHelper();
+    const pickSafeLightboxUrl = raw => {
+      const s = safeText(raw).trim();
+      if (!s || /[\u0000-\u001f\u007f]/.test(s)) return '';
+      if (s.startsWith('data:image/')) return s;
+      return normalizeCustomImageUrl(s, { allowTrustedBlob: true }).ok ? s : '';
+    };
+    const isManagedUrl = (url, explicitBool) => {
+      if (!url) return false;
+      if (typeof explicitBool === 'boolean') return explicitBool;
+      return Boolean(media.toFallbackMediaUrl(url));
+    };
+
+    const variantCharId = safeText(opts.charId || opts.roleId || '').trim();
+    const variantFormName = safeText(opts.formName || opts.form || '').trim();
+    const variantDisplayName = safeText(opts.displayName || opts.title || '').trim();
+    const onSelectVariantCb = typeof opts.onSelectVariant === 'function' ? opts.onSelectVariant : null;
+    const rawExternalCatalog = Array.isArray(opts.catalog) ? opts.catalog.filter(v => v && typeof v === 'object' && v.id) : null;
+    const hasVariantCatalogMode = Boolean(
+      (rawExternalCatalog && rawExternalCatalog.length > 0)
+      || (opts.useVariantCatalog === true && variantCharId),
+    );
+
+    const resolveLiveVariantCatalog = safeModeFlag => {
+      const regCat = variantCharId
+        ? media.getCharacterVariantCatalog(variantCharId, variantFormName, { safeMode: Boolean(safeModeFlag) }, REG)
+        : [];
+      const cleanRegCat = Array.isArray(regCat)
+        ? regCat.filter(v => v && v.id && (!safeModeFlag || isVariantEntrySafe(v)))
+        : [];
+      if (rawExternalCatalog && rawExternalCatalog.length > 0) {
+        const filteredExt = rawExternalCatalog.filter(v => !safeModeFlag || isVariantEntrySafe(v));
+        if (!safeModeFlag && cleanRegCat.length > filteredExt.length) {
+          return cleanRegCat;
+        }
+        return filteredExt;
+      }
+      return cleanRegCat;
+    };
+
+    const buildItemsFromCatalog = catalogList => {
+      const rawBaseTitle = variantDisplayName
+        || safeText(REG.characters?.[variantCharId]?.name || getParsedCharacter(variantCharId)?.displayName || '角色').trim();
+      const baseTitle = rawBaseTitle.replace(/\s*[·•\-—]\s*(?:立绘|头像|视觉预览|视觉)\s*$/, '').trim() || rawBaseTitle;
+      const out = [];
+      catalogList.forEach(v => {
+        const vUrl = pickSafeLightboxUrl(v.v);
+        const hUrl = pickSafeLightboxUrl(v.h);
+        const primary = vUrl || hUrl;
+        if (!primary) return;
+        const lbl = safeText(v.label || v.id).trim();
+        const shortThumb = formatShortVariantLabel(lbl, baseTitle, v) || lbl || '默认';
+        const lblHasBasePrefix = Boolean(baseTitle && lbl && (lbl === baseTitle || lbl.startsWith(`${baseTitle}·`) || lbl.startsWith(`${baseTitle}(`) || lbl.startsWith(`${baseTitle}（`)));
+        out.push({
+          src: primary,
+          verticalUrl: vUrl || '',
+          wideUrl: hUrl || '',
+          title: lbl ? (lblHasBasePrefix ? lbl : `${baseTitle} · ${lbl}`) : baseTitle,
+          thumbLabel: shortThumb,
+          fullLabel: lbl || baseTitle || '默认',
+          kind: 'variant',
+          variantId: v.id,
+          variant: v,
+          safe: isVariantEntrySafe(v),
+          masked: v.masked === true,
+          isDualDomain: isManagedUrl(primary, opts.isDualDomain),
+          verticalIsDualDomain: isManagedUrl(vUrl || primary, opts.isDualDomain),
+          wideIsDualDomain: isManagedUrl(hUrl, opts.isDualDomain),
+          fallbackSrc: pickSafeLightboxUrl(opts.fallbackSrc),
+        });
+      });
+      return out;
+    };
+
+    let liveCatalog = hasVariantCatalogMode ? resolveLiveVariantCatalog(getSafeMode()) : [];
+    let galleryItems = hasVariantCatalogMode
+      ? buildItemsFromCatalog(liveCatalog)
+      : (Array.isArray(items) ? items.slice() : []);
+    if (!galleryItems.length && Array.isArray(items) && items.length) {
+      galleryItems = items.slice();
+    }
+    if (!galleryItems.length) return null;
+
     ensureStyles();
     closeLightbox();
 
-    const media = resolveMediaHelper();
-    let currentIndex = Math.max(0, Math.min(items.length - 1, Number(initialIndex) || 0));
+    let currentIndex = 0;
+    if (hasVariantCatalogMode && opts.activeVariantId) {
+      const foundIdx = galleryItems.findIndex(it => it.variantId === opts.activeVariantId);
+      currentIndex = foundIdx >= 0 ? foundIdx : 0;
+    } else {
+      currentIndex = Math.max(0, Math.min(galleryItems.length - 1, Number(initialIndex) || 0));
+    }
     let zoom = 1;
-    let activeVariant = resolveDefaultLightboxVariant(options.preferredVariant || '');
+    let activeVariant = resolveDefaultLightboxVariant(opts.preferredVariant || '');
 
     const captionEl = el('div', { className: 'ks-lightbox-caption' });
     const zoomLabel = el('span', { className: 'ks-lightbox-zoom-label', text: '100%' });
@@ -8420,6 +9317,79 @@
       hidden: true,
     }, [wideVariantBtn, verticalVariantBtn]);
 
+    const safeModeLbl = el('span', {
+      text: getSafeMode() ? '安全模式·开' : '安全模式',
+      dataset: { field: 'lightboxSafeModeLabel' },
+    });
+    const lightboxSafeBtn = el('button', {
+      type: 'button',
+      className: `ks-lightbox-safe-btn${getSafeMode() ? ' is-active' : ''}`,
+      title: '安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服',
+      attrs: {
+        'aria-pressed': getSafeMode() ? 'true' : 'false',
+        'aria-label': '切换安全模式（老板键）',
+      },
+      dataset: { ksLightboxAction: 'toggle-safe-mode' },
+      on: { click: ev => { ev.stopPropagation?.(); toggleSafeMode({ source: 'lightbox' }); } },
+    }, [
+      el('span', { className: 'ks-safe-dot', attrs: { 'aria-hidden': 'true' } }),
+      safeModeLbl,
+    ]);
+
+    const lightboxMaskBtn = el('button', {
+      type: 'button',
+      className: 'ks-lightbox-mask-btn',
+      text: '面具: 摘',
+      title: '一键戴上或摘下面具',
+      attrs: { 'aria-pressed': 'false', 'aria-label': '切换面具状态' },
+      dataset: { ksLightboxAction: 'toggle-mask' },
+      hidden: true,
+      on: {
+        click: ev => {
+          ev.stopPropagation?.();
+          if (!hasVariantCatalogMode || !liveCatalog.length) return;
+          const curItem = galleryItems[currentIndex] || galleryItems[0];
+          const curVar = curItem?.variant || liveCatalog[currentIndex] || liveCatalog[0];
+          const nextVar = media.resolveMaskToggledVariant(curVar, !Boolean(curVar?.masked), liveCatalog);
+          if (!nextVar) return;
+          const nextIdx = galleryItems.findIndex(it => it.variantId === nextVar.id);
+          if (nextIdx >= 0) {
+            selectGalleryIndex(nextIdx, { notifyVariant: true });
+          }
+        },
+      },
+    });
+
+    const filmstripTrack = el('div', {
+      className: 'ks-lightbox-filmstrip-track',
+      attrs: { role: 'listbox', 'aria-label': '立绘缩略图胶片条' },
+    });
+    const filmstripEl = el('div', {
+      className: 'ks-lightbox-filmstrip',
+      dataset: { ksLightboxFilmstrip: '1' },
+      hidden: true,
+    }, [filmstripTrack]);
+
+    const syncLightboxSafeBtn = enabled => {
+      writeDataAttr(overlay, 'data-ks-safe-mode', 'ksSafeMode', enabled ? 'true' : 'false');
+      lightboxSafeBtn.setAttribute?.('aria-pressed', enabled ? 'true' : 'false');
+      lightboxSafeBtn.classList?.toggle?.('is-active', enabled);
+      lightboxSafeBtn.classList?.toggle?.('custom-is-active', enabled);
+      safeModeLbl.textContent = enabled ? '安全模式·开' : '安全模式';
+    };
+
+    const syncLightboxMaskBtn = () => {
+      const hasMasked = hasVariantCatalogMode && liveCatalog.some(v => v.masked === true);
+      lightboxMaskBtn.hidden = !hasMasked;
+      if (!hasMasked) return;
+      const curItem = galleryItems[currentIndex] || galleryItems[0];
+      const isMasked = Boolean(curItem?.masked === true || curItem?.variant?.masked === true);
+      lightboxMaskBtn.textContent = isMasked ? '面具: 戴' : '面具: 摘';
+      lightboxMaskBtn.setAttribute?.('aria-pressed', isMasked ? 'true' : 'false');
+      lightboxMaskBtn.classList?.toggle?.('is-active', isMasked);
+      lightboxMaskBtn.classList?.toggle?.('custom-is-active', isMasked);
+    };
+
     const syncVariantButtons = (cur, dual) => {
       variantBar.hidden = !dual;
       const isWide = dual && activeVariant === 'wide';
@@ -8435,6 +9405,89 @@
         : (cur?.wideUrl && !cur?.verticalUrl ? 'wide' : 'vertical');
       writeDataAttr(overlay, 'data-ks-lightbox-active-variant', 'ksLightboxActiveVariant', effVariant);
       writeDataAttr(imgEl, 'data-ks-lightbox-variant', 'ksLightboxVariant', effVariant);
+    };
+
+    const syncFilmstripActive = () => {
+      const thumbs = queryAll(filmstripTrack, '[data-ks-lightbox-thumb="1"]');
+      thumbs.forEach((btn, idx) => {
+        const isActive = idx === currentIndex;
+        btn.classList?.toggle?.('is-active', isActive);
+        btn.classList?.toggle?.('custom-is-active', isActive);
+        btn.setAttribute?.('aria-current', isActive ? 'true' : 'false');
+        btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
+        if (isActive && typeof btn.scrollIntoView === 'function') {
+          try { btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' }); } catch {}
+        }
+      });
+    };
+
+    const renderFilmstrip = () => {
+      queryAll(filmstripTrack, 'img').forEach(im => {
+        try { im.__ksMediaCleanup?.(); } catch {}
+      });
+      clearNode(filmstripTrack);
+      const showStrip = hasVariantCatalogMode && galleryItems.length >= 2;
+      filmstripEl.hidden = !showStrip;
+      if (!showStrip) return;
+      galleryItems.forEach((item, idx) => {
+        const isActive = idx === currentIndex;
+        const isSafe = item.safe !== false;
+        const thumbImg = el('img', {
+          className: 'ks-lightbox-thumb-img',
+          attrs: {
+            alt: safeText(item.thumbLabel || item.title),
+            loading: 'lazy',
+            decoding: 'async',
+            referrerpolicy: 'no-referrer',
+          },
+        });
+        try { thumbImg.loading = 'lazy'; } catch {}
+        const thumbUrl = item.verticalUrl || item.wideUrl || item.src;
+        if (item.verticalIsDualDomain || item.isDualDomain) {
+          media.attachDualDomainImage(thumbImg, thumbUrl, {
+            hostRef: HOST,
+            loading: 'lazy',
+            decoding: 'async',
+          });
+        } else {
+          thumbImg.src = thumbUrl;
+        }
+        const mediaChildren = [thumbImg];
+        const badgeNodes = [];
+        if (item.masked === true) {
+          badgeNodes.push(el('span', { className: 'ks-lightbox-thumb-badge is-masked', text: '面具' }));
+        }
+        if (!isSafe) {
+          badgeNodes.push(el('span', { className: 'ks-lightbox-thumb-badge is-intimate', text: '私密' }));
+        }
+        if (badgeNodes.length > 0) {
+          mediaChildren.push(el('div', { className: 'ks-lightbox-thumb-badges' }, badgeNodes));
+        }
+        const thumbBtn = el('button', {
+          type: 'button',
+          className: `ks-lightbox-thumb${isActive ? ' is-active' : ''}`,
+          dataset: {
+            ksLightboxThumb: '1',
+            ksVariantId: safeText(item.variantId || String(idx)),
+            ksSafe: isSafe ? 'true' : 'false',
+          },
+          attrs: {
+            'aria-current': isActive ? 'true' : 'false',
+            'aria-pressed': isActive ? 'true' : 'false',
+            title: safeText(item.fullLabel || item.title),
+          },
+          on: {
+            click: ev => {
+              ev.stopPropagation?.();
+              selectGalleryIndex(idx, { notifyVariant: true });
+            },
+          },
+        }, [
+          el('div', { className: 'ks-lightbox-thumb-media' }, mediaChildren),
+          el('span', { className: 'ks-lightbox-thumb-label', text: safeText(item.thumbLabel || item.title) }),
+        ]);
+        filmstripTrack.appendChild(thumbBtn);
+      });
     };
 
     const loadLightboxSource = (srcUrl, useDualDomain, alternateUrl, altIsDual, fallbackSrc) => {
@@ -8468,15 +9521,17 @@
     };
 
     const renderCurrent = () => {
-      const cur = items[currentIndex] || items[0];
+      const cur = galleryItems[currentIndex] || galleryItems[0];
       if (!cur) return;
       const dual = hasDualLightboxVariants(cur);
       if (dual) {
         if (activeVariant !== 'wide' && activeVariant !== 'vertical') {
-          activeVariant = resolveDefaultLightboxVariant(options.preferredVariant || '');
+          activeVariant = resolveDefaultLightboxVariant(opts.preferredVariant || '');
         }
       }
       syncVariantButtons(cur, dual);
+      syncLightboxMaskBtn();
+      syncFilmstripActive();
 
       const useWide = dual ? activeVariant === 'wide' : Boolean(cur.wideUrl && !cur.verticalUrl);
       const chosenUrl = useWide ? cur.wideUrl : (cur.verticalUrl || cur.src);
@@ -8485,19 +9540,52 @@
       const altDualDomain = dual ? (useWide ? Boolean(cur.verticalIsDualDomain) : Boolean(cur.wideIsDualDomain)) : false;
 
       imgEl.alt = cur.title;
-      const countSuffix = items.length > 1 ? ` (${currentIndex + 1} / ${items.length})` : '';
+      const countSuffix = galleryItems.length > 1 ? ` (${currentIndex + 1} / ${galleryItems.length})` : '';
       const variantSuffix = dual ? (useWide ? ' · 横版 CG' : ' · 竖版立绘') : '';
       const displayTitle = dual
         ? (safeText(cur.title).replace(/\s*[·•]\s*立绘$/, '').trim() || cur.title)
         : cur.title;
       captionEl.textContent = `${displayTitle}${variantSuffix}${countSuffix}`;
+      if (cur.variantId) {
+        writeDataAttr(overlay, 'data-ks-lightbox-variant-id', 'ksLightboxVariantId', cur.variantId);
+      }
 
       loadLightboxSource(chosenUrl, chosenDualDomain, altUrl, altDualDomain, cur.fallbackSrc);
       applyZoom(1);
     };
 
+    const notifyVariantSelected = cur => {
+      if (!hasVariantCatalogMode || !cur?.variant) return;
+      if (onSelectVariantCb) {
+        try {
+          onSelectVariantCb(cur.variant, {
+            charId: variantCharId,
+            formName: variantFormName,
+            variantId: cur.variant.id,
+            manual: true,
+          });
+        } catch {}
+      } else if (variantCharId) {
+        selectCharacterVariant(variantCharId, cur.variant.id, {
+          formName: variantFormName,
+          state: opts.state || null,
+          manual: true,
+          source: 'lightbox',
+        });
+      }
+    };
+
+    const selectGalleryIndex = (idx, { notifyVariant = false } = {}) => {
+      if (!galleryItems.length) return;
+      currentIndex = Math.max(0, Math.min(galleryItems.length - 1, Number(idx) || 0));
+      renderCurrent();
+      if (notifyVariant) {
+        notifyVariantSelected(galleryItems[currentIndex]);
+      }
+    };
+
     const switchVariant = nextVar => {
-      const cur = items[currentIndex] || items[0];
+      const cur = galleryItems[currentIndex] || galleryItems[0];
       if (!hasDualLightboxVariants(cur)) return false;
       const normalized = (nextVar === 'wide' || nextVar === 'horizontal' || nextVar === 'cg')
         ? 'wide'
@@ -8509,16 +9597,16 @@
     };
 
     const step = delta => {
-      if (items.length <= 1) return;
-      currentIndex = (currentIndex + delta + items.length) % items.length;
-      renderCurrent();
+      if (galleryItems.length <= 1) return;
+      const nextIdx = (currentIndex + delta + galleryItems.length) % galleryItems.length;
+      selectGalleryIndex(nextIdx, { notifyVariant: hasVariantCatalogMode });
     };
 
     const prevBtn = el('button', {
       type: 'button',
       className: 'ks-btn ks-btn-sm ks-lightbox-nav',
       text: '‹ 上一张',
-      hidden: items.length <= 1,
+      hidden: galleryItems.length <= 1,
       dataset: { ksLightboxAction: 'prev' },
       on: { click: ev => { ev.stopPropagation?.(); step(-1); } },
     });
@@ -8526,7 +9614,7 @@
       type: 'button',
       className: 'ks-btn ks-btn-sm ks-lightbox-nav',
       text: '下一张 ›',
-      hidden: items.length <= 1,
+      hidden: galleryItems.length <= 1,
       dataset: { ksLightboxAction: 'next' },
       on: { click: ev => { ev.stopPropagation?.(); step(1); } },
     });
@@ -8537,6 +9625,8 @@
     }, [
       captionEl,
       el('div', { className: 'ks-btn-row' }, [
+        lightboxSafeBtn,
+        lightboxMaskBtn,
         variantBar,
         prevBtn,
         nextBtn,
@@ -8589,9 +9679,10 @@
     const overlay = el('div', {
       id: LIGHTBOX_ID,
       className: 'ks-lightbox-overlay',
+      dataset: { ksSafeMode: getSafeMode() ? 'true' : 'false' },
       attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': '全屏视觉缩放灯箱' },
       on: { click: ev => { if (ev.target === overlay) closeLightbox(); } },
-    }, [toolbar, stage]);
+    }, [toolbar, stage, filmstripEl]);
 
     lightboxKeyHandler = ev => {
       const k = safeText(ev?.key);
@@ -8620,32 +9711,118 @@
       try { HOST.addEventListener?.('keydown', lightboxKeyHandler); } catch {}
     }
 
+    const syncSafeModeInLightbox = enabled => {
+      syncLightboxSafeBtn(enabled);
+      if (!hasVariantCatalogMode) return;
+      const prevId = galleryItems[currentIndex]?.variantId || '';
+      liveCatalog = resolveLiveVariantCatalog(enabled);
+      const nextItems = buildItemsFromCatalog(liveCatalog);
+      if (nextItems.length > 0) {
+        galleryItems = nextItems;
+        const keepIdx = prevId ? galleryItems.findIndex(it => it.variantId === prevId) : -1;
+        currentIndex = keepIdx >= 0 ? keepIdx : 0;
+        prevBtn.hidden = galleryItems.length <= 1;
+        nextBtn.hidden = galleryItems.length <= 1;
+        renderFilmstrip();
+        renderCurrent();
+      }
+    };
+
     DOC.body.appendChild(overlay);
+    renderFilmstrip();
     renderCurrent();
-    return {
+
+    const controller = {
       ok: true,
       overlay,
-      count: items.length,
+      get count() { return galleryItems.length; },
       getZoom: () => zoom,
       setZoom: applyZoom,
       getVariant: () => activeVariant,
       setVariant: switchVariant,
-      hasDualVariants: () => hasDualLightboxVariants(items[currentIndex]),
+      getActiveVariantId: () => galleryItems[currentIndex]?.variantId || '',
+      hasDualVariants: () => hasDualLightboxVariants(galleryItems[currentIndex]),
+      selectVariantId: vid => {
+        const idx = galleryItems.findIndex(it => it.variantId === vid);
+        if (idx < 0) return false;
+        selectGalleryIndex(idx, { notifyVariant: true });
+        return true;
+      },
+      syncSafeMode: syncSafeModeInLightbox,
       next: () => step(1),
       prev: () => step(-1),
       close: closeLightbox,
     };
+    activeLightboxController = controller;
+    return controller;
   }
 
   function openLightbox(options = {}) {
     if (destroyed || !DOC || !DOC.body) return null;
+    const opts = options && typeof options === 'object' ? options : {};
+    const state = opts.state || currentState();
+    const hint = safeText(opts.source || '').trim().toLowerCase();
+
+    // Stage v0.3.9: When inspecting a character portrait with multi-variant catalog (or masked variants),
+    // launch full Filmstrip + Boss Key + Mask Toggle lightbox with reverse sync to the status bar!
+    if (hint === 'portrait' || hint === 'role' || hint === 'avatar' || !hint) {
+      const roles = collectMergedRoles(state);
+      const focusRoleId = safeText(opts.roleId || lastClickedRoleId || '').trim();
+      const focusRole = roles.find(r => r.id === focusRoleId) || roles[0] || null;
+      if (focusRole) {
+        const vis = resolveCharacterVisual(focusRole.id, focusRole.profile, focusRole.currentForm, state);
+        if (!vis.hasCustomPortrait && vis.variantInfo && (vis.variantInfo.hasMultiple || vis.variantInfo.hasMaskedVariants)) {
+          return mountLightboxGallery([], 0, {
+            preferredVariant: opts.preferredVariant || '',
+            useVariantCatalog: true,
+            charId: focusRole.id,
+            formName: vis.effectiveForm,
+            displayName: focusRole.displayName,
+            activeVariantId: vis.activeVariantId,
+            state,
+            fallbackSrc: vis.fallbackSvg,
+            onSelectVariant: variant => {
+              selectCharacterVariant(focusRole.id, variant.id, {
+                formName: vis.effectiveForm,
+                state,
+                manual: true,
+                source: 'lightbox-filmstrip',
+              });
+            },
+          });
+        }
+      }
+    } else if (hint === 'player') {
+      const playerVis = resolvePlayerVisual(state);
+      if (playerVis.source === 'canon' && playerVis.charId && playerVis.variantInfo && (playerVis.variantInfo.hasMultiple || playerVis.variantInfo.hasMaskedVariants)) {
+        return mountLightboxGallery([], 0, {
+          preferredVariant: opts.preferredVariant || '',
+          useVariantCatalog: true,
+          charId: playerVis.charId,
+          formName: playerVis.effectiveForm,
+          displayName: playerVis.displayName,
+          activeVariantId: playerVis.activeVariantId,
+          state,
+          fallbackSrc: playerVis.fallbackSvg,
+          onSelectVariant: variant => {
+            selectCharacterVariant(playerVis.charId, variant.id, {
+              formName: playerVis.effectiveForm,
+              state,
+              manual: true,
+              source: 'lightbox-filmstrip',
+            });
+          },
+        });
+      }
+    }
+
     const { items, initialIndex } = buildLightboxGallery(
-      options.source || '',
-      options.roleId || lastClickedRoleId,
-      options.state || null,
+      opts.source || '',
+      opts.roleId || lastClickedRoleId,
+      state,
     );
     return mountLightboxGallery(items, initialIndex, {
-      preferredVariant: options.preferredVariant || '',
+      preferredVariant: opts.preferredVariant || '',
     });
   }
 
@@ -8665,6 +9842,60 @@
       return Boolean(media.toFallbackMediaUrl(url));
     };
 
+    const charId = safeText(opts.charId || opts.roleId || '').trim();
+    const formName = safeText(opts.formName || opts.form || '').trim();
+    const explicitCatalog = Array.isArray(opts.catalog) ? opts.catalog.filter(v => v && typeof v === 'object' && v.id) : null;
+    const hasExplicitSingleUrl = Boolean(pickSafeLightboxUrl(opts.url || opts.src));
+
+    // Stage v0.3.9: Support variant catalog + filmstrip + mask toggle + boss key (used by Console & 04_ks_phone.js!)
+    if ((explicitCatalog && explicitCatalog.length > 0) || (charId && !hasExplicitSingleUrl)) {
+      const state = opts.state || currentState();
+      const effForm = charId
+        ? resolveSpoilerSafeVisualForm(charId, formName, getParsedCharacter(charId), state)
+        : formName;
+      const resolvedCat = explicitCatalog
+        ? explicitCatalog.filter(v => !getSafeMode() || isVariantEntrySafe(v))
+        : media.getCharacterVariantCatalog(charId, effForm, { safeMode: getSafeMode() }, REG);
+      if (Array.isArray(resolvedCat) && (resolvedCat.length >= 2 || (explicitCatalog && resolvedCat.length >= 1) || resolvedCat.some(v => v.masked === true))) {
+        const displayName = safeText(
+          opts.displayName
+          || opts.title
+          || REG.characters?.[charId]?.name
+          || getParsedCharacter(charId)?.displayName
+          || '视觉预览',
+        ).trim();
+        const activeId = safeText(opts.activeVariantId || '').trim()
+          || (charId ? resolveCharacterActiveVariant(charId, getParsedCharacter(charId), effForm, state).activeVariant?.id : '')
+          || resolvedCat[0]?.id
+          || 'default';
+        return mountLightboxGallery([], 0, {
+          preferredVariant: opts.preferredVariant || '',
+          useVariantCatalog: true,
+          charId,
+          formName: effForm,
+          displayName,
+          catalog: explicitCatalog || undefined,
+          activeVariantId: activeId,
+          isDualDomain: opts.isDualDomain,
+          fallbackSrc: opts.fallbackSrc,
+          state,
+          onSelectVariant: (variant, ctxInfo) => {
+            if (charId && variant?.id) {
+              selectCharacterVariant(charId, variant.id, {
+                formName: effForm,
+                state,
+                manual: true,
+                source: 'lightbox-filmstrip',
+              });
+            }
+            if (typeof opts.onSelectVariant === 'function') {
+              try { opts.onSelectVariant(variant, ctxInfo); } catch {}
+            }
+          },
+        });
+      }
+    }
+
     let wideUrl = pickSafeLightboxUrl(opts.wideUrl);
     let verticalUrl = pickSafeLightboxUrl(opts.verticalUrl);
     const genericUrl = pickSafeLightboxUrl(opts.url || opts.src);
@@ -8672,8 +9903,8 @@
     if (!verticalUrl && genericUrl && genericUrl !== wideUrl) {
       verticalUrl = genericUrl;
     }
-    if (!verticalUrl && !wideUrl && opts.roleId) {
-      const vis = resolveCharacterVisual(opts.roleId, getParsedCharacter(opts.roleId), opts.form || '', opts.state || null);
+    if (!verticalUrl && !wideUrl && charId) {
+      const vis = resolveCharacterVisual(charId, getParsedCharacter(charId), formName, opts.state || null);
       verticalUrl = pickSafeLightboxUrl(vis.portraitUrl || vis.avatarUrl);
       wideUrl = pickSafeLightboxUrl(vis.portraitWideUrl);
     }
@@ -8821,6 +10052,7 @@
             on: {
               click: ev => {
                 ev?.stopPropagation?.();
+                closeVariantPopover(root);
                 selectedRoleByRoot.set(root, role.id);
                 writeDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole', role.id);
                 if (!isHistoricalFloor(root)) {
@@ -9412,6 +10644,70 @@
     if (action === 'open-options' || action === 'open-options-drawer') return openQuickOptions();
     if (action === 'open-phone') return HOST.__KS_PHONE__?.open?.();
     if (action === 'open-visuals') return openVisualsConsole();
+    if (action === 'toggle-safe-mode') {
+      toggleSafeMode({ source: 'console-topbar' });
+      return;
+    }
+    if (action === 'variant-prev' || action === 'variant-next') {
+      const bState = backdropStateByRoot.get(root);
+      const vTarget = bState?.variantTarget || null;
+      const catalog = vTarget?.variantInfo?.catalog || [];
+      if (!vTarget || catalog.length < 2) return;
+      const curIdx = Math.max(0, vTarget.variantInfo.activeIndex || 0);
+      const delta = action === 'variant-prev' ? -1 : 1;
+      const nextVar = catalog[(curIdx + delta + catalog.length) % catalog.length];
+      if (nextVar?.id) {
+        selectCharacterVariant(vTarget.charId, nextVar.id, {
+          formName: vTarget.effectiveForm,
+          state: vTarget.state,
+          manual: true,
+          sourceRoot: root,
+          source: 'console-variant-capsule',
+        });
+      }
+      return;
+    }
+    if (action === 'toggle-variant-menu') {
+      const popover = queryOne(root, '[data-field="variantPopover"]');
+      if (!popover) return;
+      if (!popover.hidden) {
+        closeVariantPopover(root);
+      } else {
+        const rendered = renderVariantPopoverBody(root);
+        if (rendered) {
+          popover.hidden = false;
+          queryAll(root, '[data-field="variantTrigger"], [data-field="mobileVariantTrigger"]').forEach(t => {
+            t.setAttribute?.('aria-expanded', 'true');
+          });
+        }
+      }
+      return;
+    }
+    if (action === 'close-variant-menu') {
+      closeVariantPopover(root);
+      return;
+    }
+    if (action === 'variant-reset-auto') {
+      const bState = backdropStateByRoot.get(root);
+      const vTarget = bState?.variantTarget || null;
+      if (!vTarget) return;
+      resetCharacterVariantAuto(vTarget.charId, vTarget.effectiveForm, {
+        state: vTarget.state,
+        sourceRoot: root,
+        source: 'console-variant-auto',
+      });
+      return;
+    }
+    if (action === 'toggle-mask') {
+      const bState = backdropStateByRoot.get(root);
+      const vTarget = bState?.variantTarget || null;
+      if (!vTarget) return;
+      toggleCharacterMask(vTarget.charId, vTarget.effectiveForm, vTarget.state, {
+        sourceRoot: root,
+        source: 'console-mask-btn',
+      });
+      return;
+    }
     if (action === 'settle-assets') {
       if (isHistoricalFloor(root)) {
         showToast('info', '历史楼层为只读快照，请前往最新楼层领取收益。');
@@ -9564,6 +10860,8 @@
     // Mark hydrated upfront so synchronous DOM writes inside hydrateStatusBar never self-trigger statusDomObserver!
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
     ensureMobileHeroAnchor(root);
+    ensureVariantControlsOnRoot(root);
+    syncSafeModeDomForRoot(root);
     observeStatusRootResize(root);
 
     const world = state.世界 || {};
@@ -11517,16 +12815,77 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail span,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail span,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card-meta,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card-meta,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-list-row-desc,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary .ks-muted,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary .ks-muted{color:#cbd5e1}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item{background:rgba(15,23,42,.72)}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-rail-item.custom-is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.is-active,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-rail-item.custom-is-active{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
-/* Stage v0.3.7 Dual-Platform Comfort Layout (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
+/* Stage v0.3.7 + v0.3.9 Dual-Platform Comfort Layout, Safe Mode, Multi-Variant & Filmstrip (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
 .ks-role-mobile-hero,.custom-ks-role-mobile-hero,[data-ks-mobile-hero="1"]{display:none}
-.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;align-items:center;gap:5px;z-index:2}
-.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
-.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;z-index:2}
+.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);white-space:nowrap}
+.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible,.ks-variant-nav-btn:focus-visible,.custom-ks-variant-nav-btn:focus-visible,.ks-variant-trigger-btn:focus-visible,.custom-ks-variant-trigger-btn:focus-visible,.ks-variant-mask-btn:focus-visible,.custom-ks-variant-mask-btn:focus-visible,.ks-variant-auto-btn:focus-visible,.custom-ks-variant-auto-btn:focus-visible,.ks-variant-close-btn:focus-visible,.custom-ks-variant-close-btn:focus-visible,.ks-variant-option:focus-visible,.custom-ks-variant-option:focus-visible,.ks-lightbox-safe-btn:focus-visible,.custom-ks-lightbox-safe-btn:focus-visible,.ks-lightbox-mask-btn:focus-visible,.custom-ks-lightbox-mask-btn:focus-visible,.ks-lightbox-thumb:focus-visible,.custom-ks-lightbox-thumb:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-lightbox-safe-btn,.custom-ks-lightbox-safe-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid rgba(148,163,184,.32);border-radius:999px;background:rgba(30,41,59,.78);color:#cbd5e1;font:inherit;font-size:11.5px;line-height:1.25;padding:3px 9px;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease}
+.ks-safe-dot,.custom-ks-safe-dot{width:6px;height:6px;border-radius:999px;background:rgba(148,163,184,.58);flex:0 0 auto;transition:background .16s ease,box-shadow .16s ease}
+.ks-status-safe-btn[aria-pressed="true"],.ks-status-safe-btn.is-active,.custom-ks-status-safe-btn[aria-pressed="true"],.custom-ks-status-safe-btn.is-active,.ks-lightbox-safe-btn[aria-pressed="true"],.ks-lightbox-safe-btn.is-active,.custom-ks-lightbox-safe-btn[aria-pressed="true"],.custom-ks-lightbox-safe-btn.is-active{border-color:rgba(52,211,153,.78);background:rgba(16,185,129,.24);color:#a7f3d0;font-weight:600;box-shadow:0 0 0 1px rgba(52,211,153,.28) inset}
+.ks-status-safe-btn[aria-pressed="true"] .ks-safe-dot,.ks-status-safe-btn.is-active .ks-safe-dot,.custom-ks-status-safe-btn[aria-pressed="true"] .custom-ks-safe-dot,.custom-ks-status-safe-btn.is-active .custom-ks-safe-dot,.ks-lightbox-safe-btn[aria-pressed="true"] .ks-safe-dot,.ks-lightbox-safe-btn.is-active .ks-safe-dot,.custom-ks-lightbox-safe-btn[aria-pressed="true"] .custom-ks-safe-dot,.custom-ks-lightbox-safe-btn.is-active .custom-ks-safe-dot{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.78)}
+.ks-variant-stage-dock,.custom-ks-variant-stage-dock{position:absolute;right:10px;bottom:54px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:5px;max-width:calc(100% - 20px);pointer-events:auto}
+.ks-variant-capsule,.custom-ks-variant-capsule{display:inline-flex;align-items:center;gap:0;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.72);color:#f1f5f9;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(2,6,23,.42);overflow:hidden;max-width:100%}
+.ks-variant-nav-btn,.custom-ks-variant-nav-btn{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:0;background:transparent;color:#e2e8f0;font:inherit;font-size:13px;line-height:1;cursor:pointer;transition:background .14s ease,color .14s ease}
+.ks-variant-nav-btn:hover,.custom-ks-variant-nav-btn:hover{background:rgba(56,189,248,.22);color:#f0f9ff}
+.ks-variant-trigger-btn,.custom-ks-variant-trigger-btn{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:168px;height:24px;padding:0 7px;border:0;border-left:1px solid rgba(148,163,184,.2);border-right:1px solid rgba(148,163,184,.2);background:transparent;color:#f1f5f9;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .14s ease}
+.ks-variant-trigger-btn:hover,.custom-ks-variant-trigger-btn:hover{background:rgba(56,189,248,.16)}
+.ks-variant-label,.custom-ks-variant-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:106px}
+.ks-variant-counter,.custom-ks-variant-counter{flex:0 0 auto;font-size:10.5px;color:#7dd3fc;font-variant-numeric:tabular-nums}
+.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{background:rgba(9,14,26,.68);box-shadow:none}
+.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:21px;height:22px;padding:0 5px;font-size:12px}
+.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn{height:22px;padding:0 6px;max-width:74px;font-size:10.5px}
+.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-lightbox-mask-btn,.custom-ks-lightbox-mask-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;padding:2px 9px;border:1px solid rgba(148,163,184,.4);border-radius:999px;background:rgba(9,14,26,.72);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:border-color .16s ease,background .16s ease,color .16s ease}
+.ks-variant-mask-btn[aria-pressed="true"],.ks-variant-mask-btn.is-active,.custom-ks-variant-mask-btn[aria-pressed="true"],.custom-ks-variant-mask-btn.is-active,.ks-lightbox-mask-btn[aria-pressed="true"],.ks-lightbox-mask-btn.is-active,.custom-ks-lightbox-mask-btn[aria-pressed="true"],.custom-ks-lightbox-mask-btn.is-active{border-color:rgba(56,189,248,.82);background:rgba(12,74,110,.78);color:#e0f2fe;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
+.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:12;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}
+.ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.86);flex:0 0 auto;min-width:0}
+.ks-variant-popover-title-wrap,.custom-ks-variant-popover-title-wrap{display:inline-flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;overflow:hidden}
+.ks-variant-popover-tools,.custom-ks-variant-popover-tools{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}
+.ks-variant-popover-title,.custom-ks-variant-popover-title{font-size:11.5px;color:#f8fafc;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-variant-mode-tag,.custom-ks-variant-mode-tag{flex:0 0 auto;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.34);background:rgba(14,165,233,.16);color:#bae6fd;white-space:nowrap}
+.ks-variant-auto-btn,.custom-ks-variant-auto-btn,.ks-variant-close-btn,.custom-ks-variant-close-btn{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border:1px solid rgba(148,163,184,.32);border-radius:7px;background:rgba(30,41,59,.84);color:#e2e8f0;font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap}
+.ks-variant-auto-btn[aria-pressed="true"],.ks-variant-auto-btn.is-active,.custom-ks-variant-auto-btn[aria-pressed="true"],.custom-ks-variant-auto-btn.is-active{border-color:rgba(56,189,248,.76);background:rgba(14,165,233,.22);color:#e0f2fe;font-weight:600}
+.ks-variant-popover-body,.custom-ks-variant-popover-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 9px 14px 9px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%)}
+.ks-variant-group,.custom-ks-variant-group{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ks-variant-group-head,.custom-ks-variant-group-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:#7dd3fc;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(148,163,184,.18)}
+.ks-variant-group[data-ks-variant-group="intimate"] .ks-variant-group-head,.custom-ks-variant-group[data-ks-variant-group="intimate"] .custom-ks-variant-group-head{color:#fda4af;border-bottom-color:rgba(244,114,182,.26)}
+.ks-variant-grid,.custom-ks-variant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.ks-variant-option,.custom-ks-variant-option{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-width:0;padding:5px 7px;border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.25;text-align:left;cursor:pointer;transition:border-color .14s ease,background .14s ease}
+.ks-variant-option:hover,.custom-ks-variant-option:hover{border-color:rgba(125,211,252,.65);background:rgba(30,41,59,.88)}
+.ks-variant-option.is-active,.ks-variant-option[aria-pressed="true"],.ks-variant-option[aria-selected="true"],.custom-ks-variant-option.is-active,.custom-ks-variant-option[aria-pressed="true"],.custom-ks-variant-option[aria-selected="true"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f0f9ff;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.24) inset}
+.ks-variant-option[data-ks-safe="false"],.custom-ks-variant-option[data-ks-safe="false"]{border-color:rgba(244,114,182,.36)}
+.ks-variant-option-label,.custom-ks-variant-option-label{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-variant-option-tag,.custom-ks-variant-option-tag{flex:0 0 auto;font-size:9.5px;line-height:1.2;padding:1px 4px;border-radius:4px;background:rgba(30,41,59,.86);color:#94a3b8}
+.ks-variant-option-tag.is-masked,.custom-ks-variant-option-tag.is-masked{background:rgba(12,74,110,.72);color:#bae6fd}
+.ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}
+[data-ks-status="1"][data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"]{display:none!important}
+[data-ks-status="1"][data-tab="inventory"] .ks-variant-stage-dock,[data-ks-status="1"][data-tab="plot"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-has-portrait="false"] .ks-variant-stage-dock,.ks-status-root[data-tab="inventory"] .ks-variant-stage-dock,.ks-status-root[data-tab="plot"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab="inventory"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab="plot"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait="false"] .custom-ks-variant-stage-dock{display:none!important}
+.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}
+.ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}
+.ks-lightbox-filmstrip-track::-webkit-scrollbar,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar{height:5px}
+.ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px}
+.ks-lightbox-filmstrip-track::-webkit-scrollbar-track,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-track{background:transparent}
+.ks-lightbox-thumb,.custom-ks-lightbox-thumb{position:relative;flex:0 0 auto;width:76px;display:flex;flex-direction:column;gap:3px;padding:3px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.82);color:#cbd5e1;font:inherit;cursor:pointer;text-align:center;transition:border-color .16s ease,transform .16s ease,background .16s ease}
+.ks-lightbox-thumb:hover,.custom-ks-lightbox-thumb:hover{border-color:rgba(125,211,252,.78);background:rgba(30,41,59,.92);transform:translateY(-1px)}
+.ks-lightbox-thumb.is-active,.ks-lightbox-thumb[aria-current="true"],.ks-lightbox-thumb[aria-pressed="true"],.custom-ks-lightbox-thumb.is-active,.custom-ks-lightbox-thumb[aria-current="true"],.custom-ks-lightbox-thumb[aria-pressed="true"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.42) inset,0 4px 14px rgba(14,165,233,.26)}
+.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{position:relative;width:100%;height:64px;border-radius:6px;overflow:hidden;background:rgba(9,14,26,.9)}
+.ks-lightbox-thumb-img,.custom-ks-lightbox-thumb-img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block}
+.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges{position:absolute;top:3px;right:3px;left:3px;display:flex;align-items:center;justify-content:flex-end;gap:2px;pointer-events:none;z-index:2}
+.ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badge{position:absolute;top:3px;right:3px;padding:0 4px;border-radius:4px;font-size:9px;line-height:1.35;background:rgba(9,14,26,.82);border:1px solid rgba(148,163,184,.34);color:#e2e8f0;pointer-events:none}
+.ks-lightbox-thumb-badges .ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badges .custom-ks-lightbox-thumb-badge{position:static}
+.ks-lightbox-thumb-badge.is-intimate+.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-intimate+.custom-ks-lightbox-thumb-badge.is-masked{left:3px;right:auto}
+.ks-lightbox-thumb-badge.is-intimate,.custom-ks-lightbox-thumb-badge.is-intimate{border-color:rgba(244,114,182,.65);background:rgba(131,24,67,.82);color:#fbcfe8}
+.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-masked{border-color:rgba(56,189,248,.65);background:rgba(12,74,110,.82);color:#bae6fd}
+.ks-lightbox-thumb-label,.custom-ks-lightbox-thumb-label{font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-stage-body,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) [data-ks-stage-body="1"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-stage-body,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-collapsed="true"]):not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-stage-body{min-height:min(440px, calc(100dvh - 390px));max-height:min(480px, calc(100dvh - 390px))}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before{display:none!important;content:none!important}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}
-[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 10px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions{gap:4px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-popover,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-popover,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-popover{right:10px;bottom:88px;width:min(288px,calc(47% - 16px))}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-footer,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-footer,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-footer,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-footer{flex:0 0 auto}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar{width:4px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-scroll::-webkit-scrollbar-thumb,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16);border-radius:999px}
@@ -11546,6 +12905,8 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"],.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero{display:flex;align-items:flex-end;justify-content:flex-end;position:relative;height:204px;min-height:196px;padding:8px;background:transparent;pointer-events:auto;cursor:zoom-in}
 [data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-tab="roles"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.18) 0%,rgba(8,12,24,.03) 24%,rgba(8,12,24,.12) 44%,rgba(8,12,24,.78) 62%,rgba(8,12,24,.94) 100%);box-shadow:inset 0 0 36px 2px rgba(5,8,16,.20)}
 [data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"],.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"],.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-field="roleContent"]{position:relative;margin:0;padding:10px 8px 8px;border-radius:12px;border:1px solid rgba(148,163,184,.16);background:linear-gradient(180deg,rgba(9,14,26,.82) 0%,rgba(11,17,32,.92) 32px,rgba(11,17,32,.95) 100%)}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .custom-ks-variant-stage-dock,.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .custom-ks-variant-stage-dock{display:none!important}
+[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .ks-variant-popover,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .custom-ks-variant-popover,.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ui-visible="true"] .custom-ks-variant-popover{left:8px;right:8px;top:8px;bottom:auto;width:auto;max-height:calc(100% - 58px)}
 [data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portraitStage"]{pointer-events:auto;cursor:zoom-in}
 [data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-crop],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ui-visible="false"] [data-field="portrait"][data-ks-portrait-kind],.ks-status-root[data-ui-visible="false"] [data-field="portrait"],.custom-ks-status-root[data-ui-visible="false"] [data-field="portrait"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}
@@ -11556,12 +12917,14 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-topbar,[data-ks-status="1"][data-ui-visible="false"] .ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-scroll,[data-ks-status="1"][data-ui-visible="false"] .ks-status-footer,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-footer{display:none!important}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-art-controls,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-controls{display:flex;position:relative;z-index:5}
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
-@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(9,14,26,.76)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
-@media (max-width:640px){.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
+[data-ks-status="1"][data-ui-visible="false"] .ks-variant-stage-dock,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-stage-dock,.ks-status-root[data-ui-visible="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}
+[data-ks-status="1"][data-ui-visible="false"] .ks-variant-popover,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-popover,.ks-status-root[data-ui-visible="false"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}
+@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
-@media (max-width:480px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding-bottom:1px}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
+@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"]{height:192px;min-height:186px}.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
-@media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] [data-field="portraitStage"]::before,[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] [data-field="portraitStage"]::before,[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr,.ks-lightbox-thumb,.custom-ks-lightbox-thumb,.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-variant-mask-btn,.custom-ks-variant-mask-btn{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
     addDisposer(() => removeNode(style));
@@ -12175,6 +13538,60 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     onTarget(HOST, 'ks:phone-unread', onPhoneUnread);
     if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:phone-unread', onPhoneUnread);
 
+    // Stage v0.3.9 Global Safe Mode & Variant cross-script synchronization (Phone <-> Console, tracked in disposers!)
+    const onExternalSafeMode = ev => {
+      const detail = ev?.detail || {};
+      if (safeText(detail.source).startsWith('console') || detail.source === 'lightbox') return;
+      const rawVal = detail.enabled !== undefined ? detail.enabled : detail.safeMode;
+      if (typeof rawVal === 'boolean' && rawVal !== getSafeMode()) {
+        setSafeMode(rawVal, { silent: true, source: 'external' });
+      }
+    };
+    onTarget(HOST, 'ks:safe-mode-changed', onExternalSafeMode);
+    if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:safe-mode-changed', onExternalSafeMode);
+
+    const onExternalVariantChanged = ev => {
+      const detail = ev?.detail || {};
+      const src = safeText(detail.source).trim();
+      if (src.startsWith('console') || src === 'lightbox-filmstrip') return;
+      const cid = safeText(detail.charId || detail.roleId || '').trim();
+      const vid = safeText(detail.variantId || detail.variant?.id || '').trim();
+      if (!cid) return;
+      const formArg = safeText(detail.formName || detail.form || '').trim();
+      if (detail.manual === false || !vid) {
+        resetCharacterVariantAuto(cid, formArg, { silent: true, source: 'external' });
+      } else {
+        selectCharacterVariant(cid, vid, { formName: formArg, manual: true, silent: true, source: 'external' });
+      }
+    };
+    onTarget(HOST, 'ks:variant-changed', onExternalVariantChanged);
+    if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:variant-changed', onExternalVariantChanged);
+
+    onTarget(HOST, 'storage', ev => {
+      if (ev?.key !== SAFE_MODE_STORAGE_KEY) return;
+      const nextVal = parseSafeModeStoredValue(ev.newValue);
+      if (nextVal !== getSafeMode()) {
+        setSafeMode(nextVal, { silent: true, source: 'storage' });
+      }
+    });
+
+    // Close open variant popovers on Escape or outside click (tracked in disposers!)
+    if (DOC) {
+      onTarget(DOC, 'keydown', ev => {
+        if (ev?.key !== 'Escape') return;
+        queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => closeVariantPopover(root));
+      });
+      onTarget(DOC, 'click', ev => {
+        const tgt = ev?.target;
+        queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+          const popover = queryOne(root, '[data-field="variantPopover"]');
+          if (!popover || popover.hidden) return;
+          const insidePopover = tgt && findAncestor(tgt, n => n === popover || readDataAttr(n, 'data-ks-status-action', 'ksStatusAction') === 'toggle-variant-menu');
+          if (!insidePopover) closeVariantPopover(root);
+        });
+      });
+    }
+
     // Opening Lobby locked -> reload scoped visuals/IDB, immediately un-hide & hydrate Floor-0 status bar + sync worldbook
     const onOpeningLocked = ev => {
       const incomingStat = ev?.detail?.stat_data || null;
@@ -12289,6 +13706,8 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           closeOverlay();
           closeMicroEditPopover();
           closeLightbox();
+          manualVariantLocks.clear();
+          if (DOC) queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => closeVariantPopover(root));
           invalidateWorldbookCache();
           loadCustomVisualConfig();
           lastCommittedStatData = null;
@@ -12434,6 +13853,8 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     settledMessageIds.clear();
     mvuUpdatedFloorKeys.clear();
     mvuInFlightFloorKeys.clear();
+    manualVariantLocks.clear();
+    activeLightboxController = null;
     clearAllTrackedTimers();
     while (disposers.length) {
       const fn = disposers.pop();
@@ -12615,6 +14036,19 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     getPlayerVisualScopeKey,
     resolveChatId,
     getPrimaryCurrencyName,
+    getSafeMode,
+    setSafeMode,
+    toggleSafeMode,
+    getCharacterVariantCatalog: (charId, formName = '', options = {}) => {
+      const opts = options && typeof options === 'object' ? options : {};
+      const safeFlag = opts.safeMode !== undefined ? Boolean(opts.safeMode) : getSafeMode();
+      return resolveMediaHelper().getCharacterVariantCatalog(charId, formName, { ...opts, safeMode: safeFlag }, REG);
+    },
+    resolveCharacterActiveVariant,
+    selectCharacterVariant,
+    resetCharacterVariantAuto,
+    toggleCharacterMask,
+    formatShortVariantLabel,
     openLightbox,
     openImageLightbox,
     closeLightbox,
@@ -12651,6 +14085,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 
   async function boot() {
     subscribeRegistryReadyIfNeeded();
+    loadSafeModePreference();
     loadCustomVisualConfig();
     ensureStyles();
     installStatusObservers();
