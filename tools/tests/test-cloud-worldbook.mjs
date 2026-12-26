@@ -241,7 +241,7 @@ async function waitForCondition(predicate, timeoutMs = 4000, stepMs = 15) {
 test('v0.4.1 断言①: 全量 394/394 条目 CCv3 <-> TavernHelper 无损编解码（含全部 18 项 _ImplicitKeys、id=5 role:user/depth:1 与 uid=16 0-Token 印章）', () => {
   const { manifest, entries } = loadFullCcv3WorldbookEntries();
   assert.equal(entries.length, 394, '源世界书总数必须为 394 条');
-  assert.equal(KS_CLOUD_WB_VERSION, '0.4.1');
+  assert.equal(KS_CLOUD_WB_VERSION, '0.4.2');
 
   const counts = { core: 0, 'silver-palace': 0, 'eminence-in-shadow': 0, 'arknights-endfield': 0, 'mushoku-tensei': 0 };
   const seenUids = new Set();
@@ -847,7 +847,7 @@ test('v0.4.1 断言⑦: 移动端 390px 灯箱 [‹ 上一张]/[下一张 ›] �
 
   // 2. Runtime DOM verification on 390x844 mobile viewport
   const baseStat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.1', 身份锁定: true, 当前世界ID: 'arknights-endfield', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.2', 身份锁定: true, 当前世界ID: 'arknights-endfield', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
     世界: { 作品ID: 'arknights-endfield', 大版本: '明日方舟：终末地', 小版本: '明日方舟：终末地', 章节号: 1, 章节名: '第一章 · 谷地唤醒', 地点: { id: 'EF-LOC-001', 显示名: '帝江号' }, 时间点: '10:00', 模式: '自由' },
     主角: { 身份模式: '自建', 姓名: '终端旅人', 性别: '男', 外貌简述: '旅人', 持有: { 金钱: 1500, 装备: {}, 背包: {}, 资产: {} } },
     持有: { 金钱: 1500, 装备: {}, 背包: {}, 素材: {}, 资产: {}, 特殊货币: { cross_beacon: 10 }, _收支账本: [] },
@@ -894,9 +894,9 @@ test('v0.4.1 断言⑦: 移动端 390px 灯箱 [‹ 上一张]/[下一张 ›] �
     api.closeLightbox();
 
     // Plot Console .ks-cloud-sync-result highlight (success vs warning)
-    let nextReply = { ok: true, updated: false, version: '0.4.1', shortHash: '1234abcd', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
+    let nextReply = { ok: true, updated: false, version: '0.4.2', shortHash: '1234abcd', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
     env.HOST.__KS_CLOUD_SYNC__ = {
-      getStatus: () => ({ mode: 'cache', version: '0.4.1', shortHash: '1234abcd', source: 'ks.ghuaoi.cc.cd' }),
+      getStatus: () => ({ mode: 'cache', version: '0.4.2', shortHash: '1234abcd', source: 'ks.ghuaoi.cc.cd' }),
       checkNow: async () => nextReply,
     };
     api.openPlotConsole();
@@ -904,7 +904,7 @@ test('v0.4.1 断言⑦: 移动端 390px 灯箱 [‹ 上一张]/[下一张 ›] �
     env.document.querySelector('[data-ks-plot-action="check-cloud-update"]').click();
     await flushMicrotasks(4);
     const okResultEl = env.document.querySelector('.ks-cloud-sync-result');
-    assert.ok(okResultEl && (okResultEl.textContent || '').includes('0.4.1'), `断言⑦: 点击检查云端更新后 .ks-cloud-sync-result 必须高亮显示版本反馈，实际：${okResultEl?.textContent}`);
+    assert.ok(okResultEl && (okResultEl.textContent || '').includes('0.4.2'), `断言⑦: 点击检查云端更新后 .ks-cloud-sync-result 必须高亮显示版本反馈，实际：${okResultEl?.textContent}`);
     assert.equal(okResultEl.classList.contains('is-warn'), false, '成功反馈不应添加 is-warn');
 
     nextReply = { ok: false, error: 'manifest.json失败(ks.ghuaoi.cc.cd:Failed to fetch|fastly.jsdelivr.net:Failed to fetch)' };

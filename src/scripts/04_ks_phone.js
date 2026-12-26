@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.4.1';
+  const KS_PHONE_VERSION = '0.4.2';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -151,7 +151,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.4.1',
+      version: '0.4.2',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -2594,6 +2594,41 @@
     holding._收支账本 = holding._收支账本.slice(-60);
   }
 
+  function cleanPhoneProfileFieldText(raw) {
+    let s = safeText(raw).trim();
+    if (!s) return '';
+    if (typeof sanitizePlayerFacingProfileText === 'function') {
+      try {
+        s = safeText(sanitizePlayerFacingProfileText(s)).trim();
+      } catch {}
+    }
+    s = s
+      .replace(/。；+/g, '；')
+      .replace(/；。+/g, '。')
+      .replace(/；{2,}/g, '；')
+      .replace(/，；+/g, '；')
+      .replace(/；，+/g, '；')
+      .replace(/([。！？!?])[；;]+/g, '$1')
+      .replace(/^[；;，,、\s]+|[；;，,、\s]+$/g, '')
+      .trim();
+    if (/^[。．.；;，,、!！?？\s]+$/.test(s)) return '';
+    return s;
+  }
+
+  function joinPhoneProfileClauses(items) {
+    const arr = Array.isArray(items) ? items : [items];
+    if (typeof joinCleanProfileClauses === 'function') {
+      try {
+        const joined = safeText(joinCleanProfileClauses(arr)).trim();
+        if (joined) return cleanPhoneProfileFieldText(joined);
+      } catch {}
+    }
+    const cleaned = arr
+      .map(v => cleanPhoneProfileFieldText(v).replace(/[。．.；;，,、\s]+$/u, '').trim())
+      .filter(v => v && v !== '未记录' && v !== '无' && v !== '暂无');
+    return cleanPhoneProfileFieldText(cleaned.join('；'));
+  }
+
   // Canonical Zod-compliant character record builder (Fixes D-02, D-06, D-07, D-08, D-09)
   function buildZodCharacterRecord(charInfo, opts = {}, stat = null) {
     const s = stat || getLiveStatData();
@@ -2675,11 +2710,42 @@
         特殊印记: safeText(charInfo?.specialMark || '').trim(),
       },
       外观与衣着: {
-        外貌: safeText(charInfo?.appearance || '').trim(),
-        上装: safeText(charInfo?.topWear || '').trim(),
-        下装: safeText(charInfo?.bottomWear || '').trim(),
-        饰品: safeText(charInfo?.accessory || '').trim(),
-        其他: safeText(charInfo?.otherWear || '').trim(),
+        外貌: cleanPhoneProfileFieldText(
+          (charInfo?.appearance && typeof charInfo.appearance === 'object' ? charInfo.appearance.外貌 : charInfo?.appearance)
+          || charInfo?.外观与衣着?.外貌
+          || '',
+        ),
+        上装: cleanPhoneProfileFieldText(
+          charInfo?.topWear
+          || (charInfo?.appearance && typeof charInfo.appearance === 'object' ? charInfo.appearance.上装 : '')
+          || charInfo?.外观与衣着?.上装
+          || '',
+        ),
+        下装: cleanPhoneProfileFieldText(
+          charInfo?.bottomWear
+          || (charInfo?.appearance && typeof charInfo.appearance === 'object' ? charInfo.appearance.下装 : '')
+          || charInfo?.外观与衣着?.下装
+          || '',
+        ),
+        饰品: cleanPhoneProfileFieldText(
+          charInfo?.accessory
+          || (charInfo?.appearance && typeof charInfo.appearance === 'object' ? charInfo.appearance.饰品 : '')
+          || charInfo?.外观与衣着?.饰品
+          || '',
+        ),
+        其他: cleanPhoneProfileFieldText(
+          charInfo?.otherWear
+          || (charInfo?.appearance && typeof charInfo.appearance === 'object' ? charInfo.appearance.其他 : '')
+          || charInfo?.外观与衣着?.其他
+          || '',
+        ),
+      },
+      衣着覆写: {
+        外貌: cleanPhoneProfileFieldText(opts?.outfitOverride?.外貌 || charInfo?.衣着覆写?.外貌 || ''),
+        上装: cleanPhoneProfileFieldText(opts?.outfitOverride?.上装 || charInfo?.衣着覆写?.上装 || ''),
+        下装: cleanPhoneProfileFieldText(opts?.outfitOverride?.下装 || charInfo?.衣着覆写?.下装 || ''),
+        饰品: cleanPhoneProfileFieldText(opts?.outfitOverride?.饰品 || charInfo?.衣着覆写?.饰品 || ''),
+        其他: cleanPhoneProfileFieldText(opts?.outfitOverride?.其他 || charInfo?.衣着覆写?.其他 || ''),
       },
       金钱: 0,
       多币种: {},
@@ -3526,6 +3592,7 @@
     });
 
     // Source 2: Console parsed characters (Character Format v1 — supports both Console profile & raw parser shape)
+    const parsedOutfitSlotsByCid = new Map();
     try {
       const parsedRaw = consoleBridge()?.getParsedCharacters?.();
       const parsedList = Array.isArray(parsedRaw)
@@ -3567,9 +3634,19 @@
           entry.multiForm = entry.forms.length > 1;
           if (!entry.currentForm) entry.currentForm = safeText(p.defaultForm || entry.forms[0]);
         }
-        if (p.appearanceSummary?.外貌) entry.appearance = safeText(p.appearanceSummary.外貌).trim();
-        const outfitParts = [p.appearanceSummary?.上装, p.appearanceSummary?.下装, p.appearanceSummary?.饰品, p.appearanceSummary?.其他].filter(Boolean);
-        if (outfitParts.length) entry.outfit = outfitParts.join('；');
+        if (p.appearanceSummary?.外貌) {
+          const cleanParsedApp = cleanPhoneProfileFieldText(p.appearanceSummary.外貌);
+          if (cleanParsedApp) entry.appearance = cleanParsedApp;
+        }
+        const parsedSlots = {
+          上装: cleanPhoneProfileFieldText(p.appearanceSummary?.上装 || ''),
+          下装: cleanPhoneProfileFieldText(p.appearanceSummary?.下装 || ''),
+          饰品: cleanPhoneProfileFieldText(p.appearanceSummary?.饰品 || ''),
+          其他: cleanPhoneProfileFieldText(p.appearanceSummary?.其他 || ''),
+        };
+        parsedOutfitSlotsByCid.set(cid, parsedSlots);
+        const parsedOutfitJoined = joinPhoneProfileClauses([parsedSlots.上装, parsedSlots.下装, parsedSlots.饰品, parsedSlots.其他]);
+        if (parsedOutfitJoined) entry.outfit = parsedOutfitJoined;
         if (p.abilitiesMap && typeof p.abilitiesMap === 'object') {
           entry.abilities = Object.keys(p.abilitiesMap);
         } else if (Array.isArray(p.sections?.能力)) {
@@ -3668,7 +3745,24 @@
         includeDefault: false,
       });
       if (entry.codename === entry.name) entry.codename = '';
-      if (rec.外观与衣着?.外貌) entry.appearance = safeText(rec.外观与衣着.外貌).trim();
+      const liveAppearance = cleanPhoneProfileFieldText(rec.衣着覆写?.外貌 || rec.外观与衣着?.外貌 || '');
+      if (liveAppearance) entry.appearance = liveAppearance;
+      const outfitSlotKeys = ['上装', '下装', '饰品', '其他'];
+      const hasMvuOutfit = outfitSlotKeys.some(k => Boolean(cleanPhoneProfileFieldText(rec.外观与衣着?.[k] || '')));
+      const hasOverrideOutfit = outfitSlotKeys.some(k => Boolean(cleanPhoneProfileFieldText(rec.衣着覆写?.[k] || '')));
+      if (hasOverrideOutfit || hasMvuOutfit) {
+        const parsedSlots = parsedOutfitSlotsByCid.get(cid) || null;
+        const liveOutfitClauses = outfitSlotKeys
+          .map(k => cleanPhoneProfileFieldText(
+            rec.衣着覆写?.[k]
+            || rec.外观与衣着?.[k]
+            || (!hasMvuOutfit ? (parsedSlots?.[k] || '') : '')
+            || '',
+          ))
+          .filter(Boolean);
+        const liveOutfitJoined = joinPhoneProfileClauses(liveOutfitClauses);
+        if (liveOutfitJoined) entry.outfit = liveOutfitJoined;
+      }
       if (rec.当前态度) entry.attitude = safeText(rec.当前态度).trim();
       if (rec.扩展特征 && typeof rec.扩展特征 === 'object') {
         entry.extensions = { ...entry.extensions, ...coerceStringRecord(rec.扩展特征) };
@@ -6512,6 +6606,11 @@
         portraitWideUrl: sanitizePortraitUrl((isObj ? itemOrCharId.portraitWideUrl : '') || regInfo?.portraitWideUrl || contactInfo?.portraitWideUrl || ''),
         wbProId: regInfo?.wbProId ?? (isObj ? itemOrCharId.wbProId : null) ?? null,
         wbLiteId: regInfo?.wbLiteId ?? (isObj ? itemOrCharId.wbLiteId : null) ?? null,
+        appearance: (isObj && itemOrCharId.appearance) || contactInfo?.appearance || regInfo?.appearance || '',
+        topWear: (isObj && itemOrCharId.topWear) || contactInfo?.topWear || regInfo?.topWear || '',
+        bottomWear: (isObj && itemOrCharId.bottomWear) || contactInfo?.bottomWear || regInfo?.bottomWear || '',
+        accessory: (isObj && itemOrCharId.accessory) || contactInfo?.accessory || regInfo?.accessory || '',
+        otherWear: (isObj && itemOrCharId.otherWear) || contactInfo?.otherWear || regInfo?.otherWear || '',
       };
 
       let createdRecord = null;

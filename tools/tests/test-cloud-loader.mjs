@@ -637,7 +637,7 @@ test('v0.4.0 组⑥: 03_zod_schema.js 无顶层 import 异步 IIFE + 5 镜像故
 test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidden===true + 双源 [hidden] CSS + 女管理员可切换）与 检查云端更新 / /ks-cloud-update 双模式反馈', async () => {
   const snap = getCompiledRegistrySnapshot();
   const baseStat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.1', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.2', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
     世界: {
       作品ID: 'mushoku-tensei',
       大版本: '无职转生',
@@ -681,7 +681,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
 
     // 1. P2 Lightbox mask button hidden for Roxy & Yvonne (no masked variants), visible & toggleable for Endministrator-F!
     for (const [cid, name] of [['MT-CHAR-ROXY-001', '洛琪希'], ['EF-CHAR-YVONNE-001', '伊冯']]) {
@@ -737,7 +737,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     let nextCheckReply = {
       ok: true,
       updated: true,
-      version: '0.4.1',
+      version: '0.4.2',
       shortHash: 'abcd1234',
       source: 'ks.ghuaoi.cc.cd',
       updatedModules: ['opening', 'console'],
@@ -762,9 +762,9 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     assert.equal(cloudUpdRes.ok, true);
     assert.equal(cloudUpdRes.mode, 'cloud');
     assert.equal(cloudUpdRes.updated, true);
-    assert.ok(cloudUpdRes.message.includes('v0.4.1'), `云端更新反馈应包含新版号，实际：${cloudUpdRes.message}`);
+    assert.ok(cloudUpdRes.message.includes('v0.4.2'), `云端更新反馈应包含新版号，实际：${cloudUpdRes.message}`);
 
-    nextCheckReply = { ok: true, updated: false, version: '0.4.1', shortHash: 'abcd1234', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
+    nextCheckReply = { ok: true, updated: false, version: '0.4.2', shortHash: 'abcd1234', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
     api.openPlotConsole();
     await flushMicrotasks(2);
     const plotModalCloud = env.document.querySelector('.ks-modal, .ks-overlay');
@@ -779,7 +779,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     cmdFn();
     await flushMicrotasks(4);
     assert.equal(checkNowCalls, 3, '执行 /ks-cloud-update 斜杠命令必须触发 checkCloudUpdates -> checkNow');
-    assert.equal(snap.meta.version, '0.4.1');
+    assert.equal(snap.meta.version, '0.4.2');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     delete env.HOST.__KS_CLOUD_SYNC__;
@@ -997,7 +997,7 @@ test('v0.4.0 Round 2 (A-P1-1b): 云端卡切离线备份卡免 F5 防串卡（�
     assert.equal(env.HOST.__KS_CLOUD_SYNC__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_SYNC__');
     assert.equal(env.HOST.__KS_CLOUD_REGISTRY_PARTS__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_REGISTRY_PARTS__');
     assert.equal(env.HOST.__KS_CLOUD_MANIFEST_PROMISE__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_MANIFEST_PROMISE__');
-    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.1', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.1 权威注册表');
+    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.2', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.2 权威注册表');
     assert.equal(Object.keys(env.HOST.__KS_REGISTRY__?.characters || {}).length, 149, 'A-P1-1b: 离线水合注册表必须包含全部 149 名角色');
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

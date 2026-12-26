@@ -29,6 +29,12 @@ import {
   verifyLosslessWorldbookEntry,
   parseCloudStampEntry,
 } from '../src/scripts/shared/worldbook-shard-codec.js';
+import {
+  hasDirectorMetaParen,
+  sanitizePlayerFacingProfileText,
+  parseCharacterFormatV1,
+  resolveCharacterFormAppearance,
+} from '../src/scripts/shared/character-parser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -75,7 +81,7 @@ const HYDRATE_CALL_RE = /\bhydrateCompactRegistry\s*\(/g;
 const CLOUD_FORBIDDEN_HOST_RE = /91qubaobao\.com/i;
 const CLOUD_LOADER_PLACEHOLDER_RE = /__KS_(?:SCRIPT_KEY|DISPLAY_NAME|CARD_VERSION|VERIFY_TOKEN)__/;
 const CLOUD_CARD_JSON_MAX_BYTES = 400 * 1024;
-const CLOUD_CARD_PNG_MAX_BYTES = 1_250_000;
+const CLOUD_CARD_PNG_MAX_BYTES = 1_000_000;
 const CLOUD_LOADERS_TOTAL_MAX_BYTES = 44 * 1024;
 const CLOUD_LOADER_SINGLE_MAX_BYTES = 11 * 1024;
 const OFFLINE_CARD_PNG_MAX_BYTES = Math.floor(15.0 * 1024 * 1024);
@@ -2185,13 +2191,246 @@ export function validateRegistryHydration(registrySnapshot, hydratorMod) {
   return { errors, coreBytes, worldsTotalBytes, totalCompactBytes };
 }
 
+const BAD_PROFILE_PUNCT_RE = /。；|；。|；；/;
+const SP_C01_ALLOWED_FIRST_VISIBLE_IDS = new Set([
+  'SP-CHAR-MUNIN-001',
+  'SP-CHAR-HUGIN-001',
+  'SP-CHAR-AUGURIA-001',
+  'SP-CHAR-FELIANA-001',
+  'SP-CHAR-PARAFFIN-001',
+]);
+
+/**
+ * 校验全量 275 份角色档案（149 角色）与注册表玩家面外观/衣着：
+ * 1. 0 处 AI 导演元指令括号泄露（hasDirectorMetaParen === false）；
+ * 2. 0 处 `。；` / `；。` / `；；` 标点拼接病句；
+ * 3. 四世界 `firstVisibleChapter` 与世界书 `首次可见` 100% 一致，且 `SP-CHAR-CINDERELLA-001` 严守 `firstVisibleChapter === 2` 与 `formUnlockChapters['厄什栗'] === 2`。
+ */
+export function validatePlayerFacingProfilesAndTimeline(wbEntries, registrySnapshot) {
+  const errors = [];
+  let entriesChecked = 0;
+  let fieldsChecked = 0;
+  let formAppearancesChecked = 0;
+  let timelineChecked = 0;
+  let directorParenHits = 0;
+  let badPunctHits = 0;
+  let unbalancedParenHits = 0;
+  const charIdsSeen = new Set();
+
+  // [S-P1-2] Linear-time ReDoS guard: 10,000 unclosed left-parens MUST finish in < 50ms!
+  const adversarialUnclosedCn = `${'（'.repeat(10000)}未到高幕`;
+  const adversarialUnclosedEn = `${'('.repeat(10000)}阶段差异`;
+  const tReDos0 = performance.now();
+  hasDirectorMetaParen(adversarialUnclosedCn);
+  sanitizePlayerFacingProfileText(adversarialUnclosedCn);
+  hasDirectorMetaParen(adversarialUnclosedEn);
+  sanitizePlayerFacingProfileText(adversarialUnclosedEn);
+  const redosMs = performance.now() - tReDos0;
+  if (redosMs >= 50) {
+    errors.push(
+      `[玩家面导演括号ReDoS] 10,000 个未闭合左括号对抗输入耗时 ${redosMs.toFixed(1)}ms >= 50ms（存在指数/二次回溯风险）`
+    );
+  }
+
+  // [W-P2 / S-P1-2] Sentinel check: chapter-spoiler meta-parens MUST be caught while normal costume/lore parens stay clean!
+  const mustCatchChapterSpoilers = [
+    '（第5章地球篇后多了一台数码相机）',
+    '（第4章末获约翰·史密斯亲手治愈消退）',
+    '（实则暗藏肉眼不可见的古代精灵遗物「魔剑遁形」）',
+    '（第5章静默期改低马尾搭左肩、眼神失焦安静）',
+    '（第7章末尚为襁褓幼婴）',
+  ];
+  for (const sample of mustCatchChapterSpoilers) {
+    if (!hasDirectorMetaParen(sample)) {
+      errors.push(`[玩家面导演括号规则退化] hasDirectorMetaParen 漏拦章节剧透括号样例: ${sample}`);
+    }
+  }
+  const mustPreserveNormalParens = [
+    '（黑丝）',
+    '（靴内垫着厚软布衬垫）',
+    '（绕银灰丝带与黄铜半圆扣，左侧探出深蓝紫羽毛簇）',
+    '（AIC）',
+  ];
+  for (const sample of mustPreserveNormalParens) {
+    if (hasDirectorMetaParen(sample)) {
+      errors.push(`[玩家面导演括号误伤] hasDirectorMetaParen 误杀正常服装/设定括号样例: ${sample}`);
+    }
+  }
+
+  const inspectText = (label, rawVal) => {
+    if (typeof rawVal !== 'string' || rawVal.length === 0) return;
+    fieldsChecked++;
+    if (hasDirectorMetaParen(rawVal)) {
+      directorParenHits++;
+      errors.push(`[玩家面导演括号] ${label} 泄露 AI 导演元指令括号: ${JSON.stringify(rawVal.slice(0, 96))}`);
+    }
+    if (BAD_PROFILE_PUNCT_RE.test(rawVal)) {
+      badPunctHits++;
+      errors.push(`[玩家面标点病句] ${label} 存在非法拼接标点（。；/；。/；；）: ${JSON.stringify(rawVal.slice(0, 96))}`);
+    }
+    const openCn = (rawVal.match(/（/g) || []).length;
+    const closeCn = (rawVal.match(/）/g) || []).length;
+    const openEn = (rawVal.match(/\(/g) || []).length;
+    const closeEn = (rawVal.match(/\)/g) || []).length;
+    if (openCn !== closeCn || openEn !== closeEn) {
+      unbalancedParenHits++;
+      errors.push(
+        `[玩家面括号失衡] ${label} 存在未闭合括号（中文 ${openCn}/${closeCn}，英文 ${openEn}/${closeEn}）: ${JSON.stringify(rawVal.slice(0, 96))}`
+      );
+    }
+  };
+
+  const regChars = registrySnapshot?.characters && typeof registrySnapshot.characters === 'object'
+    ? registrySnapshot.characters
+    : {};
+
+  for (const entry of Array.isArray(wbEntries) ? wbEntries : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const parsed = parseCharacterFormatV1(entry.content, entry);
+    if (!parsed.isCharacterEntry) continue;
+    entriesChecked++;
+    const cid = parsed.meta?.id || `id=${entry.id}`;
+    if (parsed.meta?.id) charIdsSeen.add(parsed.meta.id);
+    const kind = parsed.archiveKind || 'detail';
+    const prefix = `wb.${cid}(${kind})`;
+
+    for (const [slot, val] of Object.entries(parsed.appearanceSummary || {})) {
+      inspectText(`${prefix}.appearanceSummary.${slot}`, val);
+    }
+    for (let i = 0; i < (parsed.sections?.外貌?.length || 0); i++) {
+      inspectText(`${prefix}.sections.外貌[${i}]`, parsed.sections.外貌[i]);
+    }
+    for (let i = 0; i < (parsed.sections?.服装?.length || 0); i++) {
+      inspectText(`${prefix}.sections.服装[${i}]`, parsed.sections.服装[i]);
+    }
+    for (const [extKey, extVal] of Object.entries(parsed.basicInfo?.extensions || {})) {
+      inspectText(`${prefix}.basicInfo.extensions.${extKey}`, extVal);
+    }
+    for (const [abKey, abObj] of Object.entries(parsed.abilitiesMap || {})) {
+      inspectText(`${prefix}.abilitiesMap.${abKey}.说明`, abObj?.说明);
+      inspectText(`${prefix}.abilitiesMap.${abKey}.现实作用`, abObj?.现实作用);
+      inspectText(`${prefix}.abilitiesMap.${abKey}.使用条件`, abObj?.使用条件);
+    }
+    for (const bucket of ['装备', '背包', '素材']) {
+      for (const [itemKey, itemObj] of Object.entries(parsed.initialLoadout?.[bucket] || {})) {
+        inspectText(`${prefix}.initialLoadout.${bucket}.${itemKey}.描述`, itemObj?.描述);
+      }
+    }
+    for (const [relKey, relVal] of Object.entries(parsed.relationshipClues || {})) {
+      inspectText(`${prefix}.relationshipClues.${relKey}`, relVal);
+    }
+
+    const regChar = parsed.meta?.id ? regChars[parsed.meta.id] : null;
+    for (const [formName, formObj] of Object.entries(parsed.formAppearances || {})) {
+      formAppearancesChecked++;
+      for (const [slot, val] of Object.entries(formObj || {})) {
+        inspectText(`${prefix}.formAppearances[${formName}].${slot}`, val);
+      }
+      const resolved = resolveCharacterFormAppearance(
+        parsed,
+        formName,
+        regChar?.formAppearanceOverrides || null,
+        null
+      );
+      for (const slot of ['外貌', '上装', '下装', '饰品', '其他', 'fallbackOutfit']) {
+        inspectText(`${prefix}.resolvedForm[${formName}].${slot}`, resolved[slot]);
+      }
+    }
+
+    if (regChar && Number.isInteger(regChar.firstVisibleChapter)) {
+      timelineChecked++;
+      const fvRaw = String(parsed.meta?.firstVisible || '').trim();
+      const fvMatch = fvRaw.match(/第\s*(\d+)\s*章/);
+      const wbCh = fvMatch ? Number(fvMatch[1]) : null;
+      if (wbCh !== regChar.firstVisibleChapter) {
+        errors.push(
+          `[时间线一致] ${cid}(${kind}) 注册表 firstVisibleChapter=${regChar.firstVisibleChapter} 与世界书 首次可见=${JSON.stringify(fvRaw)} 不一致`
+        );
+      }
+    }
+  }
+
+  // Registry player-facing appearance & formAppearanceOverrides scan
+  const worldList = Array.isArray(registrySnapshot?.worldList) ? registrySnapshot.worldList : [];
+  for (const world of worldList) {
+    const wId = world?.id || 'unknown';
+    for (const ch of Array.isArray(world?.characters) ? world.characters : []) {
+      const cid = ch?.id || 'unknown';
+      if (ch?.appearance && typeof ch.appearance === 'object') {
+        for (const [slot, val] of Object.entries(ch.appearance)) {
+          inspectText(`reg.worlds.${wId}.characters.${cid}.appearance.${slot}`, val);
+        }
+      }
+      if (ch?.formAppearanceOverrides && typeof ch.formAppearanceOverrides === 'object') {
+        for (const [formName, fObj] of Object.entries(ch.formAppearanceOverrides)) {
+          if (!fObj || typeof fObj !== 'object') continue;
+          for (const [slot, val] of Object.entries(fObj)) {
+            inspectText(`reg.worlds.${wId}.characters.${cid}.formAppearanceOverrides[${formName}].${slot}`, val);
+          }
+        }
+      }
+      if (wId === 'silver-palace' && ch?.firstVisibleChapter === 1 && !SP_C01_ALLOWED_FIRST_VISIBLE_IDS.has(cid)) {
+        errors.push(
+          `[SP-C01时间线防剧透] 白银之城非序章角色 ${cid} (${ch?.displayName || ch?.name || ''}) 不得设为 firstVisibleChapter=1`
+        );
+      }
+    }
+    for (let pi = 0; pi < (world?.protagonists?.length || 0); pi++) {
+      const p = world.protagonists[pi];
+      if (p?.appearance && typeof p.appearance === 'object') {
+        for (const [slot, val] of Object.entries(p.appearance)) {
+          inspectText(`reg.worlds.${wId}.protagonists[${pi}].appearance.${slot}`, val);
+        }
+      }
+      if (p?.formAppearanceOverrides && typeof p.formAppearanceOverrides === 'object') {
+        for (const [formName, fObj] of Object.entries(p.formAppearanceOverrides)) {
+          if (!fObj || typeof fObj !== 'object') continue;
+          for (const [slot, val] of Object.entries(fObj)) {
+            inspectText(`reg.worlds.${wId}.protagonists[${pi}].formAppearanceOverrides[${formName}].${slot}`, val);
+          }
+        }
+      }
+    }
+  }
+
+  // Explicit sentinel: SP-CHAR-CINDERELLA-001 (厄什栗) must never leak into SP-C01 (chapter 1)
+  const cind = regChars['SP-CHAR-CINDERELLA-001'];
+  if (!cind) {
+    errors.push('[SP-C01时间线防剧透] 注册表缺少 SP-CHAR-CINDERELLA-001');
+  } else {
+    if (cind.firstVisibleChapter !== 2) {
+      errors.push(
+        `[SP-C01时间线防剧透] SP-CHAR-CINDERELLA-001 firstVisibleChapter 必须为 2（实际为 ${JSON.stringify(cind.firstVisibleChapter)}）`
+      );
+    }
+    if (cind.formUnlockChapters?.['厄什栗'] !== 2) {
+      errors.push(
+        `[SP-C01时间线防剧透] SP-CHAR-CINDERELLA-001 formUnlockChapters['厄什栗'] 必须为 2（实际为 ${JSON.stringify(cind.formUnlockChapters?.['厄什栗'])}）`
+      );
+    }
+  }
+
+  return {
+    errors,
+    entriesChecked,
+    characterCount: charIdsSeen.size,
+    fieldsChecked,
+    formAppearancesChecked,
+    timelineChecked,
+    directorParenHits,
+    badPunctHits,
+    unbalancedParenHits,
+    redosMs,
+  };
+}
+
 /**
  * 校验云端轻卡内嵌世界书（严格 17 条：id 0..15 核心规则 + id=16 禁用 0-Token 云端分片印章）。
  */
 export function validateCloudEmbeddedWorldbook(
   wbEntries,
   {
-    cardVersion = '0.4.1',
+    cardVersion = '0.4.2',
     expectedCoreSha256 = null,
     sourceEntriesById = null,
     labelPrefix = '[云端世界书]',
@@ -2328,11 +2567,11 @@ export function validateCloudEmbeddedWorldbook(
 }
 
 /**
- * 校验 v0.4.1 云端轻卡产物（17条卡内世界书 + <1.25 MB PNG + dist/cloud/ 14份哈希资产与 394/394 世界书分片无损并集）及可选离线备份卡。
+ * 校验 v0.4.2 云端轻卡产物（17条卡内世界书 + <1 MB PNG + dist/cloud/ 14份哈希资产与 394/394 世界书分片无损并集）及可选离线备份卡。
  */
 export function validateCloudArtifacts({
   distDir = DEFAULT_PATHS.distDir,
-  cardVersion = '0.4.1',
+  cardVersion = '0.4.2',
   registrySnapshot = null,
   hydratorMod = null,
   scriptsManifest = null,
@@ -2453,7 +2692,7 @@ export function validateCloudArtifacts({
   } else {
     cloudPngBytes = fs.statSync(cloudPngPath).size;
     if (cloudPngBytes >= CLOUD_CARD_PNG_MAX_BYTES) {
-      errors.push(`[云端体积] 云端卡 PNG 超过 1.25 MB 硬预算: ${cloudPngBytes} B（要求 < ${CLOUD_CARD_PNG_MAX_BYTES} B）`);
+      errors.push(`[云端体积] 云端卡 PNG 超过 1,000,000 B (< 1 MB) 硬预算: ${cloudPngBytes} B（要求 < ${CLOUD_CARD_PNG_MAX_BYTES} B）`);
     }
   }
 
@@ -2837,7 +3076,7 @@ export function validateCloudArtifacts({
   };
 }
 
-function createIdleWorldStatData(cardVersion = '0.4.1') {
+function createIdleWorldStatData(cardVersion = '0.4.2') {
   return {
     元数据: {
       schema版本: 1,
@@ -3017,7 +3256,7 @@ export async function runValidation({
   // ==================== Gate A: Manifest, Structure, Version Parity, Dual-Mode Cloud/Offline & World Maps Gate ====================
   let assembled = null;
   let assembledCloud = null;
-  let resolvedCardVersion = '0.4.1';
+  let resolvedCardVersion = '0.4.2';
   let loadedRegistryMod = null;
   let cloudArtifactAudit = null;
   {
@@ -4428,8 +4667,9 @@ export async function runValidation({
       }
     }
 
-    // Shift-Left AI-03 + R2-AI-02: Anti-jargon / anti-spoiler static lint on player-facing registry copy & WB chapter comments
+    // Shift-Left AI-03 + R2-AI-02 + v0.4.2: Anti-jargon / anti-spoiler / zero director-meta-parens / zero 。； / 4-world timeline parity
     let chaptersChecked = 0;
+    let profileAudit = null;
     try {
       if (!loadedRegistryMod) {
         const registryPath = path.join(srcDir, 'registry', 'index.mjs');
@@ -4448,16 +4688,24 @@ export async function runValidation({
         chaptersChecked = chapterAudit.checkedChapters;
         hitCount += chapterAudit.errors.length;
         errors.push(...chapterAudit.errors);
+
+        profileAudit = validatePlayerFacingProfilesAndTimeline(wbEntries, regSnap);
+        hitCount += profileAudit.errors.length;
+        errors.push(...profileAudit.errors);
       }
     } catch (err) {
       errors.push(`[防剧透/去行话-AI03] 读取注册表玩家面文案或章节标题失败: ${err.message}`);
     }
 
+    const profileSummary = profileAudit
+      ? ` + 档案${profileAudit.entriesChecked}/${profileAudit.characterCount}角(导演括号${profileAudit.directorParenHits}/病句${profileAudit.badPunctHits}/括号失衡${profileAudit.unbalancedParenHits}/时间线${profileAudit.timelineChecked}/ReDoS ${profileAudit.redosMs.toFixed(1)}ms)`
+      : '';
+
     gates.push({
       id: 'Gate G',
       name: '去奇趣与玩家面防剧透门禁',
       passed: errors.length === 0,
-      summary: `扫描 src ${allSrcFiles.length} 文件 + 玩家面文案 ${playerFieldsChecked} 项 + 章节标题 ${chaptersChecked} 条 | 命中=${hitCount}`,
+      summary: `扫描 src ${allSrcFiles.length} 文件 + 玩家面文案 ${playerFieldsChecked} 项${profileSummary} + 章节标题 ${chaptersChecked} 条 | 命中=${hitCount}`,
       errors,
     });
   }

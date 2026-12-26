@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.4.1',
+      卡版本: '0.4.2',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -1591,7 +1591,15 @@ test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 03
 
     const extText = statusRoot.querySelector('[data-field="roleExtensions"]').textContent;
     const appText = statusRoot.querySelector('[data-field="roleAppearance"]').textContent;
-    const outfitText = statusRoot.querySelector('[data-field="roleOutfit"]').textContent;
+    assert.equal(statusRoot.querySelector('[data-field="roleOutfit"]'), null, 'v0.4.2 方案 A: 旧重复通栏 [data-field="roleOutfit"] 必须彻底移除');
+    const outfitText = [
+      statusRoot.querySelector('[data-field="outfitTop"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitBottom"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitAccessory"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitOther"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="roleOutfitFallback"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="roleOutfitGrid"]')?.textContent || '',
+    ].join('\n');
     const abText = statusRoot.querySelector('[data-field="roleAbilities"]').textContent;
     const gearText = statusRoot.querySelector('[data-field="roleGearList"]').textContent;
     const relText = statusRoot.querySelector('[data-field="roleRelationships"]').textContent;
@@ -1726,10 +1734,14 @@ test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 03
     statusRoot.querySelector('[data-ks-tab="roles"]').click();
     statusRoot.querySelector('.ks-rail-item[data-ks-role-id="EIS-CHAR-ROSE-001"]').click();
 
+    assert.equal(statusRoot.querySelector('[data-field="roleOutfit"]'), null, 'v0.4.2 方案 A: 旧重复通栏 [data-field="roleOutfit"] 必须彻底移除');
     const roseBelowFold = [
       statusRoot.querySelector('[data-field="roleExtensions"]').textContent,
       statusRoot.querySelector('[data-field="roleAppearance"]').textContent,
-      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleOutfitGrid"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitTop"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitBottom"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitAccessory"]')?.textContent || '',
       statusRoot.querySelector('[data-field="roleAbilities"]').textContent,
       statusRoot.querySelector('[data-field="roleGearList"]').textContent,
       statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
@@ -1752,7 +1764,10 @@ test('02_ks_console.js (Stage 2.7 v0.2.3): V022-UI-01 真实 0224 灰姑娘 / 03
     assert.equal(api.isCharacterSpoilerMasked('EIS-CHAR-ROSE-001'), false, 'V022-UI-01: 自由模式下应解除萝丝折叠区遮罩');
     api.hydrateStatusBar(statusRoot);
     const roseFreeText = [
-      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleOutfitGrid"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitTop"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitBottom"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitAccessory"]')?.textContent || '',
       statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
     ].join('\n');
     assert.ok(roseFreeText.includes('666态') || roseFreeText.includes('664号'), 'V022-UI-01: 自由模式下应完整展示萝丝全量档案');
@@ -2030,7 +2045,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2284,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -2875,10 +2890,14 @@ test('02_ks_console.js (Stage 3 v0.3.0): 终末地女管理员官图与男管理
     // Click back to Fitz for remaining Ch4 below-the-fold checks
     statusRoot.querySelector('.ks-rail-item[data-ks-role-id="MT-CHAR-SYLPHY-001"]').click();
 
+    assert.equal(statusRoot.querySelector('[data-field="roleOutfit"]'), null, 'v0.4.2 方案 A: 旧重复通栏 [data-field="roleOutfit"] 必须彻底移除');
     const belowFoldCh4 = [
       statusRoot.querySelector('[data-field="roleExtensions"]').textContent,
       statusRoot.querySelector('[data-field="roleAppearance"]').textContent,
-      statusRoot.querySelector('[data-field="roleOutfit"]').textContent,
+      statusRoot.querySelector('[data-field="roleOutfitGrid"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitTop"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitBottom"]')?.textContent || '',
+      statusRoot.querySelector('[data-field="outfitAccessory"]')?.textContent || '',
       statusRoot.querySelector('[data-field="roleAbilities"]').textContent,
       statusRoot.querySelector('[data-field="roleGearList"]').textContent,
       statusRoot.querySelector('[data-field="roleRelationships"]').textContent,
@@ -3056,7 +3075,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3689,7 +3708,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3724,14 +3743,23 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     assert.equal(stage1.style.backgroundImage || '', '', '单人背景立绘激活时必须清空 portraitStage.style.backgroundImage 防止世界群像底图打架');
     const overviewSrc = curr1.src;
     assert.ok(overviewSrc.startsWith('https://pic.91qubaobao.com/i/'), '概览页大背景立绘应加载海基主角官图');
+    curr1.onload?.({});
+    await flushMicrotasks(2);
 
-    // Switch root1 -> roles tab -> Munin portrait swaps in immediately & triggers portraitPrev crossfade!
+    // Switch root1 -> roles tab -> Munin portrait waits for decode before crossfade (v0.4.2 R2 A-P1-2)!
     root1.querySelector('[data-ks-tab="roles"]').click();
     assert.equal(root1.getAttribute('data-ks-has-portrait'), 'true');
     assert.equal(stage1.style.backgroundImage || '', '', '切至角色页后 portraitStage.style.backgroundImage 仍必须为空');
     root1.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
     const muninSrc = curr1.src;
     assert.notEqual(muninSrc, overviewSrc, '从 overview 切至 roles 后大背景立绘必须实时切为当前同伴（雾宁）立绘');
+    assert.equal(curr1.style.opacity, '0', 'A-P1-2 Wait-for-Decode: 新立绘未解码完成前 curr1 必须置 opacity=0 抑制旧 GPU 位图残留');
+    assert.equal(prev1.hidden, false, 'A-P1-2: 解码期间 prev1 必须继续承接上一张可见立绘');
+    assert.equal(prev1.classList.contains('is-fading-out'), false, 'A-P1-2: 新图 onload 前 prev1 严禁提前启动淡出');
+    curr1.onload?.({});
+    await flushMicrotasks(2);
+    assert.equal(curr1.style.opacity || '', '', 'A-P1-2: 雾宁立绘 onload 后必须立即显露 curr1');
+    assert.equal(prev1.classList.contains('is-fading-out'), true, 'A-P1-2: 雾宁立绘 onload 后 prev1 必须启动 .is-fading-out 淡出');
 
     // Live DOM check on real SP-CHAR-MUNIN-001: Task 3 zero-duplicate header & hidden subtitle!
     const liveMuninCodename = root1.querySelector('[data-field="roleCodename"]')?.textContent || '';
@@ -3741,23 +3769,31 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     assert.equal(nonEmptyMuninPills.length, 1, `雾宁真实渲染主标题行仅应保留 1 枚非空胶囊，实际：${JSON.stringify(nonEmptyMuninPills)}`);
     assert.equal(liveMuninSub?.hidden, true, '雾宁无独立副标题信息时 [data-field="characterSubtitle"] 必须 hidden=true（零重复、零空白行）');
 
-    // Switch role on root1 from Munin to Cinderella -> triggers portraitPrev crossfade; root0 stays unaffected!
+    // Switch role on root1 from Munin to Cinderella -> Wait-for-Decode pre-hold + post-onload crossfade; root0 stays unaffected!
     const root0SrcBefore = root0.querySelector('[data-field="portrait"]').src;
     root1.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-CINDERELLA-001"]').click();
     const cindySrc = curr1.src;
     assert.notEqual(cindySrc, muninSrc, '切换为灰姑娘后大背景立绘必须切换为灰姑娘立绘');
     assert.equal(stage1.style.backgroundImage || '', '', '切换角色后仍必须保持 portraitStage.style.backgroundImage 清空');
-    assert.equal(prev1.hidden, false, '切换角色大背景立绘时 [data-field="portraitPrev"] 必须启动淡出过渡');
+    assert.equal(prev1.hidden, false, '切换角色大背景立绘时 [data-field="portraitPrev"] 必须承接雾宁立绘');
     assert.equal(prev1.src, muninSrc, '[data-field="portraitPrev"] 必须承接上一张立绘 URL 做平滑淡出');
-    assert.equal(prev1.classList.contains('is-fading-out'), true, '[data-field="portraitPrev"] 必须带有 .is-fading-out 淡出类');
+    assert.equal(curr1.style.opacity, '0', 'A-P1-2: 灰姑娘立绘 onload 前 curr1 必须抑制旧位图');
+    assert.equal(prev1.classList.contains('is-fading-out'), false, 'A-P1-2: 灰姑娘立绘 onload 前 prev1 保持稳态不提前淡出');
+    curr1.onload?.({});
+    await flushMicrotasks(2);
+    assert.equal(curr1.style.opacity || '', '', 'A-P1-2: 灰姑娘立绘 onload 后立即显露 curr1');
+    assert.equal(prev1.classList.contains('is-fading-out'), true, '[data-field="portraitPrev"] 在新图 onload 后必须带有 .is-fading-out 淡出类');
 
     // Multi-floor isolation: root0 did NOT bounce or get hijacked by root1's switch!
     assert.equal(root0.querySelector('[data-field="portrait"]').src, root0SrcBefore, '楼层 1 切角色时楼层 0 大背景立绘必须保持独立零回弹');
 
-    // Switch root1 back to overview tab -> backdrop immediately reverts to player portrait (Hugin) and triggers portraitPrev!
+    // Switch root1 back to overview tab -> backdrop reverts to player portrait (Hugin) and holds Cinderella until decode!
     root1.querySelector('[data-ks-tab="overview"]').click();
     assert.equal(curr1.src, overviewSrc, '从 roles 切回 overview 后大背景立绘必须实时切回主角立绘');
     assert.equal(prev1.src, cindySrc, '切回 overview 时 portraitPrev 应承接刚离开的灰姑娘立绘平滑淡出');
+    curr1.onload?.({});
+    await flushMicrotasks(2);
+    assert.equal(prev1.classList.contains('is-fading-out'), true);
     assert.equal(stage1.style.backgroundImage || '', '');
 
     // C. Task 3 dedupeRoleHeaderMeta unit matrix (雾宁 3-way dup / 佩丽卡 V031-UI-03 / 阿尔法 distinct multi-identities / all-empty fallback)
@@ -3936,7 +3972,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4320,7 +4356,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4496,7 +4532,7 @@ test('02_ks_console.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 头像/立
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
 
     // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
@@ -4747,7 +4783,7 @@ test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 A): 双端舞台引
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
     assert.equal(typeof api.openImageLightbox, 'function', 'HOST.__KS_CONSOLE__ 必须导出 openImageLightbox');
     assert.equal(typeof api.resolveStageMode, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveStageMode');
 
@@ -5370,7 +5406,7 @@ test('02_ks_console.js (Stage v0.3.8 Shift-Left 永久回归 B · #953 组②+�
 test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-01] 预克隆未落盘窗口双路径连点3角色胶囊零回弹 + [B-P2-1] mvuInFlightFloorKeys 30s TTL防常驻锁死 + [A-P2-1/B-P2-3] 厄什栗Ch2公开提及红蔷薇零误裁且剧透语境与静态关系仍严密遮罩', async () => {
   const makeCh2Stat = (timeStr, thoughts, { backfillDone = true } = {}) => {
     const s = buildInitialStatData();
-    s.元数据.卡版本 = '0.4.1';
+    s.元数据.卡版本 = '0.4.2';
     s.元数据.当前世界ID = 'silver-palace';
     s.世界 = {
       作品ID: 'silver-palace',
@@ -5582,7 +5618,7 @@ test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-0
 
 test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 安全模式(老板键)0延迟强退与持久化 + ‹1/N›胶囊/分组选单/手动锁释放 + 女管理员舞台面具互切 + 灯箱懒加载胶片条与P2-2镜像样式', async () => {
   const s0 = buildInitialStatData();
-  s0.元数据.卡版本 = '0.4.1';
+  s0.元数据.卡版本 = '0.4.2';
   s0.元数据.当前世界ID = 'arknights-endfield';
   s0.世界 = {
     作品ID: 'arknights-endfield',
@@ -5620,7 +5656,7 @@ test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.1');
+    assert.equal(api.version, '0.4.2');
 
     const root = mes0.querySelector('[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -5773,7 +5809,7 @@ test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 
 
 test('02_ks_console.js (Stage v0.3.9 Round 2 永久回归 · #1022): A-P1-2 formatShortVariantLabel(婚后希露菲14项前6字0撞名/女管理员20项0前缀) + A-P1-1/A-P2-1安全钮第2位与选单头去叠词 + A-P2-2/B-P2-3竖屏默认竖版与双角标 + A-P1-01恢复自动广播', async () => {
   const s0 = buildInitialStatData();
-  s0.元数据.卡版本 = '0.4.1';
+  s0.元数据.卡版本 = '0.4.2';
   s0.元数据.当前世界ID = 'mushoku-tensei';
   s0.世界 = {
     作品ID: 'mushoku-tensei',

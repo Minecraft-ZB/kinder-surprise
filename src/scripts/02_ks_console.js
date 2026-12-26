@@ -19,7 +19,8 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.4.1';
+  const KS_CONSOLE_VERSION = '0.4.2';
+  const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -145,7 +146,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.4.1',
+        version: '0.4.2',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -2035,15 +2036,351 @@
   let lastPairingIndex = new Map();
   let lastWorldbookEntries = [];
 
+  const KS_CONSOLE_DIRECTOR_META_PAREN_RE = /[（(][^）()]*?(?:未到|高幕|真相揭晓|仅写|不提前|严禁提前|严禁剧透|暂缺完整|严格收于|阶段差异|写作提示|导演|叙事提示|AI注|模型注|防剧透|剧透锁|未解锁前|暂不揭露|不要剧透|勿提前|不可提前|不可揭示|供AI|写给AI|系统提示|仅描写|未揭晓前|未揭示前|前期严禁|前四幕严禁|后期觉醒|立绘细部|待补全|占位提示|游戏实装|仅在[^）()]{0,12}时描写)[^）()]*?[）)]/gi;
+  const OUTFIT_FIELD_KEYS = Object.freeze(['外貌', '上装', '下装', '饰品', '其他']);
+
+  function normalizeProfilePunctuation(raw) {
+    let s = safeText(raw).trim();
+    if (!s) return '';
+    s = s
+      .replace(KS_CONSOLE_DIRECTOR_META_PAREN_RE, '')
+      .replace(/[（(]\s*[）)]/g, '')
+      .replace(/。+[；;]+/g, '；')
+      .replace(/[；;]+。+/g, '；')
+      .replace(/([！？!?])[；;]+/g, '$1 ')
+      .replace(/[，,][；;]+/g, '；')
+      .replace(/[；;]+[，,]/g, '；')
+      .replace(/[；;]{2,}/g, '；')
+      .replace(/^[；;，,、\s]+|[；;，,、\s]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (!s || /^[。；;，,、\-—·…\s]+$/.test(s)) return '';
+    return s;
+  }
+
+  function fallbackSanitizePlayerFacingProfileText(raw) {
+    return normalizeProfilePunctuation(raw);
+  }
+
+  function fallbackJoinCleanProfileClauses(items) {
+    const parts = (Array.isArray(items) ? items : [])
+      .map(item => normalizeProfilePunctuation(item))
+      .map(s => s.replace(/[。；;，,、\s]+$/u, '').trim())
+      .filter(Boolean);
+    return normalizeProfilePunctuation(parts.join('；'));
+  }
+
+  function cleanProfileDisplayText(raw) {
+    const stripped = stripDisplayMarkdown(safeText(raw)).trim();
+    if (!stripped) return '';
+    const parser = resolveCharParser();
+    const firstPass = typeof parser.sanitizePlayerFacingProfileText === 'function'
+      ? parser.sanitizePlayerFacingProfileText(stripped)
+      : stripped;
+    return normalizeProfilePunctuation(firstPass);
+  }
+
+  function joinCleanDisplayClauses(items) {
+    const cleanedList = (Array.isArray(items) ? items : [])
+      .map(item => cleanProfileDisplayText(item))
+      .filter(Boolean);
+    if (!cleanedList.length) return '';
+    const parser = resolveCharParser();
+    const joined = typeof parser.joinCleanProfileClauses === 'function'
+      ? parser.joinCleanProfileClauses(cleanedList)
+      : fallbackJoinCleanProfileClauses(cleanedList);
+    return normalizeProfilePunctuation(joined);
+  }
+
+  function isOutfitBlankValue(raw) {
+    const s = cleanProfileDisplayText(raw);
+    if (!s) return true;
+    return /^(?:未记录|未知|无|暂无|没有|无。|暂无。|—|-|–|n\/a|none|null)$/i.test(s);
+  }
+
+  function sanitizeOutfitFieldsObject(obj) {
+    const out = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+    if (!obj || typeof obj !== 'object') return out;
+    OUTFIT_FIELD_KEYS.forEach(k => {
+      const cleaned = cleanProfileDisplayText(obj[k]);
+      out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+    });
+    return out;
+  }
+
+  function hasNonEmptyOutfitOverride(overrideObj) {
+    if (!overrideObj || typeof overrideObj !== 'object') return false;
+    return OUTFIT_FIELD_KEYS.some(k => !isOutfitBlankValue(overrideObj[k]));
+  }
+
+  function matchFormKeyInMap(mapObj, activeForm) {
+    if (!mapObj || typeof mapObj !== 'object' || !activeForm) return null;
+    const target = safeText(activeForm).trim();
+    if (!target) return null;
+    if (Object.prototype.hasOwnProperty.call(mapObj, target) && mapObj[target] && typeof mapObj[target] === 'object') {
+      return { key: target, value: mapObj[target] };
+    }
+    const targetLower = target.toLowerCase();
+    const targetNorm = normalizeFormLookupKey(target);
+    const entries = Object.entries(mapObj).filter(([, v]) => v && typeof v === 'object');
+    for (const [k, v] of entries) {
+      if (safeText(k).trim().toLowerCase() === targetLower) return { key: k, value: v };
+    }
+    if (targetNorm) {
+      for (const [k, v] of entries) {
+        if (normalizeFormLookupKey(k) === targetNorm) return { key: k, value: v };
+      }
+      for (const [k, v] of entries) {
+        const kNorm = normalizeFormLookupKey(k);
+        if (kNorm && (kNorm.includes(targetNorm) || targetNorm.includes(kNorm))) {
+          return { key: k, value: v };
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseStageDiffFormAppearanceFallback(stageDiffText, activeForm) {
+    const raw = safeText(stageDiffText).replace(/\r\n?/g, '\n').trim();
+    const target = safeText(activeForm).trim();
+    if (!raw || !target) return null;
+    const targetNorm = normalizeFormLookupKey(target);
+    const blocks = {};
+    let curHeader = '';
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const mdHead = trimmed.match(/^#{2,6}\s+(.+?)[：:]?\s*$/);
+      const bulletHead = trimmed.match(/^[-*•]\s*([^:：\n]{1,28})[：:]\s*(.*)$/);
+      const fieldMatch = trimmed.replace(/^[-*•]\s*/, '').match(/^(外貌|上装|上衣|外套|下装|裤装|裙装|鞋靴|饰品|配饰|其他|其它|服装)[：:]\s*(.+)$/);
+      if (mdHead) {
+        curHeader = mdHead[1].trim();
+        if (!blocks[curHeader]) blocks[curHeader] = {};
+        continue;
+      }
+      if (fieldMatch && curHeader) {
+        const fk = fieldMatch[1];
+        const fv = cleanProfileDisplayText(fieldMatch[2]);
+        if (!fv) continue;
+        const normK = fk === '外貌'
+          ? '外貌'
+          : (/^(?:上装|上衣|外套)$/.test(fk)
+            ? '上装'
+            : (/^(?:下装|裤装|裙装|鞋靴)$/.test(fk)
+              ? '下装'
+              : (/^(?:饰品|配饰)$/.test(fk)
+                ? '饰品'
+                : (fk === '服装' ? '服装' : '其他'))));
+        blocks[curHeader][normK] = blocks[curHeader][normK]
+          ? joinCleanDisplayClauses([blocks[curHeader][normK], fv])
+          : fv;
+        continue;
+      }
+      if (bulletHead && !/^(?:外貌|上装|下装|饰品|其他|服装|说明|能力|关系|备注)$/.test(bulletHead[1].trim())) {
+        curHeader = bulletHead[1].trim();
+        if (!blocks[curHeader]) blocks[curHeader] = {};
+        const inlineTail = cleanProfileDisplayText(bulletHead[2]);
+        if (inlineTail) {
+          const inlineApp = inlineTail.match(/外貌[：:]\s*([^；;]+)/);
+          const inlineTop = inlineTail.match(/(?:上装|上衣)[：:]\s*([^；;]+)/);
+          const inlineBot = inlineTail.match(/下装[：:]\s*([^；;]+)/);
+          const inlineAcc = inlineTail.match(/(?:饰品|配饰)[：:]\s*([^；;]+)/);
+          if (inlineApp) blocks[curHeader].外貌 = inlineApp[1].trim();
+          if (inlineTop) blocks[curHeader].上装 = inlineTop[1].trim();
+          if (inlineBot) blocks[curHeader].下装 = inlineBot[1].trim();
+          if (inlineAcc) blocks[curHeader].饰品 = inlineAcc[1].trim();
+        }
+      }
+    }
+    const matched = matchFormKeyInMap(blocks, target)
+      || (targetNorm
+        ? Object.entries(blocks).map(([k, v]) => ({ key: k, value: v })).find(it => {
+            const kn = normalizeFormLookupKey(it.key);
+            return kn && (kn.includes(targetNorm) || targetNorm.includes(kn));
+          })
+        : null);
+    if (!matched || !matched.value || Object.keys(matched.value).length === 0) return null;
+    return matched.value;
+  }
+
+  function fallbackResolveCharacterFormAppearance(parsedOrProfile, activeForm = '', regFormOverrides = null, runtimeOverride = null) {
+    const src = parsedOrProfile && typeof parsedOrProfile === 'object' ? parsedOrProfile : {};
+    const rawParsed = src.rawParsed && typeof src.rawParsed === 'object' ? src.rawParsed : src;
+    const baseSummary = sanitizeOutfitFieldsObject(src.appearanceSummary || rawParsed.appearanceSummary || {});
+    const appearanceLines = Array.isArray(src.appearanceLines)
+      ? src.appearanceLines
+      : (Array.isArray(rawParsed.sections?.外貌) ? rawParsed.sections.外貌 : []);
+    const outfitLines = Array.isArray(src.outfitLines)
+      ? src.outfitLines
+      : (Array.isArray(rawParsed.sections?.服装) ? rawParsed.sections.服装 : []);
+
+    const out = {
+      外貌: baseSummary.外貌 || joinCleanDisplayClauses(appearanceLines),
+      上装: baseSummary.上装,
+      下装: baseSummary.下装,
+      饰品: baseSummary.饰品,
+      其他: baseSummary.其他,
+    };
+    let formFallbackOutfit = '';
+
+    const applyFormPatch = patch => {
+      if (!patch || typeof patch !== 'object') return false;
+      const hasFullOutfitOverride = !isOutfitBlankValue(patch.上装) && !isOutfitBlankValue(patch.下装);
+      let applied = false;
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(patch, k)) {
+          const cleaned = cleanProfileDisplayText(patch[k]);
+          out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+          applied = true;
+        } else if (k === '其他' && hasFullOutfitOverride) {
+          out.其他 = '';
+        }
+      });
+      if (patch.服装 || patch.fallbackOutfit) {
+        const fb = cleanProfileDisplayText(patch.服装 || patch.fallbackOutfit);
+        if (!isOutfitBlankValue(fb)) {
+          formFallbackOutfit = fb;
+          applied = true;
+        }
+      }
+      return applied;
+    };
+
+    const formMap = (src.formAppearances && typeof src.formAppearances === 'object' && Object.keys(src.formAppearances).length)
+      ? src.formAppearances
+      : (rawParsed.formAppearances && typeof rawParsed.formAppearances === 'object' ? rawParsed.formAppearances : null);
+    const parsedMatch = matchFormKeyInMap(formMap, activeForm);
+    if (parsedMatch) {
+      applyFormPatch(parsedMatch.value);
+    } else if (activeForm) {
+      const stageDiffText = safeText(src.stageDiff || rawParsed.stageDiff || '');
+      const stagePatch = parseStageDiffFormAppearanceFallback(stageDiffText, activeForm);
+      if (stagePatch) applyFormPatch(stagePatch);
+    }
+
+    const regMap = (regFormOverrides && typeof regFormOverrides === 'object')
+      ? regFormOverrides
+      : (src.formAppearanceOverrides && typeof src.formAppearanceOverrides === 'object' ? src.formAppearanceOverrides : null);
+    const regMatch = matchFormKeyInMap(regMap, activeForm);
+    if (regMatch) {
+      applyFormPatch(regMatch.value);
+    }
+
+    const cleanRuntimeOverride = sanitizeOutfitFieldsObject(runtimeOverride);
+    const isOverridden = hasNonEmptyOutfitOverride(cleanRuntimeOverride);
+    if (isOverridden) {
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (cleanRuntimeOverride[k]) out[k] = cleanRuntimeOverride[k];
+      });
+    }
+
+    const hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    const fallbackOutfit = !hasSubItems
+      ? (formFallbackOutfit || joinCleanDisplayClauses(outfitLines))
+      : '';
+    return {
+      外貌: out.外貌,
+      上装: out.上装,
+      下装: out.下装,
+      饰品: out.饰品,
+      其他: out.其他,
+      hasSubItems,
+      fallbackOutfit: isOutfitBlankValue(fallbackOutfit) ? '' : fallbackOutfit,
+      isOverridden,
+    };
+  }
+
+  function resolveRoleAppearanceForDisplay(charId, rec = null, profile = null, regChar = null, activeForm = '', opts = {}) {
+    const parser = resolveCharParser();
+    const effectiveForm = safeText(activeForm || rec?.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+    const regOverrides = (regChar?.formAppearanceOverrides && typeof regChar.formAppearanceOverrides === 'object')
+      ? regChar.formAppearanceOverrides
+      : (profile?.formAppearanceOverrides || null);
+    const runtimeOverride = (opts.ignoreRuntimeOverride === true)
+      ? null
+      : (rec?.衣着覆写 && typeof rec.衣着覆写 === 'object' ? rec.衣着覆写 : null);
+
+    let resolved = null;
+    if (typeof parser.resolveCharacterFormAppearance === 'function') {
+      try {
+        resolved = parser.resolveCharacterFormAppearance(profile || {}, effectiveForm, regOverrides, runtimeOverride);
+      } catch {
+        resolved = null;
+      }
+    }
+    if (!resolved || typeof resolved !== 'object') {
+      resolved = fallbackResolveCharacterFormAppearance(profile || {}, effectiveForm, regOverrides, runtimeOverride);
+    }
+
+    const out = sanitizeOutfitFieldsObject(resolved);
+    let hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    let fallbackOutfit = !hasSubItems
+      ? cleanProfileDisplayText(resolved.fallbackOutfit || joinCleanDisplayClauses(profile?.outfitLines || []))
+      : '';
+    if (isOutfitBlankValue(fallbackOutfit)) fallbackOutfit = '';
+    const isOverridden = Boolean(resolved.isOverridden || hasNonEmptyOutfitOverride(runtimeOverride));
+    const hasCanonProfileData = Boolean(out.外貌 || hasSubItems || fallbackOutfit);
+
+    if (opts.ignoreRecordAppearance !== true && rec && typeof rec === 'object') {
+      const recSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
+        ? rec.外观与衣着
+        : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : null);
+      if (recSrc) {
+        const cleanRec = sanitizeOutfitFieldsObject(recSrc);
+        if (!hasCanonProfileData) {
+          OUTFIT_FIELD_KEYS.forEach(k => {
+            if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
+          });
+        } else {
+          if (!out.外貌 && cleanRec.外貌) out.外貌 = cleanRec.外貌;
+          if (!hasSubItems && !fallbackOutfit) {
+            ['上装', '下装', '饰品', '其他'].forEach(k => {
+              if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
+            });
+          }
+        }
+      }
+    }
+
+    // Re-apply runtime override last as strict top priority
+    if (isOverridden && runtimeOverride) {
+      const cleanOv = sanitizeOutfitFieldsObject(runtimeOverride);
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (cleanOv[k]) out[k] = cleanOv[k];
+      });
+    }
+
+    hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    if (hasSubItems) fallbackOutfit = '';
+    const hasAny = Boolean(out.外貌 || hasSubItems || fallbackOutfit);
+    return {
+      外貌: out.外貌,
+      上装: out.上装,
+      下装: out.下装,
+      饰品: out.饰品,
+      其他: out.其他,
+      hasSubItems,
+      fallbackOutfit,
+      isOverridden,
+      hasAny,
+    };
+  }
+
   function resolveCharParser() {
     const injectedParse = typeof parseCharacterFormatV1 === 'function' ? parseCharacterFormatV1 : null;
     const injectedStrip = typeof stripStageDiffSection === 'function' ? stripStageDiffSection : null;
     const injectedPair = typeof buildCharacterPairingIndex === 'function' ? buildCharacterPairingIndex : null;
+    const injectedSanitize = typeof sanitizePlayerFacingProfileText === 'function' ? sanitizePlayerFacingProfileText : null;
+    const injectedJoin = typeof joinCleanProfileClauses === 'function' ? joinCleanProfileClauses : null;
+    const injectedResolveFormApp = typeof resolveCharacterFormAppearance === 'function' ? resolveCharacterFormAppearance : null;
     const hostParser = HOST.__KS_CHAR_PARSER__ || globalThis.__KS_CHAR_PARSER__ || {};
     return {
       parse: injectedParse || hostParser.parseCharacterFormatV1 || fallbackParseCharacterFormatV1,
       stripStageDiff: injectedStrip || hostParser.stripStageDiffSection || fallbackStripStageDiff,
       buildPairing: injectedPair || hostParser.buildCharacterPairingIndex || fallbackBuildPairingIndex,
+      sanitizePlayerFacingProfileText: injectedSanitize || hostParser.sanitizePlayerFacingProfileText || fallbackSanitizePlayerFacingProfileText,
+      joinCleanProfileClauses: injectedJoin || hostParser.joinCleanProfileClauses || fallbackJoinCleanProfileClauses,
+      resolveCharacterFormAppearance: injectedResolveFormApp || hostParser.resolveCharacterFormAppearance || fallbackResolveCharacterFormAppearance,
     };
   }
 
@@ -2197,12 +2534,19 @@
     const appearanceSummary = primary?.appearanceSummary && typeof primary.appearanceSummary === 'object'
       ? primary.appearanceSummary
       : {
-          外貌: appearanceLines.join('；'),
-          上装: outfitLines[0] || '',
-          下装: outfitLines[1] || '',
-          饰品: outfitLines[2] || '',
-          其他: outfitLines.slice(3).join('；'),
+          外貌: joinCleanDisplayClauses(appearanceLines),
+          上装: cleanProfileDisplayText(outfitLines[0] || ''),
+          下装: cleanProfileDisplayText(outfitLines[1] || ''),
+          饰品: cleanProfileDisplayText(outfitLines[2] || ''),
+          其他: joinCleanDisplayClauses(outfitLines.slice(3)),
         };
+    const formAppearances = primary?.formAppearances && typeof primary.formAppearances === 'object'
+      ? primary.formAppearances
+      : {};
+    const stageDiff = safeText(primary?.stageDiff || '').trim();
+    const formAppearanceOverrides = regChar?.formAppearanceOverrides && typeof regChar.formAppearanceOverrides === 'object'
+      ? cloneJson(regChar.formAppearanceOverrides)
+      : null;
 
     const entryComment = safeText(
       pairRecord?.detailEntry?.comment || pairRecord?.detailEntry?.name
@@ -2240,6 +2584,9 @@
       appearanceSummary,
       appearanceLines,
       outfitLines,
+      formAppearances,
+      stageDiff,
+      formAppearanceOverrides,
       abilitiesMap,
       relationships,
       relationshipClues,
@@ -2400,7 +2747,15 @@
     fillIfEmpty(record.身体资料, '身高', profile.height);
 
     if (!record.外观与衣着 || typeof record.外观与衣着 !== 'object') record.外观与衣着 = {};
-    const appSum = profile.appearanceSummary || {};
+    const regCharForApp = REG.characters?.[charId] || null;
+    const appSum = resolveRoleAppearanceForDisplay(
+      charId,
+      record,
+      profile,
+      regCharForApp,
+      record.当前形态 || profile.defaultForm || regCharForApp?.defaultForm || '',
+      { ignoreRecordAppearance: true },
+    );
     fillIfEmpty(record.外观与衣着, '外貌', appSum.外貌);
     fillIfEmpty(record.外观与衣着, '上装', appSum.上装);
     fillIfEmpty(record.外观与衣着, '下装', appSum.下装);
@@ -3427,6 +3782,15 @@
     unlockedForms.forEach(pushForm);
     pushForm(canonical);
 
+    const resolvedNextFormApp = resolveRoleAppearanceForDisplay(
+      charId,
+      record,
+      profile,
+      regChar,
+      canonical,
+      { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+    );
+
     const res = await commitMvuChanges(stat => {
       stat.角色状态 = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
       if (!stat.角色状态[charId]) {
@@ -3444,6 +3808,26 @@
         stat.角色状态[charId].当前形态 = canonical;
         stat.角色状态[charId].可用形态 = availableForms;
         stat.角色状态[charId].多形态支持 = availableForms.length > 1;
+      }
+      const targetRec = stat.角色状态[charId];
+      const curOv = sanitizeOutfitFieldsObject(targetRec.衣着覆写);
+      if (resolvedNextFormApp.hasAny) {
+        targetRec.外观与衣着 = {
+          外貌: curOv.外貌 || resolvedNextFormApp.外貌 || '',
+          上装: curOv.上装 || resolvedNextFormApp.上装 || '',
+          下装: curOv.下装 || resolvedNextFormApp.下装 || '',
+          饰品: curOv.饰品 || resolvedNextFormApp.饰品 || '',
+          其他: curOv.其他 || resolvedNextFormApp.其他 || '',
+        };
+      } else if (hasNonEmptyOutfitOverride(curOv)) {
+        const prevApp = sanitizeOutfitFieldsObject(targetRec.外观与衣着);
+        targetRec.外观与衣着 = {
+          外貌: curOv.外貌 || prevApp.外貌 || '',
+          上装: curOv.上装 || prevApp.上装 || '',
+          下装: curOv.下装 || prevApp.下装 || '',
+          饰品: curOv.饰品 || prevApp.饰品 || '',
+          其他: curOv.其他 || prevApp.其他 || '',
+        };
       }
       return true;
     }, { source: 'switch-character-form' });
@@ -3473,6 +3857,116 @@
       avatarUrl: nextVis.avatarUrl,
       portraitKind: nextVis.portraitKind,
     };
+  }
+
+  async function microEditCharacterOutfit(charId, nextFields = {}) {
+    if (!isSafeKey(charId)) return { ok: false, reason: '无效角色ID' };
+    if (!nextFields || typeof nextFields !== 'object') return { ok: false, reason: '缺少外貌与衣着数据' };
+    for (const k of OUTFIT_FIELD_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(nextFields, k) && safeText(nextFields[k]).trim().length > 600) {
+        return { ok: false, reason: `「${k}」内容过长（请控制在 600 字以内）` };
+      }
+    }
+
+    const profile = getParsedCharacter(charId);
+    const regChar = REG.characters?.[charId] || null;
+    let found = false;
+    let savedOverride = null;
+    let savedAppearance = null;
+
+    const res = await commitMvuChanges(stat => {
+      const rec = stat.角色状态?.[charId];
+      if (!rec || typeof rec !== 'object') return false;
+      found = true;
+      const activeForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+      const canonBase = resolveRoleAppearanceForDisplay(
+        charId,
+        rec,
+        profile,
+        regChar,
+        activeForm,
+        { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+      );
+      const prevOverride = sanitizeOutfitFieldsObject(rec.衣着覆写);
+      const prevDisplay = resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, activeForm);
+      const nextOverride = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+      const nextAppearance = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        const hasInput = Object.prototype.hasOwnProperty.call(nextFields, k);
+        const rawVal = hasInput ? cleanProfileDisplayText(nextFields[k]) : prevDisplay[k];
+        const cleanVal = isOutfitBlankValue(rawVal) ? '' : rawVal;
+        const baseVal = isOutfitBlankValue(canonBase[k]) ? '' : canonBase[k];
+
+        if (!hasInput) {
+          nextOverride[k] = prevOverride[k];
+          nextAppearance[k] = prevOverride[k] || baseVal || (isOutfitBlankValue(prevDisplay[k]) ? '' : prevDisplay[k]);
+          return;
+        }
+        if (cleanVal && cleanVal !== baseVal) {
+          nextOverride[k] = cleanVal;
+          nextAppearance[k] = cleanVal;
+        } else {
+          nextOverride[k] = '';
+          nextAppearance[k] = cleanVal || baseVal;
+        }
+      });
+
+      rec.衣着覆写 = nextOverride;
+      rec.外观与衣着 = nextAppearance;
+      savedOverride = { ...nextOverride };
+      savedAppearance = { ...nextAppearance };
+      return true;
+    }, { source: 'micro-edit-outfit' });
+
+    if (!found) return { ok: false, reason: '未找到目标角色记录' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return {
+      ok: true,
+      charId,
+      override: savedOverride,
+      appearance: savedAppearance,
+      isOverridden: hasNonEmptyOutfitOverride(savedOverride),
+    };
+  }
+
+  async function resetCharacterOutfitOverride(charId) {
+    if (!isSafeKey(charId)) return { ok: false, reason: '无效角色ID' };
+    const profile = getParsedCharacter(charId);
+    const regChar = REG.characters?.[charId] || null;
+    let found = false;
+    let restoredAppearance = null;
+
+    const res = await commitMvuChanges(stat => {
+      const rec = stat.角色状态?.[charId];
+      if (!rec || typeof rec !== 'object') return false;
+      found = true;
+      const activeForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+      const canonBase = resolveRoleAppearanceForDisplay(
+        charId,
+        rec,
+        profile,
+        regChar,
+        activeForm,
+        { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+      );
+      rec.衣着覆写 = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+      if (canonBase.hasAny) {
+        rec.外观与衣着 = {
+          外貌: canonBase.外貌 || '',
+          上装: canonBase.上装 || '',
+          下装: canonBase.下装 || '',
+          饰品: canonBase.饰品 || '',
+          其他: canonBase.其他 || '',
+        };
+      }
+      restoredAppearance = { ...(rec.外观与衣着 || {}) };
+      return true;
+    }, { source: 'reset-character-outfit' });
+
+    if (!found) return { ok: false, reason: '未找到目标角色记录' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, charId, appearance: restoredAppearance, isOverridden: false };
   }
 
   async function microEditWorldField(field, nextValue) {
@@ -6027,6 +6521,106 @@
     return hero;
   }
 
+  function ensureOptionAOutfitDomOnRoot(root) {
+    if (!root || !DOC) return false;
+    queryAll(root, '.ks-status-relation-rail, .custom-ks-status-relation-rail').forEach(railBox => {
+      const kids = Array.isArray(railBox?.childNodes)
+        ? railBox.childNodes.slice()
+        : (railBox?.childNodes ? Array.from(railBox.childNodes) : []);
+      kids.forEach(node => {
+        if (node && node.nodeType === 3 && !safeText(node.nodeValue ?? node.textContent).trim()) {
+          removeNode(node);
+        }
+      });
+    });
+    const existingGrid = queryOne(root, '[data-field="roleOutfitGrid"], .ks-status-outfit-grid, .custom-ks-status-outfit-grid');
+    const existingEdit = queryOne(root, '[data-ks-micro-edit="outfit"], [data-micro-edit="outfit"]');
+    const existingLegacyOutfit = queryOne(root, '[data-field="roleOutfit"]');
+    const existingVariantBadge = queryOne(root, '[data-field="roleOutfitVariantBadge"]');
+    const existingOverrideBadge = queryOne(root, '[data-field="roleOutfitOverrideBadge"]');
+    const existingFallback = queryOne(root, '[data-field="roleOutfitFallback"]');
+    if (
+      existingGrid
+      && existingEdit
+      && existingVariantBadge
+      && existingOverrideBadge
+      && existingFallback
+      && !existingLegacyOutfit
+    ) {
+      return false;
+    }
+
+    const anchor = queryOne(root, '[data-ks-section="appearanceOutfit"]')
+      || existingLegacyOutfit
+      || queryOne(root, '[data-field="roleAppearance"]')
+      || queryOne(root, '[data-field="outfitTop"]');
+    if (!anchor) return false;
+    const sec = anchor.tagName === 'SECTION'
+      ? anchor
+      : findAncestor(anchor, n => n.tagName === 'SECTION');
+    if (!sec) return false;
+
+    const readOnly = isHistoricalFloor(root);
+    writeDataAttr(sec, 'data-ks-section', 'ksSection', 'appearanceOutfit');
+    clearNode(sec);
+
+    const editBtn = el('button', {
+      type: 'button',
+      className: 'ks-micro-edit-btn',
+      text: '✎',
+      title: '编辑当前外貌与衣着',
+      disabled: readOnly,
+      dataset: { ksMicroEdit: 'outfit' },
+      attrs: {
+        'aria-label': '编辑当前外貌与衣着',
+        'aria-disabled': readOnly ? 'true' : 'false',
+      },
+    });
+    const secHead = el('div', { className: 'ks-status-sec-head' }, [
+      el('div', { className: 'ks-status-sec-title-group' }, [
+        el('h4', { text: '外貌与衣着' }),
+        el('span', {
+          className: 'ks-outfit-variant-badge',
+          dataset: { field: 'roleOutfitVariantBadge' },
+          hidden: true,
+        }),
+        el('span', {
+          className: 'ks-outfit-override-badge',
+          text: '已微调',
+          dataset: { field: 'roleOutfitOverrideBadge' },
+          hidden: true,
+        }),
+      ]),
+      editBtn,
+    ]);
+
+    const makeDetailCell = (cellKey, labelText, fieldKey, { wide = false, hidden = false } = {}) => el('div', {
+      className: wide ? 'ks-status-detail ks-status-detail--wide' : 'ks-status-detail',
+      dataset: { ksOutfitCell: cellKey },
+      hidden,
+    }, [
+      el('span', { text: labelText }),
+      el('strong', { text: '未记录', dataset: { field: fieldKey } }),
+    ]);
+
+    const grid = el('div', {
+      className: 'ks-status-outfit-grid',
+      dataset: { field: 'roleOutfitGrid' },
+    }, [
+      makeDetailCell('appearance', '外貌', 'roleAppearance', { wide: true }),
+      makeDetailCell('top', '上装', 'outfitTop'),
+      makeDetailCell('bottom', '下装', 'outfitBottom'),
+      makeDetailCell('accessory', '饰品', 'outfitAccessory'),
+      makeDetailCell('other', '其他', 'outfitOther', { hidden: true }),
+      makeDetailCell('fallbackOutfit', '服装', 'roleOutfitFallback', { wide: true, hidden: true }),
+    ]);
+
+    sec.appendChild(secHead);
+    sec.appendChild(grid);
+    bindMicroEditBtn(editBtn, root);
+    return true;
+  }
+
   function ensureVariantControlsOnRoot(root) {
     if (!root || !DOC) return;
     const stageBody = queryOne(root, '[data-ks-stage-body="1"], .ks-status-stage-body, .custom-ks-status-stage-body');
@@ -6258,6 +6852,7 @@
           },
           on: {
             click: ev => {
+              if (destroyed) return;
               ev.stopPropagation?.();
               selectCharacterVariant(vTarget.charId, item.id, {
                 formName: vTarget.effectiveForm,
@@ -6286,6 +6881,30 @@
       ]));
     });
     return true;
+  }
+
+  function syncRoleOutfitVariantBadgeForRoot(root, activeVar, displayName = '', isRoleTabActive = true) {
+    if (!root || !isRoleTabActive) return;
+    const badges = queryAll(root, '[data-field="roleOutfitVariantBadge"]');
+    if (!badges.length) return;
+    let badgeText = '';
+    if (activeVar && typeof activeVar === 'object') {
+      const isDefaultVar = activeVar.isDefault === true || safeText(activeVar.id).trim() === 'default';
+      if (!isDefaultVar) {
+        const rawLbl = safeText(activeVar.label || activeVar.id).trim();
+        const shortLbl = formatShortVariantLabel(rawLbl, displayName, activeVar);
+        if (shortLbl) badgeText = `当前立绘：${shortLbl}`;
+      }
+    }
+    badges.forEach(badge => {
+      badge.textContent = badgeText;
+      badge.hidden = !badgeText;
+      if (badgeText && activeVar?.label) {
+        badge.title = safeText(activeVar.label);
+      } else if (badge.removeAttribute) {
+        try { badge.removeAttribute('title'); } catch {}
+      }
+    });
   }
 
   function syncVariantControlsForRoot(root, target, state, activeTab) {
@@ -6350,6 +6969,10 @@
       btn.classList?.toggle?.('is-active', isMasked);
       btn.classList?.toggle?.('custom-is-active', isMasked);
     });
+
+    if (activeTab === 'roles') {
+      syncRoleOutfitVariantBadgeForRoot(root, hasVariantTarget ? activeVar : null, target?.alt || '', true);
+    }
 
     const popover = queryOne(root, '[data-field="variantPopover"]');
     if (popover && !popover.hidden) {
@@ -6469,17 +7092,27 @@
     root.classList?.toggle?.('custom-has-custom-bg', Boolean(hasCustomBg));
   }
 
-  function fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, stateEntry) {
-    if (stateEntry?.fadeTimerId) {
+  function clearBackdropTimers(stateEntry) {
+    if (!stateEntry) return;
+    if (stateEntry.fadeTimerId) {
       clearTrackedTimeout(stateEntry.fadeTimerId);
       stateEntry.fadeTimerId = 0;
     }
+    if (stateEntry.safetyTimerId) {
+      clearTrackedTimeout(stateEntry.safetyTimerId);
+      stateEntry.safetyTimerId = 0;
+    }
+  }
+
+  function fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, stateEntry) {
+    clearBackdropTimers(stateEntry);
     if (prevImg) {
       prevImg.classList?.remove?.('is-fading-out');
       clearImgSrcSafely(prevImg);
     }
     if (currImg) {
       currImg.classList?.remove?.('is-crossfade-in');
+      if (currImg.style) currImg.style.opacity = '';
       clearImgSrcSafely(currImg);
     }
     setRootPortraitFlags(root, false, false);
@@ -6618,6 +7251,7 @@
         baseCrop: 'headshot',
         baseKind: 'headshot',
         fadeTimerId: 0,
+        safetyTimerId: 0,
         token: 0,
         targetKind: '',
         targetRoleId: '',
@@ -6632,10 +7266,7 @@
         root.style.backgroundSize = 'cover';
         root.style.backgroundPosition = 'center';
       }
-      if (entry.fadeTimerId) {
-        clearTrackedTimeout(entry.fadeTimerId);
-        entry.fadeTimerId = 0;
-      }
+      clearBackdropTimers(entry);
       entry.token = (entry.token || 0) + 1;
       entry.currentUrl = '';
       entry.currentSrc = '';
@@ -6652,6 +7283,7 @@
       }
       if (currImg) {
         currImg.classList?.remove?.('is-crossfade-in');
+        if (currImg.style) currImg.style.opacity = '';
         clearImgSrcSafely(currImg);
       }
       if (stage) {
@@ -6750,17 +7382,19 @@
       };
     }
 
-    // Dual-layer .26s ease crossfade when transitioning from an already-visible portrait to a new URL
+    // Dual-layer wait-for-decode .26s ease crossfade when transitioning from an already-visible portrait to a new URL
     const hadVisibleCurr = Boolean(!currImg.hidden && safeText(currImg.src || entry.currentSrc).trim());
-    const prevVisibleSrc = hadVisibleCurr ? safeText(currImg.src || entry.currentSrc).trim() : '';
+    const prevCurrOpaque = !currImg.style || currImg.style.opacity !== '0';
+    const prevVisibleSrc = hadVisibleCurr
+      ? (prevCurrOpaque
+        ? safeText(currImg.src || entry.currentSrc).trim()
+        : safeText((prevImg && !prevImg.hidden && prevImg.src) || currImg.src || entry.currentSrc).trim())
+      : '';
     const prevVisibleCrop = readDataAttr(currImg, 'data-ks-portrait-crop', 'ksPortraitCrop') || entry.currentCrop || 'headshot';
     const prevVisibleKind = readDataAttr(currImg, 'data-ks-portrait-kind', 'ksPortraitKind') || entry.currentKind || 'headshot';
     const prevVisibleFit = readDataAttr(currImg, 'data-ks-portrait-fit', 'ksPortraitFit') || entry.currentFit || 'feathered-contain';
 
-    if (entry.fadeTimerId) {
-      clearTrackedTimeout(entry.fadeTimerId);
-      entry.fadeTimerId = 0;
-    }
+    clearBackdropTimers(entry);
 
     const swapToken = (entry.token || 0) + 1;
     entry.token = swapToken;
@@ -6772,6 +7406,67 @@
     entry.targetRoleId = target.roleId;
 
     const doCrossfade = Boolean(hadVisibleCurr && prevVisibleSrc && prevImg && !prefersReducedMotion());
+    let crossfadeStarted = false;
+    let revealed = false;
+
+    const revealCurrAndCrossfade = () => {
+      if (revealed || destroyed) return;
+      const live = backdropStateByRoot.get(root);
+      if (!live || live.token !== swapToken) return;
+      revealed = true;
+      if (live.safetyTimerId) {
+        clearTrackedTimeout(live.safetyTimerId);
+        live.safetyTimerId = 0;
+      }
+      if (currImg?.style) currImg.style.opacity = '';
+      if (doCrossfade && prevImg && !crossfadeStarted) {
+        crossfadeStarted = true;
+        prevImg.classList?.remove?.('is-fading-out');
+        try { void prevImg.offsetWidth; } catch {}
+        prevImg.classList?.add?.('is-fading-out');
+
+        currImg.classList?.remove?.('is-crossfade-in');
+        try { void currImg.offsetWidth; } catch {}
+        currImg.classList?.add?.('is-crossfade-in');
+
+        if (live.fadeTimerId) {
+          clearTrackedTimeout(live.fadeTimerId);
+          live.fadeTimerId = 0;
+        }
+        live.fadeTimerId = scheduleTimeout(() => {
+          if (destroyed) return;
+          const curLive = backdropStateByRoot.get(root);
+          if (!curLive || curLive.token !== swapToken) return;
+          curLive.fadeTimerId = 0;
+          if (prevImg) {
+            prevImg.classList?.remove?.('is-fading-out');
+            clearImgSrcSafely(prevImg);
+          }
+          if (currImg) {
+            currImg.classList?.remove?.('is-crossfade-in');
+          }
+        }, 280);
+      }
+    };
+
+    const scheduleRevealAfterDecode = () => {
+      if (revealed || destroyed) return;
+      if (typeof currImg.decode === 'function') {
+        try {
+          const p = currImg.decode();
+          if (p && typeof p.then === 'function') {
+            p.then(revealCurrAndCrossfade, revealCurrAndCrossfade);
+            return;
+          }
+        } catch {}
+      }
+      revealCurrAndCrossfade();
+    };
+
+    // Clean old handlers before clearing/swapping src so Chromium never paints a stale GPU bitmap
+    try { currImg.__ksMediaCleanup?.(); } catch {}
+    try { currImg.__ksPortraitCropCleanup?.(); } catch {}
+
     if (doCrossfade) {
       prevImg.alt = currImg.alt || '';
       writeDataAttr(prevImg, 'data-ks-portrait-crop', 'ksPortraitCrop', prevVisibleCrop);
@@ -6781,34 +7476,39 @@
       prevImg.hidden = false;
       if (prevImg.style && prevImg.style.display === 'none') prevImg.style.display = '';
       prevImg.src = prevVisibleSrc;
-      try { void prevImg.offsetWidth; } catch {}
-      prevImg.classList?.add?.('is-fading-out');
 
       currImg.classList?.remove?.('is-crossfade-in');
-      try { void currImg.offsetWidth; } catch {}
-      currImg.classList?.add?.('is-crossfade-in');
+      if (currImg.style) currImg.style.opacity = '0';
+      try {
+        if (typeof currImg.removeAttribute === 'function') currImg.removeAttribute('src');
+        else currImg.src = '';
+      } catch {}
 
-      entry.fadeTimerId = scheduleTimeout(() => {
-        if (destroyed) return;
-        const live = backdropStateByRoot.get(root);
-        if (!live || live.token !== swapToken) return;
-        live.fadeTimerId = 0;
-        if (prevImg) {
-          prevImg.classList?.remove?.('is-fading-out');
-          clearImgSrcSafely(prevImg);
-        }
-        if (currImg) {
-          currImg.classList?.remove?.('is-crossfade-in');
-        }
-      }, 280);
-    } else if (prevImg) {
-      prevImg.classList?.remove?.('is-fading-out');
-      clearImgSrcSafely(prevImg);
+      entry.safetyTimerId = scheduleTimeout(() => {
+        revealCurrAndCrossfade();
+      }, 2000);
+    } else {
+      if (prevImg) {
+        prevImg.classList?.remove?.('is-fading-out');
+        clearImgSrcSafely(prevImg);
+      }
       currImg.classList?.remove?.('is-crossfade-in');
+      if (hadVisibleCurr) {
+        if (currImg.style) currImg.style.opacity = '0';
+        try {
+          if (typeof currImg.removeAttribute === 'function') currImg.removeAttribute('src');
+          else currImg.src = '';
+        } catch {}
+        entry.safetyTimerId = scheduleTimeout(() => {
+          revealCurrAndCrossfade();
+        }, 2000);
+      } else {
+        if (currImg.style) currImg.style.opacity = '';
+        revealed = true;
+      }
     }
 
     currImg.alt = target.alt;
-    try { currImg.__ksPortraitCropCleanup?.(); } catch {}
     const initLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, stageMode);
     entry.currentCrop = initLayout.crop;
     entry.currentKind = initLayout.kind;
@@ -6861,6 +7561,7 @@
             curLive.currentKind = nextLayout.kind;
             curLive.currentFit = nextLayout.fit;
             setStageEdgeBackdropVar(stage, effLoaded, false);
+            scheduleRevealAfterDecode();
           },
           onAllFailed: () => {
             if (destroyed) return;
@@ -6869,9 +7570,44 @@
             fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, curLive);
           },
         });
+        if (currImg.complete && Number(currImg.naturalWidth) > 0) {
+          revealCurrAndCrossfade();
+        }
       } else {
+        try { currImg.__ksMediaCleanup?.(); } catch {}
+        try { currImg.__ksPortraitCropCleanup?.(); } catch {}
+        const onFbLoad = () => {
+          if (destroyed) return;
+          const curLive = backdropStateByRoot.get(root);
+          if (!curLive || curLive.token !== swapToken) return;
+          const nextLayout = applyStagePortraitLayout(stage, currImg, target.baseCrop, target.portraitKind, 'layout-a');
+          curLive.currentCrop = nextLayout.crop;
+          curLive.currentKind = nextLayout.kind;
+          curLive.currentFit = nextLayout.fit;
+          setStageEdgeBackdropVar(stage, currImg.src || target.url, Boolean(target.allowTrustedBlob));
+          scheduleRevealAfterDecode();
+        };
+        const onFbError = () => {
+          if (destroyed) return;
+          const curLive = backdropStateByRoot.get(root);
+          if (!curLive || curLive.token !== swapToken) return;
+          fallbackToWorldScene(root, stage, prevImg, currImg, worldSceneUrl, curLive);
+        };
+        if (typeof currImg.addEventListener === 'function') {
+          currImg.addEventListener('load', onFbLoad);
+          currImg.addEventListener('error', onFbError);
+          currImg.__ksPortraitCropCleanup = () => {
+            try { currImg.removeEventListener('load', onFbLoad); } catch {}
+            try { currImg.removeEventListener('error', onFbError); } catch {}
+            currImg.__ksPortraitCropCleanup = null;
+          };
+        }
         currImg.hidden = false;
+        if (currImg.style && currImg.style.display === 'none') currImg.style.display = '';
         currImg.src = target.url;
+        if (currImg.complete && Number(currImg.naturalWidth) > 0) {
+          revealCurrAndCrossfade();
+        }
       }
     };
 
@@ -6903,6 +7639,7 @@
           } else {
             setStageEdgeBackdropVar(stage, effLoaded, false);
           }
+          scheduleRevealAfterDecode();
         },
         onAllFailed: () => {
           if (destroyed) return;
@@ -6916,9 +7653,9 @@
         entry.currentCrop = doneLayout.crop;
         entry.currentKind = doneLayout.kind;
         entry.currentFit = doneLayout.fit;
+        revealCurrAndCrossfade();
       }
     } else {
-      try { currImg.__ksMediaCleanup?.(); } catch {}
       const onLoad = () => {
         if (destroyed) return;
         const live = backdropStateByRoot.get(root);
@@ -6932,6 +7669,7 @@
         } else {
           setStageEdgeBackdropVar(stage, currImg.src || effectiveUrl, effectiveAllowBlob);
         }
+        scheduleRevealAfterDecode();
       };
       const onError = () => {
         if (destroyed) return;
@@ -6956,6 +7694,7 @@
         entry.currentCrop = doneLayout.crop;
         entry.currentKind = doneLayout.kind;
         entry.currentFit = doneLayout.fit;
+        revealCurrAndCrossfade();
       }
     }
 
@@ -6998,6 +7737,7 @@
     if (node[key]) return;
     node[key] = true;
     const wrapped = ev => {
+      if (destroyed) return;
       if (handledEvents && ev && typeof ev === 'object') {
         if (handledEvents.has(ev)) return;
         handledEvents.add(ev);
@@ -7135,9 +7875,7 @@
         : rawCurrentForm;
       const rawDesire = rec.情欲度 !== undefined ? rec.情欲度 : rec.情欲值;
       const rawDesireStage = safeText(rec._情欲阶段 || '').trim();
-      const appearanceSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
-        ? rec.外观与衣着
-        : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : {});
+      const resolvedAppearance = resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, currentForm);
       const nestedBag = rec.背包 && typeof rec.背包 === 'object' && !Array.isArray(rec.背包)
         && (
           (rec.背包.装备 && typeof rec.背包.装备 === 'object')
@@ -7185,12 +7923,14 @@
           ...(rec.扩展特征 && typeof rec.扩展特征 === 'object' ? rec.扩展特征 : {}),
         },
         appearance: {
-          外貌: safeText(appearanceSrc.外貌 || profile?.appearanceSummary?.外貌 || '未记录'),
-          上装: safeText(appearanceSrc.上装 || profile?.appearanceSummary?.上装 || '未记录'),
-          下装: safeText(appearanceSrc.下装 || profile?.appearanceSummary?.下装 || '未记录'),
-          饰品: safeText(appearanceSrc.饰品 || profile?.appearanceSummary?.饰品 || '未记录'),
-          其他: safeText(appearanceSrc.其他 || profile?.appearanceSummary?.其他 || '未记录'),
+          外貌: resolvedAppearance.外貌 || '未记录',
+          上装: resolvedAppearance.上装 || '',
+          下装: resolvedAppearance.下装 || '',
+          饰品: resolvedAppearance.饰品 || '',
+          其他: resolvedAppearance.其他 || '',
         },
+        resolvedAppearance,
+        outfitOverridden: Boolean(resolvedAppearance.isOverridden),
         appearanceLines: profile?.appearanceLines || [],
         outfitLines: profile?.outfitLines || [],
         abilities: {
@@ -8490,6 +9230,7 @@
               },
             });
             toggleBtn.addEventListener('click', withButtonLock(toggleBtn, async ev => {
+              if (destroyed) return;
               ev.stopPropagation?.();
               if (isHistoricalFloor(root)) {
                 showToast('info', '历史楼层只读，无法变更资产状态。');
@@ -8885,7 +9626,8 @@
         if (!isSafeKey(key)) return;
         const isObj = item && typeof item === 'object';
         const name = isObj ? safeText(item.名称 || item.显示名 || key) : key;
-        const desc = isObj ? safeText(item.描述 || item.说明 || item.备注 || '') : safeText(item);
+        const rawDesc = isObj ? safeText(item.描述 || item.说明 || item.备注 || '') : safeText(item);
+        const desc = cleanProfileDisplayText(rawDesc);
         const typeStr = isObj ? safeText(item.类型 || '') : '';
         const tagsStr = isObj && Array.isArray(item.标签) ? item.标签.join(' ') : '';
         const qty = isObj && item.数量 !== undefined ? `×${item.数量}` : '';
@@ -8976,6 +9718,7 @@
           },
         });
         equipBtn.addEventListener('click', withButtonLock(equipBtn, async ev => {
+          if (destroyed) return;
           ev.stopPropagation?.();
           if (isHistoricalFloor(sourceRoot)) {
             showToast('info', '历史楼层只读，无法变更装备状态。');
@@ -9004,6 +9747,7 @@
           },
         });
         starBtn.addEventListener('click', withButtonLock(starBtn, async ev => {
+          if (destroyed) return;
           ev.stopPropagation?.();
           if (isHistoricalFloor(sourceRoot)) {
             showToast('info', '历史楼层只读，无法修改标星状态。');
@@ -9033,6 +9777,7 @@
             },
             on: {
               click: ev => {
+                if (destroyed) return;
                 ev.stopPropagation?.();
                 if (isHistoricalFloor(sourceRoot)) {
                   showToast('info', '历史楼层只读，请前往最新楼层赠予物品。');
@@ -9968,6 +10713,7 @@
   }
 
   function hydrateRoleSection(root, state, roles, options = {}) {
+    ensureOptionAOutfitDomOnRoot(root);
     roleContextByRoot.set(root, { state, roles, fromOverride: Boolean(options?.fromOverride) });
     const rail = queryOne(root, '[data-field="relationRail"]');
     if (!roles.length) {
@@ -9987,6 +10733,13 @@
       queryAll(root, '[data-field="characterSubtitle"]').forEach(node => {
         node.textContent = '在对话中结识伙伴后将在此展示档案';
         node.hidden = false;
+      });
+      queryAll(root, '[data-field="roleOutfitVariantBadge"]').forEach(node => {
+        node.textContent = '';
+        node.hidden = true;
+      });
+      queryAll(root, '[data-field="roleOutfitOverrideBadge"]').forEach(node => {
+        node.hidden = true;
       });
       syncStatusRootBackdrop(root, state);
       return;
@@ -10008,8 +10761,12 @@
     const media = resolveMediaHelper();
     if (rail) {
       const existingBtns = queryAll(rail, 'button[data-ks-role-id]');
-      const canReuseInPlace = existingBtns.length === roles.length
-        && roles.every((r, idx) => readDataAttr(existingBtns[idx], 'data-ks-role-id', 'ksRoleId') === r.id);
+      const canReuseInPlace = rail.__ksConsoleInstanceId === CONSOLE_INSTANCE_ID
+        && existingBtns.length === roles.length
+        && roles.every((r, idx) => (
+          existingBtns[idx].__ksConsoleInstanceId === CONSOLE_INSTANCE_ID
+          && readDataAttr(existingBtns[idx], 'data-ks-role-id', 'ksRoleId') === r.id
+        ));
 
       const applyRailAvatar = (avatarSpan, role, vis) => {
         clearNode(avatarSpan);
@@ -10074,6 +10831,7 @@
       } else {
         const prevScrollLeft = rail.scrollLeft || 0;
         clearNode(rail);
+        rail.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
         roles.forEach(role => {
           const vis = resolveCharacterVisual(role.id, role.profile, role.currentForm, state);
           const nextRailCrop = vis.avatarCrop || media.getCharacterAvatarCrop(role.id, REG);
@@ -10090,6 +10848,7 @@
             attrs: { 'aria-pressed': isActive ? 'true' : 'false' },
             on: {
               click: ev => {
+                if (destroyed) return;
                 ev?.stopPropagation?.();
                 closeVariantPopover(root);
                 selectedRoleByRoot.set(root, role.id);
@@ -10117,6 +10876,7 @@
             el('span', { className: 'ks-rail-name', text: role.displayName }),
             el('span', { className: 'ks-dot-present', title: '当前在场', hidden: !role.presence }),
           ]);
+          btn.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
           rail.appendChild(btn);
         });
         if (prevScrollLeft > 0) rail.scrollLeft = prevScrollLeft;
@@ -10158,6 +10918,12 @@
     });
     // Stage v0.3.2 Task 2: Option A full-backdrop portrait sync (tab-aware + dual-layer crossfade + suppresses world scene clash)
     syncStatusRootBackdrop(root, state);
+    syncRoleOutfitVariantBadgeForRoot(
+      root,
+      (!vis.hasCustomPortrait && vis.variantInfo?.activeVariant) ? vis.variantInfo.activeVariant : null,
+      activeRole.displayName,
+      true,
+    );
 
     // Stage v0.3.2 Task 3: Semantic deduplicated role header (fixes Munin 3x repeat & V031-UI-03 Perlica!)
     const headerMeta = dedupeRoleHeaderMeta({
@@ -10265,6 +11031,7 @@
             },
           });
           formBtn.addEventListener('click', withButtonLock(formBtn, async ev => {
+            if (destroyed) return;
             ev.stopPropagation();
             if (isHistoricalFloor(root)) {
               showToast('info', '历史楼层为只读快照，无法切换形态。');
@@ -10279,9 +11046,9 @@
       }
     });
 
-    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + #860 A-P2-01 strip meta stage-diff hints + Stage 2.9 hide empty section)
+    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + #860 A-P2-01 strip meta stage-diff hints + Stage 2.9 hide empty section + v0.4.2 Task 2 director-paren wash)
     const sanitizeExtensionDisplayValue = rawVal => {
-      let s = stripDisplayMarkdown(safeText(rawVal)).trim();
+      let s = cleanProfileDisplayText(rawVal);
       if (!s) return '';
       s = s
         .replace(/[（(][^）)]*(?:见阶段差异|详见阶段差异|阶段差异)[^）)]*[）)]/g, '')
@@ -10321,23 +11088,68 @@
       sec.hidden = !hasVisibleExtraTraits;
     });
 
-    // Appearance & Outfit (Character Format v1 multi-line clean, 阶段差异 stripped + V022-UI-01 pure DOM masking!)
-    const rawAppText = activeRole.appearanceLines.length
-      ? activeRole.appearanceLines.join('；')
-      : activeRole.appearance.外貌;
-    const rawOutfitText = activeRole.outfitLines.length
-      ? activeRole.outfitLines.join('；')
-      : [activeRole.appearance.上装, activeRole.appearance.下装, activeRole.appearance.饰品, activeRole.appearance.其他]
-          .filter(s => s && s !== '未记录').join('；') || '未记录';
-    setFieldText(root, 'roleAppearance', stripDisplayMarkdown(maskFieldText(rawAppText || '未记录')));
-    setFieldText(root, 'roleOutfit', stripDisplayMarkdown(maskFieldText(rawOutfitText)));
-    setFieldText(root, 'outfitAppearance', stripDisplayMarkdown(maskFieldText(activeRole.appearance.外貌)));
-    setFieldText(root, 'outfitTop', stripDisplayMarkdown(maskFieldText(activeRole.appearance.上装)));
-    setFieldText(root, 'outfitBottom', stripDisplayMarkdown(maskFieldText(activeRole.appearance.下装)));
-    setFieldText(root, 'outfitAccessory', stripDisplayMarkdown(maskFieldText(activeRole.appearance.饰品)));
-    setFieldText(root, 'outfitOther', stripDisplayMarkdown(maskFieldText(activeRole.appearance.其他)));
+    // Stage v0.4.2 Option A Appearance & Outfit (0% duplication, smart empty hide, odd span2, multi-form + override + Task 2 defense-in-depth wash!)
+    const resolvedApp = activeRole.resolvedAppearance || resolveRoleAppearanceForDisplay(
+      activeRole.id,
+      activeRole.record,
+      activeRole.profile,
+      REG.characters?.[activeRole.id] || null,
+      activeRole.currentForm,
+    );
+    const maskAndCleanOutfitSlot = raw => {
+      const cleaned = cleanProfileDisplayText(raw);
+      if (isOutfitBlankValue(cleaned)) return '';
+      const masked = maskFieldText(cleaned);
+      const finalStr = cleanProfileDisplayText(masked);
+      return isOutfitBlankValue(finalStr) ? '' : finalStr;
+    };
+    const displayAppearance = maskAndCleanOutfitSlot(resolvedApp.外貌) || '未记录';
+    const subCellDefs = [
+      { key: 'top', field: 'outfitTop', value: maskAndCleanOutfitSlot(resolvedApp.上装) },
+      { key: 'bottom', field: 'outfitBottom', value: maskAndCleanOutfitSlot(resolvedApp.下装) },
+      { key: 'accessory', field: 'outfitAccessory', value: maskAndCleanOutfitSlot(resolvedApp.饰品) },
+      { key: 'other', field: 'outfitOther', value: maskAndCleanOutfitSlot(resolvedApp.其他) },
+    ];
+    const visibleSubCells = subCellDefs.filter(c => Boolean(c.value));
+    const displayFallbackOutfit = visibleSubCells.length === 0
+      ? maskAndCleanOutfitSlot(resolvedApp.fallbackOutfit || joinCleanDisplayClauses(activeRole.outfitLines || []))
+      : '';
+    const showFallbackOutfit = visibleSubCells.length === 0 && Boolean(displayFallbackOutfit);
 
-    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw **)
+    setFieldText(root, 'roleAppearance', displayAppearance);
+    setFieldText(root, 'outfitAppearance', displayAppearance);
+    setFieldText(root, 'outfitTop', subCellDefs[0].value || '未记录');
+    setFieldText(root, 'outfitBottom', subCellDefs[1].value || '未记录');
+    setFieldText(root, 'outfitAccessory', subCellDefs[2].value || '未记录');
+    setFieldText(root, 'outfitOther', subCellDefs[3].value || '未记录');
+    setFieldText(root, 'roleOutfitFallback', showFallbackOutfit ? displayFallbackOutfit : '');
+
+    const oddSpanKey = visibleSubCells.length % 2 === 1
+      ? visibleSubCells[visibleSubCells.length - 1].key
+      : '';
+    queryAll(root, '[data-field="roleOutfitGrid"], .ks-status-outfit-grid, .custom-ks-status-outfit-grid').forEach(gridEl => {
+      subCellDefs.forEach(item => {
+        const cell = queryOne(gridEl, `[data-ks-outfit-cell="${item.key}"]`);
+        if (!cell) return;
+        const isVisible = Boolean(item.value);
+        cell.hidden = !isVisible;
+        const shouldSpan2 = isVisible && item.key === oddSpanKey;
+        cell.classList?.toggle?.('ks-status-detail--span2', shouldSpan2);
+        cell.classList?.toggle?.('custom-ks-status-detail--span2', shouldSpan2);
+      });
+      const fallbackCell = queryOne(gridEl, '[data-ks-outfit-cell="fallbackOutfit"]');
+      if (fallbackCell) {
+        fallbackCell.hidden = !showFallbackOutfit;
+      }
+    });
+
+    const isOutfitOverridden = Boolean(resolvedApp.isOverridden || activeRole.outfitOverridden);
+    queryAll(root, '[data-field="roleOutfitOverrideBadge"]').forEach(badge => {
+      badge.textContent = '已微调';
+      badge.hidden = !isOutfitOverridden;
+    });
+
+    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw ** + v0.4.2 Task 2 clean)
     queryAll(root, '[data-field="roleAbilities"], [data-field="abilityList"]').forEach(box => {
       clearNode(box);
       const entries = Object.entries(activeRole.abilities || {});
@@ -10351,54 +11163,52 @@
         if (typeof abData === 'string') {
           rawDesc = abData;
         } else {
-          const explain = safeText(abData?.说明).trim();
-          const effect = safeText(abData?.现实作用).trim();
-          const cond = safeText(abData?.使用条件).trim();
+          const explain = cleanProfileDisplayText(abData?.说明);
+          const effect = cleanProfileDisplayText(abData?.现实作用);
+          const cond = cleanProfileDisplayText(abData?.使用条件);
           const parts = [];
           if (explain) parts.push(explain);
           if (effect && effect !== explain) parts.push(effect);
           if (cond) parts.push(`条件：${cond}`);
           rawDesc = parts.join(' · ');
         }
-        const desc = stripDisplayMarkdown(rawDesc);
-        const cleanAbName = stripDisplayMarkdown(abName);
+        const desc = cleanProfileDisplayText(rawDesc);
+        const cleanAbName = cleanProfileDisplayText(abName);
         if (spoilerMasked && (hasSpoilerToken(cleanAbName) || hasSpoilerToken(desc))) {
           maskedAbilities += 1;
           return;
         }
         box.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('strong', { text: cleanAbName }),
+          el('strong', { text: cleanAbName || stripDisplayMarkdown(abName) }),
           desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
         ]));
       });
       if (maskedAbilities > 0) appendSpoilerLockedRow(box);
     });
 
-    // Relationships clues (V022-UI-01 pure DOM masking + V023-UI-05 strip raw **)
+    // Relationships clues (V022-UI-01 pure DOM masking + V023-UI-05 strip raw ** + v0.4.2 Task 2 clean clause join)
     queryAll(root, '[data-field="roleRelationships"], [data-field="relationshipList"]').forEach(box => {
       clearNode(box);
       if (activeRole.relationships.length) {
         let maskedRels = 0;
         activeRole.relationships.forEach(rel => {
-          const targetName = stripDisplayMarkdown(rel.target);
-          const summaryText = stripDisplayMarkdown(rel.summary || '');
-          const detailText = stripDisplayMarkdown(
-            [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；'),
-          );
+          const targetName = cleanProfileDisplayText(rel.target) || stripDisplayMarkdown(rel.target);
+          const summaryText = cleanProfileDisplayText(rel.summary || '');
+          const detailText = joinCleanDisplayClauses([rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])]);
           const isMaskedSecretRelTarget = activeRole.id === 'SP-CHAR-CINDERELLA-001' && targetName === '红蔷薇';
           if (spoilerMasked && (isMaskedSecretRelTarget || hasSpoilerToken(targetName))) {
             maskedRels += 1;
             return;
           }
           if (spoilerMasked && summaryText && hasSpoilerToken(summaryText)) {
-            const safeSummary = maskBelowFoldText(summaryText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
+            const safeSummary = cleanProfileDisplayText(maskBelowFoldText(summaryText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe }));
             if (!safeSummary || DANGLING_CONJUNCTION_RE.test(safeSummary)) {
               maskedRels += 1;
               return;
             }
           }
           if (spoilerMasked && hasSpoilerToken(detailText)) {
-            const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
+            const safeDetail = cleanProfileDisplayText(maskBelowFoldText(detailText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe }));
             if (!safeDetail || DANGLING_CONJUNCTION_RE.test(safeDetail)) {
               maskedRels += 1;
               return;
@@ -10424,8 +11234,8 @@
       }
       let maskedClues = 0;
       clueEntries.forEach(([target, summary]) => {
-        const cleanTarget = stripDisplayMarkdown(target);
-        const sumText = stripDisplayMarkdown(summary);
+        const cleanTarget = cleanProfileDisplayText(target) || stripDisplayMarkdown(target);
+        const sumText = cleanProfileDisplayText(summary);
         if (spoilerMasked && (hasSpoilerToken(cleanTarget) || hasSpoilerToken(sumText))) {
           maskedClues += 1;
           return;
@@ -10508,9 +11318,11 @@
       btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
     });
 
-    // Bind inline micro-edit buttons for selected character
-    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="desire"], [data-ks-micro-edit="attitude"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="desire"], [data-micro-edit="attitude"]').forEach(btn => {
+    // Bind inline micro-edit buttons for selected character (incl. v0.4.2 Option A outfit button)
+    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="desire"], [data-ks-micro-edit="attitude"], [data-ks-micro-edit="outfit"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="desire"], [data-micro-edit="attitude"], [data-micro-edit="outfit"]').forEach(btn => {
       writeDataAttr(btn, 'data-ks-role-id', 'ksRoleId', activeRole.id);
+      btn.disabled = roleReadOnly;
+      btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
     });
   }
 
@@ -10553,6 +11365,21 @@
     });
   }
 
+  function bindMicroEditBtn(btn, root) {
+    if (!btn || !root) return;
+    bindOnce(btn, 'click', ev => {
+      ev.stopPropagation?.();
+      if (isHistoricalFloor(root)) {
+        showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+        return;
+      }
+      const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
+        || readDataAttr(btn, 'data-micro-edit', 'microEdit');
+      const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
+      openMicroEditPopover(kind, btn, { roleId, sourceRoot: root });
+    });
+  }
+
   function bindStatusRootInteractions(root) {
     if (!root || (boundElements && boundElements.has(root))) return;
     if (boundElements) boundElements.add(root);
@@ -10589,17 +11416,7 @@
 
     // Micro-edit buttons (respects historical-floor read-only guard!)
     queryAll(root, '[data-ks-micro-edit], [data-micro-edit]').forEach(btn => {
-      bindOnce(btn, 'click', ev => {
-        ev.stopPropagation?.();
-        if (isHistoricalFloor(root)) {
-          showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
-          return;
-        }
-        const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
-          || readDataAttr(btn, 'data-micro-edit', 'microEdit');
-        const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
-        openMicroEditPopover(kind, btn, { roleId, sourceRoot: root });
-      });
+      bindMicroEditBtn(btn, root);
     });
 
     // Inventory Search Input (allowed even on historical floors!)
@@ -10835,9 +11652,112 @@
     }
   }
 
+  const LEGACY_STYLE_UPGRADE_TAG = `${KS_CONSOLE_VERSION}-r2`;
+
+  function refreshLegacyShellStyleForRoot(root) {
+    if (!root) return false;
+    const styleHost = findAncestor(root, n => n.classList?.contains?.('mes_text')) || root.parentNode;
+    if (!styleHost) return false;
+    let patched = false;
+    queryAll(styleHost, 'style').forEach(styleNode => {
+      if (!styleNode || styleNode.__ksStyleUpgradedVersion === LEGACY_STYLE_UPGRADE_TAG) return;
+      const cssText = safeText(styleNode.textContent);
+      if (!cssText || (!cssText.includes('ks-status-root') && !cssText.includes('ks-status-relation-rail'))) return;
+      const alreadyModernR2 = cssText.includes('ks-status-outfit-grid')
+        && cssText.includes('top:-1px')
+        && cssText.includes('z-index:16')
+        && cssText.includes('background:#0b1120')
+        && cssText.includes('white-space:normal');
+      if (alreadyModernR2) {
+        styleNode.__ksStyleUpgradedVersion = LEGACY_STYLE_UPGRADE_TAG;
+        return;
+      }
+      let nextCss = cssText
+        .replace(
+          /(\.(?:custom-)?ks-status-relation-rail\s*\{[^}]*?)position\s*:\s*relative\s*;?/gi,
+          '$1position:sticky;top:-1px;z-index:16;',
+        )
+        .replace(
+          /(\.(?:custom-)?ks-status-relation-rail\s*\{[^}]*?)max-width\s*:\s*100%\s*;?/gi,
+          '$1width:auto;max-width:none;',
+        );
+      if (!nextCss.includes('/*ks-v042-r2*/')) {
+        const prefix = cssText.includes('.mes_text') ? '.mes_text ' : '';
+        nextCss += `\n/*ks-v042-r2*/`
+          + `\n${prefix}[data-ks-status="1"],${prefix}.ks-status-root,${prefix}.custom-ks-status-root{white-space:normal}`
+          + `\n${prefix}[data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll,${prefix}[data-ks-status="1"][data-tab="roles"] .ks-status-scroll{padding-top:0!important}`
+          + `\n${prefix}.custom-ks-status-relation-rail,${prefix}.ks-status-relation-rail{position:sticky!important;top:-1px!important;z-index:16!important;display:flex!important;align-items:center;white-space:normal;width:auto!important;max-width:none!important;margin:0 -12px 6px -12px;margin-top:0!important;padding:6px 12px 5px 12px;background:#0b1120!important;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:1px solid rgba(56,189,248,.24)}`
+          + `\n${prefix}.custom-ks-status-relation-rail::after,${prefix}.ks-status-relation-rail::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:9px;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.92),rgba(11,17,32,0))}`
+          + `\n${prefix}.custom-ks-status-rail-items,${prefix}.ks-status-rail-items{flex:1 1 100%;width:100%;min-width:0}`
+          + `\n${prefix}.custom-ks-variant-popover,${prefix}.ks-variant-popover{z-index:20}`
+          + `\n${prefix}.custom-ks-status-sec-head,${prefix}.ks-status-sec-head{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;min-width:0;max-width:100%;margin-bottom:6px}`
+          + `\n${prefix}.custom-ks-status-sec-head>.custom-ks-micro-edit-btn,${prefix}.custom-ks-status-sec-head>[data-ks-micro-edit],${prefix}.custom-ks-status-sec-head>.custom-ks-asset-settle-btn,${prefix}.ks-status-sec-head>.ks-micro-edit-btn,${prefix}.ks-status-sec-head>[data-ks-micro-edit],${prefix}.ks-status-sec-head>.ks-asset-settle-btn{flex:0 0 auto;margin-left:auto}`
+          + `\n${prefix}.custom-ks-status-sec-title-group,${prefix}.ks-status-sec-title-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;min-width:0;flex:1 1 0%}`
+          + `\n${prefix}.custom-ks-outfit-variant-badge,${prefix}.ks-outfit-variant-badge{max-width:168px}`
+          + `\n${prefix}.custom-ks-status-outfit-grid,${prefix}.ks-status-outfit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;max-width:100%}`
+          + `\n${prefix}.custom-ks-status-detail--span2,${prefix}.ks-status-detail--span2{grid-column:1/-1}`
+          + `\n@media (max-width:559px){${prefix}.custom-ks-status-outfit-grid,${prefix}.ks-status-outfit-grid{grid-template-columns:minmax(0,1fr);gap:6px}}`
+          + `\n@media (max-width:480px){${prefix}.custom-ks-status-relation-rail,${prefix}.ks-status-relation-rail{margin:0 -9px 4px -9px;margin-top:0!important;padding:4px 9px 3px 9px;background:#0b1120!important}}`;
+      }
+      if (nextCss !== cssText) {
+        styleNode.textContent = nextCss;
+        patched = true;
+      }
+      styleNode.__ksStyleUpgradedVersion = LEGACY_STYLE_UPGRADE_TAG;
+    });
+    return patched;
+  }
+
+  function sanitizeLegacyHotReloadedRoot(root) {
+    if (!root) return { root, replaced: false, savedScrollTop: 0, savedRailScrollLeft: 0 };
+    if (root.__ksConsoleInstanceId === CONSOLE_INSTANCE_ID) {
+      return { root, replaced: false, savedScrollTop: 0, savedRailScrollLeft: 0 };
+    }
+    const wasHydratedBefore = readDataAttr(root, 'data-ks-hydrated', 'ksHydrated') === '1'
+      || Boolean(queryOne(root, '.ks-rail-item, .custom-ks-rail-item, button[data-ks-role-id]'));
+    if (!wasHydratedBefore) {
+      root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
+      return { root, replaced: false, savedScrollTop: 0, savedRailScrollLeft: 0 };
+    }
+
+    const scrollEl = queryOne(root, '.ks-status-scroll, .custom-ks-status-scroll');
+    const railEl = queryOne(root, '[data-field="relationRail"]');
+    const savedScrollTop = Number(scrollEl?.scrollTop) > 0 ? Number(scrollEl.scrollTop) : 0;
+    const savedRailScrollLeft = Number(railEl?.scrollLeft) > 0 ? Number(railEl.scrollLeft) : 0;
+    const savedRoleId = selectedRoleByRoot.get(root)
+      || readDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole')
+      || '';
+
+    if (typeof root.cloneNode === 'function' && root.parentNode) {
+      const cleanRoot = root.cloneNode(true);
+      cleanRoot.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
+      writeDataAttr(cleanRoot, 'data-ks-hydrated', 'ksHydrated', '1');
+      if (savedRoleId) {
+        selectedRoleByRoot.set(cleanRoot, savedRoleId);
+        writeDataAttr(cleanRoot, 'data-ks-selected-role', 'ksSelectedRole', savedRoleId);
+      }
+      if (typeof root.replaceWith === 'function') {
+        root.replaceWith(cleanRoot);
+      } else if (typeof root.parentNode.replaceChild === 'function') {
+        root.parentNode.replaceChild(cleanRoot, root);
+      } else {
+        root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
+        return { root, replaced: false, savedScrollTop, savedRailScrollLeft };
+      }
+      return { root: cleanRoot, replaced: true, savedScrollTop, savedRailScrollLeft };
+    }
+
+    root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
+    return { root, replaced: false, savedScrollTop, savedRailScrollLeft };
+  }
+
   function hydrateStatusBar(root, overrideState = null) {
     if (!root || destroyed) return false;
     ensureStyles();
+    const sanitized = sanitizeLegacyHotReloadedRoot(root);
+    root = sanitized.root;
+    refreshLegacyShellStyleForRoot(root);
+    ensureOptionAOutfitDomOnRoot(root);
     bindStatusRootInteractions(root);
 
     const floorIdx = getStatusRootFloorIndex(root);
@@ -11104,6 +12024,22 @@
     });
 
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
+    root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
+    if (sanitized.replaced) {
+      const restoreScroll = () => {
+        if (destroyed) return;
+        if (sanitized.savedScrollTop > 0) {
+          const sc = queryOne(root, '.ks-status-scroll, .custom-ks-status-scroll');
+          if (sc && typeof sc.scrollTop === 'number') sc.scrollTop = sanitized.savedScrollTop;
+        }
+        if (sanitized.savedRailScrollLeft > 0) {
+          const rl = queryOne(root, '[data-field="relationRail"]');
+          if (rl && typeof rl.scrollLeft === 'number') rl.scrollLeft = sanitized.savedRailScrollLeft;
+        }
+      };
+      restoreScroll();
+      Promise.resolve().then(restoreScroll);
+    }
     return true;
   }
 
@@ -11303,6 +12239,143 @@
     removeNode(existing);
   }
 
+  function openOutfitMicroEditModal(roleId, anchorEl = null, contextInfo = {}) {
+    if (destroyed || !DOC || !DOC.body) return null;
+    const sourceRoot = contextInfo.sourceRoot
+      || (anchorEl ? findAncestor(anchorEl, n => readDataAttr(n, 'data-ks-status', 'ksStatus') === '1') : null);
+    if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+      showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+      return null;
+    }
+    const targetRoleId = safeText(roleId || lastClickedRoleId || (sourceRoot ? getSelectedRoleForRoot(sourceRoot) : '')).trim();
+    const state = currentState();
+    const rec = targetRoleId ? state.角色状态?.[targetRoleId] : null;
+    if (!targetRoleId || !rec) {
+      showToast('warning', '当前暂无可编辑的角色外貌与衣着记录。');
+      return null;
+    }
+
+    const profile = getParsedCharacter(targetRoleId);
+    const regChar = REG.characters?.[targetRoleId] || null;
+    const roles = collectMergedRoles(state);
+    const activeRoleObj = roles.find(r => r.id === targetRoleId) || null;
+    const displayName = safeText(activeRoleObj?.displayName || rec.显示名 || profile?.displayName || targetRoleId).trim();
+    const activeForm = safeText(activeRoleObj?.currentForm || rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+    const resolvedApp = resolveRoleAppearanceForDisplay(targetRoleId, rec, profile, regChar, activeForm);
+    const hasOverride = Boolean(resolvedApp.isOverridden || hasNonEmptyOutfitOverride(rec.衣着覆写));
+
+    activeOverlayKind = 'outfit-edit';
+    return openOverlay(
+      `编辑外貌与衣着（${displayName}）`,
+      `${activeForm ? `当前形态：${activeForm} · ` : ''}修改内容将持久保存于当前存档，可随时一键恢复原档默认`,
+      body => {
+        const fieldSpecs = [
+          { key: '外貌', label: '外貌', rows: '2', placeholder: '发型、发色、眸色、神态与体态特征…' },
+          { key: '上装', label: '上装', rows: '2', placeholder: '外套、上衣、马甲、连衣裙上半身等…' },
+          { key: '下装', label: '下装', rows: '2', placeholder: '裤装、裙装、袜类、鞋靴等…' },
+          { key: '饰品', label: '饰品', rows: '2', placeholder: '礼帽、耳饰、手套、胸针、腕表等…' },
+          { key: '其他', label: '其他（留空则自动隐藏该栏位）', rows: '2', placeholder: '留空则状态栏自动隐藏此格，不占版面' },
+        ];
+        const inputs = {};
+        const grid = el('div', {
+          className: 'ks-outfit-edit-grid',
+          dataset: { ksOutfitEditForm: targetRoleId },
+        });
+        fieldSpecs.forEach(spec => {
+          const initialVal = isOutfitBlankValue(resolvedApp[spec.key]) ? '' : resolvedApp[spec.key];
+          const textarea = el('textarea', {
+            className: 'ks-input ks-outfit-edit-textarea',
+            value: initialVal,
+            placeholder: spec.placeholder,
+            dataset: { ksOutfitInput: spec.key },
+            attrs: { rows: spec.rows, 'aria-label': spec.label },
+          });
+          inputs[spec.key] = textarea;
+          grid.appendChild(el('label', {
+            className: `ks-outfit-edit-field${spec.key === '外貌' ? ' ks-outfit-edit-field--wide' : ''}`,
+          }, [
+            el('span', { className: 'ks-outfit-edit-label', text: spec.label }),
+            textarea,
+          ]));
+        });
+
+        const errorEl = el('div', { className: 'ks-error-text', hidden: true });
+        const resetBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '恢复原档默认',
+          dataset: { ksOutfitAction: 'reset' },
+          title: '清空当前角色的自定义衣着覆写，恢复世界书/当前形态默认描述',
+        });
+        const cancelBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '取消',
+          dataset: { ksOutfitAction: 'cancel' },
+          on: { click: closeOverlay },
+        });
+        const saveBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: '保存修改',
+          dataset: { ksOutfitAction: 'save' },
+        });
+
+        resetBtn.addEventListener('click', withButtonLock(resetBtn, async () => {
+          if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+            errorEl.textContent = '历史楼层只读，请前往最新楼层编辑。';
+            errorEl.hidden = false;
+            return;
+          }
+          const res = await resetCharacterOutfitOverride(targetRoleId);
+          if (!res?.ok) {
+            errorEl.textContent = res?.reason || '恢复失败';
+            errorEl.hidden = false;
+            return;
+          }
+          closeOverlay();
+          showToast('success', `已恢复 ${displayName} 原档默认外貌与衣着`);
+        }));
+
+        saveBtn.addEventListener('click', withButtonLock(saveBtn, async () => {
+          if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+            errorEl.textContent = '历史楼层只读，请前往最新楼层编辑。';
+            errorEl.hidden = false;
+            return;
+          }
+          const payload = {};
+          OUTFIT_FIELD_KEYS.forEach(k => {
+            payload[k] = safeText(inputs[k]?.value ?? '');
+          });
+          const res = await microEditCharacterOutfit(targetRoleId, payload);
+          if (!res?.ok) {
+            errorEl.textContent = res?.reason || '保存失败';
+            errorEl.hidden = false;
+            return;
+          }
+          closeOverlay();
+          showToast('success', res.isOverridden ? `已保存 ${displayName} 的外貌与衣着微调` : `已更新 ${displayName} 的外貌与衣着`);
+        }));
+
+        const statusHint = el('div', {
+          className: 'ks-hint-text',
+          text: hasOverride
+            ? '当前角色存在自定义微调（状态栏已显示「已微调」徽章），点击「恢复原档默认」可还原世界书默认设定。'
+            : '提示：仅修改需要调整的栏目即可，留空「其他」会自动隐藏该格。',
+        });
+
+        body.appendChild(grid);
+        body.appendChild(statusHint);
+        body.appendChild(errorEl);
+        body.appendChild(el('div', { className: 'ks-outfit-edit-actions' }, [
+          resetBtn,
+          el('div', { className: 'ks-btn-row' }, [cancelBtn, saveBtn]),
+        ]));
+        try { inputs.上装?.focus?.(); } catch {}
+      },
+    );
+  }
+
   function openMicroEditPopover(kind, anchorEl, contextInfo = {}) {
     if (destroyed || !DOC || !DOC.body) return null;
     const sourceRoot = contextInfo.sourceRoot
@@ -11310,6 +12383,10 @@
     if (sourceRoot && isHistoricalFloor(sourceRoot)) {
       showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
       return null;
+    }
+    if (kind === 'outfit') {
+      const targetRoleId = contextInfo.roleId || lastClickedRoleId || (sourceRoot ? getSelectedRoleForRoot(sourceRoot) : '');
+      return openOutfitMicroEditModal(targetRoleId, anchorEl, { sourceRoot });
     }
     ensureStyles();
     closeMicroEditPopover();
@@ -13341,8 +14418,32 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-regex-toast{position:fixed;right:16px;top:calc(100vh - 16px);top:calc(100dvh - 16px);bottom:auto;transform:translateY(-100%);z-index:9980;width:min(360px,calc(100vw - 32px));background:#1e293b;color:#f8fafc;border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box}
 .ks-regex-toast-title{font-size:13px;font-weight:700;color:#fcd34d}
 .ks-regex-toast-body{font-size:12px;line-height:1.5;color:#cbd5e1}
-.ks-status-relation-rail,.custom-ks-status-relation-rail{position:relative;max-width:100%}
-.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;padding:0 18px 4px 0;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
+.mes_text [data-ks-status="1"] .ks-status-relation-rail,.mes_text [data-ks-status="1"] .custom-ks-status-relation-rail,[data-ks-status="1"] .ks-status-relation-rail,[data-ks-status="1"] .custom-ks-status-relation-rail,.ks-status-relation-rail,.custom-ks-status-relation-rail{position:sticky!important;top:-1px!important;z-index:16!important;display:flex!important;align-items:center;white-space:normal;width:auto!important;max-width:none!important;margin:0 -12px 6px -12px;margin-top:0!important;padding:6px 12px 5px 12px;background:#0b1120!important;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:1px solid rgba(56,189,248,.24)}
+.mes_text [data-ks-status="1"] .ks-status-relation-rail::after,.mes_text [data-ks-status="1"] .custom-ks-status-relation-rail::after,[data-ks-status="1"] .ks-status-relation-rail::after,[data-ks-status="1"] .custom-ks-status-relation-rail::after,.ks-status-relation-rail::after,.custom-ks-status-relation-rail::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:9px;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.92),rgba(11,17,32,0))}
+.mes_text [data-ks-status="1"] .ks-status-rail-items,.mes_text [data-ks-status="1"] .custom-ks-status-rail-items,[data-ks-status="1"] .ks-status-rail-items,[data-ks-status="1"] .custom-ks-status-rail-items,.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;flex:1 1 100%;width:100%;min-width:0;overflow-x:auto;padding:0 18px 2px 0;max-width:100%;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
+.ks-status-rail-items:empty,.custom-ks-status-rail-items:empty{display:none;padding:0}
+.mes_text [data-ks-status="1"] .ks-status-scroll,.mes_text [data-ks-status="1"] .custom-ks-status-scroll,[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll,.ks-status-scroll,.custom-ks-status-scroll{scroll-padding-top:44px;padding-bottom:16px}
+.mes_text [data-ks-status="1"][data-tab="roles"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="roles"] .ks-status-scroll,[data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll,.ks-status-root[data-tab="roles"] .ks-status-scroll,.custom-ks-status-root[data-tab="roles"] .custom-ks-status-scroll{padding-top:0!important;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+.mes_text [data-ks-status="1"][data-tab="overview"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="inventory"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="plot"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="overview"] .custom-ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="inventory"] .custom-ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="plot"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="overview"] .ks-status-scroll,[data-ks-status="1"][data-tab="inventory"] .ks-status-scroll,[data-ks-status="1"][data-tab="plot"] .ks-status-scroll,[data-ks-status="1"][data-tab="overview"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="inventory"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="plot"] .custom-ks-status-scroll,.ks-status-root[data-tab="overview"] .ks-status-scroll,.ks-status-root[data-tab="inventory"] .ks-status-scroll,.ks-status-root[data-tab="plot"] .ks-status-scroll,.custom-ks-status-root[data-tab="overview"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab="inventory"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab="plot"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}
+.mes_text [data-ks-status="1"] .ks-status-sec-head,.mes_text [data-ks-status="1"] .custom-ks-status-sec-head,[data-ks-status="1"] .ks-status-sec-head,[data-ks-status="1"] .custom-ks-status-sec-head,.ks-status-sec-head,.custom-ks-status-sec-head{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;min-width:0;max-width:100%;margin-bottom:6px}
+.mes_text [data-ks-status="1"] .ks-status-sec-head h4,.mes_text [data-ks-status="1"] .custom-ks-status-sec-head h4,[data-ks-status="1"] .ks-status-sec-head h4,[data-ks-status="1"] .custom-ks-status-sec-head h4{margin:0;font-size:12px;color:#7dd3fc}
+.mes_text [data-ks-status="1"] .ks-status-sec-head>.ks-micro-edit-btn,.mes_text [data-ks-status="1"] .ks-status-sec-head>[data-ks-micro-edit],.mes_text [data-ks-status="1"] .ks-status-sec-head>.ks-asset-settle-btn,.mes_text [data-ks-status="1"] .custom-ks-status-sec-head>.custom-ks-micro-edit-btn,.mes_text [data-ks-status="1"] .custom-ks-status-sec-head>[data-ks-micro-edit],.mes_text [data-ks-status="1"] .custom-ks-status-sec-head>.custom-ks-asset-settle-btn,[data-ks-status="1"] .ks-status-sec-head>.ks-micro-edit-btn,[data-ks-status="1"] .ks-status-sec-head>[data-ks-micro-edit],[data-ks-status="1"] .ks-status-sec-head>.ks-asset-settle-btn,[data-ks-status="1"] .custom-ks-status-sec-head>.custom-ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-sec-head>[data-ks-micro-edit],[data-ks-status="1"] .custom-ks-status-sec-head>.custom-ks-asset-settle-btn{flex:0 0 auto;margin-left:auto}
+.mes_text [data-ks-status="1"] .ks-status-sec-title-group,.mes_text [data-ks-status="1"] .custom-ks-status-sec-title-group,[data-ks-status="1"] .ks-status-sec-title-group,[data-ks-status="1"] .custom-ks-status-sec-title-group,.ks-status-sec-title-group,.custom-ks-status-sec-title-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;min-width:0;flex:1 1 0%}
+.mes_text [data-ks-status="1"] .ks-outfit-variant-badge,.mes_text [data-ks-status="1"] .custom-ks-outfit-variant-badge,[data-ks-status="1"] .ks-outfit-variant-badge,[data-ks-status="1"] .custom-ks-outfit-variant-badge,.ks-outfit-variant-badge,.custom-ks-outfit-variant-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.42);background:rgba(14,165,233,.16);color:#bae6fd;font-size:10.5px;line-height:1.25;max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-outfit-variant-badge:empty,.custom-ks-outfit-variant-badge:empty{display:none}
+.mes_text [data-ks-status="1"] .ks-outfit-override-badge,.mes_text [data-ks-status="1"] .custom-ks-outfit-override-badge,[data-ks-status="1"] .ks-outfit-override-badge,[data-ks-status="1"] .custom-ks-outfit-override-badge,.ks-outfit-override-badge,.custom-ks-outfit-override-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.46);background:rgba(245,158,11,.16);color:#fde68a;font-size:10px;font-weight:600;line-height:1.25;white-space:nowrap}
+.mes_text [data-ks-status="1"] .ks-status-outfit-grid,.mes_text [data-ks-status="1"] .custom-ks-status-outfit-grid,[data-ks-status="1"] .ks-status-outfit-grid,[data-ks-status="1"] .custom-ks-status-outfit-grid,.ks-status-outfit-grid,.custom-ks-status-outfit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;max-width:100%}
+.ks-status-outfit-grid .ks-status-detail,.custom-ks-status-outfit-grid .custom-ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}
+.ks-status-outfit-grid .ks-status-detail span,.custom-ks-status-outfit-grid .custom-ks-status-detail span{display:block;font-size:11px;color:#94a3b8}
+.ks-status-outfit-grid .ks-status-detail strong,.custom-ks-status-outfit-grid .custom-ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}
+.mes_text [data-ks-status="1"] .ks-status-detail--wide,.mes_text [data-ks-status="1"] .custom-ks-status-detail--wide,.mes_text [data-ks-status="1"] .ks-status-detail--span2,.mes_text [data-ks-status="1"] .custom-ks-status-detail--span2,[data-ks-status="1"] .ks-status-detail--wide,[data-ks-status="1"] .custom-ks-status-detail--wide,[data-ks-status="1"] .ks-status-detail--span2,[data-ks-status="1"] .custom-ks-status-detail--span2,.ks-status-detail--wide,.custom-ks-status-detail--wide,.ks-status-detail--span2,.custom-ks-status-detail--span2{grid-column:1/-1}
+.ks-outfit-edit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+.ks-outfit-edit-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ks-outfit-edit-field--wide{grid-column:1/-1}
+.ks-outfit-edit-label{font-size:12px;font-weight:600;color:#bae6fd}
+.ks-outfit-edit-textarea{width:100%;min-height:46px;max-height:110px;padding:6px 8px;font-size:12.5px;resize:vertical;line-height:1.4;font-family:inherit}
+.ks-outfit-edit-field--wide .ks-outfit-edit-textarea{min-height:54px}
+.ks-outfit-edit-actions{position:sticky;bottom:0;background:#0f172a;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0 2px;z-index:3;border-top:1px solid rgba(148,163,184,.16)}
 .ks-status-rail-items::-webkit-scrollbar,.custom-ks-status-rail-items::-webkit-scrollbar{height:4px}
 .ks-status-rail-items::-webkit-scrollbar-track,.custom-ks-status-rail-items::-webkit-scrollbar-track{background:transparent}
 .ks-status-rail-items::-webkit-scrollbar-thumb,.custom-ks-status-rail-items::-webkit-scrollbar-thumb{background:rgba(148,163,184,.32);border-radius:999px}
@@ -13411,7 +14512,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 /* Stage v0.3.6 Layout A (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
 @keyframes ks-portrait-fade-in{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
 @keyframes ks-portrait-fade-out{from{opacity:1}to{opacity:0}}
-[data-ks-status="1"]{display:flex;flex-direction:column}
+[data-ks-status="1"],.ks-status-root,.custom-ks-status-root{display:flex;flex-direction:column;white-space:normal}
 [data-ks-status="1"] [hidden]{display:none!important}
 .ks-status-codename:empty,.custom-ks-status-codename:empty,.ks-status-role:empty,.custom-ks-status-role:empty,.ks-status-subtitle:empty,.custom-ks-status-subtitle:empty,.ks-status-opt-badge:empty,.custom-ks-status-opt-badge:empty{display:none}
 [data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-avatar-frame,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-avatar-frame,[data-ks-status="1"][data-ks-has-portrait="true"] [data-field="avatarFrame"]{display:none}
@@ -13465,7 +14566,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn{height:22px;padding:0 6px;max-width:74px;font-size:10.5px}
 .ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-lightbox-mask-btn,.custom-ks-lightbox-mask-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;padding:2px 9px;border:1px solid rgba(148,163,184,.4);border-radius:999px;background:rgba(9,14,26,.72);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:border-color .16s ease,background .16s ease,color .16s ease}
 .ks-variant-mask-btn[aria-pressed="true"],.ks-variant-mask-btn.is-active,.custom-ks-variant-mask-btn[aria-pressed="true"],.custom-ks-variant-mask-btn.is-active,.ks-lightbox-mask-btn[aria-pressed="true"],.ks-lightbox-mask-btn.is-active,.custom-ks-lightbox-mask-btn[aria-pressed="true"],.custom-ks-lightbox-mask-btn.is-active{border-color:rgba(56,189,248,.82);background:rgba(12,74,110,.78);color:#e0f2fe;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}
-.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:12;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}
+.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:20;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}
 .ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.86);flex:0 0 auto;min-width:0}
 .ks-variant-popover-title-wrap,.custom-ks-variant-popover-title-wrap{display:inline-flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;overflow:hidden}
 .ks-variant-popover-tools,.custom-ks-variant-popover-tools{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}
@@ -13524,7 +14625,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before{display:none!important;content:none!important}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}
-[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scroll-padding-top:44px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .custom-ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="roles"] .custom-ks-status-scroll{padding-top:0!important}
+.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .custom-ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}
+.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-relation-rail,.mes_text [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-relation-rail,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-relation-rail,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-relation-rail,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-relation-rail,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-relation-rail{margin:0 -10px 6px -10px;margin-top:0!important;padding:5px 10px 4px 10px;background:#0b1120!important}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions{gap:4px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}
@@ -13562,10 +14666,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
 [data-ks-status="1"][data-ui-visible="false"] .ks-variant-stage-dock,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-stage-dock,.ks-status-root[data-ui-visible="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}
 [data-ks-status="1"][data-ui-visible="false"] .ks-variant-popover,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-popover,.ks-status-root[data-ui-visible="false"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}
-@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover,.mes_text [data-ks-status="1"] .ks-status-relation-rail,.mes_text [data-ks-status="1"] .custom-ks-status-relation-rail,[data-ks-status="1"] .ks-status-relation-rail,[data-ks-status="1"] .custom-ks-status-relation-rail,.ks-status-relation-rail,.custom-ks-status-relation-rail{backdrop-filter:none;-webkit-backdrop-filter:none}.mes_text [data-ks-status="1"] .ks-status-relation-rail,.mes_text [data-ks-status="1"] .custom-ks-status-relation-rail,[data-ks-status="1"] .ks-status-relation-rail,[data-ks-status="1"] .custom-ks-status-relation-rail,.ks-status-relation-rail,.custom-ks-status-relation-rail{background:#0b1120!important}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
 @media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
-@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
+@media (max-width:559px){.mes_text [data-ks-status="1"] .ks-status-outfit-grid,.mes_text [data-ks-status="1"] .custom-ks-status-outfit-grid,[data-ks-status="1"] .ks-status-outfit-grid,[data-ks-status="1"] .custom-ks-status-outfit-grid,.ks-status-outfit-grid,.custom-ks-status-outfit-grid{grid-template-columns:minmax(0,1fr);gap:6px}.ks-outfit-edit-grid{grid-template-columns:minmax(0,1fr);gap:8px}}
+@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}.mes_text [data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-scroll,.mes_text [data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-scroll,[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px 16px 9px;scroll-padding-top:40px}.mes_text [data-ks-status="1"][data-tab="roles"] .ks-status-scroll,.mes_text [data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="roles"] .ks-status-scroll,[data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll{padding-top:0!important}.mes_text [data-ks-status="1"] .ks-status-relation-rail,.mes_text [data-ks-status="1"] .custom-ks-status-relation-rail,[data-ks-status="1"] .ks-status-relation-rail,[data-ks-status="1"] .custom-ks-status-relation-rail,.ks-status-relation-rail,.custom-ks-status-relation-rail{margin:0 -9px 4px -9px;margin-top:0!important;padding:4px 9px 3px 9px;background:#0b1120!important}.mes_text [data-ks-status="1"] .ks-status-rail-items,.mes_text [data-ks-status="1"] .custom-ks-status-rail-items,[data-ks-status="1"] .ks-status-rail-items,[data-ks-status="1"] .custom-ks-status-rail-items,.ks-status-rail-items,.custom-ks-status-rail-items{gap:4px;padding:0 16px 1px 0}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"]{height:192px;min-height:186px}.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
 @media (max-width:420px){[data-ks-status="1"] .ks-status-current,[data-ks-status="1"] .custom-ks-status-current,.ks-status-current,.custom-ks-status-current{padding:7px 8px;gap:7px}[data-ks-status="1"] .ks-status-affection,[data-ks-status="1"] .custom-ks-status-affection,.ks-status-affection,.custom-ks-status-affection{padding:5px 7px;gap:3px}[data-ks-status="1"] .ks-status-meter,[data-ks-status="1"] .custom-ks-status-meter,[data-ks-status="1"] .ks-status-meter-row,[data-ks-status="1"] .custom-ks-status-meter-row,.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{grid-template-columns:38px minmax(0,1fr) 24px;gap:4px;font-size:11px}[data-ks-status="1"] .ks-status-meter-label,[data-ks-status="1"] .custom-ks-status-meter-label,.ks-status-meter-label,.custom-ks-status-meter-label{font-size:11px}[data-ks-status="1"] .ks-status-meter-val,[data-ks-status="1"] .custom-ks-status-meter-val,.ks-status-meter-val,.custom-ks-status-meter-val{min-width:0;padding-right:2px;font-size:11px;line-height:1.3;gap:2px 4px;white-space:normal;overflow-wrap:anywhere}[data-ks-status="1"] .ks-status-meter-val strong,[data-ks-status="1"] .custom-ks-status-meter-val strong,.ks-status-meter-val strong,.custom-ks-status-meter-val strong{white-space:normal;min-width:0;overflow-wrap:anywhere;word-break:break-word}[data-ks-status="1"] .ks-status-affection-stage,[data-ks-status="1"] .custom-ks-status-affection-stage,.ks-status-affection-stage,.custom-ks-status-affection-stage{font-size:10px;line-height:1.25}[data-ks-status="1"] .ks-status-meter .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter .custom-ks-micro-edit-btn,[data-ks-status="1"] .ks-status-meter-row .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter-row .custom-ks-micro-edit-btn,.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{padding:1px 5px;font-size:10.5px}}
 @media (max-width:380px),(max-width:420px) and (max-height:830px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 274px);max-height:calc(100dvh - 274px);margin:4px 0}}
@@ -14671,10 +15776,22 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     toggleEpilogueMode,
     switchWorldCartridge,
     setScatteredLocation,
-    // Micro-Edits & In-Place Inventory Controls (Stage 1.5)
+    // Micro-Edits & In-Place Inventory Controls (Stage 1.5 / Stage v0.4.2 Option A Outfit Edit)
     microEditWorldField,
     microEditPlayerMoney,
     microEditCharacterMetric,
+    microEditCharacterOutfit,
+    resetCharacterOutfitOverride,
+    openOutfitMicroEditModal,
+    ensureOptionAOutfitDomOnRoot,
+    sanitizePlayerFacingProfileText: cleanProfileDisplayText,
+    resolveCharacterFormAppearance: (charId, formName = '', stateOverride = null) => {
+      const st = stateOverride || currentState();
+      const rec = charId ? st?.角色状态?.[charId] : null;
+      const profile = getParsedCharacter(charId);
+      const regChar = REG.characters?.[charId] || null;
+      return resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, formName);
+    },
     validateAttitudeFormat,
     toggleItemEquip,
     toggleItemStar,

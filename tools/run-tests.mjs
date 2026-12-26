@@ -48,6 +48,11 @@ const SUITES = [
     label: 'v0.4.1 云端世界书分片编解码、按需挂载、防切卡双锁与移动端灯箱回归',
     file: path.join(TESTS_DIR, 'test-cloud-worldbook.mjs'),
   },
+  {
+    id: 'v042-statusbar-sanitization',
+    label: 'v0.4.2 状态栏方案 A、吸顶角色轨、导演括号清洗、多形态联动、SP-C01 时间线与雾宁 3D 服饰回归',
+    file: path.join(TESTS_DIR, 'test-v042-statusbar-and-sanitization.mjs'),
+  },
 ];
 
 function parseTapMetrics(output) {
@@ -101,7 +106,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.1）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.2）');
   console.log('====================================================================');
 
   const results = [];

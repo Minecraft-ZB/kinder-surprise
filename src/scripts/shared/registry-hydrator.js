@@ -7,6 +7,7 @@ const _ksHydrateOptionalStage3Fields = Object.freeze([
   'firstVisibleChapter',
   'openingDisplayNameByChapter',
   'defaultFormByChapter',
+  'formAppearanceOverrides',
   'spoilerMaskChapters',
   'spoilerMaskUntilChapter',
   'openingMask',
