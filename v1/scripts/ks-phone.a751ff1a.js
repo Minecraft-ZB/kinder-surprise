@@ -4812,7 +4812,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.4.2';
+  const KS_PHONE_VERSION = '0.4.3';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -4957,7 +4957,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.4.2',
+      version: '0.4.3',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',

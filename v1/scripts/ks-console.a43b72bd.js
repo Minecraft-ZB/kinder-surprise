@@ -4825,7 +4825,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.4.2';
+  const KS_CONSOLE_VERSION = '0.4.3';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -4952,7 +4952,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.4.2',
+        version: '0.4.3',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
