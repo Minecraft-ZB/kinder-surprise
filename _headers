@@ -14,3 +14,7 @@
 /v1/registry/*
   Access-Control-Allow-Origin: *
   Cache-Control: public, max-age=31536000, immutable
+
+/v1/worldbooks/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable

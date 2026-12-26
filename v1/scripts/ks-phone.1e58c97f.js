@@ -3882,7 +3882,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.4.0';
+  const KS_PHONE_VERSION = '0.4.1';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -4027,7 +4027,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.4.0',
+      version: '0.4.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -5511,6 +5511,18 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function consoleBridge() {
     return HOST.__KS_CONSOLE__ || null;
+  }
+
+  function cloudWorldbookBridge() {
+    return HOST.__KS_CLOUD_WB__ || null;
+  }
+
+  function isCloudWorldbookMountActive(wb = cloudWorldbookBridge()) {
+    return Boolean(
+      wb
+      && typeof wb.ensureWorldsMounted === 'function'
+      && (typeof wb.isCloudMode !== 'function' || wb.isCloudMode()),
+    );
   }
 
   function helperHost() {
@@ -10238,6 +10250,36 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       savePhoneState();
       if (uiState.open) renderPhone();
 
+      // Scheme A Phase 2 (v0.4.1): silently pre-mount origin worldbook shards for drawn cross-world characters/curios
+      try {
+        const wb = cloudWorldbookBridge();
+        if (isCloudWorldbookMountActive(wb)) {
+          const regWorlds = getRegWorldsMap();
+          const hasRegWorlds = Object.keys(regWorlds).length > 0;
+          const regChars = getRegCharactersMap();
+          const drawOriginWorldIds = [...new Set(
+            pulls
+              .map(p => safeText(
+                p?.originWorldId
+                || p?.worldId
+                || (p?.charId ? (regChars[p.charId]?.worldId || regChars[p.charId]?.workId) : ''),
+              ).trim())
+              .filter(wid => wid && (!hasRegWorlds || Boolean(regWorlds[wid]))),
+          )];
+          if (drawOriginWorldIds.length) {
+            Promise.resolve(wb.ensureWorldsMounted(drawOriginWorldIds, { reason: 'phone-gacha-draw', silent: true }))
+              .then(res => {
+                if (isDestroyed || epoch !== chatEpoch || res?.aborted) return;
+                const cb = consoleBridge();
+                if (cb && typeof cb.syncWorldbook === 'function') {
+                  return cb.syncWorldbook(true);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } catch {}
+
       const nextOdds = computeNextPullOdds(pool.id);
       return {
         ok: true,
@@ -10455,6 +10497,22 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       savePhoneState();
       emitUnreadIfChanged();
 
+      // Scheme A Phase 2 (v0.4.1): await mounting origin worldbook shard before loadout backfill & worldbook sync
+      const wb = cloudWorldbookBridge();
+      const regWorlds = getRegWorldsMap();
+      const hasRegWorlds = Object.keys(regWorlds).length > 0;
+      const mountTargetWorldId = originWorldId && (!hasRegWorlds || Boolean(regWorlds[originWorldId]))
+        ? originWorldId
+        : '';
+      if (mountTargetWorldId && isCloudWorldbookMountActive(wb)) {
+        try {
+          await wb.ensureWorldsMounted([mountTargetWorldId], { reason: 'phone-gacha-deploy', silent: true });
+        } catch {}
+      }
+      if (isDestroyed || epoch !== chatEpoch) {
+        return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
+      }
+
       // When joining immediately (or syncing new cross-world member), refresh Console worldbook & backfill character's own initial equipment (local 金钱 stays 0!)
       const cb = consoleBridge();
       try {
@@ -10462,7 +10520,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           await cb.backfillCharacterLoadouts(false);
         }
         if (cb && typeof cb.syncWorldbook === 'function') {
-          await cb.syncWorldbook();
+          await cb.syncWorldbook(true);
         }
       } catch {}
 
