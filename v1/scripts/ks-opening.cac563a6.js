@@ -4845,6 +4845,18 @@ function initCloudWorldbookMounter(options = {}) {
       throw new Error(`分片元数据缺失: ${shardKey}`);
     }
 
+    let preCachedSha = '';
+    if (typeof sync.readCachedWorldbookShard === 'function') {
+      try {
+        const pre = await sync.readCachedWorldbookShard(shardKey);
+        if (pre?.data && Array.isArray(pre.data.entries)) {
+          preCachedSha = _ksCwbSafeText(pre.sha256).trim().toLowerCase();
+        }
+      } catch {
+        // ignore pre-read error
+      }
+    }
+
     if (typeof sync.fetchWorldbookShard === 'function') {
       try {
         const res = await sync.fetchWorldbookShard(shardKey, shardMeta, version);
@@ -4857,7 +4869,7 @@ function initCloudWorldbookMounter(options = {}) {
             sha256,
             shortHash: _ksCwbSafeText(rec.shortHash || shardMeta.shortHash || sha256.slice(0, 8)).trim(),
             source: _ksCwbSafeText(rec.source, 'cache').trim(),
-            fromCache: res?.upd === false,
+            fromCache: Boolean(res?.upd === false || (preCachedSha && preCachedSha === sha256)),
           };
         }
       } catch (err) {
@@ -4897,6 +4909,25 @@ function initCloudWorldbookMounter(options = {}) {
     }
 
     throw new Error(`分片下载失败且无离线缓存: ${shardKey}`);
+  }
+
+  async function ensureCoreBaselineCached(manifest, version) {
+    const sync = getCloudSync();
+    const coreMeta = manifest?.worldbooks?.core;
+    if (!sync || !_ksCwbIsPlainObject(coreMeta) || !coreMeta.file) return false;
+    try {
+      const existing = typeof sync.readCachedWorldbookShard === 'function'
+        ? await sync.readCachedWorldbookShard('core')
+        : null;
+      if (existing?.data && Array.isArray(existing.data.entries)) return true;
+      if (typeof sync.fetchWorldbookShard === 'function') {
+        await sync.fetchWorldbookShard('core', coreMeta, version || manifest.version || KS_CLOUD_WB_VERSION);
+        return true;
+      }
+    } catch {
+      // Best-effort baseline cache warm-up; never block or fail when offline
+    }
+    return false;
   }
 
   function inspectWorldbookState(entries, manifest) {
@@ -5345,6 +5376,7 @@ function initCloudWorldbookMounter(options = {}) {
         const needCoreHeal = !inspection.core.mounted;
         if (!toMount.length && !needCoreHeal && !primaryRes.autoCreated) {
           updateStatusSnapshot(wbName, manifest, inspection);
+          await ensureCoreBaselineCached(manifest, version);
           return {
             ok: failed.length === 0,
             mode: 'cloud',
@@ -5457,6 +5489,7 @@ function initCloudWorldbookMounter(options = {}) {
         }
 
         statusSnapshot.lastError = '';
+        await ensureCoreBaselineCached(manifest, version);
         return {
           ok: true,
           mode: 'cloud',
@@ -5745,6 +5778,7 @@ function initCloudWorldbookMounter(options = {}) {
           } else {
             updateStatusSnapshot(wbName, manifest, inspection);
           }
+          await ensureCoreBaselineCached(manifest, version);
           return { ok: true, mode: 'cloud', updated: false, updatedModules: [], details: [] };
         }
 
@@ -5755,7 +5789,7 @@ function initCloudWorldbookMounter(options = {}) {
         const deferKey = `${_ksCwbDeferPrefix}${wbName}::${targetCompositeHash}`;
         const storage = _ksCwbGetLocalStorage(H);
 
-        if (!force && storage?.getItem?.(deferKey) === '1') {
+        if (!force && !interactive && storage?.getItem?.(deferKey) === '1') {
           return {
             ok: true,
             mode: 'cloud',

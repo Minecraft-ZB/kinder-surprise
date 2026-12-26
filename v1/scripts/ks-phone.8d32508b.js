@@ -10504,20 +10504,27 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const mountTargetWorldId = originWorldId && (!hasRegWorlds || Boolean(regWorlds[originWorldId]))
         ? originWorldId
         : '';
+      let mountRes = null;
+      let worldbookMounted = true;
       if (mountTargetWorldId && isCloudWorldbookMountActive(wb)) {
         try {
-          await wb.ensureWorldsMounted([mountTargetWorldId], { reason: 'phone-gacha-deploy', silent: true });
-        } catch {}
+          mountRes = await wb.ensureWorldsMounted([mountTargetWorldId], { reason: 'phone-gacha-deploy', silent: true });
+          if (mountRes && mountRes.ok === false && !mountRes.skipped) {
+            worldbookMounted = false;
+          }
+        } catch {
+          worldbookMounted = false;
+        }
       }
       if (isDestroyed || epoch !== chatEpoch) {
         return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
       }
 
-      // When joining immediately (or syncing new cross-world member), refresh Console worldbook & backfill character's own initial equipment (local 金钱 stays 0!)
+      // Refresh Console worldbook & force-backfill character's initial appearance/equipment across all arrival modes (local 金钱 stays 0!)
       const cb = consoleBridge();
       try {
-        if (modeKey === 'join_now' && cb && typeof cb.backfillCharacterLoadouts === 'function') {
-          await cb.backfillCharacterLoadouts(false);
+        if (cb && typeof cb.backfillCharacterLoadouts === 'function') {
+          await cb.backfillCharacterLoadouts(true);
         }
         if (cb && typeof cb.syncWorldbook === 'function') {
           await cb.syncWorldbook(true);
@@ -10532,7 +10539,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         `通过跨界结缘以「${modeCfg.label}」方式引入来自「${originWorldName}」的「${mergedInfo.name}」（${rawCharId}）`,
         '跨界结缘',
       );
-      showToast(`✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`);
+      const deployToast = worldbookMounted
+        ? `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`
+        : `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）（原世界书暂未缓存，联网后将自动补全档案与装备）`;
+      showToast(deployToast);
       if (uiState.open) renderPhone();
 
       return {
@@ -10541,6 +10551,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         arrivalMode: modeKey,
         arrivalLabel: modeCfg.label,
         originWorldId,
+        worldbookMounted,
         isUpgrade,
         introMessage,
         record: createdRecord,
