@@ -59,7 +59,8 @@ if(S.cv!==CV||S.rn[K]){S.cv=CV;S.no=0;S.cp=null;}
 const mt=(m,l)=>({version:m.version||S.v||CV,sha256:m.sha256||'',shortHash:m.shortHash||(m.sha256||'').slice(0,8),bytes:m.bytes||0,source:m.source||'',mode:l,loadMode:l,updatedAt:m.savedAt||D()});
 const sS=(m,l)=>(S.sc[K]={key:K,displayName:DN,...mt(m,l)}),go=async(r,l)=>{sS(r,l);await ex(r.code,K);};
 const sh=o=>{const r={};for(const k in o)r[k]=o[k]?.sha256||'';return r;};
-const pM=async(f,sv)=>{const{m,s}=await gM(f),v=m.version||CV;S.s=s;S.at=D();if(sv)S.v=v;await pI(MT,MF,m);return{m,s,v};};
+const lo=v=>cV(v,S.v)<0||cV(v,CV)<0,hS=()=>S.sc[P]?.shortHash||S.rg.core?.shortHash||'';
+const pM=async(f,sv)=>{const{m,s}=await gM(f),v=m.version||CV,st=lo(v);if(!st){S.s=s;S.at=D();if(sv)S.v=v;await pI(MT,MF,m);}return{m,s,v,st};};
 const svM=(v,s)=>pI(MT,M,{version:v,source:s,savedAt:D()}),uF=o=>{if(o?.loadMode===FB||o?.mode===FB)o.mode=o.loadMode=C;},ofl=v=>{if(!S.no){S.no=1;ts('warning',`离线缓存模式（本地 v${v||CV}）`);}};
 const aR=(rg,l)=>{
 const ws={};for(const w in rg.w)ws[w]=rg.w[w].data;
@@ -95,7 +96,9 @@ return{s,reg:{c:cR.rec,w,changed:keys.length>0,keys}};
 const cN=o=>{
 if(S.cp)return S.cp;
 const p=(async()=>{
-const{m,s:src,v}=await pM(1,1),sk=OK(m.scripts||{});await svM(v,src);
+const{m,s:src,v,st}=await pM(1,1);
+if(st)return{ok:!0,updated:!1,version:S.v||CV,shortHash:hS(),source:src,updatedModules:[],reloaded:[],details:[]};
+const sk=OK(m.scripts||{});await svM(v,src);
 const{s,reg}=await sA(m,sk,sh(S.sc),{c:S.rg.core?.sha256||'',w:sh(S.rg.worlds)});
 S.no=0;uF(S.rg.core);for(const w in S.rg.worlds)uF(S.rg.worlds[w]);for(const k in S.sc)uF(S.sc[k]);
 const um=[...reg.keys],rel={},rl=[];if(reg.changed)aR(reg,U);
@@ -120,7 +123,7 @@ return(S.cp=p).finally(()=>{if(S.cp===p)S.cp=null;});
 };
 S.rn[K]=(r,l)=>go(r,l||U);
 H.__KS_CLOUD_SYNC__={
-getStatus:()=>({mode:S.sc[P]?.loadMode||S.sc[K]?.loadMode||'cloud',cardVersion:S.cv||CV,version:S.v,shortHash:S.sc[P]?.shortHash||S.rg.core?.shortHash||'',source:S.s,autoUpdate:aO(),lastCheckedAt:S.at,scripts:{...S.sc},registry:{core:S.rg.core,worlds:{...S.rg.worlds}},worldbooks:ok(()=>CW()?.getStatus?.(),null)}),
+getStatus:()=>({mode:S.sc[P]?.loadMode||S.sc[K]?.loadMode||'cloud',cardVersion:S.cv||CV,version:S.v,shortHash:hS(),source:S.s,autoUpdate:aO(),lastCheckedAt:S.at,scripts:{...S.sc},registry:{core:S.rg.core,worlds:{...S.rg.worlds}},worldbooks:ok(()=>CW()?.getStatus?.(),null)}),
 getManifest:f=>pM(!!f,0).then(r=>({manifest:r.m,source:r.s,version:r.v})),
 readCachedManifest:()=>gI(MT,MF),
 fetchWorldbookShard:(k,e,v)=>sO(WB,k,e,'',v||S.v||CV,1,e?.verifyToken||''),
@@ -134,7 +137,8 @@ if(OP)aR(cr,C);S.v=cb.version||S.v;await go(cb,C);
 if(aO()){
 const p=(async()=>{
 try{
-const{m,s:src,v}=await pM(0,0),{s,reg}=await sA(m,m.scripts?.[K]?[K]:[],{[K]:cb.sha256},OP?{c:cr.c.sha256,w:sh(cr.w)}:null);
+const{m,s:src,v,st}=await pM(0,0);if(st)return;
+const{s,reg}=await sA(m,m.scripts?.[K]?[K]:[],{[K]:cb.sha256},OP?{c:cr.c.sha256,w:sh(cr.w)}:null);
 if(s[0]?.upd||reg?.changed){await svM(v,src);if(S.nv!==v){S.nv=v;ts('info',`已后台缓存新版 v${v}，刷新或点击「检查云端更新」生效`);}}
 }catch{sS(cb,FB);ofl(cb.version);}
 })();
@@ -143,9 +147,9 @@ S.bg.push(p);p.finally(()=>{const bi=S.bg.indexOf(p);if(bi>=0)S.bg.splice(bi,1);
 return;
 }
 try{
-const{m,s:src,v}=await pM(0,1);if(!m.scripts?.[K]?.file)throw E(`${M}缺少${K}`);
+const{m,s:src,v,st}=await pM(0,1);if(st&&hasC)throw E(`旧清单 v${v}`);if(!m.scripts?.[K]?.file)throw E(`${M}缺少${K}`);
 const{s,reg}=await sA(m,[K],{},OP?{c:cr?.c.sha256||'',w:sh(cr?.w)}:null);
-if(reg){await svM(v,src);aR(reg,I);}
+if(reg){if(!st)await svM(v,src);aR(reg,I);}
 await go(s[0].rec,I);
 }catch(e){
 if(hasC){if(OP)aR(cr,FB);S.v=cb.version||S.v;await go(cb,FB);ofl(cb.version);return;}

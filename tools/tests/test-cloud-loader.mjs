@@ -259,7 +259,7 @@ async function startLocalCloudServer(handler) {
 // ============================================================================
 // Test 1 (Group ①): registry-hydrator.js compact serialization + 100% lossless hydration
 // ============================================================================
-test('v0.4.0 组①: registry-hydrator.js 紧凑序列化 (<600KB / core<15KB / 零裸图床前缀 / 零预编码SVG) 与 100% deepStrictEqual 水合等价', () => {
+test('v0.4.0 组①: registry-hydrator.js 紧凑序列化 (<800KB / core<15KB / 零裸图床前缀 / 零预编码SVG) 与 100% deepStrictEqual 水合等价', () => {
   const fullSnapshot = getCompiledRegistrySnapshot();
   const compact = serializeCompactRegistry(fullSnapshot);
 
@@ -280,7 +280,7 @@ test('v0.4.0 组①: registry-hydrator.js 紧凑序列化 (<600KB / core<15KB / 
   }
 
   assert.ok(coreBytes < 15 * 1024, `组①: core.json 体积必须 < 15 KB，实际 ${coreBytes} B`);
-  assert.ok(totalBytes < 600 * 1024, `组①: core + 4 世界分片总压缩体积必须 < 600 KB，实际 ${totalBytes} B`);
+  assert.ok(totalBytes < 800 * 1024, `组①: core + 4 世界分片总压缩体积必须 < 800 KB（含 107 位 3D 服饰与 15 人 31 形态覆写），实际 ${totalBytes} B`);
 
   const combinedText = allSerializedParts.join('\n');
   assert.equal(combinedText.includes('https://pic.91qubaobao.com/i/'), false, '组①: 紧凑序列化结果严禁残留裸主域图床前缀 https://pic.91qubaobao.com/i/');
@@ -637,7 +637,7 @@ test('v0.4.0 组⑥: 03_zod_schema.js 无顶层 import 异步 IIFE + 5 镜像故
 test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidden===true + 双源 [hidden] CSS + 女管理员可切换）与 检查云端更新 / /ks-cloud-update 双模式反馈', async () => {
   const snap = getCompiledRegistrySnapshot();
   const baseStat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.2', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
     世界: {
       作品ID: 'mushoku-tensei',
       大版本: '无职转生',
@@ -681,7 +681,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.2');
+    assert.equal(api.version, '0.4.3');
 
     // 1. P2 Lightbox mask button hidden for Roxy & Yvonne (no masked variants), visible & toggleable for Endministrator-F!
     for (const [cid, name] of [['MT-CHAR-ROXY-001', '洛琪希'], ['EF-CHAR-YVONNE-001', '伊冯']]) {
@@ -737,7 +737,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     let nextCheckReply = {
       ok: true,
       updated: true,
-      version: '0.4.2',
+      version: '0.4.3',
       shortHash: 'abcd1234',
       source: 'ks.ghuaoi.cc.cd',
       updatedModules: ['opening', 'console'],
@@ -762,9 +762,9 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     assert.equal(cloudUpdRes.ok, true);
     assert.equal(cloudUpdRes.mode, 'cloud');
     assert.equal(cloudUpdRes.updated, true);
-    assert.ok(cloudUpdRes.message.includes('v0.4.2'), `云端更新反馈应包含新版号，实际：${cloudUpdRes.message}`);
+    assert.ok(cloudUpdRes.message.includes('v0.4.3'), `云端更新反馈应包含新版号，实际：${cloudUpdRes.message}`);
 
-    nextCheckReply = { ok: true, updated: false, version: '0.4.2', shortHash: 'abcd1234', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
+    nextCheckReply = { ok: true, updated: false, version: '0.4.3', shortHash: 'abcd1234', source: 'ks.ghuaoi.cc.cd', updatedModules: [], reloaded: [] };
     api.openPlotConsole();
     await flushMicrotasks(2);
     const plotModalCloud = env.document.querySelector('.ks-modal, .ks-overlay');
@@ -779,7 +779,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     cmdFn();
     await flushMicrotasks(4);
     assert.equal(checkNowCalls, 3, '执行 /ks-cloud-update 斜杠命令必须触发 checkCloudUpdates -> checkNow');
-    assert.equal(snap.meta.version, '0.4.2');
+    assert.equal(snap.meta.version, '0.4.3');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     delete env.HOST.__KS_CLOUD_SYNC__;
@@ -997,7 +997,7 @@ test('v0.4.0 Round 2 (A-P1-1b): 云端卡切离线备份卡免 F5 防串卡（�
     assert.equal(env.HOST.__KS_CLOUD_SYNC__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_SYNC__');
     assert.equal(env.HOST.__KS_CLOUD_REGISTRY_PARTS__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_REGISTRY_PARTS__');
     assert.equal(env.HOST.__KS_CLOUD_MANIFEST_PROMISE__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_MANIFEST_PROMISE__');
-    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.2', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.2 权威注册表');
+    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.3', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.3 权威注册表');
     assert.equal(Object.keys(env.HOST.__KS_REGISTRY__?.characters || {}).length, 149, 'A-P1-1b: 离线水合注册表必须包含全部 149 名角色');
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();
@@ -1169,5 +1169,82 @@ test('v0.4.0 Round 2 (B-P2-1/2/3): 联网恢复清除过时 fallback + 逆序挂
     assert.equal(unhandled.length, 0, `B-P2-3: Zod 异步注册同步抛错与异步 reject 均必须产生 0 次 unhandledRejection，实际：${unhandled.length}`);
   } finally {
     process.off('unhandledRejection', onUnhandled);
+  }
+});
+
+// ============================================================================
+// Test 12 (v0.4.3 Task 3.1): Semver anti-downgrade guard (cV(v, S.v) >= 0)
+// ============================================================================
+test('v0.4.3 Task 3.1: 云端清单语义版本防降级守卫（边缘返回过期 v0.4.0 清单拒降级不覆写缓存；同版 0.4.3 哈希变更仍正常热更新）', async () => {
+  const b043Rev1 = buildFourScriptCloudBundle('0.4.3', {
+    worldRevision: 'rev1',
+    openingBody: '/* KS_OPENING_4 V043_REV1 */ globalThis.__OPEN_VER__ = "0.4.3-r1";',
+  });
+  const b040Stale = buildFourScriptCloudBundle('0.4.0', {
+    worldRevision: 'stale-edge',
+    openingBody: '/* KS_OPENING_4 V040_STALE */ globalThis.__OPEN_VER__ = "0.4.0-stale";',
+  });
+  const b043Rev2 = buildFourScriptCloudBundle('0.4.3', {
+    worldRevision: 'rev2',
+    openingBody: '/* KS_OPENING_4 V043_REV2 */ globalThis.__OPEN_VER__ = "0.4.3-r2";',
+  });
+
+  let active = b043Rev1;
+  const srv = await startLocalCloudServer((req, res) => {
+    const rel = (req.url || '').replace(/^\/+/, '');
+    if (Object.prototype.hasOwnProperty.call(active.files, rel)) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(active.files[rel]);
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not Found');
+  });
+
+  try {
+    const sharedIdb = createInMemoryIndexedDb();
+    const execLog = [];
+    const { host } = createCloudVmHost({
+      indexedDB: sharedIdb,
+      baseOverride: srv.origin,
+      testExecutor: (src, key) => execLog.push({ key, src }),
+    });
+
+    // 1. Initial boot on v0.4.3 rev1
+    runLoaderInVm(host, compileCloudLoader('opening', '开局与世界引擎', '0.4.3', 'KS_OPENING_4'), 'anti-dg-open.js');
+    runLoaderInVm(host, compileCloudLoader('console', '多世界控制台', '0.4.3', 'KS_CONSOLE_4'), 'anti-dg-cons.js');
+    assert.equal(await waitForCondition(() => execLog.length === 2, 4000), true, '首次启动 v0.4.3 必须加载 opening 与 console');
+    assert.equal(host.__KS_CLOUD_SYNC__.getStatus().version, '0.4.3');
+    const cachedBefore = await host.__KS_CLOUD_SYNC__.readCachedManifest();
+    assert.equal(cachedBefore?.version, '0.4.3');
+
+    // 2. Edge CDN returns stale v0.4.0 manifest -> checkNow MUST refuse downgrade (updated: false, S.v === '0.4.3', cache intact, 0 stale exec)!
+    active = b040Stale;
+    const execCountBeforeStale = execLog.length;
+    const staleRes = await host.__KS_CLOUD_SYNC__.checkNow({ forceReload: true });
+    assert.equal(staleRes.ok, true, '过期边缘清单应安全返回 ok: true 而不抛致命错误');
+    assert.equal(staleRes.updated, false, 'Task 3.1: 边缘返回旧版 v0.4.0 清单时 updated 必须为 false（禁止降级）');
+    assert.equal(staleRes.version, '0.4.3', `Task 3.1: 返回版本必须保持 0.4.3，实际：${staleRes.version}`);
+    assert.deepEqual([...(staleRes.updatedModules || [])], [], 'Task 3.1: 拒降级时 updatedModules 必须为空');
+    assert.deepEqual([...(staleRes.reloaded || [])], [], 'Task 3.1: 拒降级时 reloaded 必须为空');
+    assert.equal(host.__KS_CLOUD_SYNC__.getStatus().version, '0.4.3', 'Task 3.1: S.v 严禁被旧版清单倒退降级');
+    assert.equal(execLog.length, execCountBeforeStale, 'Task 3.1: 严禁执行任何旧版 v0.4.0 脚本');
+    const cachedAfterStale = await host.__KS_CLOUD_SYNC__.readCachedManifest();
+    assert.equal(cachedAfterStale?.version, '0.4.3', 'Task 3.1: 严禁使用旧版 v0.4.0 清单覆盖 IDB meta/manifestFull');
+
+    // 3. Same-version 0.4.3 rev2 with new script/registry sha256 -> cV(0.4.3, 0.4.3) === 0 MUST allow normal hot-update!
+    active = b043Rev2;
+    const rev2Res = await host.__KS_CLOUD_SYNC__.checkNow({ forceReload: true });
+    assert.equal(rev2Res.ok, true);
+    assert.equal(rev2Res.updated, true, 'Task 3.1: 同版本号 0.4.3 发生哈希更新时必须允许正常热更新');
+    assert.equal(rev2Res.version, '0.4.3');
+    assert.ok((rev2Res.updatedModules || []).includes('opening'), '同版本哈希更新必须更新 opening 模块');
+    assert.ok((rev2Res.reloaded || []).includes('opening'), '同版本哈希更新必须重载 opening 模块');
+    assert.ok(
+      execLog.slice(execCountBeforeStale).some(x => x.key === 'opening' && x.src.includes('V043_REV2')),
+      '同版本哈希热更新后必须实际执行新版 V043_REV2 代码',
+    );
+  } finally {
+    await srv.close();
   }
 });

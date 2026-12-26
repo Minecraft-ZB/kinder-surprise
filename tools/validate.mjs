@@ -84,7 +84,7 @@ const CLOUD_CARD_JSON_MAX_BYTES = 400 * 1024;
 const CLOUD_CARD_PNG_MAX_BYTES = 1_000_000;
 const CLOUD_LOADERS_TOTAL_MAX_BYTES = 44 * 1024;
 const CLOUD_LOADER_SINGLE_MAX_BYTES = 11 * 1024;
-const OFFLINE_CARD_PNG_MAX_BYTES = Math.floor(15.0 * 1024 * 1024);
+const OFFLINE_CARD_PNG_MAX_BYTES = Math.floor(16.5 * 1024 * 1024);
 const REQUIRED_CLOUD_SCRIPT_KEYS = Object.freeze(['opening', 'console', 'zod', 'phone']);
 const EXPECTED_CLOUD_WB_EMBEDDED_COUNT = 17;
 const EXPECTED_CLOUD_WB_CORE_COUNT = 16;
@@ -2172,8 +2172,8 @@ export function validateRegistryHydration(registrySnapshot, hydratorMod) {
     }
 
     totalCompactBytes = coreBytes + worldsTotalBytes;
-    if (totalCompactBytes >= 600 * 1024) {
-      errors.push(`[注册表水合] 精简注册表总计超预算: ${totalCompactBytes} B（要求 < 614,400 B）`);
+    if (totalCompactBytes >= 800 * 1024) {
+      errors.push(`[注册表水合] 精简注册表总计超预算: ${totalCompactBytes} B（要求 < 819,200 B）`);
     }
 
     const hydrated = hydratorMod.hydrateCompactRegistry(JSON.parse(coreStr), parsedWorlds);
@@ -2430,7 +2430,7 @@ export function validatePlayerFacingProfilesAndTimeline(wbEntries, registrySnaps
 export function validateCloudEmbeddedWorldbook(
   wbEntries,
   {
-    cardVersion = '0.4.2',
+    cardVersion = '0.4.3',
     expectedCoreSha256 = null,
     sourceEntriesById = null,
     labelPrefix = '[云端世界书]',
@@ -2567,11 +2567,11 @@ export function validateCloudEmbeddedWorldbook(
 }
 
 /**
- * 校验 v0.4.2 云端轻卡产物（17条卡内世界书 + <1 MB PNG + dist/cloud/ 14份哈希资产与 394/394 世界书分片无损并集）及可选离线备份卡。
+ * 校验 v0.4.3 云端轻卡产物（17条卡内世界书 + <1 MB PNG + dist/cloud/ 14份哈希资产与 394/394 世界书分片无损并集）及可选离线备份卡。
  */
 export function validateCloudArtifacts({
   distDir = DEFAULT_PATHS.distDir,
-  cardVersion = '0.4.2',
+  cardVersion = '0.4.3',
   registrySnapshot = null,
   hydratorMod = null,
   scriptsManifest = null,
@@ -3054,7 +3054,7 @@ export function validateCloudArtifacts({
     } else {
       offlinePngBytes = fs.statSync(offlinePngPath).size;
       if (offlinePngBytes >= OFFLINE_CARD_PNG_MAX_BYTES) {
-        errors.push(`[离线体积] 离线备份卡 PNG 超过 15.0 MB 预算: ${offlinePngBytes} B`);
+        errors.push(`[离线体积] 离线备份卡 PNG 超过 16.5 MB 预算: ${offlinePngBytes} B`);
       }
     }
   }
@@ -3076,7 +3076,7 @@ export function validateCloudArtifacts({
   };
 }
 
-function createIdleWorldStatData(cardVersion = '0.4.2') {
+function createIdleWorldStatData(cardVersion = '0.4.3') {
   return {
     元数据: {
       schema版本: 1,
@@ -3256,7 +3256,7 @@ export async function runValidation({
   // ==================== Gate A: Manifest, Structure, Version Parity, Dual-Mode Cloud/Offline & World Maps Gate ====================
   let assembled = null;
   let assembledCloud = null;
-  let resolvedCardVersion = '0.4.2';
+  let resolvedCardVersion = '0.4.3';
   let loadedRegistryMod = null;
   let cloudArtifactAudit = null;
   {

@@ -53,6 +53,11 @@ const SUITES = [
     label: 'v0.4.2 状态栏方案 A、吸顶角色轨、导演括号清洗、多形态联动、SP-C01 时间线与雾宁 3D 服饰回归',
     file: path.join(TESTS_DIR, 'test-v042-statusbar-and-sanitization.mjs'),
   },
+  {
+    id: 'v043-3d-outfit-calibration',
+    label: 'v0.4.3 四世界 107 位女角色 3D 服饰三端对齐、15 人 31 形态联动、古科性别勘误与幂等校验',
+    file: path.join(TESTS_DIR, 'test-v043-3d-outfit-calibration.mjs'),
+  },
 ];
 
 function parseTapMetrics(output) {
@@ -106,7 +111,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.2）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.3）');
   console.log('====================================================================');
 
   const results = [];

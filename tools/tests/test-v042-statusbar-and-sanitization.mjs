@@ -51,7 +51,7 @@ function makeBaseStat(worldId = 'silver-palace', chapterNum = 2, mode = '主线'
   return {
     元数据: {
       schema版本: 1,
-      卡版本: '0.4.2',
+      卡版本: '0.4.3',
       身份锁定: true,
       当前世界ID: worldId,
       跨界嘉宾配置: { 启用: false, 嘉宾名单: [] },
@@ -253,7 +253,7 @@ test('v0.4.2 断言①: 方案 A「外貌与衣着」去重复/2×2 网格/空�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.2');
+    assert.equal(api.version, '0.4.3');
 
     // Mirror CSS verified in #ks-console-style
     const consoleCss = env.document.getElementById('ks-console-style')?.textContent || '';
@@ -280,7 +280,7 @@ test('v0.4.2 断言①: 方案 A「外貌与衣着」去重复/2×2 网格/空�
     const span2Count3 = [topCell, bottomCell, accCell, otherCell].filter(c => c.classList.contains('ks-status-detail--span2')).length;
     assert.equal(span2Count3, 1, '3 项可见子格（奇数）必须自动为末格添加 .ks-status-detail--span2 消除空洞');
     assert.equal(accCell.classList.contains('ks-status-detail--span2'), true, '第 3 项「饰品」应自动跨双列');
-    assert.ok(latestRoot.querySelector('[data-field="outfitBottom"]').textContent.includes('黑色短裤'), 'v0.4.1 旧存档热更新后应立刻显示雾宁新版黑色短裤下装');
+    assert.ok(latestRoot.querySelector('[data-field="outfitBottom"]').textContent.includes('紧身热裤'), 'v0.4.1 旧存档热更新后应立刻显示雾宁新版炭黑紧身热裤下装');
 
     // 1B. 4-cell character: all 4 visible & ZERO .ks-status-detail--span2
     latestRoot.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-FOURCELL-001"]').click();
@@ -318,7 +318,7 @@ test('v0.4.2 断言①: 方案 A「外貌与衣着」去重复/2×2 网格/空�
     assert.ok(legacyRoot.querySelector('[data-ks-micro-edit="outfit"]'), '存量 v0.4.1 旧楼层必须原地补齐 ✎ 外貌衣着微编辑按钮');
     assert.ok(legacyRoot.querySelector('[data-field="roleOutfitVariantBadge"]'), '存量 v0.4.1 旧楼层必须补齐立绘变体徽章');
     assert.ok(legacyRoot.querySelector('[data-field="roleOutfitOverrideBadge"]'), '存量 v0.4.1 旧楼层必须补齐已微调徽章');
-    assert.ok(legacyRoot.querySelector('[data-field="outfitBottom"]').textContent.includes('黑色连裤丝袜（黑丝）'), '旧楼层原地升级后必须同步展示雾宁黑丝下装');
+    assert.ok(legacyRoot.querySelector('[data-field="outfitBottom"]').textContent.includes('深黑半透连裤丝袜'), '旧楼层原地升级后必须同步展示雾宁深黑半透连裤丝袜下装');
     assert.equal(env.document._innerHtmlWriteCount, 0, '方案 A 水合与旧楼层原地热升级必须严格 0 innerHTML');
   } finally {
     env.HOST.__KS_CONSOLE__?.destroy?.();
@@ -333,7 +333,7 @@ test('v0.4.2 断言②: ✎ 外貌衣着微编辑纯 DOM 弹窗保存（Zod 衣�
   // 2A. Zod v0.4.2 schema backward-compat + persistence for 衣着覆写
   const { Schema } = await loadZodSchemaInMock();
   const parsedLegacyRole = Schema.parse({
-    元数据: { 卡版本: '0.4.2' },
+    元数据: { 卡版本: '0.4.3' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -347,7 +347,7 @@ test('v0.4.2 断言②: ✎ 外貌衣着微编辑纯 DOM 弹窗保存（Zod 衣�
     'Zod v0.4.2 必须为旧档角色无损 prefault 5 键空 衣着覆写',
   );
   const parsedCustom = Schema.parse({
-    元数据: { 卡版本: '0.4.2' },
+    元数据: { 卡版本: '0.4.3' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -443,7 +443,7 @@ test('v0.4.2 断言②: ✎ 外貌衣着微编辑纯 DOM 弹窗保存（Zod 衣�
     );
     assert.equal(overrideBadge.hidden, true, '恢复原档默认后「已微调」徽章必须隐藏');
     assert.equal(latestRoot.querySelector('[data-ks-outfit-cell="other"]').hidden, true, '恢复原档默认后空「其他」格必须重新隐藏');
-    assert.ok(latestRoot.querySelector('[data-field="outfitTop"]').textContent.includes('披肩短斗篷外套'));
+    assert.ok(latestRoot.querySelector('[data-field="outfitTop"]').textContent.includes('短款披肩外套'));
 
     // Historical floor (mesid="0") MUST disable button AND block outfit edit modal!
     histRoot.querySelector('[data-ks-tab="roles"]').click();
@@ -612,14 +612,14 @@ test('v0.4.2 断言④: SP-C01 浮行之宫时间线隔离（主线序章仅 5 �
   const envC01 = createMockHost({
     firstMes: FIRST_MES_HTML,
     userName: '三年前飞艇宾客',
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.2', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: false } } },
   });
   try {
     mountHtml(envC01.document.body, FIRST_MES_HTML);
     await runScriptInMockHost('src/scripts/01_ks_opening.js', envC01);
     await flushMicrotasks(8);
     const openingApi = envC01.HOST.__KS_OPENING__;
-    assert.equal(openingApi.version, '0.4.2');
+    assert.equal(openingApi.version, '0.4.3');
 
     // Default SP-C02 (Chapter 2) MUST have Cinderella present & selectable!
     assert.equal(openingApi.getState().draft.chapterNum, 2);
@@ -667,7 +667,7 @@ test('v0.4.2 断言④: SP-C01 浮行之宫时间线隔离（主线序章仅 5 �
   const envC02 = createMockHost({
     firstMes: FIRST_MES_HTML,
     userName: '莫格街搭档',
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.2', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: false } } },
   });
   try {
     mountHtml(envC02.document.body, FIRST_MES_HTML);
@@ -808,11 +808,11 @@ test('v0.4.2 断言⑤: 吸顶角色轨与滚边柔隐 CSS、希露菲/艾莉丝
     const muninBottom = root.querySelector('[data-field="outfitBottom"]').textContent;
     const muninAcc = root.querySelector('[data-field="outfitAccessory"]').textContent;
     assert.ok(muninApp.includes('浅银白色长发') && muninApp.includes('猩红圆点'), `雾宁外貌应匹配 3D 实锤描述，实际：${muninApp}`);
-    assert.ok(muninTop.includes('亮紫罗兰内衬') && muninTop.includes('白色竖褶衬衫'), `雾宁上装应匹配 3D 描述，实际：${muninTop}`);
-    assert.ok(muninBottom.includes('高腰修身包臀黑色短裤'), `雾宁下装必须包含高腰修身包臀黑色短裤，实际：${muninBottom}`);
-    assert.ok(muninBottom.includes('黑色连裤丝袜（黑丝）'), `雾宁下装必须包含微透黑色连裤丝袜（黑丝），实际：${muninBottom}`);
-    assert.ok(muninBottom.includes('深色皮革战术腿环与枪套绑带'), `雾宁下装必须包含右大腿战术腿环与枪套绑带，实际：${muninBottom}`);
-    assert.ok(muninAcc.includes('绕银灰丝带与黄铜半圆扣，左侧探出深蓝紫羽毛簇'), `雾宁饰品必须完整保留礼帽描写括号，实际：${muninAcc}`);
+    assert.ok(muninTop.includes('亮紫罗兰色内衬') && muninTop.includes('白色竖褶衬衫'), `雾宁上装应匹配 3D 描述，实际：${muninTop}`);
+    assert.ok(muninBottom.includes('紧身热裤'), `雾宁下装必须包含炭黑高腰细竖条纹紧身热裤，实际：${muninBottom}`);
+    assert.ok(muninBottom.includes('深黑半透连裤丝袜'), `雾宁下装必须包含光泽感深黑半透连裤丝袜，实际：${muninBottom}`);
+    assert.ok(muninBottom.includes('皮质战术腿环与左轮枪套'), `雾宁下装必须包含右大腿双环皮质战术腿环与左轮枪套，实际：${muninBottom}`);
+    assert.ok(muninAcc.includes('绕银灰丝带与黄铜半圆扣、左侧探出深蓝紫羽毛簇'), `雾宁饰品必须完整保留礼帽羽毛簇细节，实际：${muninAcc}`);
 
     // 2. Non-default portrait variant badge (visible when !isDefault & !safeMode; hidden on default or safeMode!)
     const variantBadge = root.querySelector('[data-field="roleOutfitVariantBadge"]');
@@ -1023,7 +1023,7 @@ test('v0.4.2 断言⑥: [Wave 3 热更防僵尸回归] v0.4.1 -> v0.4.2 免重�
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.equal(oldConsoleDestroyCalled, true, '热加载 v0.4.2 必须先清理旧版 v0.4.1 控制台实例');
-    assert.equal(api.version, '0.4.2');
+    assert.equal(api.version, '0.4.3');
 
     const rootAfter = mesText.querySelector('.ks-status-root[data-ks-status="1"]');
     assert.ok(rootAfter, '热更新后 Floor 0 状态栏根节点必须继续存在');
@@ -1045,8 +1045,8 @@ test('v0.4.2 断言⑥: [Wave 3 热更防僵尸回归] v0.4.1 -> v0.4.2 免重�
     assert.equal(zombieTabClicks, 0, '断言⑥(P0): 点击标签页严禁触发任何 v0.4.1 僵尸闭包');
     const muninBottom1 = rootAfter.querySelector('[data-field="outfitBottom"]')?.textContent || '';
     assert.ok(
-      muninBottom1.includes('高腰修身包臀黑色短裤') && muninBottom1.includes('黑色连裤丝袜（黑丝）'),
-      `断言⑥(P0): 点击雾宁后必须保持 v0.4.2 3D 黑短裤+黑丝下装，实际：${muninBottom1}`,
+      muninBottom1.includes('紧身热裤') && muninBottom1.includes('深黑半透连裤丝袜'),
+      `断言⑥(P0): 点击雾宁后必须保持 3D 紧身热裤+深黑半透连裤丝袜下装，实际：${muninBottom1}`,
     );
     assert.equal(
       muninBottom1.includes('维多利亚侦探制式修身深色下装'),
@@ -1069,7 +1069,7 @@ test('v0.4.2 断言⑥: [Wave 3 热更防僵尸回归] v0.4.1 -> v0.4.2 免重�
     rootAfter.querySelector('.ks-rail-item[data-ks-role-id="SP-CHAR-MUNIN-001"]').click();
     await flushMicrotasks(4);
     assert.equal(zombieRailClicks, 0);
-    assert.ok((rootAfter.querySelector('[data-field="outfitBottom"]')?.textContent || '').includes('高腰修身包臀黑色短裤'));
+    assert.ok((rootAfter.querySelector('[data-field="outfitBottom"]')?.textContent || '').includes('紧身热裤'));
 
     // 4. Verify #ks-console-style carries high-specificity .mes_text / [data-ks-status="1"] position:sticky!important override!
     const consoleCss = env.document.getElementById('ks-console-style')?.textContent || '';
@@ -1103,7 +1103,7 @@ test('v0.4.2 断言⑦: [Wave 4 R2 S-P1-1/S-P2-1] 部分衣着覆写切形态逐
   // 7A. Zod [S-P2-1] null / non-object / null-subfield coalescing on 外观与衣着 & 衣着覆写
   const { Schema } = await loadZodSchemaInMock();
   const parsedNullObj = Schema.parse({
-    元数据: { 卡版本: '0.4.2' },
+    元数据: { 卡版本: '0.4.3' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -1125,7 +1125,7 @@ test('v0.4.2 断言⑦: [Wave 4 R2 S-P1-1/S-P2-1] 部分衣着覆写切形态逐
   );
 
   const parsedNullFields = Schema.parse({
-    元数据: { 卡版本: '0.4.2' },
+    元数据: { 卡版本: '0.4.3' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -1325,7 +1325,7 @@ test('v0.4.2 断言⑧: [Wave 4 R2] 10,000 未闭合括号 ReDoS <50ms、章节�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', envPhone);
     await flushMicrotasks(8);
     const phoneApi = envPhone.HOST.__KS_PHONE__;
-    assert.equal(phoneApi.version, '0.4.2');
+    assert.equal(phoneApi.version, '0.4.3');
     const contacts = phoneApi.getContacts();
     const muninContact = contacts.find(c => c.id === 'SP-CHAR-MUNIN-001');
     assert.ok(muninContact, '通讯录必须包含雾宁联系人');
