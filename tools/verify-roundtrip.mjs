@@ -1,15 +1,15 @@
 /**
- * KinderSurprise（健达奇趣蛋）无损往返与确定性构建校验工具（纯 Node.js ESM，零第三方依赖）。
+ * KinderSurprise（多世界角色卡框架）双模式无损往返与确定性构建校验工具（纯 Node.js ESM，零第三方依赖）。
  * 验证：
  * 1. 只读蓝本快照 `blueprint-snapshot/XenobladeWorld-v0.23.2-blueprint.png` 完整性
  *    （本地存在时强制校验大小 17,407,133 字节与 SHA-256；fresh git clone 缺失时温和告警不报错）；
- * 2. 执行 Build #1（`buildCard()`）并独立读取解码 `dist/KinderSurprise-v<ver>.json` 与 `.png`；
- * 3. 验证 PNG 全部 chunk CRC32、空 IEND 结尾、`src/card/cover.png` 图像壳逐字节无损保留；
- * 4. 逐字段深度对比（含键序、精确类型与字符串字节）+ 字节级一致性：
- *    (1) dist JSON vs PNG chara
- *    (2) dist JSON vs PNG ccv3
- *    (3) PNG chara vs PNG ccv3
- * 5. 执行独立 Build #2 到 OS 临时目录，校验两次构建的 JSON 与 PNG SHA-256 100% 字节一致（确定性构建证明），随后自动清理临时目录。
+ * 2. 对云端轻卡（`cloud`）与离线备份卡（`offline`）（默认 `--mode=both` 同时校验双模式）分别执行：
+ *    - Build #1 并独立读取解码 `dist/` 产物 JSON 与 PNG；
+ *    - 校验 PNG 全部 chunk CRC32、空 IEND 结尾、`src/card/cover.png` 图像壳逐字节无损保留；
+ *    - 三组深度逐字段比对（含键序与精确字符串字节）+ 字节级一致性（dist JSON / PNG chara / PNG ccv3）；
+ *    - 独立 Build #2 到 OS 临时目录，校验两次构建 JSON 与 PNG SHA-256 100% 字节一致；
+ *    - 云端模式额外校验 `dist/cloud/` 全量文件（含 `v1/manifest.json`、`_headers`、`index.html` 与全部 9 份哈希资产）
+ *      双构建 SHA-256 逐字节一致与 `verifyLocalCloudDir()` 完整性通过！
  * 任何失败均以非零退出码终止。
  */
 
@@ -18,8 +18,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { buildCard, DEFAULT_PATHS, ROOT_DIR } from './build.mjs';
+import { buildCard, DEFAULT_PATHS, ROOT_DIR, VALID_BUILD_MODES } from './build.mjs';
 import { decodeCardPayloads, parsePng } from './png-codec.mjs';
+import { verifyLocalCloudDir } from './publish-cloud.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -229,22 +230,231 @@ function inspectCardInventory(card) {
   };
 }
 
-function resolveDistArtifactNames(srcDir) {
+function resolveDistArtifactNames(srcDir, mode) {
   const cardJsonPath = path.join(srcDir, 'card', 'card.json');
   const raw = JSON.parse(fs.readFileSync(cardJsonPath, 'utf8'));
   const ver = String(raw?.data?.character_version || '').trim();
   const safeName = String(raw?.data?.name || 'KinderSurprise').replace(/[<>:"/\\|?*]/g, '_');
   const suffix = ver ? `-v${ver}` : '';
+  const modeSuffix = mode === 'offline' ? '-offline' : '';
   return {
-    jsonName: `${safeName}${suffix}.json`,
-    pngName: `${safeName}${suffix}.png`,
+    jsonName: `${safeName}${suffix}${modeSuffix}.json`,
+    pngName: `${safeName}${suffix}${modeSuffix}.png`,
+  };
+}
+
+function listFilesSorted(dirPath, base = dirPath, out = []) {
+  if (!fs.existsSync(dirPath)) return out;
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const abs = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) listFilesSorted(abs, base, out);
+    else if (entry.isFile()) out.push(path.relative(base, abs).replace(/\\/g, '/'));
+  }
+  return out;
+}
+
+function compareCloudDirectories(dir1, dir2) {
+  const files1 = listFilesSorted(dir1);
+  const files2 = listFilesSorted(dir2);
+  const errors = [];
+  if (files1.length !== files2.length || files1.some((f, i) => f !== files2[i])) {
+    errors.push(`dist/cloud 文件清单不一致: build1=[${files1.join(', ')}] vs build2=[${files2.join(', ')}]`);
+    return { ok: false, fileCount: files1.length, manifestSha256: null, errors };
+  }
+  for (const rel of files1) {
+    const b1 = fs.readFileSync(path.join(dir1, ...rel.split('/')));
+    const b2 = fs.readFileSync(path.join(dir2, ...rel.split('/')));
+    if (!b1.equals(b2)) {
+      errors.push(`dist/cloud/${rel} 双构建字节不一致 (${sha256Upper(b1)} vs ${sha256Upper(b2)})`);
+    }
+  }
+  const m1Buf = fs.readFileSync(path.join(dir1, 'v1', 'manifest.json'));
+  return {
+    ok: errors.length === 0,
+    fileCount: files1.length,
+    manifestSha256: sha256Upper(m1Buf),
+    errors,
+  };
+}
+
+async function verifySingleMode({ mode, skipBuild, srcDir, distDir, coverPng, coverParsed }) {
+  const errors = [];
+  let jsonName;
+  let pngName;
+
+  if (!skipBuild) {
+    const build1 = await buildCard({ mode, srcDir, distDir, coverPng });
+    jsonName = build1.dist.jsonName;
+    pngName = build1.dist.pngName;
+  } else {
+    const names = resolveDistArtifactNames(srcDir, mode);
+    jsonName = names.jsonName;
+    pngName = names.pngName;
+  }
+
+  const distJsonPath = path.join(distDir, jsonName);
+  const distPngPath = path.join(distDir, pngName);
+  if (!fs.existsSync(distJsonPath)) {
+    throw new Error(`[${mode}] 找不到构建 JSON 产物: ${path.relative(ROOT_DIR, distJsonPath)}`);
+  }
+  if (!fs.existsSync(distPngPath)) {
+    throw new Error(`[${mode}] 找不到构建 PNG 产物: ${path.relative(ROOT_DIR, distPngPath)}`);
+  }
+
+  const distJsonBuf = fs.readFileSync(distJsonPath);
+  const distJsonSha256 = sha256Upper(distJsonBuf);
+  let distJsonObj;
+  try {
+    distJsonObj = JSON.parse(distJsonBuf.toString('utf8'));
+  } catch (err) {
+    throw new Error(`[${mode}] dist JSON 解析失败: ${err.message}`);
+  }
+
+  const distPngBuf = fs.readFileSync(distPngPath);
+  const distPngSha256 = sha256Upper(distPngBuf);
+  const distDecoded = decodeCardPayloads(distPngBuf);
+  if (!distDecoded.payloads.chara || !distDecoded.payloads.ccv3) {
+    throw new Error(`[${mode}] dist PNG 缺少 chara 或 ccv3 payload`);
+  }
+  const distChara = distDecoded.payloads.chara;
+  const distCcv3 = distDecoded.payloads.ccv3;
+
+  const shellCheck = compareShellChunks(distDecoded.parsed, coverParsed);
+  if (!shellCheck.ok) {
+    errors.push(`[${mode}] ${shellCheck.detail}`);
+  }
+
+  const comparisons = [
+    verifyPair('dist JSON vs PNG chara', distJsonObj, distChara.jsonObject, distJsonBuf, distChara.jsonBuffer),
+    verifyPair('dist JSON vs PNG ccv3', distJsonObj, distCcv3.jsonObject, distJsonBuf, distCcv3.jsonBuffer),
+    verifyPair('PNG chara vs PNG ccv3', distChara.jsonObject, distCcv3.jsonObject, distChara.jsonBuffer, distCcv3.jsonBuffer),
+  ];
+
+  for (const cmp of comparisons) {
+    if (!cmp.ok) {
+      errors.push(`[${mode}] ${cmp.label} 校验失败（字段差异=${cmp.diffCount}, 字节一致=${cmp.bytesEqual}）`);
+    }
+  }
+
+  // 云端模式额外执行本地 dist/cloud/ 完整性校验
+  const distCloudDir = path.join(distDir, 'cloud');
+  let cloudVerify = null;
+  if (mode === 'cloud') {
+    try {
+      const v = verifyLocalCloudDir(distCloudDir);
+      cloudVerify = {
+        ok: true,
+        assetCount: v.entries.length,
+        manifestSha256: v.manifestSha256.toUpperCase(),
+        manifestBytes: v.manifestBytes,
+        totalAssetBytes: v.totalAssetBytes,
+        generatedAt: v.manifest.generatedAt,
+      };
+    } catch (err) {
+      cloudVerify = { ok: false, error: err.message };
+      errors.push(`[cloud] dist/cloud 完整性校验失败: ${err.message}`);
+    }
+  }
+
+  // 独立二次构建到 OS 临时目录（确定性双构建证明）
+  const tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), `ks-roundtrip-${mode}-`));
+  let determinism;
+  try {
+    const build2 = await buildCard({
+      mode,
+      srcDir,
+      distDir: tempDistDir,
+      coverPng,
+      jsonName,
+      pngName,
+    });
+    const build2JsonBuf = fs.readFileSync(build2.dist.jsonPath);
+    const build2PngBuf = fs.readFileSync(build2.dist.pngPath);
+    const build2JsonSha256 = sha256Upper(build2JsonBuf);
+    const build2PngSha256 = sha256Upper(build2PngBuf);
+
+    const jsonDeterministic = build2JsonBuf.equals(distJsonBuf) && build2JsonSha256 === distJsonSha256;
+    const pngDeterministic = build2PngBuf.equals(distPngBuf) && build2PngSha256 === distPngSha256;
+
+    let cloudDeterministic = true;
+    let cloudFileCount = 0;
+    let cloudManifestSha256 = null;
+    if (mode === 'cloud') {
+      const cmpCloud = compareCloudDirectories(distCloudDir, path.join(tempDistDir, 'cloud'));
+      cloudDeterministic = cmpCloud.ok;
+      cloudFileCount = cmpCloud.fileCount;
+      cloudManifestSha256 = cmpCloud.manifestSha256;
+      for (const ce of cmpCloud.errors) {
+        errors.push(`[cloud] 确定性构建失败: ${ce}`);
+      }
+    }
+
+    determinism = {
+      ok: jsonDeterministic && pngDeterministic && cloudDeterministic,
+      jsonDeterministic,
+      pngDeterministic,
+      cloudDeterministic: mode === 'cloud' ? cloudDeterministic : null,
+      cloudFileCount: mode === 'cloud' ? cloudFileCount : null,
+      cloudManifestSha256,
+      build1JsonSha256: distJsonSha256,
+      build2JsonSha256,
+      build1PngSha256: distPngSha256,
+      build2PngSha256,
+    };
+
+    if (!jsonDeterministic) {
+      errors.push(`[${mode}] 确定性构建失败：两次构建的 JSON SHA-256 不一致 (${distJsonSha256} vs ${build2JsonSha256})`);
+    }
+    if (!pngDeterministic) {
+      errors.push(`[${mode}] 确定性构建失败：两次构建的 PNG SHA-256 不一致 (${distPngSha256} vs ${build2PngSha256})`);
+    }
+  } finally {
+    fs.rmSync(tempDistDir, { recursive: true, force: true });
+  }
+
+  return {
+    mode,
+    passed: errors.length === 0,
+    errors,
+    rebuilt: {
+      jsonPath: path.relative(ROOT_DIR, distJsonPath).replace(/\\/g, '/'),
+      jsonBytes: distJsonBuf.length,
+      jsonSha256: distJsonSha256,
+      pngPath: path.relative(ROOT_DIR, distPngPath).replace(/\\/g, '/'),
+      pngBytes: distPngBuf.length,
+      pngSha256: distPngSha256,
+      pngTotalChunks: distDecoded.parsed.chunks.length,
+      pngAllCrcOk: distDecoded.parsed.allCrcOk,
+      pngEndsWithIend: distDecoded.parsed.endsWithIend,
+      pngTrailingBytes: distDecoded.parsed.trailingBytes,
+      charaChunkIndex: distChara.chunkIndex,
+      ccv3ChunkIndex: distCcv3.chunkIndex,
+    },
+    shellCheck,
+    comparisons,
+    cloudVerify,
+    determinism,
+    inventory: inspectCardInventory(distJsonObj),
   };
 }
 
 /**
- * 运行完整往返与确定性双构建校验。
+ * 运行双模式无损往返与确定性双构建校验（默认 mode='both'）。
  */
-export async function runVerification({ skipBuild = false, srcDir = DEFAULT_PATHS.srcDir, distDir = DEFAULT_PATHS.distDir, coverPng = DEFAULT_PATHS.coverPng, blueprintPng = DEFAULT_PATHS.blueprintPng } = {}) {
+export async function runVerification({
+  mode = 'both',
+  skipBuild = false,
+  srcDir = DEFAULT_PATHS.srcDir,
+  distDir = DEFAULT_PATHS.distDir,
+  coverPng = DEFAULT_PATHS.coverPng,
+  blueprintPng = DEFAULT_PATHS.blueprintPng,
+} = {}) {
+  if (!VALID_BUILD_MODES.includes(mode)) {
+    throw new Error(`不支持的校验模式 --mode=${mode}（可选: ${VALID_BUILD_MODES.join(' | ')}）`);
+  }
+
   const errors = [];
   const warnings = [];
 
@@ -296,135 +506,86 @@ export async function runVerification({ skipBuild = false, srcDir = DEFAULT_PATH
     errors.push('src/card/cover.png 自身 PNG 结构或 CRC32 校验失败');
   }
 
-  // 3) 执行 Build #1（或 --skip-build 直接复用 dist/）
-  let jsonName;
-  let pngName;
-  if (!skipBuild) {
-    const build1 = await buildCard({ srcDir, distDir, coverPng });
-    jsonName = build1.dist.jsonName;
-    pngName = build1.dist.pngName;
-  } else {
-    const names = resolveDistArtifactNames(srcDir);
-    jsonName = names.jsonName;
-    pngName = names.pngName;
+  // 3) 依次校验目标模式（both = cloud + offline）
+  const targetModes = mode === 'both' ? ['cloud', 'offline'] : [mode];
+  const modes = {};
+  for (const m of targetModes) {
+    const res = await verifySingleMode({
+      mode: m,
+      skipBuild,
+      srcDir,
+      distDir,
+      coverPng,
+      coverParsed,
+    });
+    modes[m] = res;
+    errors.push(...res.errors);
   }
 
-  // 4) 独立读取并解码 dist/ 产物
-  const distJsonPath = path.join(distDir, jsonName);
-  const distPngPath = path.join(distDir, pngName);
-  if (!fs.existsSync(distJsonPath)) {
-    throw new Error(`找不到构建 JSON 产物: ${path.relative(ROOT_DIR, distJsonPath)}`);
-  }
-  if (!fs.existsSync(distPngPath)) {
-    throw new Error(`找不到构建 PNG 产物: ${path.relative(ROOT_DIR, distPngPath)}`);
-  }
-
-  const distJsonBuf = fs.readFileSync(distJsonPath);
-  const distJsonSha256 = sha256Upper(distJsonBuf);
-  let distJsonObj;
-  try {
-    distJsonObj = JSON.parse(distJsonBuf.toString('utf8'));
-  } catch (err) {
-    throw new Error(`dist JSON 解析失败: ${err.message}`);
-  }
-
-  const distPngBuf = fs.readFileSync(distPngPath);
-  const distPngSha256 = sha256Upper(distPngBuf);
-  const distDecoded = decodeCardPayloads(distPngBuf);
-  if (!distDecoded.payloads.chara || !distDecoded.payloads.ccv3) {
-    throw new Error('dist PNG 缺少 chara 或 ccv3 payload');
-  }
-  const distChara = distDecoded.payloads.chara;
-  const distCcv3 = distDecoded.payloads.ccv3;
-
-  const shellCheck = compareShellChunks(distDecoded.parsed, coverParsed);
-  if (!shellCheck.ok) {
-    errors.push(shellCheck.detail);
-  }
-
-  // 5) 三组深度逐字段 + 字节级往返比对
-  const comparisons = [
-    verifyPair('dist JSON vs PNG chara', distJsonObj, distChara.jsonObject, distJsonBuf, distChara.jsonBuffer),
-    verifyPair('dist JSON vs PNG ccv3', distJsonObj, distCcv3.jsonObject, distJsonBuf, distCcv3.jsonBuffer),
-    verifyPair('PNG chara vs PNG ccv3', distChara.jsonObject, distCcv3.jsonObject, distChara.jsonBuffer, distCcv3.jsonBuffer),
-  ];
-
-  for (const cmp of comparisons) {
-    if (!cmp.ok) {
-      errors.push(`${cmp.label} 校验失败（字段差异=${cmp.diffCount}, 字节一致=${cmp.bytesEqual}）`);
-    }
-  }
-
-  // 6) 独立二次构建到 OS 临时目录（确定性构建证明）
-  const tempDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-roundtrip-'));
-  let determinism;
-  try {
-    const build2 = await buildCard({ srcDir, distDir: tempDistDir, coverPng, jsonName, pngName });
-    const build2JsonBuf = fs.readFileSync(build2.dist.jsonPath);
-    const build2PngBuf = fs.readFileSync(build2.dist.pngPath);
-    const build2JsonSha256 = sha256Upper(build2JsonBuf);
-    const build2PngSha256 = sha256Upper(build2PngBuf);
-
-    const jsonDeterministic = build2JsonBuf.equals(distJsonBuf) && build2JsonSha256 === distJsonSha256;
-    const pngDeterministic = build2PngBuf.equals(distPngBuf) && build2PngSha256 === distPngSha256;
-
-    determinism = {
-      ok: jsonDeterministic && pngDeterministic,
-      jsonDeterministic,
-      pngDeterministic,
-      build1JsonSha256: distJsonSha256,
-      build2JsonSha256,
-      build1PngSha256: distPngSha256,
-      build2PngSha256,
-    };
-
-    if (!jsonDeterministic) {
-      errors.push(`确定性构建失败：两次构建的 JSON SHA-256 不一致 (${distJsonSha256} vs ${build2JsonSha256})`);
-    }
-    if (!pngDeterministic) {
-      errors.push(`确定性构建失败：两次构建的 PNG SHA-256 不一致 (${distPngSha256} vs ${build2PngSha256})`);
-    }
-  } finally {
-    fs.rmSync(tempDistDir, { recursive: true, force: true });
-  }
-
+  const primary = modes.cloud || modes.offline;
   const passed = errors.length === 0;
 
   return {
     verifiedAtIso: new Date().toISOString(),
     nodeVersion: process.version,
+    mode,
     passed,
     errors,
     warnings,
     blueprint,
-    rebuilt: {
-      jsonPath: path.relative(ROOT_DIR, distJsonPath).replace(/\\/g, '/'),
-      jsonBytes: distJsonBuf.length,
-      jsonSha256: distJsonSha256,
-      pngPath: path.relative(ROOT_DIR, distPngPath).replace(/\\/g, '/'),
-      pngBytes: distPngBuf.length,
-      pngSha256: distPngSha256,
-      pngTotalChunks: distDecoded.parsed.chunks.length,
-      pngAllCrcOk: distDecoded.parsed.allCrcOk,
-      pngEndsWithIend: distDecoded.parsed.endsWithIend,
-      pngTrailingBytes: distDecoded.parsed.trailingBytes,
-      charaChunkIndex: distChara.chunkIndex,
-      ccv3ChunkIndex: distCcv3.chunkIndex,
-    },
-    shellCheck,
-    comparisons,
-    determinism,
-    inventory: inspectCardInventory(distJsonObj),
+    modes,
+    // 兼容旧字段：默认指向主模式（cloud 优先）
+    rebuilt: primary.rebuilt,
+    shellCheck: primary.shellCheck,
+    comparisons: primary.comparisons,
+    determinism: primary.determinism,
+    inventory: primary.inventory,
   };
+}
+
+function printModeSummary(modeRes) {
+  const title = modeRes.mode === 'cloud' ? '云端轻卡（cloud）' : '离线备份卡（offline）';
+  console.log(`\n[产物核验 · ${title}]`);
+  console.log(`  - JSON: ${modeRes.rebuilt.jsonPath} (${modeRes.rebuilt.jsonBytes.toLocaleString('en-US')} bytes, SHA-256: ${modeRes.rebuilt.jsonSha256})`);
+  console.log(
+    `  - PNG:  ${modeRes.rebuilt.pngPath} (${modeRes.rebuilt.pngBytes.toLocaleString('en-US')} bytes, chunks=${modeRes.rebuilt.pngTotalChunks}, allCrcOk=${modeRes.rebuilt.pngAllCrcOk}, endsWithIend=${modeRes.rebuilt.pngEndsWithIend}, SHA-256: ${modeRes.rebuilt.pngSha256})`
+  );
+  console.log(`  - 图像壳校验: ${modeRes.shellCheck.ok ? 'PASS' : 'FAIL'} (${modeRes.shellCheck.detail})`);
+  for (const cmp of modeRes.comparisons) {
+    console.log(
+      `  - ${cmp.label}: 字段差异=${cmp.diffCount} | 字节一致=${cmp.bytesEqual} (${cmp.actualBytes.toLocaleString('en-US')} bytes) -> ${cmp.ok ? 'PASS' : 'FAIL'}`
+    );
+    for (const d of cmp.diffs) {
+      console.error(`      [DIFF] ${d.path} (${d.kind}): ${d.detail}`);
+    }
+    if (cmp.diffCount > cmp.diffs.length) {
+      console.error(`      ... 其余 ${cmp.diffCount - cmp.diffs.length} 处差异已省略`);
+    }
+  }
+  console.log(`  - 确定性 JSON SHA-256: ${modeRes.determinism.jsonDeterministic ? 'PASS' : 'FAIL'} (${modeRes.determinism.build1JsonSha256})`);
+  console.log(`  - 确定性 PNG  SHA-256: ${modeRes.determinism.pngDeterministic ? 'PASS' : 'FAIL'} (${modeRes.determinism.build1PngSha256})`);
+  if (modeRes.mode === 'cloud') {
+    console.log(
+      `  - 确定性 dist/cloud/:  ${modeRes.determinism.cloudDeterministic ? 'PASS' : 'FAIL'} (${modeRes.determinism.cloudFileCount} 文件, manifest SHA-256: ${modeRes.determinism.cloudManifestSha256})`
+    );
+  }
+  console.log(
+    `  - 结构清点: 角色=${modeRes.inventory.name} v${modeRes.inventory.characterVersion} (${modeRes.inventory.spec} ${modeRes.inventory.specVersion}) | 世界书=${modeRes.inventory.worldbookEntriesCount}条 (${modeRes.inventory.worldbookName}) | 正则=${modeRes.inventory.regexScriptsCount}条 | 助手脚本=${modeRes.inventory.tavernHelperScriptsCount}条`
+  );
 }
 
 const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isCliEntry) {
-  const skipBuild = process.argv.includes('--skip-build');
+  let mode = 'both';
+  let skipBuild = false;
+  for (const arg of process.argv.slice(2)) {
+    if (arg === '--skip-build') skipBuild = true;
+    else if (arg.startsWith('--mode=')) mode = arg.slice('--mode='.length).trim();
+  }
   try {
-    const res = await runVerification({ skipBuild });
+    const res = await runVerification({ mode, skipBuild });
 
-    console.log('=== KinderSurprise 无损往返与确定性构建校验 ===');
+    console.log('=== KinderSurprise 双模式无损往返与确定性构建校验 ===');
     if (res.blueprint.present) {
       console.log(`[蓝本核验] ${res.blueprint.path}`);
       console.log(`  - 大小:    ${res.blueprint.bytes.toLocaleString('en-US')} bytes (${res.blueprint.sizeOk ? 'OK' : 'MISMATCH'})`);
@@ -435,42 +596,19 @@ if (isCliEntry) {
       }
     }
 
-    console.log('[产物核验]');
-    console.log(`  - JSON: ${res.rebuilt.jsonPath} (${res.rebuilt.jsonBytes.toLocaleString('en-US')} bytes, SHA-256: ${res.rebuilt.jsonSha256})`);
-    console.log(
-      `  - PNG:  ${res.rebuilt.pngPath} (${res.rebuilt.pngBytes.toLocaleString('en-US')} bytes, chunks=${res.rebuilt.pngTotalChunks}, allCrcOk=${res.rebuilt.pngAllCrcOk}, endsWithIend=${res.rebuilt.pngEndsWithIend}, SHA-256: ${res.rebuilt.pngSha256})`
-    );
-    console.log(`  - 图像壳校验: ${res.shellCheck.ok ? 'PASS' : 'FAIL'} (${res.shellCheck.detail})`);
-
-    console.log('[三项深度往返比对]');
-    for (const cmp of res.comparisons) {
-      console.log(
-        `  - ${cmp.label}: 字段差异=${cmp.diffCount} | 字节一致=${cmp.bytesEqual} (${cmp.actualBytes.toLocaleString('en-US')} bytes) -> ${cmp.ok ? 'PASS' : 'FAIL'}`
-      );
-      for (const d of cmp.diffs) {
-        console.error(`      [DIFF] ${d.path} (${d.kind}): ${d.detail}`);
-      }
-      if (cmp.diffCount > cmp.diffs.length) {
-        console.error(`      ... 其余 ${cmp.diffCount - cmp.diffs.length} 处差异已省略`);
-      }
+    for (const m of Object.keys(res.modes)) {
+      printModeSummary(res.modes[m]);
     }
 
-    console.log('[确定性双构建证明]');
-    console.log(`  - JSON SHA-256 一致: ${res.determinism.jsonDeterministic ? 'PASS' : 'FAIL'} (${res.determinism.build1JsonSha256})`);
-    console.log(`  - PNG  SHA-256 一致: ${res.determinism.pngDeterministic ? 'PASS' : 'FAIL'} (${res.determinism.build1PngSha256})`);
-    console.log(
-      `[结构清点] 角色=${res.inventory.name} v${res.inventory.characterVersion} (${res.inventory.spec} ${res.inventory.specVersion}) | 世界书=${res.inventory.worldbookEntriesCount}条 (${res.inventory.worldbookName}) | 正则=${res.inventory.regexScriptsCount}条 | 助手脚本=${res.inventory.tavernHelperScriptsCount}条`
-    );
-
     if (!res.passed) {
-      console.error('[verify] 校验未通过：');
+      console.error('\n[verify] 校验未通过：');
       for (const e of res.errors) {
         console.error(`  - ${e}`);
       }
       process.exit(1);
     }
 
-    console.log('[verify] 100% 无损往返 + 确定性双构建校验全部通过！');
+    console.log('\n[verify] 双模式 100% 无损往返 + 确定性双构建校验全部通过！');
   } catch (err) {
     console.error(`[verify] 校验执行异常: ${err.message}`);
     process.exit(1);

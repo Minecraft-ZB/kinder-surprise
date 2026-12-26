@@ -11,7 +11,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_OPENING_VERSION = '0.3.10';
+  const KS_OPENING_VERSION = '0.4.0';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -51,25 +51,68 @@
     });
   }
 
-  const HAS_COMPILED_REGISTRY = typeof KS_REGISTRY !== 'undefined'
-    && KS_REGISTRY
-    && typeof KS_REGISTRY === 'object'
-    && Array.isArray(KS_REGISTRY.worldList)
-    && KS_REGISTRY.worldList.length > 0;
+  // v0.4.0 Round 2 A-P1-1: Purge stale cloud handles when switching from a cloud card
+  // to an offline backup card without page reload (strictly gated on __KS_BUILD_MODE__ === 'offline').
+  if (typeof __KS_BUILD_MODE__ !== 'undefined' && __KS_BUILD_MODE__ === 'offline') {
+    const staleCloudKeys = ['__KS_CLOUD_SYNC__', '__KS_CLOUD_REGISTRY_PARTS__', '__KS_CLOUD_MANIFEST_PROMISE__'];
+    [HOST, globalThis].forEach(scope => {
+      if (!scope || typeof scope !== 'object') return;
+      staleCloudKeys.forEach(key => {
+        if (key in scope) {
+          try {
+            delete scope[key];
+          } catch {
+            try {
+              scope[key] = undefined;
+            } catch {}
+          }
+        }
+      });
+    });
+  }
 
-  if (HAS_COMPILED_REGISTRY) {
-    // Stage 3 single-source guarantee: unconditionally overwrite any empty/fallback shell
-    // left by earlier scripts and wake all queued listeners immediately.
-    publishAuthoritativeRegistry(KS_REGISTRY);
-  } else {
-    const preseededRegistry = (HOST?.__KS_REGISTRY__ && Array.isArray(HOST.__KS_REGISTRY__.worldList) && HOST.__KS_REGISTRY__.worldList.length > 0)
-      ? HOST.__KS_REGISTRY__
-      : ((globalThis.__KS_REGISTRY__ && Array.isArray(globalThis.__KS_REGISTRY__.worldList) && globalThis.__KS_REGISTRY__.worldList.length > 0)
-        ? globalThis.__KS_REGISTRY__
-        : null);
-    if (preseededRegistry) {
-      publishAuthoritativeRegistry(preseededRegistry);
+  function resolveAuthoritativeRegistry() {
+    if (
+      typeof KS_REGISTRY !== 'undefined'
+      && KS_REGISTRY
+      && typeof KS_REGISTRY === 'object'
+      && Array.isArray(KS_REGISTRY.worldList)
+      && KS_REGISTRY.worldList.length > 0
+    ) {
+      return KS_REGISTRY;
     }
+    const cloudParts = HOST?.__KS_CLOUD_REGISTRY_PARTS__ || globalThis.__KS_CLOUD_REGISTRY_PARTS__ || null;
+    const hydratorFn = typeof hydrateCompactRegistry === 'function'
+      ? hydrateCompactRegistry
+      : (typeof HOST?.__KS_REGISTRY_HYDRATOR__?.hydrateCompactRegistry === 'function'
+        ? HOST.__KS_REGISTRY_HYDRATOR__.hydrateCompactRegistry
+        : (typeof globalThis.hydrateCompactRegistry === 'function' ? globalThis.hydrateCompactRegistry : null));
+    if (cloudParts && cloudParts.core && cloudParts.worlds && typeof hydratorFn === 'function') {
+      try {
+        const hydrated = hydratorFn(cloudParts.core, cloudParts.worlds);
+        if (hydrated && typeof hydrated === 'object' && Array.isArray(hydrated.worldList) && hydrated.worldList.length > 0) {
+          return hydrated;
+        }
+      } catch (err) {
+        console.warn('[KinderSurprise] Cloud registry hydration failed:', err);
+      }
+    }
+    if (HOST?.__KS_REGISTRY__ && Array.isArray(HOST.__KS_REGISTRY__.worldList) && HOST.__KS_REGISTRY__.worldList.length > 0) {
+      return HOST.__KS_REGISTRY__;
+    }
+    if (globalThis.__KS_REGISTRY__ && Array.isArray(globalThis.__KS_REGISTRY__.worldList) && globalThis.__KS_REGISTRY__.worldList.length > 0) {
+      return globalThis.__KS_REGISTRY__;
+    }
+    return null;
+  }
+
+  const AUTHORITATIVE_REGISTRY = resolveAuthoritativeRegistry();
+  const HAS_COMPILED_REGISTRY = Boolean(AUTHORITATIVE_REGISTRY);
+
+  if (AUTHORITATIVE_REGISTRY) {
+    // Stage 3 / v0.4.0 single-source guarantee (offline compact & cloud parts hydration):
+    // unconditionally publish authoritative registry and wake all queued listeners immediately.
+    publishAuthoritativeRegistry(AUTHORITATIVE_REGISTRY);
   }
 
   // Clean up any prior hot-reloaded instance before initializing.
@@ -414,13 +457,7 @@
     trustStages: DEFAULT_TRUST_STAGES,
   });
 
-  const REGISTRY = HAS_COMPILED_REGISTRY
-    ? KS_REGISTRY
-    : (HOST?.__KS_REGISTRY__ && Array.isArray(HOST.__KS_REGISTRY__.worldList) && HOST.__KS_REGISTRY__.worldList.length > 0
-      ? HOST.__KS_REGISTRY__
-      : (globalThis.__KS_REGISTRY__ && Array.isArray(globalThis.__KS_REGISTRY__.worldList) && globalThis.__KS_REGISTRY__.worldList.length > 0
-        ? globalThis.__KS_REGISTRY__
-        : DEFAULT_FALLBACK_REGISTRY));
+  const REGISTRY = AUTHORITATIVE_REGISTRY || DEFAULT_FALLBACK_REGISTRY;
 
   // ---------------------------------------------------------------------------
   // 2. General Utilities & Safe Registry Accessors
@@ -12059,9 +12096,12 @@
       scheduleDeferredMount(0);
     }
 
-    // Background readiness check for async MVU initialization in real SillyTavern.
-    if (typeof waitGlobalInitialized === 'function' && !(HOST?.Mvu || globalThis.Mvu)) {
-      Promise.resolve(waitGlobalInitialized('Mvu'))
+    // Background readiness check for async MVU initialization in real SillyTavern (supports Blob ESM scope via HOST).
+    const waitGlobalFn = typeof waitGlobalInitialized === 'function'
+      ? waitGlobalInitialized
+      : (typeof HOST?.waitGlobalInitialized === 'function' ? HOST.waitGlobalInitialized : null);
+    if (waitGlobalFn && !(HOST?.Mvu || globalThis.Mvu)) {
+      Promise.resolve(waitGlobalFn('Mvu'))
         .then(() => {
           if (destroyed) return;
           ensureMvuBridge();

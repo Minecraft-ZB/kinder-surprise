@@ -1,15 +1,23 @@
 /**
- * KinderSurprise（多世界角色卡框架）无损源码打包器（纯 Node.js ESM，零第三方依赖）。
- * - 读取 src/ 4 个 manifest 及全部外部引用文件（禁止路径逃逸出 src/）
- * - 构建期单一真源注入：
- *   - `/* __KS_INJECT_REGISTRY__ *\/` -> `const KS_REGISTRY = Object.freeze(<JSON>);`（强制仅允许 scripts/01_ks_opening.js 单份共享注入）
- *   - `/* __KS_INJECT_MVU_BRIDGE__ *\/` -> `src/scripts/shared/mvu-bridge.js`（剥离顶层 export）
- *   - `/* __KS_INJECT_CHAR_PARSER__ *\/` -> `src/scripts/shared/character-parser.js`（剥离顶层 export）
- *   - `/* __KS_INJECT_MEDIA_HELPER__ *\/` -> `src/scripts/shared/media-helper.js`（剥离顶层 export）
+ * KinderSurprise（多世界角色卡框架）双模式无损源码打包器（纯 Node.js ESM，零第三方依赖）。
+ *
+ * 支持模式（--mode）：
+ *   - cloud（默认）：产出轻量化云端角色卡 dist/KinderSurprise-v<ver>.{json,png}（4 业务脚本编译为 ~9 KB 多源 Loader）
+ *                    + 确定性云端静态发布目录 dist/cloud/（_headers / index.html / v1/manifest.json / 4 脚本 / core + 4 世界分片）
+ *   - offline：      产出离线全量备份卡 dist/KinderSurprise-v<ver>-offline.{json,png}
+ *                    （01_ks_opening.js 注入精简注册表 + registry-hydrator.js 现场水合，单份去重红线）
+ *   - both：         一次构建同步产出云端轻卡 + dist/cloud/ + 离线备份卡
+ *
+ * 构建期单一真源注入：
+ *   - `/* __KS_INJECT_REGISTRY__ *\/` ->
+ *       * offline: 剥离 export 的 registry-hydrator.js + `const KS_REGISTRY = Object.freeze(hydrateCompactRegistry(<core>, <worlds>));`
+ *       * cloud-bundle (ks-opening.<sha8>.js): 剥离 export 的 registry-hydrator.js + 运行时从 HOST.__KS_CLOUD_REGISTRY_PARTS__ 现场水合
+ *       * 强制仅允许 scripts/01_ks_opening.js 唯一声明 1 次（永久防多份拷贝体积回潮）
+ *   - `/* __KS_INJECT_MVU_BRIDGE__ *\/`     -> `src/scripts/shared/mvu-bridge.js`（剥离顶层 export）
+ *   - `/* __KS_INJECT_CHAR_PARSER__ *\/`    -> `src/scripts/shared/character-parser.js`（剥离顶层 export）
+ *   - `/* __KS_INJECT_MEDIA_HELPER__ *\/`   -> `src/scripts/shared/media-helper.js`（剥离顶层 export）
  *   - `/* __KS_INJECT_ECONOMY_HELPER__ *\/` -> `src/scripts/shared/economy-helper.js`（剥离顶层 export）
- *   - `/* __KS_INJECT_STATUS_SHELL__ *\/` -> `const KS_STATUS_SHELL_HTML = <JSON>;`
- * - 严格按 KeyOrder 组装完整 CCv3 角色卡 JSON
- * - 先在 OS 临时目录（ks-build-）原子暂存并回读校验 PNG CRC32 与 chara/ccv3 字节一致，再原子发布到 dist/ 并自动清理临时目录
+ *   - `/* __KS_INJECT_STATUS_SHELL__ *\/`   -> `const KS_STATUS_SHELL_HTML = <JSON>;`
  */
 
 import fs from 'node:fs';
@@ -30,9 +38,45 @@ export const DEFAULT_PATHS = {
   blueprintPng: path.join(ROOT_DIR, 'blueprint-snapshot', 'XenobladeWorld-v0.23.2-blueprint.png'),
   stagingDir: null,
   distDir: path.join(ROOT_DIR, 'dist'),
+  cloudDir: null,
   jsonName: null,
   pngName: null,
 };
+
+export const VALID_BUILD_MODES = Object.freeze(['cloud', 'offline', 'both']);
+
+export const CLOUD_SCRIPT_SPECS = Object.freeze([
+  Object.freeze({
+    key: 'opening',
+    contentFile: 'scripts/01_ks_opening.js',
+    displayName: 'KS_Opening',
+    outPrefix: 'ks-opening',
+    verifyToken: 'KS_OPENING_VERSION',
+  }),
+  Object.freeze({
+    key: 'console',
+    contentFile: 'scripts/02_ks_console.js',
+    displayName: 'KS_Console',
+    outPrefix: 'ks-console',
+    verifyToken: 'KS_CONSOLE_VERSION',
+  }),
+  Object.freeze({
+    key: 'zod',
+    contentFile: 'scripts/03_zod_schema.js',
+    displayName: 'Zod',
+    outPrefix: 'ks-zod',
+    verifyToken: 'KS_SCHEMA_VERSION',
+  }),
+  Object.freeze({
+    key: 'phone',
+    contentFile: 'scripts/04_ks_phone.js',
+    displayName: 'KS_Phone',
+    outPrefix: 'ks-phone',
+    verifyToken: 'KS_PHONE_VERSION',
+  }),
+]);
+
+const CLOUD_SPEC_BY_FILE = new Map(CLOUD_SCRIPT_SPECS.map((s) => [s.contentFile, s]));
 
 const INJECT_PATTERNS = {
   registry: /\/\*\s*__KS_INJECT_REGISTRY__\s*\*\//g,
@@ -49,6 +93,14 @@ function isPlainObject(value) {
 
 function sha256Upper(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex').toUpperCase();
+}
+
+function sha256Lower(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function normalizeLf(text) {
+  return String(text).replace(/\r\n/g, '\n');
 }
 
 function readJsonFile(absPath, label) {
@@ -167,6 +219,21 @@ function writeFileAtomic(targetPath, buffer) {
   }
 }
 
+function copyDirRecursive(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
 /**
  * 剥离共享模块源码中声明前的 `export `（支持 export function/async function/const/let/var/class 及末尾 export { ... }），
  * 使其可直接确定性内联至 Tavern Helper IIFE 脚本中运行。
@@ -185,24 +252,37 @@ export function stripExportKeywords(jsSource) {
 }
 
 /**
+ * 编译单份云端多源 Loader 壳。
+ */
+export function compileCloudLoader(templateSource, spec, cardVersion) {
+  if (typeof templateSource !== 'string' || !templateSource.length) {
+    throw new Error('cloud-loader.template.js 内容不能为空');
+  }
+  const out = normalizeLf(templateSource)
+    .replaceAll('__KS_SCRIPT_KEY__', () => spec.key)
+    .replaceAll('__KS_DISPLAY_NAME__', () => spec.displayName)
+    .replaceAll('__KS_CARD_VERSION__', () => String(cardVersion))
+    .replaceAll('__KS_VERIFY_TOKEN__', () => spec.verifyToken);
+
+  const unresolved = out.match(/__KS_(?:SCRIPT_KEY|DISPLAY_NAME|CARD_VERSION|VERIFY_TOKEN)__/);
+  if (unresolved) {
+    throw new Error(`[cloud-loader:${spec.key}] 检测到未替换占位符: ${unresolved[0]}`);
+  }
+  if (/91qubaobao\.com/i.test(out)) {
+    throw new Error(`[cloud-loader:${spec.key}] 严禁包含 91qubaobao.com 域名`);
+  }
+  if (/(?<![.\w$])eval\s*\(|\bnew\s+Function\s*\(/.test(out)) {
+    throw new Error(`[cloud-loader:${spec.key}] 严禁包含 eval() 或 new Function()`);
+  }
+  return out;
+}
+
+/**
  * 对单份 Tavern Helper 脚本源码执行确定性的构建期占位符注入。
- * 使用函数式替换避免 Replacement 字符串中的 `$` 被 String.prototype.replace 误解析。
- * @param {string} rawSource
- * @param {{
- *   registrySnapshot?: object,
- *   registry?: object,
- *   mvuBridgeSource?: string,
- *   mvuBridge?: string,
- *   charParserSource?: string,
- *   charParser?: string,
- *   mediaHelperSource?: string,
- *   mediaHelper?: string,
- *   economyHelperSource?: string,
- *   economyHelper?: string,
- *   statusShellHtml?: string,
- *   statusBarShellHtml?: string,
- * }} injectionContext
- * @returns {string}
+ * 支持 3 种注册表注入模式（injectionContext.registryMode）：
+ *   - 'compact-offline'（默认，存在 compactRegistry + registryHydratorSource 时启用）：注入精简分片 + 现场水合器
+ *   - 'cloud-parts'（云端 ks-opening.<sha8>.js 专用）：仅注入去 export 的水合器，运行时从 HOST.__KS_CLOUD_REGISTRY_PARTS__ 水合
+ *   - 'legacy-full'（或未提供 hydrator 时兜底）：直接注入全量 registrySnapshot JSON
  */
 export function compileScriptContent(rawSource, injectionContext = {}) {
   if (typeof rawSource !== 'string') {
@@ -212,19 +292,55 @@ export function compileScriptContent(rawSource, injectionContext = {}) {
     throw new TypeError('compileScriptContent 的 injectionContext 必须为对象');
   }
 
-  let out = rawSource;
+  let out = normalizeLf(rawSource);
 
   if (INJECT_PATTERNS.registry.test(out)) {
     INJECT_PATTERNS.registry.lastIndex = 0;
-    const snapshot = injectionContext.registrySnapshot ?? injectionContext.registry;
-    if (snapshot === undefined) {
-      throw new Error('脚本包含 /* __KS_INJECT_REGISTRY__ */ 占位符，但 injectionContext 缺少 registrySnapshot');
+    const regMode = injectionContext.registryMode || (
+      injectionContext.compactRegistry && injectionContext.registryHydratorSource
+        ? 'compact-offline'
+        : 'legacy-full'
+    );
+
+    let injected;
+    if (regMode === 'cloud-parts') {
+      if (typeof injectionContext.registryHydratorSource !== 'string') {
+        throw new Error('cloud-parts 模式缺少 registryHydratorSource');
+      }
+      const strippedHydrator = stripExportKeywords(injectionContext.registryHydratorSource);
+      injected = [
+        "const __KS_BUILD_MODE__ = 'cloud';",
+        strippedHydrator,
+        "const KS_REGISTRY = (typeof HOST !== 'undefined' && HOST && HOST.__KS_CLOUD_REGISTRY_PARTS__ ? Object.freeze(hydrateCompactRegistry(HOST.__KS_CLOUD_REGISTRY_PARTS__.core, HOST.__KS_CLOUD_REGISTRY_PARTS__.worlds)) : null);",
+      ].join('\n');
+    } else if (regMode === 'compact-offline') {
+      if (typeof injectionContext.registryHydratorSource !== 'string') {
+        throw new Error('compact-offline 模式缺少 registryHydratorSource');
+      }
+      const compact = injectionContext.compactRegistry;
+      if (!isPlainObject(compact) || !isPlainObject(compact.core) || !isPlainObject(compact.worlds)) {
+        throw new Error('compact-offline 模式缺少合法的 compactRegistry ({ core, worlds })');
+      }
+      const strippedHydrator = stripExportKeywords(injectionContext.registryHydratorSource);
+      const coreJson = JSON.stringify(compact.core);
+      const worldsJson = JSON.stringify(compact.worlds);
+      injected = [
+        "const __KS_BUILD_MODE__ = 'offline';",
+        strippedHydrator,
+        `const KS_REGISTRY = Object.freeze(hydrateCompactRegistry(${coreJson}, ${worldsJson}));`,
+      ].join('\n');
+    } else {
+      const snapshot = injectionContext.registrySnapshot ?? injectionContext.registry;
+      if (snapshot === undefined) {
+        throw new Error('脚本包含 /* __KS_INJECT_REGISTRY__ */ 占位符，但 injectionContext 缺少 registrySnapshot');
+      }
+      const serialized = JSON.stringify(snapshot);
+      if (typeof serialized !== 'string') {
+        throw new Error('registrySnapshot 无法序列化为合法 JSON');
+      }
+      injected = `const KS_REGISTRY = Object.freeze(${serialized});`;
     }
-    const serialized = JSON.stringify(snapshot);
-    if (typeof serialized !== 'string') {
-      throw new Error('registrySnapshot 无法序列化为合法 JSON');
-    }
-    const injected = `const KS_REGISTRY = Object.freeze(${serialized});`;
+
     out = out.replace(INJECT_PATTERNS.registry, () => injected);
   }
   INJECT_PATTERNS.registry.lastIndex = 0;
@@ -293,11 +409,13 @@ export function compileScriptContent(rawSource, injectionContext = {}) {
 }
 
 /**
- * 加载构建期单一真源注入上下文（动态导入 src/registry/index.mjs 并读取共享脚本与状态栏壳模板）。
+ * 加载构建期单一真源注入上下文（动态导入 registry 与 hydrator，读取共享脚本、模板与云端加载器模板）。
  * @param {string} srcDir
  */
 export async function loadInjectionContext(srcDir) {
   const registryPath = resolveSrcFile(srcDir, 'registry/index.mjs', 'injection.registry');
+  const hydratorPath = resolveSrcFile(srcDir, 'scripts/shared/registry-hydrator.js', 'injection.registryHydrator');
+  const cloudLoaderPath = resolveSrcFile(srcDir, 'scripts/cloud-loader.template.js', 'injection.cloudLoader');
   const mvuBridgePath = resolveSrcFile(srcDir, 'scripts/shared/mvu-bridge.js', 'injection.mvuBridge');
   const charParserPath = resolveSrcFile(srcDir, 'scripts/shared/character-parser.js', 'injection.charParser');
   const mediaHelperPath = resolveSrcFile(srcDir, 'scripts/shared/media-helper.js', 'injection.mediaHelper');
@@ -313,19 +431,31 @@ export async function loadInjectionContext(srcDir) {
     throw new Error('[injection.registry] getCompiledRegistrySnapshot() 必须返回普通对象');
   }
 
-  const mvuBridgeSource = fs.readFileSync(mvuBridgePath, 'utf8');
-  const charParserSource = fs.readFileSync(charParserPath, 'utf8');
-  const mediaHelperSource = fs.readFileSync(mediaHelperPath, 'utf8');
-  const economyHelperSource = fs.readFileSync(economyHelperPath, 'utf8');
-  const statusShellHtml = fs.readFileSync(statusShellPath, 'utf8');
+  const hydratorMod = await import(pathToFileURL(hydratorPath).href);
+  if (typeof hydratorMod.serializeCompactRegistry !== 'function' || typeof hydratorMod.hydrateCompactRegistry !== 'function') {
+    throw new Error('[injection.registryHydrator] src/scripts/shared/registry-hydrator.js 必须导出 serializeCompactRegistry 与 hydrateCompactRegistry');
+  }
+  const compactRegistry = hydratorMod.serializeCompactRegistry(registrySnapshot);
+  if (
+    !isPlainObject(compactRegistry)
+    || !isPlainObject(compactRegistry.core)
+    || !isPlainObject(compactRegistry.worlds)
+    || !Array.isArray(compactRegistry.core.worldOrder)
+    || compactRegistry.core.worldOrder.length === 0
+  ) {
+    throw new Error('[injection.registryHydrator] serializeCompactRegistry() 返回结构无效');
+  }
 
   return {
     registrySnapshot,
-    mvuBridgeSource,
-    charParserSource,
-    mediaHelperSource,
-    economyHelperSource,
-    statusShellHtml,
+    compactRegistry,
+    registryHydratorSource: fs.readFileSync(hydratorPath, 'utf8'),
+    cloudLoaderTemplate: fs.readFileSync(cloudLoaderPath, 'utf8'),
+    mvuBridgeSource: fs.readFileSync(mvuBridgePath, 'utf8'),
+    charParserSource: fs.readFileSync(charParserPath, 'utf8'),
+    mediaHelperSource: fs.readFileSync(mediaHelperPath, 'utf8'),
+    economyHelperSource: fs.readFileSync(economyHelperPath, 'utf8'),
+    statusShellHtml: fs.readFileSync(statusShellPath, 'utf8'),
   };
 }
 
@@ -460,7 +590,91 @@ function buildRegexScripts(srcDir) {
   return builtScripts;
 }
 
-function buildTavernHelper(srcDir, injectionContext) {
+function buildCloudHeadersContent() {
+  return [
+    '/*',
+    '  Access-Control-Allow-Origin: *',
+    '  Access-Control-Allow-Methods: GET, HEAD, OPTIONS',
+    '  X-Content-Type-Options: nosniff',
+    '',
+    '/v1/manifest.json',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=60, must-revalidate',
+    '',
+    '/v1/scripts/*',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    '/v1/registry/*',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+  ].join('\n');
+}
+
+function buildCloudIndexHtml(manifest) {
+  const scriptRows = Object.entries(manifest.scripts)
+    .map(([key, item]) => `      <li><code>v1/${item.file}</code> (${key}, ${item.bytes.toLocaleString('en-US')} B, #${item.shortHash})</li>`)
+    .join('\n');
+  const worldRows = Object.entries(manifest.registry.worlds)
+    .map(([wid, item]) => `      <li><code>v1/${item.file}</code> (${wid}, ${item.bytes.toLocaleString('en-US')} B, #${item.shortHash})</li>`)
+    .join('\n');
+  return [
+    '<!doctype html>',
+    '<html lang="zh-CN">',
+    '<head>',
+    '  <meta charset="utf-8">',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1">',
+    `  <title>KinderSurprise Cloud Assets v${manifest.version}</title>`,
+    '  <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:#0f172a;line-height:1.6}code{background:#f1f5f9;padding:2px 6px;border-radius:4px}</style>',
+    '</head>',
+    '<body>',
+    `  <h1>KinderSurprise Cloud Static Assets v${manifest.version}</h1>`,
+    `  <p>Schema v${manifest.schemaVersion} · Manifest: <a href="./v1/manifest.json"><code>./v1/manifest.json</code></a> · Build ID: <code>${manifest.generatedAt}</code></p>`,
+    '  <h2>Scripts</h2>',
+    '  <ul>',
+    scriptRows,
+    '  </ul>',
+    '  <h2>Registry Shards</h2>',
+    '  <ul>',
+    `      <li><code>v1/${manifest.registry.core.file}</code> (core, ${manifest.registry.core.bytes.toLocaleString('en-US')} B, #${manifest.registry.core.shortHash})</li>`,
+    worldRows,
+    '  </ul>',
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
+}
+
+function assertSingleRegistryOwner(registryInjectedScripts) {
+  if (registryInjectedScripts.length === 0) {
+    throw new Error(
+      '[KS_REGISTRY单份去重门禁] 未检测到任何脚本包含 /* __KS_INJECT_REGISTRY__ */ 占位符，必须仅由 scripts/01_ks_opening.js 唯一注入'
+    );
+  }
+  if (registryInjectedScripts.length !== 1) {
+    const offending = registryInjectedScripts
+      .map((s) => `${s.contentFile} (${s.name}, ${s.occurrences}处)`)
+      .join(', ');
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] 检测到 ${registryInjectedScripts.length} 份脚本重复注入 /* __KS_INJECT_REGISTRY__ */（仅允许 01_ks_opening.js 唯一注入以防体积回潮）: ${offending}`
+    );
+  }
+  const registryOwner = registryInjectedScripts[0];
+  if (path.posix.basename(registryOwner.contentFile) !== '01_ks_opening.js') {
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] 唯一注入 /* __KS_INJECT_REGISTRY__ */ 的脚本必须为 scripts/01_ks_opening.js，实际为 ${registryOwner.contentFile} (${registryOwner.name})`
+    );
+  }
+  if (registryOwner.occurrences !== 1) {
+    throw new Error(
+      `[KS_REGISTRY单份去重门禁] ${registryOwner.contentFile} 内 /* __KS_INJECT_REGISTRY__ */ 应恰好出现 1 次，实际出现 ${registryOwner.occurrences} 次`
+    );
+  }
+  return registryOwner;
+}
+
+function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersion = '' } = {}) {
   const manifestPath = path.join(srcDir, 'scripts', 'manifest.json');
   const manifest = readJsonFile(manifestPath, 'scripts/manifest.json');
 
@@ -479,6 +693,9 @@ function buildTavernHelper(srcDir, injectionContext) {
   const builtScripts = [];
   const injectedScripts = [];
   const registryInjectedScripts = [];
+  const loaderBytesByKey = {};
+  const cloudFiles = new Map();
+  const cloudManifestScripts = {};
 
   for (let i = 0; i < manifest.scripts.length; i++) {
     const script = manifest.scripts[i];
@@ -520,51 +737,166 @@ function buildTavernHelper(srcDir, injectionContext) {
       });
     }
 
-    const content = compileScriptContent(rawContent, injectionContext);
-    if (content !== rawContent) {
-      injectedScripts.push(script.name || script.contentFile);
+    let cardContent;
+    const cloudSpec = CLOUD_SPEC_BY_FILE.get(script.contentFile) || null;
+    if (mode === 'cloud' && cloudSpec) {
+      // 1) 编译云端真实脚本包（ks-opening.<sha8>.js 仅注入水合器，运行时从 HOST.__KS_CLOUD_REGISTRY_PARTS__ 水合）
+      const cloudCompiled = compileScriptContent(rawContent, {
+        ...injectionContext,
+        registryMode: 'cloud-parts',
+      });
+      if (!cloudCompiled.includes(cloudSpec.verifyToken)) {
+        throw new Error(`[cloud-bundle] 编译后的 ${cloudSpec.contentFile} 缺少 verifyToken: ${cloudSpec.verifyToken}`);
+      }
+      const bundleBuf = Buffer.from(cloudCompiled, 'utf8');
+      const bundleSha = sha256Lower(bundleBuf);
+      const shortHash = bundleSha.slice(0, 8);
+      const relFile = `scripts/${cloudSpec.outPrefix}.${shortHash}.js`;
+      cloudFiles.set(`v1/${relFile}`, bundleBuf);
+      cloudManifestScripts[cloudSpec.key] = {
+        file: relFile,
+        sha256: bundleSha,
+        shortHash,
+        bytes: bundleBuf.length,
+        verifyToken: cloudSpec.verifyToken,
+      };
+
+      // 2) 编译轻壳 Loader 放入云端角色卡
+      cardContent = compileCloudLoader(injectionContext.cloudLoaderTemplate, cloudSpec, cardVersion);
+      loaderBytesByKey[cloudSpec.key] = Buffer.byteLength(cardContent, 'utf8');
+      injectedScripts.push(`${script.name || script.contentFile}(loader)`);
+    } else {
+      cardContent = compileScriptContent(rawContent, {
+        ...injectionContext,
+        registryMode: 'compact-offline',
+      });
+      if (cardContent !== normalizeLf(rawContent)) {
+        injectedScripts.push(script.name || script.contentFile);
+      }
     }
 
     const { contentFile: _ignored, ...restFields } = script;
     const assembled = assembleOrderedObject(
-      { ...restFields, content },
+      { ...restFields, content: cardContent },
       manifest.scriptKeyOrder,
       `${ctx}(id=${script.id})`
     );
     builtScripts.push(assembled);
   }
 
-  // Shift-Left 单份共享注册表硬门禁：全卡仅允许恰好 1 份脚本（01_ks_opening.js）注入 KS_REGISTRY，永久防止多份拷贝体积回潮
-  if (registryInjectedScripts.length === 0) {
-    throw new Error(
-      '[KS_REGISTRY单份去重门禁] 未检测到任何脚本包含 /* __KS_INJECT_REGISTRY__ */ 占位符，必须仅由 scripts/01_ks_opening.js 唯一注入'
-    );
-  }
-  if (registryInjectedScripts.length !== 1) {
-    const offending = registryInjectedScripts
-      .map((s) => `${s.contentFile} (${s.name}, ${s.occurrences}处)`)
-      .join(', ');
-    throw new Error(
-      `[KS_REGISTRY单份去重门禁] 检测到 ${registryInjectedScripts.length} 份脚本重复注入 /* __KS_INJECT_REGISTRY__ */（仅允许 01_ks_opening.js 唯一注入以防体积回潮）: ${offending}`
-    );
-  }
-  const registryOwner = registryInjectedScripts[0];
-  if (path.posix.basename(registryOwner.contentFile) !== '01_ks_opening.js') {
-    throw new Error(
-      `[KS_REGISTRY单份去重门禁] 唯一注入 /* __KS_INJECT_REGISTRY__ */ 的脚本必须为 scripts/01_ks_opening.js，实际为 ${registryOwner.contentFile} (${registryOwner.name})`
-    );
-  }
-  if (registryOwner.occurrences !== 1) {
-    throw new Error(
-      `[KS_REGISTRY单份去重门禁] ${registryOwner.contentFile} 内 /* __KS_INJECT_REGISTRY__ */ 应恰好出现 1 次，实际出现 ${registryOwner.occurrences} 次`
-    );
-  }
+  const registryOwner = assertSingleRegistryOwner(registryInjectedScripts);
 
-  const registryJsonBytes = Buffer.byteLength(
+  const fullRegistryJsonBytes = Buffer.byteLength(
     JSON.stringify(injectionContext.registrySnapshot ?? {}),
     'utf8'
   );
-  const savedBytesVs4Copies = registryJsonBytes * 3;
+  const compactCoreBuf = Buffer.from(JSON.stringify(injectionContext.compactRegistry.core), 'utf8');
+  const worldOrder = injectionContext.compactRegistry.core.worldOrder;
+  let compactWorldsBytes = 0;
+  const worldBuffers = new Map();
+  for (const worldId of worldOrder) {
+    const worldObj = injectionContext.compactRegistry.worlds[worldId];
+    if (!isPlainObject(worldObj)) {
+      throw new Error(`[compactRegistry] worldOrder 中的世界 "${worldId}" 缺少对应分片`);
+    }
+    const wBuf = Buffer.from(JSON.stringify(worldObj), 'utf8');
+    worldBuffers.set(worldId, wBuf);
+    compactWorldsBytes += wBuf.length;
+  }
+  const compactTotalBytes = compactCoreBuf.length + compactWorldsBytes;
+
+  let cloudBundle = null;
+  if (mode === 'cloud') {
+    for (const spec of CLOUD_SCRIPT_SPECS) {
+      if (!cloudManifestScripts[spec.key]) {
+        throw new Error(`[cloud-bundle] src/scripts/manifest.json 缺少云端业务脚本: ${spec.contentFile}`);
+      }
+    }
+
+    const coreSha = sha256Lower(compactCoreBuf);
+    const coreShort = coreSha.slice(0, 8);
+    const coreRel = `registry/core.${coreShort}.json`;
+    cloudFiles.set(`v1/${coreRel}`, compactCoreBuf);
+
+    const cloudManifestWorlds = {};
+    for (const worldId of worldOrder) {
+      const wBuf = worldBuffers.get(worldId);
+      const wSha = sha256Lower(wBuf);
+      const wShort = wSha.slice(0, 8);
+      const wRel = `registry/worlds/${worldId}.${wShort}.json`;
+      cloudFiles.set(`v1/${wRel}`, wBuf);
+      cloudManifestWorlds[worldId] = {
+        file: wRel,
+        sha256: wSha,
+        shortHash: wShort,
+        bytes: wBuf.length,
+        verifyToken: worldId,
+      };
+    }
+
+    const scriptsOrdered = {};
+    for (const spec of CLOUD_SCRIPT_SPECS) {
+      scriptsOrdered[spec.key] = cloudManifestScripts[spec.key];
+    }
+
+    const registryManifestObj = {
+      core: {
+        file: coreRel,
+        sha256: coreSha,
+        shortHash: coreShort,
+        bytes: compactCoreBuf.length,
+        verifyToken: 'schemaVersion',
+      },
+      worlds: cloudManifestWorlds,
+    };
+
+    // 确定性构建标识：仅由版本号与全部 9 份资产 SHA-256 派生，确保双构建 100% 逐字节一致
+    const deterministicDigest = sha256Lower(
+      Buffer.from(
+        JSON.stringify({
+          version: cardVersion,
+          scripts: Object.fromEntries(Object.entries(scriptsOrdered).map(([k, v]) => [k, v.sha256])),
+          registry: {
+            core: registryManifestObj.core.sha256,
+            worlds: Object.fromEntries(Object.entries(cloudManifestWorlds).map(([k, v]) => [k, v.sha256])),
+          },
+        }),
+        'utf8'
+      )
+    ).slice(0, 12);
+
+    const cloudManifest = {
+      version: cardVersion,
+      schemaVersion: 1,
+      generatedAt: `v${cardVersion}+${deterministicDigest}`,
+      scripts: scriptsOrdered,
+      registry: registryManifestObj,
+    };
+
+    const manifestBuf = Buffer.from(`${JSON.stringify(cloudManifest, null, 2)}\n`, 'utf8');
+    const headersBuf = Buffer.from(buildCloudHeadersContent(), 'utf8');
+    const indexBuf = Buffer.from(buildCloudIndexHtml(cloudManifest), 'utf8');
+
+    cloudFiles.set('v1/manifest.json', manifestBuf);
+    cloudFiles.set('_headers', headersBuf);
+    cloudFiles.set('index.html', indexBuf);
+
+    let totalAssetBytes = 0;
+    for (const entry of Object.values(scriptsOrdered)) totalAssetBytes += entry.bytes;
+    totalAssetBytes += registryManifestObj.core.bytes;
+    for (const entry of Object.values(cloudManifestWorlds)) totalAssetBytes += entry.bytes;
+
+    cloudBundle = {
+      manifest: cloudManifest,
+      manifestBytes: manifestBuf.length,
+      manifestSha256: sha256Lower(manifestBuf),
+      files: cloudFiles,
+      assetCount: CLOUD_SCRIPT_SPECS.length + 1 + worldOrder.length,
+      totalAssetBytes,
+      loaderBytesByKey,
+      loaderTotalBytes: Object.values(loaderBytesByKey).reduce((a, b) => a + b, 0),
+    };
+  }
 
   return {
     tavernHelper: assembleOrderedObject(
@@ -581,17 +913,29 @@ function buildTavernHelper(srcDir, injectionContext) {
       ownerName: registryOwner.name,
       scriptCount: registryInjectedScripts.length,
       occurrences: registryOwner.occurrences,
-      jsonBytes: registryJsonBytes,
-      savedBytesVs4Copies,
+      jsonBytes: fullRegistryJsonBytes,
+      compactCoreBytes: compactCoreBuf.length,
+      compactWorldsBytes,
+      compactTotalBytes,
+      savedBytesVsFull: fullRegistryJsonBytes - compactTotalBytes,
+      savedBytesVs4Copies: fullRegistryJsonBytes * 3,
+      mode,
     },
+    cloudBundle,
   };
 }
 
 /**
- * 从 src/ 异步组装完整角色卡对象（执行单一真源注入，不写磁盘）。
+ * 从 src/ 异步组装完整角色卡对象（不写磁盘）。
  * @param {string} srcDir
+ * @param {{ mode?: 'cloud' | 'offline' }} options
  */
-export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
+export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir, options = {}) {
+  const mode = options?.mode || 'cloud';
+  if (mode !== 'cloud' && mode !== 'offline') {
+    throw new Error(`assembleCardFromSrc 不支持的 mode: ${mode}（仅支持 cloud | offline）`);
+  }
+
   const cardManifestPath = path.join(srcDir, 'card', 'card.json');
   const cardManifest = readJsonFile(cardManifestPath, 'card/card.json');
 
@@ -625,10 +969,15 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
   );
   assertNoKeyCollisions(cardManifest.extensionsMeta, ['regex_scripts', 'tavern_helper'], 'card.extensionsMeta');
 
+  const cardVersion = String(cardManifest.data.character_version || '').trim();
   const injectionContext = await loadInjectionContext(srcDir);
   const characterBook = buildWorldbook(srcDir);
   const regexScripts = buildRegexScripts(srcDir);
-  const { tavernHelper, injectedScripts, registryInjection } = buildTavernHelper(srcDir, injectionContext);
+  const { tavernHelper, injectedScripts, registryInjection, cloudBundle } = buildTavernHelper(
+    srcDir,
+    injectionContext,
+    { mode, cardVersion }
+  );
 
   const extensions = assembleOrderedObject(
     {
@@ -661,26 +1010,88 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir) {
   );
 
   return {
+    mode,
     card,
+    cloudBundle,
     stats: {
+      mode,
       worldbookEntries: characterBook.entries.length,
       regexScripts: regexScripts.length,
       tavernHelperScripts: tavernHelper.scripts.length,
       textFileKeys: Object.keys(loadedTextFiles),
       injectedScripts,
       registryInjection,
+      cloud: cloudBundle
+        ? {
+            assetCount: cloudBundle.assetCount,
+            totalAssetBytes: cloudBundle.totalAssetBytes,
+            manifestBytes: cloudBundle.manifestBytes,
+            manifestSha256: cloudBundle.manifestSha256,
+            loaderBytesByKey: cloudBundle.loaderBytesByKey,
+            loaderTotalBytes: cloudBundle.loaderTotalBytes,
+          }
+        : null,
     },
   };
 }
 
-/**
- * 执行完整构建流程：组装 + 单一真源注入 -> OS 临时目录原子暂存 -> 回读校验 CRC32/chara/ccv3 -> dist 原子发布并清理临时目录。
- */
-export async function buildCard(options = {}) {
-  const cfg = { ...DEFAULT_PATHS, ...options };
-  if (cfg.sync === true) {
-    syncWorldbookManifest(cfg.srcDir);
+function cleanStaleVersionArtifacts(distDir, safeName, currentVersion) {
+  if (!fs.existsSync(distDir)) return [];
+  const prefix = `${safeName}-v`;
+  const removed = [];
+  for (const entry of fs.readdirSync(distDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const name = entry.name;
+    if (!name.startsWith(prefix)) continue;
+    if (!name.endsWith('.json') && !name.endsWith('.png')) continue;
+    const isCurrentCloud = name === `${safeName}-v${currentVersion}.json` || name === `${safeName}-v${currentVersion}.png`;
+    const isCurrentOffline = name === `${safeName}-v${currentVersion}-offline.json` || name === `${safeName}-v${currentVersion}-offline.png`;
+    if (!isCurrentCloud && !isCurrentOffline) {
+      fs.rmSync(path.join(distDir, name), { force: true });
+      removed.push(name);
+    }
   }
+  return removed;
+}
+
+function stageAndVerifyCloudBundle(stagingCloudDir, cloudBundle) {
+  fs.mkdirSync(stagingCloudDir, { recursive: true });
+  for (const [relPath, buf] of cloudBundle.files.entries()) {
+    const target = path.join(stagingCloudDir, ...relPath.split('/'));
+    writeFileAtomic(target, buf);
+    const readBack = fs.readFileSync(target);
+    if (!readBack.equals(buf)) {
+      throw new Error(`云端暂存区回读字节不一致: ${relPath}`);
+    }
+  }
+
+  // 逐项核对暂存区 manifest.json 与全部 9 份哈希资产
+  const manifestPath = path.join(stagingCloudDir, 'v1', 'manifest.json');
+  const parsedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const checkItems = [
+    ...Object.values(parsedManifest.scripts),
+    parsedManifest.registry.core,
+    ...Object.values(parsedManifest.registry.worlds),
+  ];
+  for (const item of checkItems) {
+    const abs = path.join(stagingCloudDir, 'v1', ...item.file.split('/'));
+    const buf = fs.readFileSync(abs);
+    if (buf.length !== item.bytes) {
+      throw new Error(`云端暂存区字节数不匹配: v1/${item.file}`);
+    }
+    if (sha256Lower(buf) !== item.sha256) {
+      throw new Error(`云端暂存区 SHA-256 不匹配: v1/${item.file}`);
+    }
+  }
+}
+
+async function buildSingleMode(options = {}) {
+  const cfg = { ...DEFAULT_PATHS, ...options };
+  const mode = cfg.mode || 'cloud';
+  if (mode !== 'cloud' && mode !== 'offline') {
+    throw new Error(`buildSingleMode 不支持的 mode: ${mode}`);
+  }
+
   const shellPngPath = cfg.coverPng;
   if (!fs.existsSync(shellPngPath)) {
     throw new Error(
@@ -688,12 +1099,13 @@ export async function buildCard(options = {}) {
     );
   }
 
-  const { card, stats } = await assembleCardFromSrc(cfg.srcDir);
+  const { card, stats, cloudBundle } = await assembleCardFromSrc(cfg.srcDir, { mode });
   const ver = String(card?.data?.character_version || '').trim();
   const safeName = String(card?.data?.name || 'KinderSurprise').replace(/[<>:"/\\|?*]/g, '_');
   const versionSuffix = ver ? `-v${ver}` : '';
-  const jsonName = cfg.jsonName || `${safeName}${versionSuffix}.json`;
-  const pngName = cfg.pngName || `${safeName}${versionSuffix}.png`;
+  const modeSuffix = mode === 'offline' ? '-offline' : '';
+  const jsonName = cfg.jsonName || `${safeName}${versionSuffix}${modeSuffix}.json`;
+  const pngName = cfg.pngName || `${safeName}${versionSuffix}${modeSuffix}.png`;
 
   const jsonText = JSON.stringify(card);
   const jsonBuffer = Buffer.from(jsonText, 'utf8');
@@ -703,10 +1115,11 @@ export async function buildCard(options = {}) {
 
   const ownTempStaging = !cfg.stagingDir;
   const effectiveStagingDir = ownTempStaging
-    ? fs.mkdtempSync(path.join(os.tmpdir(), 'ks-build-'))
+    ? fs.mkdtempSync(path.join(os.tmpdir(), `ks-build-${mode}-`))
     : cfg.stagingDir;
   const stagingJsonPath = path.join(effectiveStagingDir, jsonName);
   const stagingPngPath = path.join(effectiveStagingDir, pngName);
+  const stagingCloudDir = path.join(effectiveStagingDir, 'cloud');
 
   try {
     writeFileAtomic(stagingJsonPath, jsonBuffer);
@@ -729,14 +1142,42 @@ export async function buildCard(options = {}) {
       throw new Error('暂存区 PNG 回读 ccv3 payload 与 JSON 字节不一致，中止发布到 dist/');
     }
 
+    if (mode === 'cloud' && cloudBundle) {
+      stageAndVerifyCloudBundle(stagingCloudDir, cloudBundle);
+    }
+
+    const removedStale = cfg.cleanStale !== false && !cfg.jsonName && !cfg.pngName && ver
+      ? cleanStaleVersionArtifacts(cfg.distDir, safeName, ver)
+      : [];
+
     const distJsonPath = path.join(cfg.distDir, jsonName);
     const distPngPath = path.join(cfg.distDir, pngName);
     writeFileAtomic(distJsonPath, readBackJson);
     writeFileAtomic(distPngPath, readBackPng);
 
+    let cloudOut = null;
+    if (mode === 'cloud' && cloudBundle) {
+      const targetCloudDir = cfg.cloudDir || path.join(cfg.distDir, 'cloud');
+      fs.rmSync(targetCloudDir, { recursive: true, force: true });
+      copyDirRecursive(stagingCloudDir, targetCloudDir);
+      cloudOut = {
+        dir: targetCloudDir,
+        manifestPath: path.join(targetCloudDir, 'v1', 'manifest.json'),
+        manifestBytes: cloudBundle.manifestBytes,
+        manifestSha256: cloudBundle.manifestSha256,
+        assetCount: cloudBundle.assetCount,
+        totalAssetBytes: cloudBundle.totalAssetBytes,
+        loaderBytesByKey: cloudBundle.loaderBytesByKey,
+        loaderTotalBytes: cloudBundle.loaderTotalBytes,
+        manifest: cloudBundle.manifest,
+      };
+    }
+
     return {
+      mode,
       version: ver,
       stats,
+      removedStale,
       staging: {
         jsonPath: stagingJsonPath,
         pngPath: stagingPngPath,
@@ -752,6 +1193,7 @@ export async function buildCard(options = {}) {
         pngSha256: sha256Upper(readBackPng),
         pngChunkCount: parsed.chunks.length,
       },
+      cloud: cloudOut,
     };
   } finally {
     if (ownTempStaging) {
@@ -760,24 +1202,97 @@ export async function buildCard(options = {}) {
   }
 }
 
+/**
+ * 执行完整构建流程：支持 mode = 'cloud'（默认） | 'offline' | 'both'。
+ */
+export async function buildCard(options = {}) {
+  const mode = options.mode || 'cloud';
+  if (!VALID_BUILD_MODES.includes(mode)) {
+    throw new Error(`不支持的构建模式 --mode=${mode}（可选: ${VALID_BUILD_MODES.join(' | ')}）`);
+  }
+  const srcDir = options.srcDir || DEFAULT_PATHS.srcDir;
+  if (options.sync === true) {
+    syncWorldbookManifest(srcDir);
+  }
+  if (mode === 'both') {
+    const cloud = await buildSingleMode({ ...options, sync: false, mode: 'cloud' });
+    const offline = await buildSingleMode({ ...options, sync: false, mode: 'offline' });
+    return {
+      mode: 'both',
+      version: cloud.version,
+      cloud,
+      offline,
+      // 保留顶层快捷引用指向主交付（cloud）
+      stats: cloud.stats,
+      dist: cloud.dist,
+    };
+  }
+  return buildSingleMode({ ...options, sync: false, mode });
+}
+
+function parseBuildCliArgs(argv) {
+  let mode = 'cloud';
+  let sync = false;
+  for (const arg of argv) {
+    if (arg === '--sync') {
+      sync = true;
+    } else if (arg.startsWith('--mode=')) {
+      mode = arg.slice('--mode='.length).trim();
+    } else if (arg === '--cloud') {
+      mode = 'cloud';
+    } else if (arg === '--offline') {
+      mode = 'offline';
+    } else if (arg === '--both') {
+      mode = 'both';
+    } else {
+      throw new Error(`未知参数: ${arg}（支持 --mode=cloud|offline|both, --sync）`);
+    }
+  }
+  if (!VALID_BUILD_MODES.includes(mode)) {
+    throw new Error(`无效 --mode=${mode}（仅支持 cloud | offline | both）`);
+  }
+  return { mode, sync };
+}
+
+function printSingleBuildReport(result) {
+  const label = result.mode === 'cloud' ? '云端轻卡（cloud）' : '离线备份卡（offline）';
+  console.log(`[build] KinderSurprise ${label} 构建成功并已通过暂存区回读自检：`);
+  console.log(`  - 角色卡版本: v${result.version}`);
+  console.log(`  - 世界书条目: ${result.stats.worldbookEntries}`);
+  console.log(`  - 正则脚本:   ${result.stats.regexScripts}`);
+  console.log(`  - 助手脚本:   ${result.stats.tavernHelperScripts}（处理: ${result.stats.injectedScripts.join(', ') || '无'}）`);
+  if (result.removedStale && result.removedStale.length > 0) {
+    console.log(`  - 清理旧产物: ${result.removedStale.join(', ')}`);
+  }
+  if (result.stats.registryInjection) {
+    const reg = result.stats.registryInjection;
+    console.log(
+      `  - 注册表去重: ${reg.ownerScript}（全量 ${reg.jsonBytes.toLocaleString('en-US')} B -> 精简 ${reg.compactTotalBytes.toLocaleString('en-US')} B，净省 ${reg.savedBytesVsFull.toLocaleString('en-US')} B）`
+    );
+  }
+  if (result.cloud) {
+    console.log(
+      `  - 云端壳合计: ${result.cloud.loaderTotalBytes.toLocaleString('en-US')} B（${Object.entries(result.cloud.loaderBytesByKey).map(([k, v]) => `${k}=${v}B`).join(', ')}）`
+    );
+    console.log(
+      `  - 云端产物包: dist/cloud/（${result.cloud.assetCount} 项资产 ${result.cloud.totalAssetBytes.toLocaleString('en-US')} B, manifest SHA-256: ${result.cloud.manifestSha256}, id: ${result.cloud.manifest.generatedAt}）`
+    );
+  }
+  console.log(`  - 输出 JSON:  dist/${result.dist.jsonName} (${result.dist.jsonBytes.toLocaleString('en-US')} bytes, SHA-256: ${result.dist.jsonSha256})`);
+  console.log(`  - 输出 PNG:   dist/${result.dist.pngName} (${result.dist.pngBytes.toLocaleString('en-US')} bytes, chunks: ${result.dist.pngChunkCount}, SHA-256: ${result.dist.pngSha256})`);
+}
+
 const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isCliEntry) {
-  const sync = process.argv.includes('--sync');
   try {
-    const result = await buildCard({ sync });
-    console.log('[build] KinderSurprise 构建成功并已通过暂存区回读自检：');
-    console.log(`  - 角色卡版本: v${result.version}`);
-    console.log(`  - 世界书条目: ${result.stats.worldbookEntries}`);
-    console.log(`  - 正则脚本:   ${result.stats.regexScripts}`);
-    console.log(`  - 助手脚本:   ${result.stats.tavernHelperScripts}（已注入单一真源: ${result.stats.injectedScripts.join(', ') || '无'}）`);
-    if (result.stats.registryInjection) {
-      const regInfo = result.stats.registryInjection;
-      console.log(
-        `  - 注册表单份: ${regInfo.ownerScript} (${regInfo.jsonBytes.toLocaleString('en-US')} bytes，相比 4 份重复拷贝节省 ${regInfo.savedBytesVs4Copies.toLocaleString('en-US')} bytes)`
-      );
+    const { mode, sync } = parseBuildCliArgs(process.argv.slice(2));
+    const result = await buildCard({ mode, sync });
+    if (result.mode === 'both') {
+      printSingleBuildReport(result.cloud);
+      printSingleBuildReport(result.offline);
+    } else {
+      printSingleBuildReport(result);
     }
-    console.log(`  - 输出 JSON:  dist/${result.dist.jsonName} (${result.dist.jsonBytes.toLocaleString('en-US')} bytes, SHA-256: ${result.dist.jsonSha256})`);
-    console.log(`  - 输出 PNG:   dist/${result.dist.pngName} (${result.dist.pngBytes.toLocaleString('en-US')} bytes, chunks: ${result.dist.pngChunkCount}, SHA-256: ${result.dist.pngSha256})`);
   } catch (err) {
     console.error(`[build] 构建失败: ${err.message}`);
     process.exit(1);

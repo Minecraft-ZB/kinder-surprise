@@ -2233,10 +2233,12 @@ export async function loadZodSchemaInMock(options = {}) {
       : (regMod.KS_REGISTRY || {});
   }
   let compiled = raw.replace(/\/\*\s*__KS_INJECT_REGISTRY__\s*\*\//g, `const KS_REGISTRY = Object.freeze(${JSON.stringify(registrySnapshot)});`);
-  // Strip the browser data-URI import line and convert `export const Schema` into a captured binding
+  // Backward-compatible strip for legacy ESM export/import forms (v0.4.0 03_zod_schema.js is already a pure IIFE!)
   compiled = compiled.replace(/^\s*import\s*\{[^}]*\}\s*from\s*['"]data:[^'"]+['"]\s*;?\s*$/m, '');
   compiled = compiled.replace(/\bexport\s+const\s+Schema\b/, 'const Schema');
-  compiled += '\n;globalThis.__EXPORTED_SCHEMA__ = typeof Schema !== "undefined" ? Schema : null;\n';
+  if (!/\b__KS_ZOD_SCHEMA__\b/.test(compiled)) {
+    compiled += '\n;globalThis.__EXPORTED_SCHEMA__ = typeof Schema !== "undefined" ? Schema : null;\n';
+  }
 
   let registeredSchema = null;
   const registeredSchemas = [];
@@ -2244,13 +2246,10 @@ export async function loadZodSchemaInMock(options = {}) {
   if (hostObj && mountRegistry && !hostObj.__KS_REGISTRY__) {
     hostObj.__KS_REGISTRY__ = registrySnapshot;
   }
+  const hasExplicitRegisterFn = Object.prototype.hasOwnProperty.call(options, 'registerMvuSchema');
   const sandbox = {
     z: createZodMock(),
     _: createLodashMock(),
-    registerMvuSchema: s => {
-      registeredSchema = s;
-      registeredSchemas.push(s);
-    },
     $: fn => { if (typeof fn === 'function') fn(); },
     console,
     Object,
@@ -2264,8 +2263,24 @@ export async function loadZodSchemaInMock(options = {}) {
     Math,
     Date,
     JSON,
+    URL,
+    Blob,
+    AbortController,
+    setTimeout,
+    clearTimeout,
     structuredClone,
   };
+  if (hasExplicitRegisterFn) {
+    if (options.registerMvuSchema !== undefined) sandbox.registerMvuSchema = options.registerMvuSchema;
+  } else {
+    sandbox.registerMvuSchema = s => {
+      registeredSchema = s;
+      registeredSchemas.push(s);
+    };
+  }
+  if (options.sandboxOverrides && typeof options.sandboxOverrides === 'object') {
+    Object.assign(sandbox, options.sandboxOverrides);
+  }
   if (hostObj) {
     sandbox.window = { parent: hostObj };
     sandbox.parent = hostObj;
@@ -2275,12 +2290,17 @@ export async function loadZodSchemaInMock(options = {}) {
   }
   sandbox.globalThis = sandbox;
   const vmCtx = vm.createContext(sandbox);
-  new vm.Script(compiled, { filename: 'src/scripts/03_zod_schema.js' }).runInContext(vmCtx);
+  const scriptOpts = { filename: 'src/scripts/03_zod_schema.js' };
+  if (vm.constants?.USE_MAIN_CONTEXT_DEFAULT_LOADER !== undefined) {
+    scriptOpts.importModuleDynamically = vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER;
+  }
+  new vm.Script(compiled, scriptOpts).runInContext(vmCtx);
+  const resolvedSchema = registeredSchema || sandbox.__KS_ZOD_SCHEMA__ || sandbox.__EXPORTED_SCHEMA__ || null;
   return {
-    Schema: registeredSchema || sandbox.__EXPORTED_SCHEMA__,
+    Schema: resolvedSchema,
     registeredSchema,
     registeredSchemas,
-    getRegisteredSchema: () => registeredSchema || sandbox.__EXPORTED_SCHEMA__,
+    getRegisteredSchema: () => registeredSchema || sandbox.__KS_ZOD_SCHEMA__ || sandbox.__EXPORTED_SCHEMA__ || null,
     sandbox,
     rawSource: raw,
     compiledSource: compiled,

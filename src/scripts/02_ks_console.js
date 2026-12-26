@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.3.10';
+  const KS_CONSOLE_VERSION = '0.4.0';
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -145,7 +145,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.3.10',
+        version: '0.4.0',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -11480,6 +11480,168 @@
     return box;
   }
 
+  // --- Stage v0.4.0 Cloud Sync Status & Manual Update Check ---
+  let cloudCheckInFlight = false;
+
+  function formatCloudSourceHost(rawSource) {
+    const src = safeText(rawSource).trim();
+    if (!src) return '';
+    try {
+      const parsed = new URL(src);
+      return parsed.host || src;
+    } catch {
+      return src.replace(/^https?:\/\//i, '').split('/')[0] || src;
+    }
+  }
+
+  function formatCloudModeLabel(mode) {
+    const m = safeText(mode).trim().toLowerCase();
+    if (m === 'cache') return '缓存秒开';
+    if (m === 'updated') return '已同步更新';
+    if (m === 'initial') return '首次拉取';
+    if (m === 'fallback') return '离线缓存回退';
+    return m || '';
+  }
+
+  function extractCloudUpdatedModules(res) {
+    const out = [];
+    const seen = new Set();
+    const pushMod = (name, hash = '', source = '') => {
+      const key = safeText(name).trim();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push({
+        name: key,
+        shortHash: safeText(hash).trim(),
+        source: formatCloudSourceHost(source),
+      });
+    };
+    const arrays = [res?.updatedModules, res?.updatedScripts, Array.isArray(res?.updated) ? res.updated : null, res?.reloadedModules];
+    arrays.forEach(list => {
+      if (!Array.isArray(list)) return;
+      list.forEach(item => {
+        if (typeof item === 'string') pushMod(item);
+        else if (item && typeof item === 'object') {
+          pushMod(item.name || item.key || item.id || item.scriptKey, item.shortHash || item.hash || item.sha8, item.source || item.origin || item.base);
+        }
+      });
+    });
+    const maps = [res?.modules, res?.scripts, res?.results, res?.status?.scripts, res?.status?.modules];
+    maps.forEach(obj => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+      Object.entries(obj).forEach(([k, val]) => {
+        if (val && typeof val === 'object' && (val.updated === true || val.reloaded === true || safeText(val.mode).toLowerCase() === 'updated')) {
+          pushMod(k, val.shortHash || val.hash || val.sha8, val.source || val.origin || val.base);
+        }
+      });
+    });
+    return out;
+  }
+
+  function summarizeCloudSyncStatus() {
+    const sync = HOST.__KS_CLOUD_SYNC__;
+    const currentVer = safeText(getLiveRegistry()?.meta?.version, KS_CONSOLE_VERSION);
+    if (!sync || typeof sync !== 'object' || typeof sync.checkNow !== 'function') {
+      return {
+        isCloud: false,
+        badge: '离线备份卡',
+        version: currentVer,
+        summary: `当前为离线全量备份卡（v${currentVer}），无需云端拉取更新。`,
+        shortHash: '',
+        source: '',
+        modeLabel: '',
+      };
+    }
+    let st = {};
+    try {
+      st = typeof sync.getStatus === 'function' ? (sync.getStatus() || {}) : {};
+    } catch {
+      st = {};
+    }
+    const ver = safeText(st.version || st.manifestVersion || currentVer).trim() || currentVer;
+    const entries = [];
+    const scanMap = m => {
+      if (!m || typeof m !== 'object') return;
+      Object.values(m).forEach(v => {
+        if (v && typeof v === 'object') entries.push(v);
+      });
+    };
+    scanMap(st.scripts);
+    scanMap(st.modules);
+    const firstHash = safeText(st.shortHash || st.manifestHash || entries.find(e => e.shortHash || e.hash)?.shortHash || entries.find(e => e.hash)?.hash || '').trim();
+    const firstSource = formatCloudSourceHost(st.source || st.manifestSource || st.origin || entries.find(e => e.source || e.origin)?.source || entries.find(e => e.origin)?.origin || '');
+    const firstMode = formatCloudModeLabel(st.mode || entries.find(e => e.mode)?.mode || '');
+    const parts = [`云端模式 · v${ver}`];
+    if (firstHash) parts.push(`#${firstHash}`);
+    if (firstSource) parts.push(`来源：${firstSource}`);
+    if (firstMode) parts.push(firstMode);
+    return {
+      isCloud: true,
+      badge: '云端同步',
+      version: ver,
+      summary: parts.join(' · '),
+      shortHash: firstHash,
+      source: firstSource,
+      modeLabel: firstMode,
+    };
+  }
+
+  async function checkCloudUpdates(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const sync = HOST.__KS_CLOUD_SYNC__;
+    if (!sync || typeof sync.checkNow !== 'function') {
+      const msg = '当前为离线全量备份卡，无需云端拉取更新';
+      if (opts.silent !== true) showToast('info', msg);
+      return { ok: true, mode: 'offline', updated: false, message: msg };
+    }
+    if (cloudCheckInFlight) {
+      return { ok: false, mode: 'cloud', busy: true, message: '正在检查云端更新，请稍候…' };
+    }
+    cloudCheckInFlight = true;
+    try {
+      const res = await sync.checkNow({ forceReload: opts.forceReload !== false });
+      const statusSnap = summarizeCloudSyncStatus();
+      const ver = safeText(res?.version || res?.manifestVersion || statusSnap.version || KS_CONSOLE_VERSION).trim();
+      const shortHash = safeText(res?.shortHash || res?.hash || statusSnap.shortHash || '').trim();
+      const sourceHost = formatCloudSourceHost(res?.source || res?.manifestSource || res?.origin || statusSnap.source || '');
+      if (res && res.ok === false) {
+        const errDetail = safeText(res.error || res.reason || res.message || '网络不可达').trim();
+        const msg = `检查云端更新失败：${errDetail}`;
+        if (opts.silent !== true) showToast('warning', msg);
+        return { ok: false, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, message: msg, raw: res };
+      }
+      const updatedMods = extractCloudUpdatedModules(res);
+      const hasUpdate = Boolean(res?.updated === true || res?.reloaded === true || res?.hasUpdate === true || updatedMods.length > 0);
+      if (hasUpdate) {
+        const modNames = updatedMods.map(m => (m.shortHash ? `${m.name}#${m.shortHash}` : m.name)).join(' / ');
+        const metaParts = [];
+        if (modNames) metaParts.push(`模块：${modNames}`);
+        if (shortHash && !modNames.includes(shortHash)) metaParts.push(`#${shortHash}`);
+        if (sourceHost) metaParts.push(`来源：${sourceHost}`);
+        const msg = metaParts.length
+          ? `云端已更新至 v${ver}（${metaParts.join(' · ')}）`
+          : `云端已更新至 v${ver}`;
+        if (opts.silent !== true) showToast('success', msg);
+        return { ok: true, mode: 'cloud', updated: true, version: ver, shortHash, source: sourceHost, updatedModules: updatedMods, message: msg, raw: res };
+      }
+      const metaParts = [];
+      if (shortHash) metaParts.push(`#${shortHash}`);
+      if (sourceHost) metaParts.push(`来源：${sourceHost}`);
+      const msg = metaParts.length
+        ? `当前已是最新云端版本 v${ver}（${metaParts.join(' · ')}）`
+        : `当前已是最新云端版本 v${ver}`;
+      if (opts.silent !== true) showToast('info', msg);
+      return { ok: true, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, updatedModules: [], message: msg, raw: res };
+    } catch (err) {
+      const errMsg = safeText(err?.message || err || '未知错误').trim();
+      const msg = `检查云端更新失败：${errMsg}`;
+      if (opts.silent !== true) showToast('warning', msg);
+      return { ok: false, mode: 'cloud', updated: false, message: msg };
+    } finally {
+      cloudCheckInFlight = false;
+    }
+  }
+
   // --- Modal 1: Plot Console (/ks-plot-console) ---
   function openPlotConsole() {
     return openOverlay('剧情控制台', '管理章节推演、模式切换、世界切换与散落线索（推进前自动备份，可一键撤销）。', body => {
@@ -11670,6 +11832,34 @@
         el('div', { className: 'ks-hint-text', text: '为尚未登场的角色预设可能出现的地点线索；开启自由模式后，跨界角色的线索会自动激活其简略档案供剧情自然引入。' }),
         clueList,
         el('div', { className: 'ks-form-row' }, [clueKeyInput, clueSiteInput, addClueBtn]),
+      ]));
+
+      // Lightweight Cloud Sync Status & Check-Update Strip (v0.4.0)
+      const cloudInfo = summarizeCloudSyncStatus();
+      const cloudSummaryEl = el('div', { className: 'ks-hint-text', text: cloudInfo.summary, dataset: { ksCloudSyncSummary: '1' } });
+      const cloudResultEl = el('div', { className: 'ks-hint-text', text: '', hidden: true, dataset: { ksCloudSyncResult: '1' } });
+      const checkCloudBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-sm',
+        text: '检查云端更新',
+        dataset: { ksPlotAction: 'check-cloud-update' },
+      });
+      checkCloudBtn.addEventListener('click', withButtonLock(checkCloudBtn, async () => {
+        const res = await checkCloudUpdates({ forceReload: true });
+        if (destroyed) return;
+        const latest = summarizeCloudSyncStatus();
+        cloudSummaryEl.textContent = latest.summary;
+        cloudResultEl.textContent = safeText(res?.message || '');
+        cloudResultEl.hidden = !cloudResultEl.textContent;
+      }));
+      body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksCloudSyncBox: '1' } }, [
+        el('div', { className: 'ks-row-between' }, [
+          el('h4', { text: '云端同步与版本' }),
+          el('span', { className: `ks-tag${cloudInfo.isCloud ? ' ks-tag-accent' : ''}`, text: cloudInfo.badge }),
+        ]),
+        cloudSummaryEl,
+        cloudResultEl,
+        el('div', { className: 'ks-btn-row' }, [checkCloudBtn]),
       ]));
     });
   }
@@ -12859,6 +13049,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-variant-option-tag.is-masked,.custom-ks-variant-option-tag.is-masked{background:rgba(12,74,110,.72);color:#bae6fd}
 .ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}
 [data-ks-status="1"][data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"]{display:none!important}
+.ks-lightbox-overlay [hidden],.custom-ks-lightbox-overlay [hidden],.ks-lightbox-mask-btn[hidden],.custom-ks-lightbox-mask-btn[hidden]{display:none!important}
 [data-ks-status="1"][data-tab="inventory"] .ks-variant-stage-dock,[data-ks-status="1"][data-tab="plot"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-has-portrait="false"] .ks-variant-stage-dock,.ks-status-root[data-tab="inventory"] .ks-variant-stage-dock,.ks-status-root[data-tab="plot"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab="inventory"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab="plot"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait="false"] .custom-ks-variant-stage-dock{display:none!important}
 .ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}
 .ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}
@@ -12951,6 +13142,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       ['ks-worldbook-console', makeForwarder('openWorldbookConsole'), '打开多世界世界书控制'],
       ['ks-quick-options', makeForwarder('openQuickOptions'), '打开快捷行动选项抽屉'],
       ['ks-visuals', makeForwarder('openVisualsConsole'), '打开自定义立绘与背景管理'],
+      ['ks-cloud-update', makeForwarder('checkCloudUpdates'), '检查并同步云端脚本与注册表更新'],
     ];
     defs.forEach(([cmd, handler, desc]) => {
       const prev = existing[cmd];
@@ -12966,11 +13158,14 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       ['剧情控制台', openPlotConsole],
       ['世界书控制', openWorldbookConsole],
       ['快捷选项', openQuickOptions],
+      ['检查云端更新', () => checkCloudUpdates({ forceReload: true })],
     ];
     try {
       const appendBtn = typeof appendInexistentScriptButtons === 'function'
         ? appendInexistentScriptButtons
-        : HOST.TavernHelper?.appendInexistentScriptButtons;
+        : (typeof HOST.appendInexistentScriptButtons === 'function'
+          ? HOST.appendInexistentScriptButtons
+          : HOST.TavernHelper?.appendInexistentScriptButtons);
       if (typeof appendBtn === 'function') {
         appendBtn(defs.map(([name]) => ({ name, visible: true })));
       }
@@ -12978,7 +13173,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 
     const getBtnEvent = typeof getButtonEvent === 'function'
       ? getButtonEvent
-      : HOST.TavernHelper?.getButtonEvent;
+      : (typeof HOST.getButtonEvent === 'function'
+        ? HOST.getButtonEvent
+        : HOST.TavernHelper?.getButtonEvent);
     if (typeof getBtnEvent === 'function') {
       defs.forEach(([label, handler]) => {
         try { onTavernEvent(getBtnEvent(label), () => handler()); } catch {}
@@ -12988,7 +13185,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 
     const onBtn = typeof eventOnButton === 'function'
       ? eventOnButton
-      : HOST.TavernHelper?.eventOnButton;
+      : (typeof HOST.eventOnButton === 'function'
+        ? HOST.eventOnButton
+        : HOST.TavernHelper?.eventOnButton);
     if (typeof onBtn === 'function') {
       defs.forEach(([label, handler]) => {
         try {
@@ -13908,6 +14107,12 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     try {
       if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
         HOST.__KS_REGISTRY_LISTENERS__ = [];
+      } else {
+        for (let i = HOST.__KS_REGISTRY_LISTENERS__.length - 1; i >= 0; i -= 1) {
+          if (HOST.__KS_REGISTRY_LISTENERS__[i]?.__ksRegistryListenerOwner === 'ks-console') {
+            HOST.__KS_REGISTRY_LISTENERS__.splice(i, 1);
+          }
+        }
       }
       let fired = false;
       const onRegistryReady = () => {
@@ -13924,6 +14129,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           syncWorldbook(false).catch(() => {});
         }).catch(() => {});
       };
+      onRegistryReady.__ksRegistryListenerOwner = 'ks-console';
       HOST.__KS_REGISTRY_LISTENERS__.push(onRegistryReady);
       addDisposer(() => {
         fired = true;
@@ -14063,6 +14269,8 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     openWorldbookConsole,
     openQuickOptions,
     openVisualsConsole,
+    checkCloudUpdates,
+    getCloudSyncSummary: summarizeCloudSyncStatus,
     closeOverlay,
     // Status Bar & Lifecycle
     refreshStatusBars,

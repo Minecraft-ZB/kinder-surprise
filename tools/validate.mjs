@@ -15,10 +15,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assembleCardFromSrc, buildCard, buildWorldbook, DEFAULT_PATHS, ROOT_DIR } from './build.mjs';
+import { verifyLocalCloudDir } from './publish-cloud.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -61,6 +63,14 @@ const STAGE3_MEDIA_MIN_COUNTS = Object.freeze({
 });
 
 const COMPILED_REGISTRY_DECL_RE = /\bconst\s+KS_REGISTRY\s*=\s*Object\.freeze\s*\(/g;
+const HYDRATE_CALL_RE = /\bhydrateCompactRegistry\s*\(/g;
+const CLOUD_FORBIDDEN_HOST_RE = /91qubaobao\.com/i;
+const CLOUD_LOADER_PLACEHOLDER_RE = /__KS_(?:SCRIPT_KEY|DISPLAY_NAME|CARD_VERSION|VERIFY_TOKEN)__/;
+const CLOUD_CARD_JSON_MAX_BYTES = Math.floor(2.7 * 1024 * 1024);
+const CLOUD_CARD_PNG_MAX_BYTES = Math.floor(7.5 * 1024 * 1024);
+const CLOUD_LOADERS_TOTAL_MAX_BYTES = 40 * 1024;
+const OFFLINE_CARD_PNG_MAX_BYTES = Math.floor(15.0 * 1024 * 1024);
+const REQUIRED_CLOUD_SCRIPT_KEYS = Object.freeze(['opening', 'console', 'zod', 'phone']);
 
 const EXTERNAL_IMAGE_URL_RE = /https?:\/\/[^\s"'`<>)\]}]+\.(?:png|jpe?g|webp|gif|bmp|avif)(?:[?#][^\s"'`<>)\]}]*)?/gi;
 const MEDIA_SSOT_FILES = new Set([
@@ -2089,7 +2099,322 @@ export function validatePortraitVariants(registrySnapshot) {
   return { errors, variantCharacterCount, totalVariants, unsafeVariants, maskedVariants };
 }
 
-function createIdleWorldStatData(cardVersion = '0.3.10') {
+/**
+ * 校验精简注册表序列化与水合器 100% 深度等价门禁（v0.4.0 方案 A Shift-Left）。
+ */
+export function validateRegistryHydration(registrySnapshot, hydratorMod) {
+  const errors = [];
+  let coreBytes = 0;
+  let worldsTotalBytes = 0;
+  let totalCompactBytes = 0;
+
+  if (!registrySnapshot || typeof registrySnapshot !== 'object') {
+    errors.push('[注册表水合] 缺少有效 KS_REGISTRY 快照');
+    return { errors, coreBytes, worldsTotalBytes, totalCompactBytes };
+  }
+  if (
+    !hydratorMod ||
+    typeof hydratorMod.serializeCompactRegistry !== 'function' ||
+    typeof hydratorMod.hydrateCompactRegistry !== 'function'
+  ) {
+    errors.push('[注册表水合] src/scripts/shared/registry-hydrator.js 缺少 serializeCompactRegistry / hydrateCompactRegistry 导出');
+    return { errors, coreBytes, worldsTotalBytes, totalCompactBytes };
+  }
+
+  try {
+    const { core, worlds } = hydratorMod.serializeCompactRegistry(registrySnapshot);
+    const coreStr = JSON.stringify(core);
+    coreBytes = Buffer.byteLength(coreStr, 'utf8');
+    if (coreBytes >= 15 * 1024) {
+      errors.push(`[注册表水合] core 体积超预算: ${coreBytes} B（要求 < 15,360 B）`);
+    }
+    if (coreStr.includes('data:image/svg+xml')) {
+      errors.push('[注册表水合] core 不应包含预编码 SVG data-URI 字符串');
+    }
+
+    const parsedWorlds = {};
+    for (const [wId, wObj] of Object.entries(worlds || {})) {
+      const wStr = JSON.stringify(wObj);
+      worldsTotalBytes += Buffer.byteLength(wStr, 'utf8');
+      if (wStr.includes('https://pic.91qubaobao.com/i/')) {
+        errors.push(`[注册表水合] 世界分片 "${wId}" 存在未压缩的 https://pic.91qubaobao.com/i/ 前缀`);
+      }
+      if (wStr.includes('data:image/svg+xml')) {
+        errors.push(`[注册表水合] 世界分片 "${wId}" 不应包含预编码 SVG data-URI 字符串`);
+      }
+      parsedWorlds[wId] = JSON.parse(wStr);
+    }
+
+    totalCompactBytes = coreBytes + worldsTotalBytes;
+    if (totalCompactBytes >= 600 * 1024) {
+      errors.push(`[注册表水合] 精简注册表总计超预算: ${totalCompactBytes} B（要求 < 614,400 B）`);
+    }
+
+    const hydrated = hydratorMod.hydrateCompactRegistry(JSON.parse(coreStr), parsedWorlds);
+    if (!Object.isFrozen(hydrated)) {
+      errors.push('[注册表水合] hydrateCompactRegistry 输出未经过 deepFreeze');
+    }
+    const hydratedPlain = JSON.parse(JSON.stringify(hydrated));
+    if (!isDeepStrictEqual(hydratedPlain, registrySnapshot)) {
+      errors.push('[注册表水合] hydrateCompactRegistry(core, worlds) 与 getCompiledRegistrySnapshot() 深度比对存在差异');
+    }
+  } catch (err) {
+    errors.push(`[注册表水合] 执行精简/水合校验异常: ${err.message}`);
+  }
+
+  return { errors, coreBytes, worldsTotalBytes, totalCompactBytes };
+}
+
+/**
+ * 校验 v0.4.0 云端轻卡产物（dist/KinderSurprise-vX.Y.Z.{json,png} + dist/cloud/）及可选离线备份卡。
+ */
+export function validateCloudArtifacts({
+  distDir = DEFAULT_PATHS.distDir,
+  cardVersion = '0.4.0',
+  registrySnapshot = null,
+  hydratorMod = null,
+  scriptsManifest = null,
+} = {}) {
+  const errors = [];
+  let cloudJsonBytes = 0;
+  let cloudPngBytes = 0;
+  let loadersTotalBytes = 0;
+  let cloudFilesCount = 0;
+  let offlineChecked = false;
+  let offlinePngBytes = 0;
+  const cloudLoaderScripts = [];
+  const cloudBundleScripts = [];
+
+  const ver = String(cardVersion || '').trim();
+  const cloudJsonPath = path.join(distDir, `KinderSurprise-v${ver}.json`);
+  const cloudPngPath = path.join(distDir, `KinderSurprise-v${ver}.png`);
+  const cloudDir = path.join(distDir, 'cloud');
+
+  if (!fs.existsSync(cloudJsonPath)) {
+    errors.push(`[云端产物] 缺少云端角色卡 JSON: ${relToRoot(cloudJsonPath)}`);
+  } else {
+    const jsonBuf = fs.readFileSync(cloudJsonPath);
+    cloudJsonBytes = jsonBuf.length;
+    if (cloudJsonBytes >= CLOUD_CARD_JSON_MAX_BYTES) {
+      errors.push(`[云端体积] 云端卡 JSON 超过 2.7 MB 预算: ${cloudJsonBytes} B`);
+    }
+    try {
+      const cloudCard = JSON.parse(jsonBuf.toString('utf8'));
+      const cVer = String(cloudCard?.data?.character_version || '').trim();
+      if (cVer !== ver) {
+        errors.push(`[云端产物] 云端卡 character_version (${cVer}) 与当前版本 (${ver}) 不一致`);
+      }
+      const scripts = cloudCard?.data?.extensions?.tavern_helper?.scripts ?? [];
+      if (scripts.length !== 5) {
+        errors.push(`[云端产物] 云端卡脚本数应为 5，实际为 ${scripts.length}`);
+      }
+      let loaderCount = 0;
+      for (const sc of scripts) {
+        const name = String(sc?.name || '');
+        const code = String(sc?.content || '');
+        if (name.toUpperCase() === 'MVU') {
+          const trimmed = code.trim();
+          if (
+            trimmed !== `import '${SINGLE_SOURCE_MVU_URL}';` &&
+            trimmed !== `import "${SINGLE_SOURCE_MVU_URL}";`
+          ) {
+            errors.push('[云端产物] 云端卡 MVU 脚本违反单源 MagVarUpdate 铁律');
+          }
+          continue;
+        }
+        loaderCount++;
+        const bytes = Buffer.byteLength(code, 'utf8');
+        loadersTotalBytes += bytes;
+        cloudLoaderScripts.push({ name, content: code });
+
+        if (CLOUD_FORBIDDEN_HOST_RE.test(code)) {
+          errors.push(`[云端红线] 云端 Loader "${name}" 严禁包含 91qubaobao.com`);
+        }
+        const ph = code.match(CLOUD_LOADER_PLACEHOLDER_RE) || code.match(/\/\*\s*__KS_INJECT_[A-Z0-9_]+__\s*\*\//);
+        if (ph) {
+          errors.push(`[云端产物] 云端 Loader "${name}" 残留未替换占位符: ${ph[0]}`);
+        }
+        const stripped = stripJsComments(code);
+        for (const rule of FORBIDDEN_CODE_RULES) {
+          if (rule.pattern.test(stripped)) {
+            errors.push(`[云端安全-High] 云端 Loader "${name}" 命中禁用模式 ${rule.label}`);
+          }
+        }
+        for (const rule of PRIVACY_AND_SECRET_RULES) {
+          if (rule.pattern.test(code)) {
+            errors.push(`[云端隐私/密钥] 云端 Loader "${name}" 命中 ${rule.label}`);
+          }
+        }
+      }
+      if (loaderCount !== 4) {
+        errors.push(`[云端产物] 云端卡业务 Loader 数量应为 4，实际为 ${loaderCount}`);
+      }
+      if (loadersTotalBytes >= CLOUD_LOADERS_TOTAL_MAX_BYTES) {
+        errors.push(`[云端体积] 4 份云端 Loader 合计超 40 KB 预算: ${loadersTotalBytes} B`);
+      }
+    } catch (err) {
+      errors.push(`[云端产物] 解析 ${relToRoot(cloudJsonPath)} 失败: ${err.message}`);
+    }
+  }
+
+  if (!fs.existsSync(cloudPngPath)) {
+    errors.push(`[云端产物] 缺少云端角色卡 PNG: ${relToRoot(cloudPngPath)}`);
+  } else {
+    cloudPngBytes = fs.statSync(cloudPngPath).size;
+    if (cloudPngBytes >= CLOUD_CARD_PNG_MAX_BYTES) {
+      errors.push(`[云端体积] 云端卡 PNG 超过 7.5 MB 硬预算: ${cloudPngBytes} B`);
+    }
+  }
+
+  // Verify dist/cloud/ manifest, all 9 hashed files, SHA-256/bytes/verifyToken, zero orphans, _headers, index.html
+  if (!fs.existsSync(cloudDir)) {
+    errors.push(`[云端目录] 缺少云端静态发布目录: ${relToRoot(cloudDir)}`);
+  } else {
+    try {
+      const localCheck = verifyLocalCloudDir(cloudDir);
+      const manifest = localCheck.manifest;
+      const entries = localCheck.entries || [];
+      cloudFilesCount = entries.length;
+
+      if (String(manifest?.version || '').trim() !== ver) {
+        errors.push(`[云端清单] dist/cloud/v1/manifest.json version (${manifest?.version}) 与当前版本 (${ver}) 不一致`);
+      }
+      const scriptKeys = Object.keys(manifest?.scripts || {});
+      if (scriptKeys.length !== 4 || !REQUIRED_CLOUD_SCRIPT_KEYS.every((k) => scriptKeys.includes(k))) {
+        errors.push(`[云端清单] manifest.scripts 必须恰好包含 4 项 (${REQUIRED_CLOUD_SCRIPT_KEYS.join(',')})，实际: ${scriptKeys.join(',')}`);
+      }
+      const worldKeys = Object.keys(manifest?.registry?.worlds || {});
+      for (const reqW of REQUIRED_OFFICIAL_WORLD_IDS) {
+        if (!worldKeys.includes(reqW)) {
+          errors.push(`[云端清单] manifest.registry.worlds 缺少世界分片 "${reqW}"`);
+        }
+      }
+      if (entries.length !== 4 + 1 + REQUIRED_OFFICIAL_WORLD_IDS.length) {
+        errors.push(`[云端清单] 期望 9 份哈希资产（4脚本+core+4世界），实际为 ${entries.length}`);
+      }
+
+      // Verify ks-opening.<sha8>.js is the UNIQUE cloud script running hydrateCompactRegistry
+      const v1Dir = path.join(cloudDir, 'v1');
+      const hydratorUsers = [];
+      for (const sKey of REQUIRED_CLOUD_SCRIPT_KEYS) {
+        const entry = manifest?.scripts?.[sKey];
+        if (!entry?.file) continue;
+        const absFile = path.join(v1Dir, entry.file);
+        if (!fs.existsSync(absFile)) continue;
+        const code = fs.readFileSync(absFile, 'utf8');
+        cloudBundleScripts.push({ key: sKey, file: entry.file, content: code });
+        const stripped = stripJsComments(code);
+        HYDRATE_CALL_RE.lastIndex = 0;
+        const hydMatches = stripped.match(HYDRATE_CALL_RE);
+        if (hydMatches && hydMatches.length > 0) {
+          hydratorUsers.push({ key: sKey, file: entry.file, count: hydMatches.length });
+        }
+        if (sKey !== 'opening') {
+          COMPILED_REGISTRY_DECL_RE.lastIndex = 0;
+          if (COMPILED_REGISTRY_DECL_RE.test(stripped)) {
+            errors.push(`[云端去重] 非 opening 云端脚本 ${entry.file} 禁止声明 const KS_REGISTRY = Object.freeze(`);
+          }
+        } else {
+          if (!stripped.includes('__KS_CLOUD_REGISTRY_PARTS__')) {
+            errors.push(`[云端去重] 云端脚本 ${entry.file} 未通过 HOST.__KS_CLOUD_REGISTRY_PARTS__ 水合注册表`);
+          }
+          if (Buffer.byteLength(code, 'utf8') > 700 * 1024) {
+            errors.push(`[云端去重] 云端脚本 ${entry.file} 体积异常 (${Buffer.byteLength(code, 'utf8')} B)，疑似误将完整注册表硬编码入脚本`);
+          }
+        }
+      }
+      if (hydratorUsers.length !== 1 || hydratorUsers[0].key !== 'opening') {
+        const desc = hydratorUsers.map((x) => `${x.key}:${x.file}(${x.count})`).join(', ') || '无';
+        errors.push(`[云端水合唯一] 仅允许 ks-opening.<sha8>.js 唯一调用 hydrateCompactRegistry，实际: ${desc}`);
+      }
+
+      // Verify _headers & index.html policies
+      const headersRaw = fs.readFileSync(path.join(cloudDir, '_headers'), 'utf8');
+      if (!/Access-Control-Allow-Origin:\s*\*/i.test(headersRaw)) {
+        errors.push('[云端Headers] dist/cloud/_headers 缺少 Access-Control-Allow-Origin: *');
+      }
+      if (!/\/v1\/manifest\.json/.test(headersRaw) || !/max-age=60/.test(headersRaw)) {
+        errors.push('[云端Headers] dist/cloud/_headers 缺少 /v1/manifest.json 的 max-age=60 缓存策略');
+      }
+      if (!/immutable/i.test(headersRaw)) {
+        errors.push('[云端Headers] dist/cloud/_headers 缺少哈希资源的 immutable 缓存策略');
+      }
+      const indexRaw = fs.readFileSync(path.join(cloudDir, 'index.html'), 'utf8');
+      if (!indexRaw.includes('manifest.json')) {
+        errors.push('[云端首页] dist/cloud/index.html 缺少 manifest.json 入口说明');
+      }
+
+      // End-to-end hydration check of actual dist/cloud/v1/registry/*.json files against registrySnapshot
+      if (registrySnapshot && hydratorMod && typeof hydratorMod.hydrateCompactRegistry === 'function') {
+        const corePath = path.join(v1Dir, manifest.registry.core.file);
+        const coreObj = JSON.parse(fs.readFileSync(corePath, 'utf8'));
+        const worldsObj = {};
+        for (const [wId, wEntry] of Object.entries(manifest.registry.worlds)) {
+          worldsObj[wId] = JSON.parse(fs.readFileSync(path.join(v1Dir, wEntry.file), 'utf8'));
+        }
+        const hydratedFromCloud = hydratorMod.hydrateCompactRegistry(coreObj, worldsObj);
+        if (!isDeepStrictEqual(JSON.parse(JSON.stringify(hydratedFromCloud)), registrySnapshot)) {
+          errors.push('[云端水合一致] dist/cloud/v1/registry/* 实盘 JSON 水合结果与 KS_REGISTRY 快照不一致');
+        }
+      }
+    } catch (err) {
+      errors.push(`[云端目录] ${err.message}`);
+    }
+  }
+
+  // Optional offline backup card check (mandatory whenever present in dist/)
+  const offlineJsonPath = path.join(distDir, `KinderSurprise-v${ver}-offline.json`);
+  const offlinePngPath = path.join(distDir, `KinderSurprise-v${ver}-offline.png`);
+  if (fs.existsSync(offlineJsonPath) || fs.existsSync(offlinePngPath)) {
+    offlineChecked = true;
+    if (!fs.existsSync(offlineJsonPath)) {
+      errors.push(`[离线备份卡] 存在 PNG 但缺少对应 JSON: ${relToRoot(offlineJsonPath)}`);
+    } else {
+      try {
+        const offCard = JSON.parse(fs.readFileSync(offlineJsonPath, 'utf8'));
+        const offVer = String(offCard?.data?.character_version || '').trim();
+        if (offVer !== ver) {
+          errors.push(`[离线备份卡] character_version (${offVer}) 与当前版本 (${ver}) 不一致`);
+        }
+        const offScripts = offCard?.data?.extensions?.tavern_helper?.scripts ?? [];
+        const offSingleAudit = validateSingleRegistryInjection(offScripts, scriptsManifest);
+        for (const e of offSingleAudit.errors) {
+          errors.push(`[离线备份卡] ${e}`);
+        }
+        for (const sc of offScripts) {
+          const unresolved = String(sc?.content || '').match(/\/\*\s*__KS_INJECT_[A-Z0-9_]+__\s*\*\//);
+          if (unresolved) {
+            errors.push(`[离线备份卡] 脚本 "${sc.name}" 残留未替换占位符: ${unresolved[0]}`);
+          }
+        }
+      } catch (err) {
+        errors.push(`[离线备份卡] 解析 ${relToRoot(offlineJsonPath)} 失败: ${err.message}`);
+      }
+    }
+    if (!fs.existsSync(offlinePngPath)) {
+      errors.push(`[离线备份卡] 存在 JSON 但缺少对应 PNG: ${relToRoot(offlinePngPath)}`);
+    } else {
+      offlinePngBytes = fs.statSync(offlinePngPath).size;
+      if (offlinePngBytes >= OFFLINE_CARD_PNG_MAX_BYTES) {
+        errors.push(`[离线体积] 离线备份卡 PNG 超过 15.0 MB 预算: ${offlinePngBytes} B`);
+      }
+    }
+  }
+
+  return {
+    errors,
+    cloudJsonBytes,
+    cloudPngBytes,
+    loadersTotalBytes,
+    cloudFilesCount,
+    offlineChecked,
+    offlinePngBytes,
+    cloudLoaderScripts,
+    cloudBundleScripts,
+  };
+}
+
+function createIdleWorldStatData(cardVersion = '0.4.0') {
   return {
     元数据: {
       schema版本: 1,
@@ -2254,22 +2579,34 @@ function normalizePairingIndexEntries(pairingResult) {
 /**
  * 执行全部 8 道离线质量与安全硬门禁。
  */
-export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild = false } = {}) {
+export async function runValidation({
+  srcDir = DEFAULT_PATHS.srcDir,
+  distDir = DEFAULT_PATHS.distDir,
+  withBuild = false,
+  checkCloudDist = true,
+} = {}) {
   const gates = [];
 
   if (withBuild) {
-    await buildCard({ srcDir });
+    await buildCard({ srcDir, distDir });
   }
 
-  // ==================== Gate A: Manifest, Structure, Version Parity & World Maps Gate ====================
+  // ==================== Gate A: Manifest, Structure, Version Parity, Dual-Mode Cloud/Offline & World Maps Gate ====================
   let assembled = null;
-  let resolvedCardVersion = '0.3.10';
+  let assembledCloud = null;
+  let resolvedCardVersion = '0.4.0';
   let loadedRegistryMod = null;
+  let cloudArtifactAudit = null;
   {
     const errors = [];
     let summary = '';
     try {
-      assembled = await assembleCardFromSrc(srcDir);
+      assembled = await assembleCardFromSrc(srcDir, { mode: 'offline' });
+      try {
+        assembledCloud = await assembleCardFromSrc(srcDir, { mode: 'cloud' });
+      } catch {
+        assembledCloud = null;
+      }
       const { card, stats } = assembled;
 
       if (card.spec !== 'chara_card_v3') {
@@ -2438,11 +2775,25 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // A3: Official 4-World Registration, Default Chapter Parity, `maps: []` Slot & Stage 3.1 Economy Benchmark Validation
+      // A3: Official 4-World Registration, Registry Hydration Equivalence, Cloud/Offline Artifacts, Default Chapter Parity, `maps: []` & Economy Benchmark
       let mapCount = 0;
       let worldCount = 0;
       let economyOk = false;
       let defaultChapterOk = false;
+      let hydrationOk = false;
+      let cloudDistOk = false;
+      let loadedHydratorMod = null;
+      try {
+        const hydratorPath = path.join(srcDir, 'scripts', 'shared', 'registry-hydrator.js');
+        if (!fs.existsSync(hydratorPath)) {
+          errors.push('[注册表水合] 缺少共享水合模块 src/scripts/shared/registry-hydrator.js');
+        } else {
+          loadedHydratorMod = await import(pathToFileURL(hydratorPath).href);
+        }
+      } catch (err) {
+        errors.push(`[注册表水合] 加载 src/scripts/shared/registry-hydrator.js 失败: ${err.message}`);
+      }
+
       if (registrySnapshot) {
         const mountedWorlds = Array.isArray(registrySnapshot.worldList) ? registrySnapshot.worldList : [];
         worldCount = mountedWorlds.length;
@@ -2455,6 +2806,10 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
             errors.push(`[世界注册] KS_REGISTRY.worlds 缺少必填正式世界映射 "${requiredWorld}"`);
           }
         }
+        const hydAudit = validateRegistryHydration(registrySnapshot, loadedHydratorMod);
+        hydrationOk = hydAudit.errors.length === 0;
+        errors.push(...hydAudit.errors);
+
         const defaultChapterAudit = validateDefaultChapterParity(
           registrySnapshot,
           initVarEntry ? String(initVarEntry.content || '') : ''
@@ -2471,7 +2826,23 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         errors.push(...econAudit.errors);
       }
 
-      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 世界 ${worldCount} | 默认章(${defaultChapterOk ? 'OK' : 'FAIL'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
+      if (checkCloudDist) {
+        cloudArtifactAudit = validateCloudArtifacts({
+          distDir,
+          cardVersion: resolvedCardVersion,
+          registrySnapshot,
+          hydratorMod: loadedHydratorMod,
+          scriptsManifest,
+        });
+        cloudDistOk = cloudArtifactAudit.errors.length === 0;
+        errors.push(...cloudArtifactAudit.errors);
+      }
+
+      const cloudLabel = checkCloudDist
+        ? `云端(${cloudDistOk ? `${(cloudArtifactAudit.cloudPngBytes / (1024 * 1024)).toFixed(2)}MB` : 'FAIL'}${cloudArtifactAudit?.offlineChecked ? `/离线${(cloudArtifactAudit.offlinePngBytes / (1024 * 1024)).toFixed(2)}MB` : ''})`
+        : '云端(SKIP)';
+
+      summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 水合(${hydrationOk ? 'OK' : 'FAIL'}) | ${cloudLabel} | 世界 ${worldCount} | 默认章(${defaultChapterOk ? 'OK' : 'FAIL'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
     } catch (err) {
       errors.push(`组装角色卡失败: ${err.message}`);
       summary = '组装异常';
@@ -2530,10 +2901,74 @@ export async function runValidation({ srcDir = DEFAULT_PATHS.srcDir, withBuild =
         }
       }
 
-      // Check shared ESM modules & registry modules syntax (explicitly requiring economy-helper.js)
+      // Check cloud loader template, compiled cloud loaders, and compiled cloud bundle scripts (strict 0 eval / new Function)
+      const checkScriptSyntaxAndSecurity = (label, code, tmpIdx, { forbid91qubaobao = false } = {}) => {
+        checkedScripts++;
+        if (isLikelyEsm(code)) {
+          const tmpFile = path.join(tmpDir, `cloud_extra_${tmpIdx}.mjs`);
+          fs.writeFileSync(tmpFile, code, 'utf8');
+          const res = runNodeCheck(tmpFile);
+          if (!res.ok) {
+            errors.push(`[语法] ESM 脚本 ${label} 编译失败: ${res.error}`);
+          }
+        } else {
+          try {
+            new vm.Script(code, { filename: `${label}.js` });
+          } catch (err) {
+            errors.push(`[语法] 脚本 ${label} vm.Script 编译失败: ${err.message}`);
+          }
+        }
+        const stripped = stripJsComments(code);
+        for (const rule of FORBIDDEN_CODE_RULES) {
+          const m = rule.pattern.exec(stripped);
+          if (m) {
+            const line = findLineNumber(stripped, m.index);
+            errors.push(`[安全-High] ${label}:${line} 命中禁用模式 ${rule.label}`);
+          }
+        }
+        if (forbid91qubaobao && CLOUD_FORBIDDEN_HOST_RE.test(code)) {
+          errors.push(`[云端红线] ${label} 严禁包含 91qubaobao.com`);
+        }
+      };
+
+      let extraScriptIdx = 0;
+      const cloudLoaderTplAbs = path.join(srcDir, 'scripts', 'cloud-loader.template.js');
+      if (!fs.existsSync(cloudLoaderTplAbs)) {
+        errors.push('[云端模板] 缺少 src/scripts/cloud-loader.template.js');
+      } else {
+        checkScriptSyntaxAndSecurity(
+          'src/scripts/cloud-loader.template.js',
+          fs.readFileSync(cloudLoaderTplAbs, 'utf8'),
+          extraScriptIdx++,
+          { forbid91qubaobao: true }
+        );
+      }
+
+      if (cloudArtifactAudit?.cloudLoaderScripts?.length) {
+        for (const ls of cloudArtifactAudit.cloudLoaderScripts) {
+          checkScriptSyntaxAndSecurity(`cloud-loader:${ls.name}`, ls.content, extraScriptIdx++, { forbid91qubaobao: true });
+        }
+      } else if (assembledCloud?.mode === 'cloud' && assembledCloud?.card?.data?.extensions?.tavern_helper?.scripts) {
+        for (const sc of assembledCloud.card.data.extensions.tavern_helper.scripts) {
+          if (String(sc?.name || '').toUpperCase() === 'MVU') continue;
+          checkScriptSyntaxAndSecurity(`assembled-cloud:${sc.name}`, String(sc.content || ''), extraScriptIdx++, { forbid91qubaobao: true });
+        }
+      }
+
+      if (cloudArtifactAudit?.cloudBundleScripts?.length) {
+        for (const bs of cloudArtifactAudit.cloudBundleScripts) {
+          checkScriptSyntaxAndSecurity(`cloud-bundle:${bs.file}`, bs.content, extraScriptIdx++);
+        }
+      }
+
+      // Check shared ESM modules & registry modules syntax (explicitly requiring economy-helper.js & registry-hydrator.js)
       const economyHelperAbs = path.join(srcDir, 'scripts', 'shared', 'economy-helper.js');
       if (!fs.existsSync(economyHelperAbs)) {
         errors.push('[经济模块] 缺少共享经济换算模块 src/scripts/shared/economy-helper.js');
+      }
+      const registryHydratorAbs = path.join(srcDir, 'scripts', 'shared', 'registry-hydrator.js');
+      if (!fs.existsSync(registryHydratorAbs)) {
+        errors.push('[水合模块] 缺少共享注册表水合模块 src/scripts/shared/registry-hydrator.js');
       }
       const extraJsFiles = [
         ...collectTextFiles(path.join(srcDir, 'registry')),

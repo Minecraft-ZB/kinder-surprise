@@ -1,6 +1,15 @@
-import { registerMvuSchema } from 'data:text/javascript,const%20sources%3D%5B%22https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ffastly.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fgcore.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Ftestingcf.jsdelivr.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%2C%22https%3A%2F%2Fjsdelivr.b-cdn.net%2Fgh%2FStageDog%2Ftavern_resource%400.3.451%2Fdist%2Futil%2Fmvu_zod.js%22%5D%3Basync%20function%20waitForMvu(timeout%3D60000)%7Bconst%20started%3DDate.now()%3Bwhile(Date.now()-started%3Ctimeout)%7Bconst%20host%3Dwindow.parent%26%26window.parent!%3D%3Dwindow%3Fwindow.parent%3Awindow%3Bif(host.Mvu%26%26typeof%20registerVariableSchema%3D%3D%3D%22function%22)return%20host.Mvu%3Bawait%20new%20Promise(resolve%3D%3EsetTimeout(resolve%2C100))%7Dthrow%20new%20Error(%22MVU%20initialization%20timeout%22)%7Dasync%20function%20load()%7Bconst%20errors%3D%5B%5D%3Bfor(const%20source%20of%20sources)%7Btry%7Bconst%20response%3Dawait%20fetch(source%2C%7Bcache%3A%22force-cache%22%7D)%3Bif(!response.ok)throw%20new%20Error(%22HTTP%20%22%2Bresponse.status)%3Bconst%20host%3Dnew%20URL(source).origin%3Bconst%20text%3D(await%20response.text()).replaceAll(%22https%3A%2F%2Ftestingcf.jsdelivr.net%22%2Chost)%3Bconst%20url%3DURL.createObjectURL(new%20Blob(%5Btext%5D%2C%7Btype%3A%22text%2Fjavascript%22%7D))%3Btry%7Bconst%20mod%3Dawait%20import(url)%3Bif(mod.registerMvuSchema)return%20mod%3Bthrow%20new%20Error(%22registerMvuSchema%20missing%22)%7Dfinally%7BURL.revokeObjectURL(url)%7D%7Dcatch(error)%7Berrors.push(source%2B%22%3A%20%22%2BString(error))%7D%7Dthrow%20new%20Error(%22MVU%20Zod%20load%20failed%3A%20%22%2Berrors.join(%22%20%7C%20%22))%7Dawait%20waitForMvu()%3Bconst%20mod%3Dawait%20load()%3Bexport%20const%20registerMvuSchema%3Dmod.registerMvuSchema%3B';
+(() => {
+'use strict';
 
-const KS_SCHEMA_VERSION = '0.3.10';
+const KS_SCHEMA_VERSION = '0.4.0';
+
+const MVU_ZOD_SOURCES = Object.freeze([
+  'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
+  'https://fastly.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
+  'https://gcore.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
+  'https://testingcf.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
+  'https://jsdelivr.b-cdn.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
+]);
 
 const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
@@ -25,6 +34,16 @@ const resolveHostRef = () => {
 };
 
 const HOST = resolveHostRef();
+
+if (HOST && typeof HOST.__KS_ZOD_CLEANUP__ === 'function') {
+  try {
+    HOST.__KS_ZOD_CLEANUP__();
+  } catch {
+    // ignore previous cleanup error during hot reload
+  }
+}
+
+let disposed = false;
 
 const hasAuthoritativeRegistry = reg => Boolean(
   reg
@@ -575,7 +594,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.3.10'),
+      卡版本: z.string().prefault('0.4.0'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -739,30 +758,196 @@ const createMvuSchema = (reg = getRegistry()) => z.preprocess(
 const initialRegistry = getRegistry();
 const initialHadAuthoritative = hasAuthoritativeRegistry(initialRegistry);
 
-export const Schema = createMvuSchema(initialRegistry);
-
-let activeSchema = Schema;
+let activeSchema = createMvuSchema(initialRegistry);
 let domReadyFired = false;
 let registryRefreshApplied = initialHadAuthoritative;
+let registerLoaderPromise = null;
+let lastRegisteredSchema = null;
 
-const registerActiveSchema = () => {
-  if (typeof registerMvuSchema === 'function') {
-    registerMvuSchema(activeSchema);
+const publishGlobalSchema = schema => {
+  if (typeof globalThis !== 'undefined' && globalThis) {
+    globalThis.__KS_ZOD_SCHEMA__ = schema;
   }
 };
 
+publishGlobalSchema(activeSchema);
+
+const getSyncRegisterMvuSchema = () => {
+  if (typeof registerMvuSchema === 'function') return registerMvuSchema;
+  if (typeof globalThis !== 'undefined' && typeof globalThis.registerMvuSchema === 'function') {
+    return globalThis.registerMvuSchema;
+  }
+  if (HOST && typeof HOST.__KS_REGISTER_MVU_SCHEMA__ === 'function') {
+    return HOST.__KS_REGISTER_MVU_SCHEMA__;
+  }
+  return null;
+};
+
+const waitForMvu = async (timeout = 60000) => {
+  const started = Date.now();
+  while (!disposed && Date.now() - started < timeout) {
+    const host = resolveHostRef();
+    const hasRegisterFn = typeof registerVariableSchema === 'function'
+      || (typeof globalThis !== 'undefined' && typeof globalThis.registerVariableSchema === 'function')
+      || (host && typeof host.registerVariableSchema === 'function');
+    if (host && host.Mvu && hasRegisterFn) return host.Mvu;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (disposed) return null;
+  throw new Error('MVU initialization timeout');
+};
+
+const fetchWithTimeout = async (url, timeoutMs = 10000) => {
+  if (typeof AbortController !== 'function') {
+    return fetch(url, { cache: 'force-cache' });
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { cache: 'force-cache', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const loadRegisterMvuSchemaFromMirrors = async () => {
+  const errors = [];
+  for (const source of MVU_ZOD_SOURCES) {
+    if (disposed) return null;
+    try {
+      const response = await fetchWithTimeout(source, 10000);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const origin = new URL(source).origin;
+      const text = (await response.text()).replaceAll('https://testingcf.jsdelivr.net', origin);
+      const blobUrl = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+      try {
+        const mod = await import(blobUrl);
+        if (mod && typeof mod.registerMvuSchema === 'function') {
+          return mod.registerMvuSchema;
+        }
+        throw new Error('registerMvuSchema missing');
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
+    } catch (error) {
+      errors.push(`${source}: ${String(error)}`);
+    }
+  }
+  throw new Error(`MVU Zod load failed: ${errors.join(' | ')}`);
+};
+
+const ensureRegisterMvuSchemaAsync = () => {
+  if (disposed) return Promise.resolve(null);
+  const syncFn = getSyncRegisterMvuSchema();
+  if (syncFn) return Promise.resolve(syncFn);
+  if (registerLoaderPromise) return registerLoaderPromise;
+  if (
+    typeof fetch !== 'function'
+    || typeof Blob !== 'function'
+    || typeof URL !== 'function'
+    || typeof URL.createObjectURL !== 'function'
+  ) {
+    return Promise.resolve(null);
+  }
+  registerLoaderPromise = (async () => {
+    const mvu = await waitForMvu(60000);
+    if (disposed || !mvu) return null;
+    const fn = await loadRegisterMvuSchemaFromMirrors();
+    if (disposed || typeof fn !== 'function') return null;
+    if (HOST && typeof HOST === 'object') {
+      HOST.__KS_REGISTER_MVU_SCHEMA__ = fn;
+    }
+    return fn;
+  })().catch(error => {
+    registerLoaderPromise = null;
+    if (!disposed && typeof console !== 'undefined' && console && typeof console.error === 'function') {
+      console.error('[KS_Zod] registerMvuSchema load failed:', error);
+    }
+    return null;
+  });
+  return registerLoaderPromise;
+};
+
+const registerActiveSchema = () => {
+  if (disposed) return;
+  const schemaToRegister = activeSchema;
+  const syncFn = getSyncRegisterMvuSchema();
+  if (syncFn) {
+    try {
+      syncFn(schemaToRegister);
+      lastRegisteredSchema = schemaToRegister;
+      return;
+    } catch (error) {
+      if (HOST && HOST.__KS_REGISTER_MVU_SCHEMA__ === syncFn) {
+        try {
+          delete HOST.__KS_REGISTER_MVU_SCHEMA__;
+        } catch {
+          HOST.__KS_REGISTER_MVU_SCHEMA__ = undefined;
+        }
+      } else {
+        throw error;
+      }
+    }
+  }
+  ensureRegisterMvuSchemaAsync().then(loadedFn => {
+    if (disposed || typeof loadedFn !== 'function') return;
+    if (lastRegisteredSchema !== activeSchema) {
+      try {
+        const res = loadedFn(activeSchema);
+        lastRegisteredSchema = activeSchema;
+        if (res && typeof res.catch === 'function') {
+          res.catch(err => {
+            if (!disposed && typeof console !== 'undefined' && console && typeof console.warn === 'function') {
+              console.warn('[KinderSurprise Zod] async schema registration failed:', err);
+            }
+          });
+        }
+      } catch (err) {
+        if (typeof console !== 'undefined' && console && typeof console.warn === 'function') {
+          console.warn('[KinderSurprise Zod] async schema registration failed:', err);
+        }
+      }
+    }
+  });
+};
+
 const refreshSchemaOnRegistryReady = incomingReg => {
-  if (registryRefreshApplied) return;
+  if (disposed || registryRefreshApplied) return;
   const reg = hasAuthoritativeRegistry(incomingReg) ? incomingReg : getRegistry();
   if (!hasAuthoritativeRegistry(reg)) return;
   registryRefreshApplied = true;
   activeSchema = createMvuSchema(reg);
+  publishGlobalSchema(activeSchema);
   if (domReadyFired) {
     registerActiveSchema();
   }
 };
 
 refreshSchemaOnRegistryReady.__ksZodListener = true;
+
+const cleanup = () => {
+  if (disposed) return;
+  disposed = true;
+  registerLoaderPromise = null;
+  if (HOST && typeof HOST === 'object') {
+    if (Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
+      HOST.__KS_REGISTRY_LISTENERS__ = HOST.__KS_REGISTRY_LISTENERS__.filter(
+        fn => fn !== refreshSchemaOnRegistryReady && !(fn && fn.__ksZodListener === true),
+      );
+    }
+    if (HOST.__KS_ZOD_CLEANUP__ === cleanup) {
+      try {
+        delete HOST.__KS_ZOD_CLEANUP__;
+      } catch {
+        HOST.__KS_ZOD_CLEANUP__ = undefined;
+      }
+    }
+  }
+};
+
+if (HOST && typeof HOST === 'object') {
+  HOST.__KS_ZOD_CLEANUP__ = cleanup;
+}
 
 if (!initialHadAuthoritative && HOST && typeof HOST === 'object') {
   if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
@@ -775,13 +960,21 @@ if (!initialHadAuthoritative && HOST && typeof HOST === 'object') {
   HOST.__KS_REGISTRY_LISTENERS__.push(refreshSchemaOnRegistryReady);
 }
 
+const bootZodSchema = () => {
+  if (disposed) return;
+  domReadyFired = true;
+  if (!registryRefreshApplied && hasAuthoritativeRegistry(getRegistry())) {
+    registryRefreshApplied = true;
+    activeSchema = createMvuSchema(getRegistry());
+    publishGlobalSchema(activeSchema);
+  }
+  registerActiveSchema();
+};
+
 if (typeof $ === 'function') {
-  $(() => {
-    domReadyFired = true;
-    if (!registryRefreshApplied && hasAuthoritativeRegistry(getRegistry())) {
-      registryRefreshApplied = true;
-      activeSchema = createMvuSchema(getRegistry());
-    }
-    registerActiveSchema();
-  });
+  $(bootZodSchema);
+} else {
+  bootZodSchema();
 }
+
+})();

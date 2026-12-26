@@ -38,6 +38,11 @@ const SUITES = [
     label: '12 条局部正则、ReDoS 基准与 Stage 3.1 四世界安全门',
     file: path.join(TESTS_DIR, 'test-regex-and-security.mjs'),
   },
+  {
+    id: 'cloud-loader',
+    label: 'v0.4.0 云端热更新 Loader、紧凑注册表水合、Zod IIFE 与灯箱 P2 回归',
+    file: path.join(TESTS_DIR, 'test-cloud-loader.mjs'),
+  },
 ];
 
 function parseTapMetrics(output) {
@@ -91,7 +96,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.3.10）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.0）');
   console.log('====================================================================');
 
   const results = [];

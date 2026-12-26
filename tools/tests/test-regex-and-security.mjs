@@ -121,30 +121,65 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与打包产物校验：精确 12 条局部正则、394 条四世界世界书、v0.3.10 版本、KS_REGISTRY 单份去重、全部可编译且 UUID 唯一', async () => {
+test('正则清单与双模式打包产物校验：精确 12 条局部正则、394 条四世界世界书、v0.4.0 版本、云端轻壳卫生与单份水合 + 离线卡 KS_REGISTRY 单份去重', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
   const ids = new Set(rules.map(r => r.id));
   assert.equal(ids.size, 12, '12 条正则的 UUID 必须全部唯一');
 
-  const { card, stats } = await assembleCardFromSrc(SRC_DIR);
-  const cardRegexes = card?.data?.extensions?.regex_scripts || [];
-  assert.equal(cardRegexes.length, 12, 'build.mjs 组装产出的角色卡必须精确包含 12 条正则');
-  assert.equal(stats.regexScripts, 12);
-  assert.equal(card?.data?.name, 'KinderSurprise');
-  assert.equal(card?.data?.character_version, '0.3.10');
-  assert.equal(card?.data?.extensions?.world, 'KinderSurprise');
-
-  const wbEntries = card?.data?.character_book?.entries || [];
-  assert.equal(wbEntries.length, 394, 'Stage v0.3.9 四世界组装产出的世界书必须精确包含 394 条条目');
-
-  // Stage 3 Shift-Left Gate: Single-copy KS_REGISTRY deduplication across all 5 compiled tavern_helper scripts!
   const scriptsManifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'scripts', 'manifest.json'), 'utf8'));
-  const compiledScripts = Array.isArray(card?.data?.extensions?.tavern_helper?.scripts)
-    ? card.data.extensions.tavern_helper.scripts
+
+  // 1. Cloud mode (default): 4 lightweight loaders (<40 KB total, zero inline KS_REGISTRY, zero 91qubaobao.com, zero eval/new Function) + single-hydrator ks-opening
+  const { card: cloudCard, stats: cloudStats } = await assembleCardFromSrc(SRC_DIR, { mode: 'cloud' });
+  const cardRegexes = cloudCard?.data?.extensions?.regex_scripts || [];
+  assert.equal(cardRegexes.length, 12, 'build.mjs 云端模式组装产出的角色卡必须精确包含 12 条正则');
+  assert.equal(cloudStats.regexScripts, 12);
+  assert.equal(cloudCard?.data?.name, 'KinderSurprise');
+  assert.equal(cloudCard?.data?.character_version, '0.4.0');
+  assert.equal(cloudCard?.data?.extensions?.world, 'KinderSurprise');
+  assert.equal((cloudCard?.data?.character_book?.entries || []).length, 394, '云端卡世界书必须精确包含 394 条条目');
+
+  const cloudScripts = Array.isArray(cloudCard?.data?.extensions?.tavern_helper?.scripts)
+    ? cloudCard.data.extensions.tavern_helper.scripts
     : [];
-  assert.equal(compiledScripts.length, 5, '组装产出必须包含 5 份助手脚本');
+  assert.equal(cloudScripts.length, 5, '云端卡组装产出必须包含 5 份助手脚本（1 MVU + 4 云端轻壳）');
+  const cloudShells = cloudScripts.slice(1);
+  const totalCloudShellBytes = cloudShells.reduce((acc, s) => acc + Buffer.byteLength(String(s.content || ''), 'utf8'), 0);
+  assert.ok(totalCloudShellBytes < 40 * 1024, `v0.4.0 云端卡 4 份 Loader 轻壳总大小必须 < 40 KB，实际 ${totalCloudShellBytes} B`);
+  for (const s of cloudShells) {
+    const body = String(s.content || '');
+    assert.equal(/\bconst\s+KS_REGISTRY\s*=/.test(body), false, `云端轻壳 ${s.name} 严禁内联 KS_REGISTRY`);
+    assert.equal(body.includes('91qubaobao.com'), false, `云端轻壳 ${s.name} 严禁包含 91qubaobao.com`);
+    assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(body), false, `云端轻壳 ${s.name} 严禁包含 eval/new Function`);
+  }
+
+  // Verify dist/cloud/v1/manifest.json & single hydrateCompactRegistry in ks-opening.<sha8>.js!
+  const cloudDistDir = path.join(PROJECT_ROOT, 'dist', 'cloud', 'v1');
+  const cloudManifestPath = path.join(cloudDistDir, 'manifest.json');
+  assert.equal(fs.existsSync(cloudManifestPath), true, 'dist/cloud/v1/manifest.json 必须已生成');
+  const cloudManifest = JSON.parse(fs.readFileSync(cloudManifestPath, 'utf8'));
+  assert.equal(cloudManifest.version, '0.4.0');
+  const hydratorUsers = [];
+  for (const [k, entry] of Object.entries(cloudManifest.scripts || {})) {
+    const filePath = path.join(cloudDistDir, entry.file);
+    assert.equal(fs.existsSync(filePath), true, `云端脚本包缺失：${entry.file}`);
+    const content = fs.readFileSync(filePath, 'utf8');
+    assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(content), false, `云端脚本包 ${entry.file} 严禁使用 eval/new Function`);
+    if (content.includes('hydrateCompactRegistry(')) hydratorUsers.push(k);
+  }
+  assert.deepEqual(hydratorUsers, ['opening'], `v0.4.0 单份水合红线：仅 opening 云端脚本可调用 hydrateCompactRegistry，实际：${hydratorUsers.join(', ')}`);
+
+  // 2. Offline mode: single-copy KS_REGISTRY strictly in 01_ks_opening.js (hydrated from compact registry)
+  const { card: offlineCard, stats: offlineStats } = await assembleCardFromSrc(SRC_DIR, { mode: 'offline' });
+  assert.equal(offlineStats.regexScripts, 12);
+  assert.equal(offlineCard?.data?.character_version, '0.4.0');
+  assert.equal((offlineCard?.data?.character_book?.entries || []).length, 394, '离线卡世界书必须精确包含 394 条条目');
+
+  const compiledScripts = Array.isArray(offlineCard?.data?.extensions?.tavern_helper?.scripts)
+    ? offlineCard.data.extensions.tavern_helper.scripts
+    : [];
+  assert.equal(compiledScripts.length, 5, '离线卡组装产出必须包含 5 份助手脚本');
 
   const regMatches = compiledScripts.map((s, idx) => ({
     idx,
@@ -153,7 +188,7 @@ test('正则清单与打包产物校验：精确 12 条局部正则、394 条四
     count: (String(s.content || '').match(/const\s+KS_REGISTRY\s*=\s*Object\.freeze\(/g) || []).length,
   }));
   const totalRegCopies = regMatches.reduce((acc, r) => acc + r.count, 0);
-  assert.equal(totalRegCopies, 1, `Stage 3 单份去重红线：5 份编译脚本中 const KS_REGISTRY = Object.freeze( 必须精确出现 1 次，实际 ${totalRegCopies} 次`);
+  assert.equal(totalRegCopies, 1, `离线卡单份去重红线：5 份编译脚本中 const KS_REGISTRY = Object.freeze( 必须精确出现 1 次，实际 ${totalRegCopies} 次`);
   assert.equal(regMatches.find(r => r.count === 1)?.file, 'scripts/01_ks_opening.js', '唯一嵌入 KS_REGISTRY 的脚本必须是 scripts/01_ks_opening.js');
   const dedupGate = validateSingleRegistryInjection(compiledScripts, scriptsManifest);
   assert.deepEqual(dedupGate.errors, [], `validateSingleRegistryInjection 报错：${dedupGate.errors.join('; ')}`);
@@ -647,13 +682,15 @@ test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇�
   }
   assert.deepEqual(highFindings, [], `静态安全门必须为 0 High 命中，发现：\n${highFindings.join('\n')}`);
 
-  // 3. Assembled card JSON must also contain ZERO 奇趣 / 银镑 / demo-hub / DEMO- tokens
-  const { card } = await assembleCardFromSrc(SRC_DIR);
-  const cardSerialized = JSON.stringify(card);
-  assert.equal(/奇趣/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留「奇趣」');
-  assert.equal(/银镑/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留「银镑」');
-  assert.equal(/demo-hub/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 demo-hub');
-  assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, '组装产物卡 JSON 严禁残留 DEMO-* 标识');
+  // 3. BOTH cloud and offline assembled card JSONs must contain ZERO 奇趣 / 银镑 / demo-hub / DEMO- tokens
+  for (const mode of ['cloud', 'offline']) {
+    const { card } = await assembleCardFromSrc(SRC_DIR, { mode });
+    const cardSerialized = JSON.stringify(card);
+    assert.equal(/奇趣/.test(cardSerialized), false, `组装产物卡 JSON(${mode}) 严禁残留「奇趣」`);
+    assert.equal(/银镑/.test(cardSerialized), false, `组装产物卡 JSON(${mode}) 严禁残留「银镑」`);
+    assert.equal(/demo-hub/.test(cardSerialized), false, `组装产物卡 JSON(${mode}) 严禁残留 demo-hub`);
+    assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, `组装产物卡 JSON(${mode}) 严禁残留 DEMO-* 标识`);
+  }
 
   // 4. Stage v0.3.9 Media URL registry: exact 1,290/1,290 valid primary URLs across all 4 worlds (691 portraits + 585 portraitsWide + 14 scenes, 0 orphans)
   const mediaRes = validateStage2MediaUrls(mediaMod);

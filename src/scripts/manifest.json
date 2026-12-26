@@ -103,6 +103,10 @@
           {
             "name": "快捷选项",
             "visible": true
+          },
+          {
+            "name": "检查云端更新",
+            "visible": true
           }
         ]
       },

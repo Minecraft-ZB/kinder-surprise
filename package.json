@@ -1,6 +1,6 @@
 {
   "name": "kinder-surprise-card",
-  "version": "0.3.10",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Kinder Surprise - Multi-world pluggable SillyTavern V3 rolecard framework and zero-dependency build/validation pipeline",
@@ -11,9 +11,13 @@
     "cover": "node tools/generate-cover.mjs",
     "sync-wb": "node tools/sync-worldbook-manifest.mjs",
     "build": "node tools/build.mjs",
+    "build:cloud": "node tools/build.mjs --mode=cloud",
+    "build:offline": "node tools/build.mjs --mode=offline",
+    "build:both": "node tools/build.mjs --mode=both",
+    "publish:cloud": "node tools/publish-cloud.mjs",
     "validate": "node tools/validate.mjs",
     "verify": "node tools/verify-roundtrip.mjs",
     "test": "node tools/run-tests.mjs",
-    "check": "node -e \"import('node:child_process').then(({execFileSync})=>{for(const s of ['tools/build.mjs','tools/validate.mjs','tools/verify-roundtrip.mjs','tools/run-tests.mjs'])execFileSync(process.execPath,[s],{stdio:'inherit'})})\""
+    "check": "node -e \"import('node:child_process').then(({execFileSync})=>{for(const a of [['tools/build.mjs','--mode=both'],['tools/validate.mjs'],['tools/verify-roundtrip.mjs'],['tools/run-tests.mjs']])execFileSync(process.execPath,a,{stdio:'inherit'})})\""
   }
 }

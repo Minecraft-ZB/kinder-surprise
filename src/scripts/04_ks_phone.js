@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.3.10';
+  const KS_PHONE_VERSION = '0.4.0';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -151,7 +151,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.3.10',
+      version: '0.4.0',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -7666,6 +7666,10 @@
 #${OVERLAY_ID}[data-ks-safe-mode="true"] [data-ks-safe="false"] {
   display: none !important;
 }
+#${OVERLAY_ID} [data-ks-phone-lightbox="1"] [hidden],
+[data-ks-phone-lightbox="1"] [hidden] {
+  display: none !important;
+}
 #${OVERLAY_ID} .ks-p-lightbox {
   position: absolute; inset: 0; z-index: 60;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -11622,7 +11626,12 @@
               wallpaper: 'wallpaper', 壁纸: 'wallpaper',
               settings: 'settings', 设置: 'settings',
             };
-            openPhone(map[v] || 'home');
+            const targetApp = map[v] || 'home';
+            if (HOST?.__KS_PHONE__ && typeof HOST.__KS_PHONE__.open === 'function') {
+              HOST.__KS_PHONE__.open(targetApp);
+            } else if (!isDestroyed) {
+              openPhone(targetApp);
+            }
             return '';
           },
           helpString: '打开或切换多世界便携通讯终端（消息/通讯录/钱包与账单/论坛/委托/跨界结缘/桌面/AI设置）',
@@ -11931,19 +11940,46 @@
     try { removeEl(DOC?.getElementById?.(OVERLAY_ID)); } catch {}
     try { removeEl(DOC?.getElementById?.(FAB_ID)); } catch {}
     try { removeEl(DOC?.getElementById?.(STYLE_ID)); } catch {}
+    purgeStalePhoneRegistryListeners();
   }
 
-  // One-shot authoritative KS_REGISTRY readiness handshake (handles arbitrary script boot order)
+  // One-shot authoritative KS_REGISTRY readiness handshake (handles arbitrary script boot order & cloud hot-reload)
+  const REGISTRY_LISTENER_OWNER = 'ks-phone';
   let registryListenerConsumed = false;
+  function purgeStalePhoneRegistryListeners() {
+    try {
+      const q = HOST?.__KS_REGISTRY_LISTENERS__;
+      if (!Array.isArray(q)) return;
+      for (let i = q.length - 1; i >= 0; i--) {
+        if (q[i] && q[i].__ksRegistryListenerOwner === REGISTRY_LISTENER_OWNER) {
+          q.splice(i, 1);
+        }
+      }
+    } catch {}
+  }
+
   function registerAuthoritativeRegistryListener() {
+    purgeStalePhoneRegistryListeners();
     if (hasAuthoritativeRegistry()) {
       registryListenerConsumed = true;
       return false;
     }
+    const removeSelf = fn => {
+      try {
+        const q = HOST?.__KS_REGISTRY_LISTENERS__;
+        if (!Array.isArray(q)) return;
+        const idx = q.indexOf(fn);
+        if (idx >= 0) q.splice(idx, 1);
+      } catch {}
+    };
     const onRegistryReady = reg => {
-      if (isDestroyed || registryListenerConsumed) return;
+      if (isDestroyed || registryListenerConsumed) {
+        removeSelf(onRegistryReady);
+        return;
+      }
       if (reg && !isAuthoritativeRegistry(reg) && !hasAuthoritativeRegistry()) return;
       registryListenerConsumed = true;
+      removeSelf(onRegistryReady);
       fallbackStatCache = null;
       uiState.gachaPoolId = '';
       uiState.rateDraft = null;
@@ -11963,19 +11999,17 @@
       syncFabOpeningVisibility();
       if (uiState.open) renderPhone();
     };
+    onRegistryReady.__ksRegistryListenerOwner = REGISTRY_LISTENER_OWNER;
     try {
       if (!Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
         HOST.__KS_REGISTRY_LISTENERS__ = [];
       }
-      HOST.__KS_REGISTRY_LISTENERS__.push(onRegistryReady);
+      if (!HOST.__KS_REGISTRY_LISTENERS__.includes(onRegistryReady)) {
+        HOST.__KS_REGISTRY_LISTENERS__.push(onRegistryReady);
+      }
       disposers.push(() => {
         registryListenerConsumed = true;
-        try {
-          if (Array.isArray(HOST.__KS_REGISTRY_LISTENERS__)) {
-            const idx = HOST.__KS_REGISTRY_LISTENERS__.indexOf(onRegistryReady);
-            if (idx >= 0) HOST.__KS_REGISTRY_LISTENERS__.splice(idx, 1);
-          }
-        } catch {}
+        removeSelf(onRegistryReady);
       });
       return true;
     } catch {
