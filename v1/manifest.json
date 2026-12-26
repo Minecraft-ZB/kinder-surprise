@@ -1,7 +1,7 @@
 {
   "version": "0.4.2",
   "schemaVersion": 1,
-  "generatedAt": "v0.4.2+fcd8c4d76bee",
+  "generatedAt": "v0.4.2+c37d6679f6df",
   "scripts": {
     "opening": {
       "file": "scripts/ks-opening.9040a405.js",
@@ -11,10 +11,10 @@
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.b3d0757e.js",
-      "sha256": "b3d0757eadf23ae9f1870dcc50891154283ccd0ac099bc1e1f8cfcaa2f76a9be",
-      "shortHash": "b3d0757e",
-      "bytes": 1053993,
+      "file": "scripts/ks-console.1612c505.js",
+      "sha256": "1612c505a89cf6bf10cd0d5eb6abe2ec5c557bd4d222fb273bb7f93795d54543",
+      "shortHash": "1612c505",
+      "bytes": 1065879,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
