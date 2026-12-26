@@ -450,13 +450,21 @@ const 身体资料 = z.object({
   特殊印记: z.string().prefault(''),
 }).prefault({});
 
-const 外观与衣着 = z.object({
-  外貌: z.string().prefault(''),
-  上装: z.string().prefault(''),
-  下装: z.string().prefault(''),
-  饰品: z.string().prefault(''),
-  其他: z.string().prefault(''),
-}).prefault({});
+const 外观文本字段 = z.preprocess(
+  value => (typeof value === 'string' ? value : ''),
+  z.string(),
+).prefault('');
+
+const 外观与衣着 = z.preprocess(
+  value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
+  z.object({
+    外貌: 外观文本字段,
+    上装: 外观文本字段,
+    下装: 外观文本字段,
+    饰品: 外观文本字段,
+    其他: 外观文本字段,
+  }),
+).prefault({});
 
 const 私密档案 = z.object({
   性爱经验: z.string().prefault(''),

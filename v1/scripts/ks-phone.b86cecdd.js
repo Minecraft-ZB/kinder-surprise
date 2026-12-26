@@ -765,22 +765,24 @@ const _ksCharDirectorMetaKeywordsSource = [
   '保持克制留白',
   '里身份仅在',
   '战力(?:跃升至|升至|降至|等级|基准|评级)',
+  '第\\d+[~～\\-—]?\\d*章(?:末|后|前|起|初|地球篇|静默期|尚为襁褓)',
+  '实则暗藏肉眼不可见的',
   '待(?:官方|后续章节|实机|版本实装|实况)(?:补充|补全|揭晓|复核)',
   '标\\s*`?uncertain`?',
 ].join('|');
 
-const _ksCharDirectorMetaInnerRe = new RegExp(`^(?:\\*{0,2}\\s*注[：:]|[\\s\\S]*(?:${_ksCharDirectorMetaKeywordsSource}))`, 'iu');
+const _ksCharDirectorMetaInnerRe = new RegExp(`(?:^\\*{0,2}\\s*注[：:]|${_ksCharDirectorMetaKeywordsSource})`, 'iu');
 
 const KS_DIRECTOR_META_PAREN_RE = new RegExp(
-  `[（(](?:\\*{0,2}\\s*注[：:]|[^）)\\n]*(?:${_ksCharDirectorMetaKeywordsSource}))[^）)\\n]*[）)]`,
+  `[（(](?:\\*{0,2}\\s*注[：:]|[^（）()\\n]*(?:${_ksCharDirectorMetaKeywordsSource}))[^（）()\\n]*[）)]`,
   'iu',
 );
 
 function hasDirectorMetaParen(text) {
   const s = _ksCharSafeText(text);
-  if (!s) return false;
+  if (!s || (s.indexOf('（') < 0 && s.indexOf('(') < 0)) return false;
   if (KS_DIRECTOR_META_PAREN_RE.test(s)) return true;
-  // Also catch balanced nested parens whose inner text carries director meta keywords
+  // Single-pass O(N) paren-stack scanner (handles balanced nested parens with zero quadratic backtracking)
   let depth = 0;
   let start = -1;
   for (let i = 0; i < s.length; i += 1) {
@@ -2271,7 +2273,7 @@ function resolveCharacterFormAppearance(
 
   const hasSubItems = Boolean(resolved.上装 || resolved.下装 || resolved.饰品 || resolved.其他);
   let fallbackOutfit = '';
-  if (!hasSubItems) {
+  if (!hasSubItems && !parsedFormEntry && !regEntry) {
     const rawOutfitLines = Array.isArray(src.sections?.服装)
       ? src.sections.服装
       : (Array.isArray(src.outfitLines) ? src.outfitLines : []);
@@ -7419,6 +7421,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return s;
   }
 
+  function joinPhoneProfileClauses(items) {
+    const arr = Array.isArray(items) ? items : [items];
+    if (typeof joinCleanProfileClauses === 'function') {
+      try {
+        const joined = safeText(joinCleanProfileClauses(arr)).trim();
+        if (joined) return cleanPhoneProfileFieldText(joined);
+      } catch {}
+    }
+    const cleaned = arr
+      .map(v => cleanPhoneProfileFieldText(v).replace(/[。．.；;，,、\s]+$/u, '').trim())
+      .filter(v => v && v !== '未记录' && v !== '无' && v !== '暂无');
+    return cleanPhoneProfileFieldText(cleaned.join('；'));
+  }
+
   // Canonical Zod-compliant character record builder (Fixes D-02, D-06, D-07, D-08, D-09)
   function buildZodCharacterRecord(charInfo, opts = {}, stat = null) {
     const s = stat || getLiveStatData();
@@ -8382,6 +8398,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
 
     // Source 2: Console parsed characters (Character Format v1 — supports both Console profile & raw parser shape)
+    const parsedOutfitSlotsByCid = new Map();
     try {
       const parsedRaw = consoleBridge()?.getParsedCharacters?.();
       const parsedList = Array.isArray(parsedRaw)
@@ -8423,9 +8440,19 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           entry.multiForm = entry.forms.length > 1;
           if (!entry.currentForm) entry.currentForm = safeText(p.defaultForm || entry.forms[0]);
         }
-        if (p.appearanceSummary?.外貌) entry.appearance = safeText(p.appearanceSummary.外貌).trim();
-        const outfitParts = [p.appearanceSummary?.上装, p.appearanceSummary?.下装, p.appearanceSummary?.饰品, p.appearanceSummary?.其他].filter(Boolean);
-        if (outfitParts.length) entry.outfit = outfitParts.join('；');
+        if (p.appearanceSummary?.外貌) {
+          const cleanParsedApp = cleanPhoneProfileFieldText(p.appearanceSummary.外貌);
+          if (cleanParsedApp) entry.appearance = cleanParsedApp;
+        }
+        const parsedSlots = {
+          上装: cleanPhoneProfileFieldText(p.appearanceSummary?.上装 || ''),
+          下装: cleanPhoneProfileFieldText(p.appearanceSummary?.下装 || ''),
+          饰品: cleanPhoneProfileFieldText(p.appearanceSummary?.饰品 || ''),
+          其他: cleanPhoneProfileFieldText(p.appearanceSummary?.其他 || ''),
+        };
+        parsedOutfitSlotsByCid.set(cid, parsedSlots);
+        const parsedOutfitJoined = joinPhoneProfileClauses([parsedSlots.上装, parsedSlots.下装, parsedSlots.饰品, parsedSlots.其他]);
+        if (parsedOutfitJoined) entry.outfit = parsedOutfitJoined;
         if (p.abilitiesMap && typeof p.abilitiesMap === 'object') {
           entry.abilities = Object.keys(p.abilitiesMap);
         } else if (Array.isArray(p.sections?.能力)) {
@@ -8526,6 +8553,22 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (entry.codename === entry.name) entry.codename = '';
       const liveAppearance = cleanPhoneProfileFieldText(rec.衣着覆写?.外貌 || rec.外观与衣着?.外貌 || '');
       if (liveAppearance) entry.appearance = liveAppearance;
+      const outfitSlotKeys = ['上装', '下装', '饰品', '其他'];
+      const hasMvuOutfit = outfitSlotKeys.some(k => Boolean(cleanPhoneProfileFieldText(rec.外观与衣着?.[k] || '')));
+      const hasOverrideOutfit = outfitSlotKeys.some(k => Boolean(cleanPhoneProfileFieldText(rec.衣着覆写?.[k] || '')));
+      if (hasOverrideOutfit || hasMvuOutfit) {
+        const parsedSlots = parsedOutfitSlotsByCid.get(cid) || null;
+        const liveOutfitClauses = outfitSlotKeys
+          .map(k => cleanPhoneProfileFieldText(
+            rec.衣着覆写?.[k]
+            || rec.外观与衣着?.[k]
+            || (!hasMvuOutfit ? (parsedSlots?.[k] || '') : '')
+            || '',
+          ))
+          .filter(Boolean);
+        const liveOutfitJoined = joinPhoneProfileClauses(liveOutfitClauses);
+        if (liveOutfitJoined) entry.outfit = liveOutfitJoined;
+      }
       if (rec.当前态度) entry.attitude = safeText(rec.当前态度).trim();
       if (rec.扩展特征 && typeof rec.扩展特征 === 'object') {
         entry.extensions = { ...entry.extensions, ...coerceStringRecord(rec.扩展特征) };
