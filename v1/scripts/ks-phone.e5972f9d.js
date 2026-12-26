@@ -764,6 +764,7 @@ const _ksCharDirectorMetaKeywordsSource = [
   '单向伏笔',
   '保持克制留白',
   '里身份仅在',
+  '战力(?:跃升至|升至|降至|等级|基准|评级)',
   '待(?:官方|后续章节|实机|版本实装|实况)(?:补充|补全|揭晓|复核)',
   '标\\s*`?uncertain`?',
 ].join('|');
@@ -1487,6 +1488,51 @@ const _ksCharAccKwRe = /(?:饰品|配饰|耳环|耳饰|耳坠|项链|颈链|颈�
 const _ksCharAppearanceKwRe = /(?:长发|短发|卷发|直发|碎发|波波头|马尾|刘海|发色|红发|银发|金发|黑发|绿发|白发|乱发|呆毛|削发|剪短|蓄起|虹膜|眼瞳|眼眸|双眸|大眼|蓝眸|红眼|竖瞳|泪痣|美人痣|精灵耳|虎牙|胡茬|络腮胡|面庞|面容|脸颊|左颊|光纹|身量|体态|身形|剪影|枯瘦|健美|高挑|肤色|嘴唇|外貌蜕变|摘下面具|摘下墨镜|解除男装|双手健全|无魔眼|失焦)/;
 const _ksCharPlotActionNoiseRe = /(?:阵亡|腰斩|死亡|消亡|复活|结婚|成婚|迎娶|诞下|生下|接纳|斩杀|秒杀|击败|拜入|救出|救回|救母|潜入|遭.*下药|遇袭|暴走|烧死|伏诛|收押|离城|辞去|归顺|逃亡|弑父|背叛|欺凌|相救|结伴|清剿|坦白|告别|远走|休眠|停滞|病危|救命|引荐|监测|领旨|放倒|试探|排演|撤离|铺进|打入|夺回|拿下|挤兑|绝地反杀|顶撞|熟睡|对练|营救|拒婚|宣判|加冕|改革|警告|拆穿|毒计|决战|荣列|误判|留信|切磋|获封|获赐|驰援|斩断|无言谢幕|严禁活体|不以实体|仅存墓碑|对外保密|宽慰|嘱托|路标|定罪|审出|逼问|摊牌|结盟|阻断|挽留|挂念|心结|阴谋|诡计|真结局|误导|假死|窃取|递送|相称|交流|推进|试验|启用|顶替|连胜|揭面|封存|痛失)/;
 
+function _ksCharEnsureBalancedParens(text) {
+  const s = _ksCharSafeText(text);
+  if (!s || (s.indexOf('（') < 0 && s.indexOf('）') < 0 && s.indexOf('(') < 0 && s.indexOf(')') < 0)) {
+    return s;
+  }
+  const chars = [...s];
+  const cnStack = [];
+  const enStack = [];
+  const dropIdx = new Set();
+
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    if (ch === '（') {
+      cnStack.push(i);
+    } else if (ch === '）') {
+      if (cnStack.length > 0) cnStack.pop();
+      else dropIdx.add(i);
+    } else if (ch === '(') {
+      enStack.push(i);
+    } else if (ch === ')') {
+      if (enStack.length > 0) enStack.pop();
+      else dropIdx.add(i);
+    }
+  }
+
+  // If any opening paren remained unclosed, trim from the earliest unclosed paren to end (if tail fragment) or remove unmatched opener
+  const earliestUnclosed = Math.min(
+    cnStack.length > 0 ? cnStack[0] : chars.length,
+    enStack.length > 0 ? enStack[0] : chars.length,
+  );
+  if (earliestUnclosed < chars.length) {
+    // Drop the truncated unclosed paren tail cleanly
+    for (let i = earliestUnclosed; i < chars.length; i += 1) {
+      dropIdx.add(i);
+    }
+  }
+
+  if (dropIdx.size === 0) return s;
+  let out = '';
+  for (let i = 0; i < chars.length; i += 1) {
+    if (!dropIdx.has(i)) out += chars[i];
+  }
+  return out.replace(/[\s；;，,、]+$/, '').trim();
+}
+
 function _ksCharSplitTopLevel(text, sepRe) {
   const s = _ksCharSafeText(text);
   const parts = [];
@@ -1494,8 +1540,8 @@ function _ksCharSplitTopLevel(text, sepRe) {
   let depth = 0;
   for (let i = 0; i < s.length; i += 1) {
     const ch = s[i];
-    if (ch === '（' || ch === '(' || ch === '「' || ch === '《') depth += 1;
-    else if ((ch === '）' || ch === ')' || ch === '」' || ch === '》') && depth > 0) depth -= 1;
+    if (ch === '（' || ch === '(' || ch === '「' || ch === '『' || ch === '《' || ch === '“') depth += 1;
+    else if ((ch === '）' || ch === ')' || ch === '」' || ch === '』' || ch === '》' || ch === '”') && depth > 0) depth -= 1;
     if (depth === 0 && sepRe.test(ch)) {
       if (cur.trim()) parts.push(cur.trim());
       cur = '';
@@ -1951,16 +1997,16 @@ function _ksCharExtractVisualClausesFromStageBody(body) {
       }
 
       // 4. Explicit footwear / bottom clause like `踏燃烧琥珀红水晶高跟鞋`
-      const footMatch = piece.match(/^(?:踏|足蹬|配)([^，。；]{2,28}(?:高跟鞋|水晶高跟鞋|骑士靴|过膝靴|短靴|长靴|软鞋|白靴|凉鞋|旧靴|护腿|短裤|长裤|七分裤|板甲))/);
+      const footMatch = piece.match(/^(?:踏|足蹬|配)([^，。；（）()]{2,28}(?:高跟鞋|水晶高跟鞋|骑士靴|过膝靴|短靴|长靴|软鞋|白靴|凉鞋|旧靴|护腿|短裤|长裤|七分裤|板甲))/);
       if (footMatch) {
         out.下装.push(footMatch[1].trim());
         continue;
       }
 
       // 5. Explicit accessory/gear clause (hats, crowns, glasses, staves, collars, swords, prosthetics, cards)
-      const accMatch = piece.match(/(?:斜戴|佩戴|佩|戴|手持|左右腰双佩|双佩|帽饰改为|装|捡起)(?:标志性)?[^，。；]{0,36}?(?:铁冠|头冠|魔女帽|墨镜|太阳眼镜|微笑面具|面具|发箍|银杖|短杖|魔杖|旧剑|凤雅龙剑|宽带|项圈|魔导义手|义手|扑克牌|绷带|创可贴)[」』”]?((?:[与和及][^，。；]{2,18})?)/);
+      const accMatch = piece.match(/(?:斜戴|佩戴|佩|戴|手持|左右腰双佩|双佩|帽饰改为|装|捡起)(?:标志性)?[^，。；（）()]{0,36}?(?:铁冠|头冠|魔女帽|墨镜|太阳眼镜|微笑面具|面具|发箍|银杖|短杖|魔杖|旧剑|凤雅龙剑|宽带|项圈|魔导义手|义手|扑克牌|绷带|创可贴)[」』”]?((?:[与和及][^，。；（）()]{2,20})?)/);
       if (accMatch && !/摘下|卸下/.test(piece)) {
-        const accClean = accMatch[0].replace(/^(?:.*?捡起|.*?装)/, '').trim();
+        const accClean = _ksCharEnsureBalancedParens(accMatch[0].replace(/^(?:.*?捡起|.*?装)/, '').trim());
         if (accClean && !_ksCharPlotActionNoiseRe.test(accClean)) {
           out.饰品.push(accClean);
         }
@@ -2133,11 +2179,11 @@ function _ksCharBuildFormAppearances(sections, stageDiff, forms, baseSummary) {
     }
 
     formAppearances[formName] = {
-      外貌: sanitizePlayerFacingProfileText(resolved.外貌),
-      上装: sanitizePlayerFacingProfileText(resolved.上装),
-      下装: sanitizePlayerFacingProfileText(resolved.下装),
-      饰品: sanitizePlayerFacingProfileText(resolved.饰品),
-      其他: sanitizePlayerFacingProfileText(resolved.其他),
+      外貌: _ksCharEnsureBalancedParens(sanitizePlayerFacingProfileText(resolved.外貌)),
+      上装: _ksCharEnsureBalancedParens(sanitizePlayerFacingProfileText(resolved.上装)),
+      下装: _ksCharEnsureBalancedParens(sanitizePlayerFacingProfileText(resolved.下装)),
+      饰品: _ksCharEnsureBalancedParens(sanitizePlayerFacingProfileText(resolved.饰品)),
+      其他: _ksCharEnsureBalancedParens(sanitizePlayerFacingProfileText(resolved.其他)),
     };
   }
 

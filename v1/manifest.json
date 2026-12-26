@@ -1,7 +1,7 @@
 {
   "version": "0.4.2",
   "schemaVersion": 1,
-  "generatedAt": "v0.4.2+c37d6679f6df",
+  "generatedAt": "v0.4.2+c5d761720ae8",
   "scripts": {
     "opening": {
       "file": "scripts/ks-opening.9040a405.js",
@@ -11,10 +11,10 @@
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.1612c505.js",
-      "sha256": "1612c505a89cf6bf10cd0d5eb6abe2ec5c557bd4d222fb273bb7f93795d54543",
-      "shortHash": "1612c505",
-      "bytes": 1065879,
+      "file": "scripts/ks-console.ed78529a.js",
+      "sha256": "ed78529a83260f17edcaba00cc367c4e3c5299ec6a7c5b62ecf6ba7f5eefd8f5",
+      "shortHash": "ed78529a",
+      "bytes": 1069887,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
@@ -25,10 +25,10 @@
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.bdbba91c.js",
-      "sha256": "bdbba91cfb35340ab5d52917c4fc2f024e0f70530c08dc5329184c20d3da46dd",
-      "shortHash": "bdbba91c",
-      "bytes": 734808,
+      "file": "scripts/ks-phone.e5972f9d.js",
+      "sha256": "e5972f9d642427a1ff55b67055398e30f89dfa52ef3c349b85787fbbffac309c",
+      "shortHash": "e5972f9d",
+      "bytes": 736491,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
