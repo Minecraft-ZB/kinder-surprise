@@ -6,7 +6,8 @@
     : (typeof window !== 'undefined' ? window : globalThis);
   const DOC = HOST?.document || (typeof document !== 'undefined' ? document : null);
 
-  // 多世界注册表精简序列化与运行时水合器（v0.4.0 方案 A）
+  const __KS_BUILD_MODE__ = 'cloud';
+// 多世界注册表精简序列化与运行时水合器（v0.4.0 方案 A）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离内联（零 Node 专属依赖、纯确定性衍生）。
 
 const _ksHydrateOptionalStage3Fields = Object.freeze([
@@ -3608,6 +3609,26 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           try {
             fn(reg);
           } catch {}
+        }
+      });
+    });
+  }
+
+  // v0.4.0 Round 2 A-P1-1: Purge stale cloud handles when switching from a cloud card
+  // to an offline backup card without page reload (strictly gated on __KS_BUILD_MODE__ === 'offline').
+  if (typeof __KS_BUILD_MODE__ !== 'undefined' && __KS_BUILD_MODE__ === 'offline') {
+    const staleCloudKeys = ['__KS_CLOUD_SYNC__', '__KS_CLOUD_REGISTRY_PARTS__', '__KS_CLOUD_MANIFEST_PROMISE__'];
+    [HOST, globalThis].forEach(scope => {
+      if (!scope || typeof scope !== 'object') return;
+      staleCloudKeys.forEach(key => {
+        if (key in scope) {
+          try {
+            delete scope[key];
+          } catch {
+            try {
+              scope[key] = undefined;
+            } catch {}
+          }
         }
       });
     });

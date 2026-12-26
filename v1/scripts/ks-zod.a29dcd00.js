@@ -892,8 +892,21 @@ const registerActiveSchema = () => {
   ensureRegisterMvuSchemaAsync().then(loadedFn => {
     if (disposed || typeof loadedFn !== 'function') return;
     if (lastRegisteredSchema !== activeSchema) {
-      loadedFn(activeSchema);
-      lastRegisteredSchema = activeSchema;
+      try {
+        const res = loadedFn(activeSchema);
+        lastRegisteredSchema = activeSchema;
+        if (res && typeof res.catch === 'function') {
+          res.catch(err => {
+            if (!disposed && typeof console !== 'undefined' && console && typeof console.warn === 'function') {
+              console.warn('[KinderSurprise Zod] async schema registration failed:', err);
+            }
+          });
+        }
+      } catch (err) {
+        if (typeof console !== 'undefined' && console && typeof console.warn === 'function') {
+          console.warn('[KinderSurprise Zod] async schema registration failed:', err);
+        }
+      }
     }
   });
 };
