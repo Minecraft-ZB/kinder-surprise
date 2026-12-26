@@ -1,0 +1,74 @@
+{
+  "version": "0.4.0",
+  "schemaVersion": 1,
+  "generatedAt": "v0.4.0+fdcf4224a95d",
+  "scripts": {
+    "opening": {
+      "file": "scripts/ks-opening.3ea5234e.js",
+      "sha256": "3ea5234e4ba9a97a2c50146130f0ccbe7a3e7d6ee679adbe1609b3a45d56ab2c",
+      "shortHash": "3ea5234e",
+      "bytes": 606107,
+      "verifyToken": "KS_OPENING_VERSION"
+    },
+    "console": {
+      "file": "scripts/ks-console.67166289.js",
+      "sha256": "67166289ec6784b2733cf37e5e8e85203a8884a6cd76b9224e0e1be4defc5eeb",
+      "shortHash": "67166289",
+      "bytes": 938945,
+      "verifyToken": "KS_CONSOLE_VERSION"
+    },
+    "zod": {
+      "file": "scripts/ks-zod.8668be5e.js",
+      "sha256": "8668be5e70c4aafd5bd299f61ba84cf58c394f042696252771799cfec0cd8592",
+      "shortHash": "8668be5e",
+      "bytes": 42995,
+      "verifyToken": "KS_SCHEMA_VERSION"
+    },
+    "phone": {
+      "file": "scripts/ks-phone.f8e7b2f5.js",
+      "sha256": "f8e7b2f5bb5d177db799899d34cead9cb9374e2f07566a1d720ca8e49991a82e",
+      "shortHash": "f8e7b2f5",
+      "bytes": 691025,
+      "verifyToken": "KS_PHONE_VERSION"
+    }
+  },
+  "registry": {
+    "core": {
+      "file": "registry/core.42508102.json",
+      "sha256": "425081020b14d8cd63663ecdfaa21f067e806727f0712d8b7e5cec8d8824bbd4",
+      "shortHash": "42508102",
+      "bytes": 7035,
+      "verifyToken": "schemaVersion"
+    },
+    "worlds": {
+      "silver-palace": {
+        "file": "registry/worlds/silver-palace.e8b00258.json",
+        "sha256": "e8b00258dbeb602f354336cc2b5718484f23531eb2411d60ee8b4713952fed1a",
+        "shortHash": "e8b00258",
+        "bytes": 116817,
+        "verifyToken": "silver-palace"
+      },
+      "eminence-in-shadow": {
+        "file": "registry/worlds/eminence-in-shadow.33c11e8e.json",
+        "sha256": "33c11e8e988d60adf377470dd883cfc747750114c5322b7b01cbfdbb32d6a35c",
+        "shortHash": "33c11e8e",
+        "bytes": 126830,
+        "verifyToken": "eminence-in-shadow"
+      },
+      "arknights-endfield": {
+        "file": "registry/worlds/arknights-endfield.483aabfd.json",
+        "sha256": "483aabfd106701bbfeb0ee41756c52d0d29e5063da5c0ff2059559b1fbe38ea3",
+        "shortHash": "483aabfd",
+        "bytes": 183045,
+        "verifyToken": "arknights-endfield"
+      },
+      "mushoku-tensei": {
+        "file": "registry/worlds/mushoku-tensei.aeac3317.json",
+        "sha256": "aeac3317028687b2aa56db83efcbe905aa0b65f819ef98d84538a639112564b5",
+        "shortHash": "aeac3317",
+        "bytes": 132883,
+        "verifyToken": "mushoku-tensei"
+      }
+    }
+  }
+}
