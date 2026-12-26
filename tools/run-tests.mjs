@@ -43,6 +43,11 @@ const SUITES = [
     label: 'v0.4.0 云端热更新 Loader、紧凑注册表水合、Zod IIFE 与灯箱 P2 回归',
     file: path.join(TESTS_DIR, 'test-cloud-loader.mjs'),
   },
+  {
+    id: 'cloud-worldbook',
+    label: 'v0.4.1 云端世界书分片编解码、按需挂载、防切卡双锁与移动端灯箱回归',
+    file: path.join(TESTS_DIR, 'test-cloud-worldbook.mjs'),
+  },
 ];
 
 function parseTapMetrics(output) {
@@ -96,7 +101,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.0）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.1）');
   console.log('====================================================================');
 
   const results = [];

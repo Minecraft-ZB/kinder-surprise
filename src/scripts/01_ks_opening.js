@@ -10,8 +10,10 @@
   /* __KS_INJECT_MVU_BRIDGE__ */
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
+  /* __KS_INJECT_WB_CODEC__ */
+  /* __KS_INJECT_CLOUD_WB__ */
 
-  const KS_OPENING_VERSION = '0.4.0';
+  const KS_OPENING_VERSION = '0.4.1';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -51,10 +53,18 @@
     });
   }
 
-  // v0.4.0 Round 2 A-P1-1: Purge stale cloud handles when switching from a cloud card
+  // v0.4.0 Round 2 A-P1-1 + v0.4.1: Purge stale cloud handles when switching from a cloud card
   // to an offline backup card without page reload (strictly gated on __KS_BUILD_MODE__ === 'offline').
   if (typeof __KS_BUILD_MODE__ !== 'undefined' && __KS_BUILD_MODE__ === 'offline') {
-    const staleCloudKeys = ['__KS_CLOUD_SYNC__', '__KS_CLOUD_REGISTRY_PARTS__', '__KS_CLOUD_MANIFEST_PROMISE__'];
+    try {
+      HOST?.__KS_CLOUD_WB__?.destroy?.();
+    } catch {}
+    const staleCloudKeys = [
+      '__KS_CLOUD_SYNC__',
+      '__KS_CLOUD_REGISTRY_PARTS__',
+      '__KS_CLOUD_MANIFEST_PROMISE__',
+      '__KS_CLOUD_WB__',
+    ];
     [HOST, globalThis].forEach(scope => {
       if (!scope || typeof scope !== 'object') return;
       staleCloudKeys.forEach(key => {
@@ -2292,6 +2302,8 @@
   let lockBusy = false;
   let activeRoot = null;
   let activeMount = null;
+  let cloudWbInstance = null;
+  let lastPrewarmedWorldKey = '';
   let regexNoticeDismissed = false;
   let previewExpanded = false;
   let lockedPreviewExpanded = false;
@@ -2879,6 +2891,90 @@
     return { ok: true };
   }
 
+  function ensureCloudWorldbookMounter() {
+    if (typeof initCloudWorldbookMounter !== 'function') return HOST?.__KS_CLOUD_WB__ || null;
+    if (cloudWbInstance && HOST?.__KS_CLOUD_WB__ === cloudWbInstance) return cloudWbInstance;
+    try {
+      const isOfflineBuild = typeof __KS_BUILD_MODE__ !== 'undefined' && __KS_BUILD_MODE__ === 'offline';
+      cloudWbInstance = initCloudWorldbookMounter({
+        host: HOST,
+        getRegistry: () => AUTHORITATIVE_REGISTRY || REGISTRY,
+        isOfflineBuild,
+        getActiveWorldId: () => safeText(
+          readCurrentMvuStatData()?.世界?.作品ID
+          || draft?.worldId
+          || getRegistryMeta().defaultWorldId,
+        ).trim(),
+      }) || HOST?.__KS_CLOUD_WB__ || null;
+    } catch (error) {
+      console.warn('[KinderSurprise] Cloud worldbook mounter init warning:', error);
+    }
+    return cloudWbInstance;
+  }
+
+  function getActiveCloudWb() {
+    const wb = HOST?.__KS_CLOUD_WB__ || null;
+    if (!wb || typeof wb.isCloudMode !== 'function') return null;
+    try {
+      return wb.isCloudMode() ? wb : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function collectRequiredWorldIdsForDraft(targetDraft = draft, targetStatData = null) {
+    const ids = [];
+    const add = rawId => {
+      const clean = safeText(rawId).trim();
+      if (clean && !ids.includes(clean)) ids.push(clean);
+    };
+    const d = targetDraft || draft;
+    add(targetStatData?.世界?.作品ID || d?.worldId || getRegistryMeta().defaultWorldId);
+    const charById = new Map(getAllCharacters().map(c => [c.id, c]));
+    if (targetStatData && targetStatData.角色状态 && typeof targetStatData.角色状态 === 'object') {
+      Object.entries(targetStatData.角色状态).forEach(([cid, entry]) => {
+        if (!entry || typeof entry !== 'object') return;
+        const ch = charById.get(cid);
+        if (ch?.worldId) add(ch.worldId);
+        else if (entry?.已知信息?.来源世界) add(entry.已知信息.来源世界);
+      });
+      return ids;
+    }
+    if (d && d.playMode === 'free' && d.companions && typeof d.companions === 'object') {
+      Object.entries(d.companions).forEach(([cid, sel]) => {
+        if (!sel || !sel.present) return;
+        const ch = charById.get(cid);
+        if (ch?.worldId) add(ch.worldId);
+      });
+    }
+    return ids;
+  }
+
+  function triggerOpeningWorldPrewarm(worldId, reason = 'opening-prewarm', force = false) {
+    if (destroyed) return;
+    const wb = getActiveCloudWb();
+    const wid = safeText(worldId).trim();
+    if (!wb || !wid || typeof wb.ensureWorldsMounted !== 'function') return;
+    const dedupKey = `${resolveChatId()}::${wid}`;
+    if (!force && lastPrewarmedWorldKey === dedupKey) return;
+    lastPrewarmedWorldKey = dedupKey;
+    try {
+      Promise.resolve(wb.ensureWorldsMounted([wid], { reason, silent: true })).catch(() => {});
+    } catch {}
+  }
+
+  function triggerCrossWorldPrefetch(worldId) {
+    if (destroyed) return;
+    const wb = getActiveCloudWb();
+    const wid = safeText(worldId).trim();
+    if (!wb || !wid || wid === draft?.worldId) return;
+    if (typeof wb.prefetchWorldShards === 'function') {
+      try {
+        Promise.resolve(wb.prefetchWorldShards([wid])).catch(() => {});
+      } catch {}
+    }
+  }
+
   function switchDraftWorld(nextWorld) {
     if (!nextWorld) return;
     const prevWorld = getWorldById(draft.worldId);
@@ -2951,6 +3047,7 @@
     }
     enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars);
     draft.protagonistMode = deriveLegacyProtagonistMode(draft, nextWorld);
+    triggerOpeningWorldPrewarm(nextWorld.id, 'opening-world-change', true);
   }
 
   function normalizeCustomAbilities(raw, keepBlankRows = false) {
@@ -5390,6 +5487,37 @@
       const existingData = bridge.getMvuDataSafe({ type: 'message', message_id: 0 });
       const existingStat = existingData && !existingData.__ksFallback ? existingData.stat_data : null;
       const nextStatData = buildStatData(draft, existingStat);
+
+      // v0.4.1 Hard Barrier: ensure primary world + all selected cross-world companions'
+      // cloud worldbook shards are mounted BEFORE locking Floor 0, syncing worldbooks,
+      // backfilling loadouts, or auto-sending Floor 1 prompt.
+      const cloudWb = getActiveCloudWb();
+      if (cloudWb && typeof cloudWb.ensureWorldsMounted === 'function') {
+        const requiredWorldIds = collectRequiredWorldIdsForDraft(draft, nextStatData);
+        if (requiredWorldIds.length > 0) {
+          setStatusMessage('正在挂载云端世界书分片，请稍候…', false);
+          let mountRes = null;
+          try {
+            mountRes = await cloudWb.ensureWorldsMounted(requiredWorldIds, { reason: 'lock-opening-barrier' });
+          } catch (mountErr) {
+            mountRes = { ok: false, error: safeText(mountErr?.message || mountErr || '网络异常') };
+          }
+          if (mountRes && mountRes.ok === false) {
+            const detailMsg = safeText(mountRes.error || mountRes.reason || '无法从云端或本地缓存拉取所需世界书分片').trim();
+            const failMsg = `云端世界书挂载失败（${detailMsg}），已中止锁定与自动发送首轮，请检查网络或切换已缓存世界后重试。`;
+            showOpeningToast(failMsg, true, 6500);
+            setStatusMessage(failMsg, true);
+            return {
+              ok: false,
+              reason: failMsg,
+              cloudWorldbookFailed: true,
+              requiredWorldIds,
+              mountResult: mountRes,
+            };
+          }
+          setStatusMessage('正在初始化变量并锁定 0 楼开局…', false);
+        }
+      }
 
       // P0 #1: Preserve FULL MVU envelope (initialized_lorebooks, schema, etc.) so editing floor 0
       // NEVER triggers MagVarUpdate [InitVar] re-initialization wipe.
@@ -11390,6 +11518,9 @@
               }
             }
             persistDraft();
+            if (checked && ch.worldId && ch.worldId !== draft.worldId) {
+              triggerCrossWorldPrefetch(ch.worldId);
+            }
             if (switchedExclusiveCounterpart) {
               updateTopSummaryChips();
               updateLivePreviewPanel();
@@ -11870,7 +12001,11 @@
     const mountNode = targetNode || findMountNode();
     if (!mountNode) return false;
     activeMount = mountNode;
-    return renderLobby();
+    const ok = renderLobby();
+    if (ok && !isOpeningLocked() && draft?.worldId) {
+      triggerOpeningWorldPrewarm(draft.worldId, 'opening-prewarm', false);
+    }
+    return ok;
   }
 
   function refresh() {
@@ -11880,7 +12015,11 @@
     const mountNode = findMountNode();
     if (!mountNode) return false;
     activeMount = mountNode;
-    return renderLobby();
+    const ok = renderLobby();
+    if (ok && !isOpeningLocked() && draft?.worldId) {
+      triggerOpeningWorldPrewarm(draft.worldId, 'opening-prewarm', false);
+    }
+    return ok;
   }
 
   function setDraft(patch) {
@@ -11944,6 +12083,14 @@
     revokeOpeningBlobUrls();
     removeStyles();
     releaseOpeningMvuBridgeRef();
+    lastPrewarmedWorldKey = '';
+    if (cloudWbInstance) {
+      const wbToDestroy = cloudWbInstance;
+      cloudWbInstance = null;
+      try {
+        if (typeof wbToDestroy.destroy === 'function') wbToDestroy.destroy();
+      } catch {}
+    }
     try {
       if (HOST && HOST.__KS_OPENING__ === publicApi) {
         delete HOST.__KS_OPENING__;
@@ -11982,6 +12129,7 @@
     resolveChatId,
     resolveDefaultChapterNum,
     resolveDefaultChapterObj,
+    collectRequiredWorldIdsForDraft,
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,
     resolvePortraitUrlSafe,
@@ -12045,6 +12193,7 @@
       compSearchQuery = '';
       excludeNpcSearch = '';
       activeTipId = '';
+      lastPrewarmedWorldKey = '';
       draft = loadInitialDraftForCurrentChat();
       activeRoot = null;
       activeMount = null;
@@ -12087,6 +12236,7 @@
 
   function boot() {
     ensureMvuBridge();
+    ensureCloudWorldbookMounter();
     ensureStyles();
     if (HOST) HOST.__KS_OPENING__ = publicApi;
     installLifecycleWatchers();

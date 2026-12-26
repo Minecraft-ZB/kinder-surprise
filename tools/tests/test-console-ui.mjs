@@ -104,7 +104,7 @@ function buildInitialStatData() {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.4.0',
+      卡版本: '0.4.1',
       身份锁定: true,
       最后更新: '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -305,7 +305,7 @@ test('02_ks_console.js: 状态栏水合、Character Format v1 字段、双轨自
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.ok(api, 'HOST.__KS_CONSOLE__ 必须暴露');
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
 
     // Run backfill and verify BOTH Track 2 (Kaboom) & Track 1 (Cinderella) produce Zod-compliant loadouts
     await api.backfillCharacterLoadouts(true);
@@ -694,7 +694,7 @@ test('02_ks_console.js (Stage 1.5 P0 事件对账): 高潮排队/手动降欲剪
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.reconcileLiveHostStatDataInPlace, 'function');
 
     const mockEventTables = {
@@ -2030,7 +2030,7 @@ test('02_ks_console.js (Stage 2.8 v0.2.4): 世界线剔除级联（世界书强�
     await runScriptInMockHost('src/scripts/02_ks_console.js', envEx);
     await flushMicrotasks(10);
     const api = envEx.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.getExcludedCharacterIds, 'function');
 
     const excluded = [...api.getExcludedCharacterIds()];
@@ -2269,7 +2269,7 @@ test('02_ks_console.js (Stage 2.9 v0.2.5 Task 1 P0): 多楼层角色切换防回
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
 
     const roots = env.document.querySelectorAll('.ks-status-root[data-ks-status="1"]');
     assert.equal(roots.length, 2);
@@ -3056,7 +3056,7 @@ test('02_ks_console.js (Stage 3.1 v0.3.1): 状态栏专属资产页/身家◈估
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     for (const fn of ['settleDueAssetIncomes', 'toggleAssetStatus', 'giftInventoryItemToRole', 'exchangeCurrencies', 'computePortfolioCredits']) {
       assert.equal(typeof api[fn], 'function', `HOST.__KS_CONSOLE__ 必须导出 ${fn}()`);
     }
@@ -3689,7 +3689,7 @@ test('02_ks_console.js (Stage v0.3.2 任务二方案A + 任务三头部去重): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.dedupeRoleHeaderMeta, 'function', 'HOST.__KS_CONSOLE__ 必须导出 dedupeRoleHeaderMeta()');
     assert.equal(typeof api.syncStatusRootBackdrop, 'function', 'HOST.__KS_CONSOLE__ 必须导出 syncStatusRootBackdrop()');
 
@@ -3936,7 +3936,7 @@ test('02_ks_console.js (Stage v0.3.4 方案 B 纯标尺同口径 + V032-AI-01 �
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.computeExchangeQuote, 'function', 'HOST.__KS_CONSOLE__ 必须导出 computeExchangeQuote 别名');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
@@ -4320,7 +4320,7 @@ test('02_ks_console.js (Stage v0.3.5 方案 2 永久回归): 全文件零情欲�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
 
     const root = env.document.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -4496,7 +4496,7 @@ test('02_ks_console.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 头像/立
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.resolveRoleVisual, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveRoleVisual()');
 
     // Verify injected #ks-console-style mirrors Layout A dual-written CSS!
@@ -4747,7 +4747,7 @@ test('02_ks_console.js (Stage v0.3.7 Shift-Left 永久回归 A): 双端舞台引
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
     assert.equal(typeof api.openImageLightbox, 'function', 'HOST.__KS_CONSOLE__ 必须导出 openImageLightbox');
     assert.equal(typeof api.resolveStageMode, 'function', 'HOST.__KS_CONSOLE__ 必须导出 resolveStageMode');
 
@@ -5370,7 +5370,7 @@ test('02_ks_console.js (Stage v0.3.8 Shift-Left 永久回归 B · #953 组②+�
 test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-01] 预克隆未落盘窗口双路径连点3角色胶囊零回弹 + [B-P2-1] mvuInFlightFloorKeys 30s TTL防常驻锁死 + [A-P2-1/B-P2-3] 厄什栗Ch2公开提及红蔷薇零误裁且剧透语境与静态关系仍严密遮罩', async () => {
   const makeCh2Stat = (timeStr, thoughts, { backfillDone = true } = {}) => {
     const s = buildInitialStatData();
-    s.元数据.卡版本 = '0.4.0';
+    s.元数据.卡版本 = '0.4.1';
     s.元数据.当前世界ID = 'silver-palace';
     s.世界 = {
       作品ID: 'silver-palace',
@@ -5582,7 +5582,7 @@ test('02_ks_console.js (Stage v0.3.8 Round 2 永久回归 · #966/#970): [A-P1-0
 
 test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 安全模式(老板键)0延迟强退与持久化 + ‹1/N›胶囊/分组选单/手动锁释放 + 女管理员舞台面具互切 + 灯箱懒加载胶片条与P2-2镜像样式', async () => {
   const s0 = buildInitialStatData();
-  s0.元数据.卡版本 = '0.4.0';
+  s0.元数据.卡版本 = '0.4.1';
   s0.元数据.当前世界ID = 'arknights-endfield';
   s0.世界 = {
     作品ID: 'arknights-endfield',
@@ -5620,7 +5620,7 @@ test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
 
     const root = mes0.querySelector('[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -5773,7 +5773,7 @@ test('02_ks_console.js (Stage v0.3.9 永久回归 · #1004 组①②④⑥⑦): 
 
 test('02_ks_console.js (Stage v0.3.9 Round 2 永久回归 · #1022): A-P1-2 formatShortVariantLabel(婚后希露菲14项前6字0撞名/女管理员20项0前缀) + A-P1-1/A-P2-1安全钮第2位与选单头去叠词 + A-P2-2/B-P2-3竖屏默认竖版与双角标 + A-P1-01恢复自动广播', async () => {
   const s0 = buildInitialStatData();
-  s0.元数据.卡版本 = '0.4.0';
+  s0.元数据.卡版本 = '0.4.1';
   s0.元数据.当前世界ID = 'mushoku-tensei';
   s0.世界 = {
     作品ID: 'mushoku-tensei',

@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.4.0';
+  const KS_CONSOLE_VERSION = '0.4.1';
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -145,7 +145,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.4.0',
+        version: '0.4.1',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -3141,6 +3141,23 @@
     const { workId, chapter, chapterTitle, location } = opts;
     const prevState = currentState();
     const targetWorld = getWorldEntry(workId || prevState.世界?.作品ID);
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode() && targetWorld?.id) {
+      try {
+        const mountRes = await cloudWb.ensureWorldsMounted([targetWorld.id], { reason: 'plot-world-switch' });
+        if (mountRes && mountRes.ok === false) {
+          const reason = safeText(mountRes.reason || mountRes.error || '目标世界云端世界书挂载失败').trim();
+          showToast('warning', `切换世界前挂载失败：${reason}`);
+          return { ok: false, workId: targetWorld.id, reason, mountResult: mountRes };
+        }
+        invalidateWorldbookCache();
+        await refreshParsedCharacters(true);
+      } catch (err) {
+        const reason = safeText(err?.message || err || '目标世界云端世界书挂载异常').trim();
+        showToast('warning', `切换世界前挂载失败：${reason}`);
+        return { ok: false, workId: targetWorld.id, reason };
+      }
+    }
     const chapters = Array.isArray(targetWorld.chapters) ? targetWorld.chapters : [];
     const targetNum = Math.max(1, Math.round(Number(chapter) || 1));
     const chObj = chapters.find(c => Number(c.num) === targetNum) || null;
@@ -3212,6 +3229,23 @@
     const backup = loadPlotBackup();
     if (!backup || !backup.worldSnapshot) {
       return { ok: false, reason: '没有可撤销的章节跳转备份' };
+    }
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode() && backup.workId) {
+      try {
+        const mountRes = await cloudWb.ensureWorldsMounted([backup.workId], { reason: 'plot-world-undo' });
+        if (mountRes && mountRes.ok === false) {
+          const reason = safeText(mountRes.reason || mountRes.error || '回退世界云端世界书挂载失败').trim();
+          showToast('warning', `撤销跳转前挂载失败：${reason}`);
+          return { ok: false, reason, mountResult: mountRes };
+        }
+        invalidateWorldbookCache();
+        await refreshParsedCharacters(true);
+      } catch (err) {
+        const reason = safeText(err?.message || err || '回退世界云端世界书挂载异常').trim();
+        showToast('warning', `撤销跳转前挂载失败：${reason}`);
+        return { ok: false, reason };
+      }
     }
     await commitMvuChanges(stat => {
       stat.世界 = cloneJson(backup.worldSnapshot);
@@ -9618,6 +9652,11 @@
       dataset: { ksLightboxAction: 'next' },
       on: { click: ev => { ev.stopPropagation?.(); step(1); } },
     });
+    const navPair = el('div', {
+      className: 'ks-lightbox-nav-pair',
+      hidden: galleryItems.length <= 1,
+      dataset: { ksLightboxNavPair: '1' },
+    }, [prevBtn, nextBtn]);
 
     const toolbar = el('div', {
       className: 'ks-lightbox-toolbar',
@@ -9628,8 +9667,7 @@
         lightboxSafeBtn,
         lightboxMaskBtn,
         variantBar,
-        prevBtn,
-        nextBtn,
+        navPair,
         el('button', {
           type: 'button',
           className: 'ks-btn ks-btn-sm',
@@ -9721,6 +9759,7 @@
         galleryItems = nextItems;
         const keepIdx = prevId ? galleryItems.findIndex(it => it.variantId === prevId) : -1;
         currentIndex = keepIdx >= 0 ? keepIdx : 0;
+        navPair.hidden = galleryItems.length <= 1;
         prevBtn.hidden = galleryItems.length <= 1;
         nextBtn.hidden = galleryItems.length <= 1;
         renderFilmstrip();
@@ -11386,7 +11425,34 @@
   // =========================================================================
   // 15. Three Built-In Modals / Drawers + Custom Visuals Modal
   // =========================================================================
+  let activeOverlayKind = '';
+  let lastCloudSyncFeedback = { text: '', isWarn: false, rawError: '', at: 0 };
+
+  function captureOverlayScrollTop(expectedKind = '') {
+    if (!DOC) return 0;
+    if (expectedKind && activeOverlayKind !== expectedKind) return 0;
+    const existing = DOC.getElementById ? DOC.getElementById(OVERLAY_ID) : queryOne(DOC, `#${OVERLAY_ID}`);
+    const body = existing ? queryOne(existing, '.ks-modal-body') : null;
+    const top = Number(body?.scrollTop);
+    return Number.isFinite(top) && top > 0 ? top : 0;
+  }
+
+  function restoreOverlayScrollTop(overlay, savedTop) {
+    const top = Number(savedTop);
+    if (!overlay || !Number.isFinite(top) || top <= 0) return;
+    const apply = () => {
+      if (destroyed) return;
+      const body = queryOne(overlay, '.ks-modal-body');
+      if (body && typeof body.scrollTop === 'number') {
+        body.scrollTop = top;
+      }
+    };
+    apply();
+    Promise.resolve().then(apply);
+  }
+
   function closeOverlay() {
+    activeOverlayKind = '';
     if (!DOC) return;
     const existing = DOC.getElementById ? DOC.getElementById(OVERLAY_ID) : queryOne(DOC, `#${OVERLAY_ID}`);
     removeNode(existing);
@@ -11586,6 +11652,14 @@
     };
   }
 
+  const CLOUD_OFFLINE_FRIENDLY_MSG = '当前处于离线或云端暂不可达，已自动使用本地缓存继续游玩（联网后可随时再检）。';
+
+  function isCloudNetworkError(rawErr) {
+    const s = safeText(rawErr).trim();
+    if (!s) return false;
+    return /failed to fetch|networkerror|aborterror|load failed|timed?\s*out|err_internet|err_name|err_connection|manifest\.json.*失败|fetch|econn|offline|网络不可达|暂不可达|不可达|超时|全源失败|所有云端源|离线/i.test(s);
+  }
+
   async function checkCloudUpdates(options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     const sync = HOST.__KS_CLOUD_SYNC__;
@@ -11605,10 +11679,14 @@
       const shortHash = safeText(res?.shortHash || res?.hash || statusSnap.shortHash || '').trim();
       const sourceHost = formatCloudSourceHost(res?.source || res?.manifestSource || res?.origin || statusSnap.source || '');
       if (res && res.ok === false) {
-        const errDetail = safeText(res.error || res.reason || res.message || '网络不可达').trim();
-        const msg = `检查云端更新失败：${errDetail}`;
+        const rawErr = safeText(res.error || res.reason || res.message || '网络不可达').trim();
+        const isNetErr = isCloudNetworkError(rawErr);
+        if (isNetErr) {
+          try { console.warn('[KinderSurprise] 云端更新检查网络失败明细:', rawErr); } catch {}
+        }
+        const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : `检查云端更新失败：${rawErr}`;
         if (opts.silent !== true) showToast('warning', msg);
-        return { ok: false, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, message: msg, raw: res };
+        return { ok: false, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, message: msg, rawError: rawErr, raw: res };
       }
       const updatedMods = extractCloudUpdatedModules(res);
       const hasUpdate = Boolean(res?.updated === true || res?.reloaded === true || res?.hasUpdate === true || updatedMods.length > 0);
@@ -11633,18 +11711,106 @@
       if (opts.silent !== true) showToast('info', msg);
       return { ok: true, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, updatedModules: [], message: msg, raw: res };
     } catch (err) {
-      const errMsg = safeText(err?.message || err || '未知错误').trim();
-      const msg = `检查云端更新失败：${errMsg}`;
+      const rawErr = safeText(err?.message || err || '未知错误').trim();
+      const isNetErr = isCloudNetworkError(rawErr);
+      if (isNetErr) {
+        try { console.warn('[KinderSurprise] 云端更新检查网络异常明细:', rawErr); } catch {}
+      }
+      const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : `检查云端更新失败：${rawErr}`;
       if (opts.silent !== true) showToast('warning', msg);
-      return { ok: false, mode: 'cloud', updated: false, message: msg };
+      return { ok: false, mode: 'cloud', updated: false, message: msg, rawError: rawErr };
     } finally {
       cloudCheckInFlight = false;
     }
   }
 
+  function normalizeCloudWorldbookStatus(rawStatus) {
+    const raw = rawStatus && typeof rawStatus === 'object' ? rawStatus : {};
+    const worldList = getWorldList();
+    const rawWorldsMap = {};
+    if (Array.isArray(raw.worlds)) {
+      raw.worlds.forEach(item => {
+        const wid = safeText(item?.worldId || item?.id).trim();
+        if (wid) rawWorldsMap[wid] = item;
+      });
+    } else if (raw.worlds && typeof raw.worlds === 'object') {
+      Object.entries(raw.worlds).forEach(([k, v]) => {
+        if (v && typeof v === 'object') rawWorldsMap[k] = v;
+      });
+    }
+    const mountedMap = (raw.mountedWorlds && typeof raw.mountedWorlds === 'object' && !Array.isArray(raw.mountedWorlds))
+      ? raw.mountedWorlds
+      : {};
+    const rows = worldList.map(w => {
+      const info = rawWorldsMap[w.id] || {};
+      const mInfo = mountedMap[w.id] && typeof mountedMap[w.id] === 'object' ? mountedMap[w.id] : null;
+      const mounted = typeof info.mounted === 'boolean'
+        ? info.mounted
+        : Boolean(mInfo || mountedMap[w.id] === true);
+      const entryCount = Number(info.entryCount ?? mInfo?.entryCount ?? info.count ?? 0) || 0;
+      const rawHash = safeText(info.shortHash || mInfo?.shortHash || info.sha256 || mInfo?.sha256 || '').trim();
+      const shortHash = rawHash.length > 8 ? rawHash.slice(0, 8) : rawHash;
+      return {
+        worldId: w.id,
+        name: w.name,
+        mounted,
+        entryCount,
+        shortHash,
+        hasUpdate: Boolean(info.hasUpdate || info.outdated),
+      };
+    });
+    const customEntryCount = Math.max(
+      0,
+      Math.round(Number(raw.customEntryCount ?? (Array.isArray(raw.customEntries) ? raw.customEntries.length : 0)) || 0),
+    );
+    const mountedCount = rows.filter(r => r.mounted).length;
+    const unmountedRows = rows.filter(r => !r.mounted);
+    return {
+      isCloudMode: Boolean(raw.isCloudMode ?? HOST.__KS_CLOUD_WB__?.isCloudMode?.()),
+      rows,
+      mountedCount,
+      totalWorlds: rows.length,
+      unmountedRows,
+      allMounted: rows.length > 0 && unmountedRows.length === 0,
+      customEntryCount,
+      raw,
+    };
+  }
+
+  function readCloudWorldbookStatusSync() {
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (!cloudWb || typeof cloudWb.isCloudMode !== 'function' || !cloudWb.isCloudMode()) {
+      return null;
+    }
+    try {
+      const st = typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : {};
+      return normalizeCloudWorldbookStatus({ isCloudMode: true, ...(st || {}) });
+    } catch {
+      return normalizeCloudWorldbookStatus({ isCloudMode: true });
+    }
+  }
+
+  async function readCloudWorldbookStatusAsync() {
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (!cloudWb || typeof cloudWb.isCloudMode !== 'function' || !cloudWb.isCloudMode()) {
+      return null;
+    }
+    try {
+      const detailed = typeof cloudWb.getDetailedStatus === 'function'
+        ? await Promise.resolve(cloudWb.getDetailedStatus())
+        : (typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : {});
+      return normalizeCloudWorldbookStatus({ isCloudMode: true, ...(detailed || {}) });
+    } catch {
+      return readCloudWorldbookStatusSync();
+    }
+  }
+
   // --- Modal 1: Plot Console (/ks-plot-console) ---
-  function openPlotConsole() {
-    return openOverlay('剧情控制台', '管理章节推演、模式切换、世界切换与散落线索（推进前自动备份，可一键撤销）。', body => {
+  function openPlotConsole(opts = {}) {
+    const savedScrollTop = Number.isFinite(Number(opts?.preserveScrollTop))
+      ? Number(opts.preserveScrollTop)
+      : captureOverlayScrollTop('plot');
+    const overlay = openOverlay('剧情控制台', '管理章节推演、模式切换、世界切换与散落线索（推进前自动备份，可一键撤销）。', body => {
       const state = currentState();
       const world = state.世界 || {};
       const control = state.控制 || {};
@@ -11834,10 +12000,190 @@
         el('div', { className: 'ks-form-row' }, [clueKeyInput, clueSiteInput, addClueBtn]),
       ]));
 
-      // Lightweight Cloud Sync Status & Check-Update Strip (v0.4.0)
+      // Cloud Sync Status, Check-Update & 4-World Cloud Worldbook Shard Manager (v0.4.0 / v0.4.1)
       const cloudInfo = summarizeCloudSyncStatus();
+      const cloudWb = HOST.__KS_CLOUD_WB__;
+      const isCloudWbMode = Boolean(cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode());
       const cloudSummaryEl = el('div', { className: 'ks-hint-text', text: cloudInfo.summary, dataset: { ksCloudSyncSummary: '1' } });
-      const cloudResultEl = el('div', { className: 'ks-hint-text', text: '', hidden: true, dataset: { ksCloudSyncResult: '1' } });
+      const recentFeedback = (lastCloudSyncFeedback.text && (Date.now() - lastCloudSyncFeedback.at) < 30000)
+        ? lastCloudSyncFeedback
+        : null;
+      const cloudResultEl = el('div', {
+        className: `ks-cloud-sync-result${recentFeedback?.isWarn ? ' is-warn' : ''}`,
+        text: recentFeedback ? recentFeedback.text : '',
+        title: recentFeedback?.rawError || '',
+        hidden: !recentFeedback,
+        dataset: { ksCloudSyncResult: '1' },
+      });
+      const setCloudFeedback = (text, isWarn = false, rawError = '') => {
+        const clean = safeText(text).trim();
+        const cleanRaw = safeText(rawError).trim();
+        lastCloudSyncFeedback = { text: clean, isWarn: Boolean(isWarn), rawError: cleanRaw, at: clean ? Date.now() : 0 };
+        cloudResultEl.textContent = clean;
+        cloudResultEl.title = cleanRaw;
+        cloudResultEl.classList?.toggle?.('is-warn', Boolean(isWarn));
+        cloudResultEl.hidden = !clean;
+      };
+
+      const customBadgeEl = el('span', {
+        className: 'ks-cloud-wb-custom-badge',
+        text: '',
+        hidden: true,
+        dataset: { ksCloudWbCustomBadge: '1' },
+      });
+      const shardListEl = el('div', {
+        className: 'ks-cloud-wb-list',
+        hidden: !isCloudWbMode,
+        dataset: { ksCloudWbList: '1' },
+      });
+
+      const mountAllBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-sm ks-btn-primary',
+        text: '一键挂载全部世界',
+        hidden: !isCloudWbMode,
+        dataset: { ksPlotAction: 'mount-all-worlds' },
+      });
+
+      const renderCloudWbStatus = wbStatus => {
+        if (!wbStatus || !isCloudWbMode) {
+          shardListEl.hidden = true;
+          mountAllBtn.hidden = true;
+          customBadgeEl.hidden = true;
+          return;
+        }
+        shardListEl.hidden = false;
+        mountAllBtn.hidden = false;
+        mountAllBtn.disabled = wbStatus.allMounted;
+        mountAllBtn.textContent = wbStatus.allMounted ? '全部世界已挂载' : '一键挂载全部世界';
+        if (wbStatus.customEntryCount > 0) {
+          customBadgeEl.textContent = `已保护 ${wbStatus.customEntryCount} 条自建词条`;
+          customBadgeEl.hidden = false;
+        } else {
+          customBadgeEl.hidden = true;
+        }
+        clearNode(shardListEl);
+        wbStatus.rows.forEach(row => {
+          const isActiveWorld = row.worldId === activeWorld.id;
+          const statusSubText = row.mounted
+            ? `已挂载${row.entryCount > 0 || row.shortHash ? ` (${[row.entryCount > 0 ? `${row.entryCount}条` : '', row.shortHash ? `#${row.shortHash}` : ''].filter(Boolean).join(' · ')})` : ''}`
+            : '未挂载 (按需自动拉取)';
+          const titleNodes = [el('span', { text: row.name })];
+          if (isActiveWorld) {
+            titleNodes.push(el('span', { className: 'ks-tag ks-tag-accent', text: '当前使用中' }));
+          }
+          let actionBtn = null;
+          if (isActiveWorld && row.mounted) {
+            actionBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '当前使用中',
+              disabled: true,
+              title: '当前游玩世界不可卸载',
+              attrs: { 'aria-disabled': 'true' },
+              dataset: { ksCloudWbAction: 'active-locked', ksWorldId: row.worldId },
+            });
+          } else if (row.mounted) {
+            actionBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm',
+              text: '卸载',
+              dataset: { ksCloudWbAction: 'unmount', ksWorldId: row.worldId },
+            });
+            actionBtn.addEventListener('click', withButtonLock(actionBtn, async () => {
+              const keepScrollTop = Number(body?.scrollTop) || 0;
+              const res = await cloudWb.unmountWorld(row.worldId);
+              if (destroyed) return;
+              if (res && res.ok === false) {
+                const msg = safeText(res.reason || res.error || `卸载「${row.name}」失败`);
+                setCloudFeedback(msg, true);
+                showToast('warning', msg);
+              } else {
+                const msg = `已卸载「${row.name}」世界书分片（自建词条完好保留）`;
+                setCloudFeedback(msg, false);
+                showToast('success', msg);
+              }
+              const nextSt = await readCloudWorldbookStatusAsync();
+              if (!destroyed && (shardListEl.isConnected || shardListEl.parentNode !== null)) {
+                renderCloudWbStatus(nextSt);
+                if (keepScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepScrollTop;
+              }
+            }));
+          } else {
+            actionBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-btn-primary',
+              text: '挂载',
+              dataset: { ksCloudWbAction: 'mount', ksWorldId: row.worldId },
+            });
+            actionBtn.addEventListener('click', withButtonLock(actionBtn, async () => {
+              const keepScrollTop = Number(body?.scrollTop) || 0;
+              const res = typeof cloudWb.mountWorld === 'function'
+                ? await cloudWb.mountWorld(row.worldId, { reason: 'plot-console-manual' })
+                : await cloudWb.ensureWorldsMounted([row.worldId], { reason: 'plot-console-manual' });
+              if (destroyed) return;
+              if (res && res.ok === false) {
+                const rawErr = safeText(res.reason || res.error || `挂载「${row.name}」失败`).trim();
+                const isNetErr = isCloudNetworkError(rawErr);
+                if (isNetErr) {
+                  try { console.warn('[KinderSurprise] 挂载云端世界书分片失败明细:', rawErr); } catch {}
+                }
+                const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr;
+                setCloudFeedback(msg, true, isNetErr ? rawErr : '');
+                showToast('warning', msg);
+              } else {
+                const msg = `已挂载「${row.name}」云端世界书分片`;
+                setCloudFeedback(msg, false);
+                showToast('success', msg);
+              }
+              const nextSt = await readCloudWorldbookStatusAsync();
+              if (!destroyed && (shardListEl.isConnected || shardListEl.parentNode !== null)) {
+                renderCloudWbStatus(nextSt);
+                if (keepScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepScrollTop;
+              }
+            }));
+          }
+          shardListEl.appendChild(el('div', {
+            className: `ks-cloud-wb-row${row.mounted ? ' is-mounted' : ''}`,
+            dataset: { ksCloudWbWorld: row.worldId, ksMounted: row.mounted ? 'true' : 'false' },
+          }, [
+            el('div', { className: 'ks-cloud-wb-meta' }, [
+              el('div', { className: 'ks-cloud-wb-title' }, titleNodes),
+              el('div', { className: `ks-cloud-wb-sub${row.mounted ? ' is-mounted' : ''}`, text: statusSubText }),
+            ]),
+            el('div', { className: 'ks-cloud-wb-actions' }, [actionBtn]),
+          ]));
+        });
+      };
+
+      mountAllBtn.addEventListener('click', withButtonLock(mountAllBtn, async () => {
+        if (!cloudWb || typeof cloudWb.isCloudMode !== 'function' || !cloudWb.isCloudMode()) return;
+        const keepScrollTop = Number(body?.scrollTop) || 0;
+        const res = typeof cloudWb.mountAllWorlds === 'function'
+          ? await cloudWb.mountAllWorlds({ reason: 'plot-console-mount-all' })
+          : await cloudWb.ensureWorldsMounted(getWorldList().map(w => w.id), { reason: 'plot-console-mount-all' });
+        if (destroyed) return;
+        if (res && res.ok === false) {
+          const rawErr = safeText(res.reason || res.error || '一键挂载全部世界失败').trim();
+          const isNetErr = isCloudNetworkError(rawErr);
+          if (isNetErr) {
+            try { console.warn('[KinderSurprise] 一键挂载全部世界失败明细:', rawErr); } catch {}
+          }
+          const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr;
+          setCloudFeedback(msg, true, isNetErr ? rawErr : '');
+          showToast('warning', msg);
+        } else {
+          const msg = '已挂载全部世界云端世界书分片';
+          setCloudFeedback(msg, false);
+          showToast('success', msg);
+        }
+        const nextSt = await readCloudWorldbookStatusAsync();
+        if (!destroyed && (shardListEl.isConnected || shardListEl.parentNode !== null)) {
+          renderCloudWbStatus(nextSt);
+          if (keepScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepScrollTop;
+        }
+      }));
+
       const checkCloudBtn = el('button', {
         type: 'button',
         className: 'ks-btn ks-btn-sm',
@@ -11845,28 +12191,60 @@
         dataset: { ksPlotAction: 'check-cloud-update' },
       });
       checkCloudBtn.addEventListener('click', withButtonLock(checkCloudBtn, async () => {
+        const keepScrollTop = Number(body?.scrollTop) || 0;
         const res = await checkCloudUpdates({ forceReload: true });
         if (destroyed) return;
         const latest = summarizeCloudSyncStatus();
         cloudSummaryEl.textContent = latest.summary;
-        cloudResultEl.textContent = safeText(res?.message || '');
-        cloudResultEl.hidden = !cloudResultEl.textContent;
+        setCloudFeedback(safeText(res?.message || ''), res?.ok === false, res?.rawError || '');
+        if (isCloudWbMode) {
+          const nextSt = await readCloudWorldbookStatusAsync();
+          if (!destroyed && (shardListEl.isConnected || shardListEl.parentNode !== null)) {
+            renderCloudWbStatus(nextSt);
+          }
+        }
+        if (keepScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepScrollTop;
       }));
+
+      const cloudHeadBadges = [
+        customBadgeEl,
+        el('span', { className: `ks-tag${cloudInfo.isCloud ? ' ks-tag-accent' : ''}`, text: cloudInfo.badge }),
+      ];
       body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksCloudSyncBox: '1' } }, [
         el('div', { className: 'ks-row-between' }, [
           el('h4', { text: '云端同步与版本' }),
-          el('span', { className: `ks-tag${cloudInfo.isCloud ? ' ks-tag-accent' : ''}`, text: cloudInfo.badge }),
+          el('div', { className: 'ks-btn-row' }, cloudHeadBadges),
         ]),
         cloudSummaryEl,
         cloudResultEl,
-        el('div', { className: 'ks-btn-row' }, [checkCloudBtn]),
+        el('div', { className: 'ks-btn-row' }, [checkCloudBtn, mountAllBtn]),
+        shardListEl,
       ]));
+
+      if (isCloudWbMode) {
+        const syncInitial = readCloudWorldbookStatusSync();
+        if (syncInitial) renderCloudWbStatus(syncInitial);
+        readCloudWorldbookStatusAsync().then(detailed => {
+          if (!destroyed && detailed && (shardListEl.isConnected || shardListEl.parentNode !== null)) {
+            renderCloudWbStatus(detailed);
+            if (savedScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = savedScrollTop;
+          }
+        }).catch(() => {});
+      }
     });
+    if (overlay) {
+      activeOverlayKind = 'plot';
+      restoreOverlayScrollTop(overlay, savedScrollTop);
+    }
+    return overlay;
   }
 
   // --- Modal 2: Worldbook Console (/ks-worldbook-console) ---
-  function openWorldbookConsole() {
-    return openOverlay('世界书控制', '管理详/略角色配对（原生支持单详版与详略双版）、固定详细角色与详细角色上限。', body => {
+  function openWorldbookConsole(opts = {}) {
+    const savedScrollTop = Number.isFinite(Number(opts?.preserveScrollTop))
+      ? Number(opts.preserveScrollTop)
+      : captureOverlayScrollTop('worldbook');
+    const overlay = openOverlay('世界书控制', '管理详/略角色配对（原生支持单详版与详略双版）、固定详细角色与详细角色上限。', body => {
       const wbName = resolveActiveWorldbookName();
 
       const renderWorldbookBody = entries => {
@@ -11879,6 +12257,55 @@
         const wbCtrl = loadWbCtrlState();
 
         clearNode(body);
+
+        // Module 4 §1: Top 1-line cloud worldbook unmounted banner with one-click mount-all shortcut
+        const cloudWb = HOST.__KS_CLOUD_WB__;
+        const wbCloudBannerHost = el('div', { hidden: true, dataset: { ksWbCloudBannerHost: '1' } });
+        body.appendChild(wbCloudBannerHost);
+        const renderWbCloudBanner = wbStatus => {
+          clearNode(wbCloudBannerHost);
+          if (!wbStatus || !wbStatus.isCloudMode || !wbStatus.unmountedRows.length) {
+            wbCloudBannerHost.hidden = true;
+            return;
+          }
+          const unmountedNames = wbStatus.unmountedRows.map(r => r.name).join('、');
+          const wbMountAllBtn = el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm ks-btn-primary ks-wb-cloud-banner-btn',
+            text: '一键挂载全部世界',
+            dataset: { ksWbAction: 'mount-all-worlds' },
+          });
+          wbMountAllBtn.addEventListener('click', withButtonLock(wbMountAllBtn, async () => {
+            const res = typeof cloudWb.mountAllWorlds === 'function'
+              ? await cloudWb.mountAllWorlds({ reason: 'wb-console-mount-all' })
+              : await cloudWb.ensureWorldsMounted(getWorldList().map(w => w.id), { reason: 'wb-console-mount-all' });
+            if (destroyed) return;
+            if (res && res.ok === false) {
+              const rawErr = safeText(res.reason || res.error || '一键挂载全部世界失败').trim();
+              showToast('warning', isCloudNetworkError(rawErr) ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr);
+            } else {
+              showToast('success', '已挂载全部世界云端世界书分片');
+              openWorldbookConsole({ preserveScrollTop: Number(body?.scrollTop) || 0 });
+            }
+          }));
+          wbCloudBannerHost.appendChild(el('div', {
+            className: 'ks-banner ks-banner-info ks-wb-cloud-banner',
+            dataset: { ksWbCloudBanner: '1' },
+          }, [
+            el('span', { className: 'ks-wb-cloud-banner-text', text: `云端按需模式：另有 ${wbStatus.unmountedRows.length} 个世界未挂载（${unmountedNames}），切世界或跨界抽卡时自动挂载。` }),
+            wbMountAllBtn,
+          ]));
+          wbCloudBannerHost.hidden = false;
+        };
+        if (cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode()) {
+          const syncWbSt = readCloudWorldbookStatusSync();
+          if (syncWbSt) renderWbCloudBanner(syncWbSt);
+          readCloudWorldbookStatusAsync().then(detailed => {
+            if (!destroyed && detailed && (wbCloudBannerHost.isConnected || wbCloudBannerHost.parentNode !== null)) {
+              renderWbCloudBanner(detailed);
+            }
+          }).catch(() => {});
+        }
 
         // Top toolbar: limit slider + sync now
         const limitValText = el('strong', { text: String(limit) });
@@ -12137,16 +12564,23 @@
       const initialEntries = lastWorldbookEntries.length ? lastWorldbookEntries : readEmbeddedWorldbookEntries();
       renderWorldbookBody(initialEntries);
 
-      // Background live refresh (re-renders only if overlay is still open)
+      // Background live refresh (re-renders only if overlay is still open, preserving scrollTop)
       readWorldbookCached(wbName, true).then(async liveEntries => {
         if (destroyed) return;
         await refreshParsedCharacters(false);
         const curOverlay = DOC?.getElementById ? DOC.getElementById(OVERLAY_ID) : queryOne(DOC, `#${OVERLAY_ID}`);
         if (curOverlay && curOverlay.contains?.(body)) {
+          const keepTop = (Number(body?.scrollTop) || 0) || savedScrollTop;
           renderWorldbookBody(liveEntries);
+          if (keepTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepTop;
         }
       }).catch(() => {});
     });
+    if (overlay) {
+      activeOverlayKind = 'worldbook';
+      restoreOverlayScrollTop(overlay, savedScrollTop);
+    }
+    return overlay;
   }
 
   // --- Modal 3: Quick Options Drawer (/ks-quick-options) ---
@@ -12855,6 +13289,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-banner-warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);color:#fde68a}
 .ks-banner-info{background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.38);color:#bae6fd}
 .ks-banner-muted{background:rgba(30,41,59,.52);border:1px dashed rgba(148,163,184,.26);color:#94a3b8}
+.ks-wb-cloud-banner,.custom-ks-wb-cloud-banner{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px}
+.ks-wb-cloud-banner-text,.custom-ks-wb-cloud-banner-text{flex:1 1 auto;min-width:0;line-height:1.45}
+.ks-wb-cloud-banner-btn,.custom-ks-wb-cloud-banner-btn{flex:0 0 auto;flex-shrink:0;white-space:nowrap}
+@media (max-width:560px){.ks-wb-cloud-banner,.custom-ks-wb-cloud-banner{flex-wrap:wrap;gap:8px}}
 .ks-mode-list{display:flex;flex-direction:column;gap:8px}
 .ks-mode-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(30,41,59,.5);border:1px solid rgba(148,163,184,.16)}
 .ks-mode-card.is-active{border-color:rgba(56,189,248,.48);background:rgba(12,45,72,.42)}
@@ -12964,11 +13402,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-micro-edit-btn,.custom-ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
 .ks-micro-edit-btn:hover,.custom-ks-micro-edit-btn:hover{color:#38bdf8}
 .ks-status-affection,.custom-ks-status-affection{display:flex;flex-direction:column;gap:4px}
-.ks-status-meter-row,.custom-ks-status-meter-row{display:grid;grid-template-columns:46px minmax(0,1fr) 26px;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}
+.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}
 .ks-status-meter-label,.custom-ks-status-meter-label{color:#cbd5e1;white-space:nowrap}
 .ks-status-meter-val,.custom-ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0;white-space:normal}
 .ks-status-meter-val strong,.custom-ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}
-.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
+.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}
 .ks-status-meter-spacer,.custom-ks-status-meter-spacer{display:inline-block;width:24px;height:1px}
 /* Stage v0.3.6 Layout A (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
 @keyframes ks-portrait-fade-in{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
@@ -13050,6 +13488,20 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}
 [data-ks-status="1"][data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-status-root[data-ks-safe-mode="true"] [data-ks-safe="false"],.ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"],.custom-ks-lightbox-overlay[data-ks-safe-mode="true"] [data-ks-safe="false"]{display:none!important}
 .ks-lightbox-overlay [hidden],.custom-ks-lightbox-overlay [hidden],.ks-lightbox-mask-btn[hidden],.custom-ks-lightbox-mask-btn[hidden]{display:none!important}
+.ks-lightbox-nav-pair,.custom-ks-lightbox-nav-pair{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}
+.ks-lightbox-nav-pair[hidden],.custom-ks-lightbox-nav-pair[hidden]{display:none!important}
+.ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}
+.ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}
+.ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}
+.ks-cloud-wb-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ks-cloud-wb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:9px;background:rgba(15,23,42,.64);border:1px solid rgba(148,163,184,.18);font-size:12px}
+.ks-cloud-wb-row.is-mounted{border-color:rgba(56,189,248,.32);background:rgba(12,35,58,.52)}
+.ks-cloud-wb-meta{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 180px}
+.ks-cloud-wb-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:600;color:#f1f5f9}
+.ks-cloud-wb-sub{font-size:11px;color:#94a3b8}
+.ks-cloud-wb-sub.is-mounted{color:#a5f3fc}
+.ks-cloud-wb-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.ks-cloud-wb-custom-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(16,185,129,.18);border:1px solid rgba(52,211,153,.42);color:#6ee7b7}
 [data-ks-status="1"][data-tab="inventory"] .ks-variant-stage-dock,[data-ks-status="1"][data-tab="plot"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-has-portrait="false"] .ks-variant-stage-dock,.ks-status-root[data-tab="inventory"] .ks-variant-stage-dock,.ks-status-root[data-tab="plot"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab="inventory"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab="plot"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait="false"] .custom-ks-variant-stage-dock{display:none!important}
 .ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}
 .ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}
@@ -13115,6 +13567,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
 @media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"]{height:192px;min-height:186px}.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
+@media (max-width:420px){[data-ks-status="1"] .ks-status-current,[data-ks-status="1"] .custom-ks-status-current,.ks-status-current,.custom-ks-status-current{padding:7px 8px;gap:7px}[data-ks-status="1"] .ks-status-affection,[data-ks-status="1"] .custom-ks-status-affection,.ks-status-affection,.custom-ks-status-affection{padding:5px 7px;gap:3px}[data-ks-status="1"] .ks-status-meter,[data-ks-status="1"] .custom-ks-status-meter,[data-ks-status="1"] .ks-status-meter-row,[data-ks-status="1"] .custom-ks-status-meter-row,.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{grid-template-columns:38px minmax(0,1fr) 24px;gap:4px;font-size:11px}[data-ks-status="1"] .ks-status-meter-label,[data-ks-status="1"] .custom-ks-status-meter-label,.ks-status-meter-label,.custom-ks-status-meter-label{font-size:11px}[data-ks-status="1"] .ks-status-meter-val,[data-ks-status="1"] .custom-ks-status-meter-val,.ks-status-meter-val,.custom-ks-status-meter-val{min-width:0;padding-right:2px;font-size:11px;line-height:1.3;gap:2px 4px;white-space:normal;overflow-wrap:anywhere}[data-ks-status="1"] .ks-status-meter-val strong,[data-ks-status="1"] .custom-ks-status-meter-val strong,.ks-status-meter-val strong,.custom-ks-status-meter-val strong{white-space:normal;min-width:0;overflow-wrap:anywhere;word-break:break-word}[data-ks-status="1"] .ks-status-affection-stage,[data-ks-status="1"] .custom-ks-status-affection-stage,.ks-status-affection-stage,.custom-ks-status-affection-stage{font-size:10px;line-height:1.25}[data-ks-status="1"] .ks-status-meter .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter .custom-ks-micro-edit-btn,[data-ks-status="1"] .ks-status-meter-row .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter-row .custom-ks-micro-edit-btn,.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{padding:1px 5px;font-size:10.5px}}
+@media (max-width:380px),(max-width:420px) and (max-height:830px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 274px);max-height:calc(100dvh - 274px);margin:4px 0}}
+@media (max-width:380px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"],.ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero{height:176px;min-height:170px;padding:6px 5px}}
 @media (prefers-reduced-motion:reduce){[data-ks-status="1"] [data-field="portrait"],[data-ks-status="1"] [data-field="portraitPrev"],[data-ks-status="1"] [data-field="portraitStage"]::before,[data-ks-status="1"] .ks-status-portrait-scrim,[data-ks-status="1"] .custom-ks-status-portrait-scrim,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr,.ks-lightbox-thumb,.custom-ks-lightbox-thumb,.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-variant-mask-btn,.custom-ks-variant-mask-btn{transition:none!important;animation:none!important}}
 `;
     DOC.head.appendChild(style);
@@ -13791,6 +14246,37 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       });
     }
 
+    // Stage v0.4.1 Cloud Worldbook Shards Changed listener (tracked in disposers, zero leaks on destroy!)
+    let wbShardRefreshTimer = 0;
+    const clearWbShardRefreshTimer = () => {
+      if (wbShardRefreshTimer) {
+        clearTrackedTimeout(wbShardRefreshTimer);
+        wbShardRefreshTimer = 0;
+      }
+    };
+    addDisposer(clearWbShardRefreshTimer);
+    const onWorldbookShardsChanged = () => {
+      if (destroyed) return;
+      invalidateWorldbookCache();
+      clearWbShardRefreshTimer();
+      wbShardRefreshTimer = scheduleTimeout(() => {
+        wbShardRefreshTimer = 0;
+        if (destroyed) return;
+        refreshParsedCharacters(true).then(() => {
+          if (destroyed) return;
+          refreshStatusBars();
+          const curOverlay = DOC && (DOC.getElementById ? DOC.getElementById(OVERLAY_ID) : queryOne(DOC, `#${OVERLAY_ID}`));
+          if (curOverlay && (curOverlay.isConnected || curOverlay.parentNode !== null)) {
+            const savedTop = captureOverlayScrollTop();
+            if (activeOverlayKind === 'worldbook') openWorldbookConsole({ preserveScrollTop: savedTop });
+            else if (activeOverlayKind === 'plot') openPlotConsole({ preserveScrollTop: savedTop });
+          }
+        }).catch(() => {});
+      }, 30);
+    };
+    onTarget(HOST, 'ks:worldbook-shards-changed', onWorldbookShardsChanged);
+    if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:worldbook-shards-changed', onWorldbookShardsChanged);
+
     // Opening Lobby locked -> reload scoped visuals/IDB, immediately un-hide & hydrate Floor-0 status bar + sync worldbook
     const onOpeningLocked = ev => {
       const incomingStat = ev?.detail?.stat_data || null;
@@ -14054,6 +14540,8 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     mvuInFlightFloorKeys.clear();
     manualVariantLocks.clear();
     activeLightboxController = null;
+    activeOverlayKind = '';
+    lastCloudSyncFeedback = { text: '', isWarn: false, rawError: '', at: 0 };
     clearAllTrackedTimers();
     while (disposers.length) {
       const fn = disposers.pop();
@@ -14149,9 +14637,10 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       return safeText(getLiveRegistry()?.meta?.version, KS_CONSOLE_VERSION);
     },
     getLiveRegistry,
-    // Worldbook (D-01 fixed + Stage 2.7 batch switcher)
+    // Worldbook (D-01 fixed + Stage 2.7 batch switcher + v0.4.1 cloud shard cache hook)
     resolveActiveWorldbookName,
     readWorldbookCached,
+    invalidateWorldbookCache,
     getActiveWorldbookEntries,
     syncWorldbook,
     batchSetWorldbookMode,

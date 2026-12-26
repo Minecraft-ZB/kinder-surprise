@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.4.0';
+  const KS_PHONE_VERSION = '0.4.1';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -151,7 +151,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.4.0',
+      version: '0.4.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -1635,6 +1635,18 @@
 
   function consoleBridge() {
     return HOST.__KS_CONSOLE__ || null;
+  }
+
+  function cloudWorldbookBridge() {
+    return HOST.__KS_CLOUD_WB__ || null;
+  }
+
+  function isCloudWorldbookMountActive(wb = cloudWorldbookBridge()) {
+    return Boolean(
+      wb
+      && typeof wb.ensureWorldsMounted === 'function'
+      && (typeof wb.isCloudMode !== 'function' || wb.isCloudMode()),
+    );
   }
 
   function helperHost() {
@@ -6362,6 +6374,36 @@
       savePhoneState();
       if (uiState.open) renderPhone();
 
+      // Scheme A Phase 2 (v0.4.1): silently pre-mount origin worldbook shards for drawn cross-world characters/curios
+      try {
+        const wb = cloudWorldbookBridge();
+        if (isCloudWorldbookMountActive(wb)) {
+          const regWorlds = getRegWorldsMap();
+          const hasRegWorlds = Object.keys(regWorlds).length > 0;
+          const regChars = getRegCharactersMap();
+          const drawOriginWorldIds = [...new Set(
+            pulls
+              .map(p => safeText(
+                p?.originWorldId
+                || p?.worldId
+                || (p?.charId ? (regChars[p.charId]?.worldId || regChars[p.charId]?.workId) : ''),
+              ).trim())
+              .filter(wid => wid && (!hasRegWorlds || Boolean(regWorlds[wid]))),
+          )];
+          if (drawOriginWorldIds.length) {
+            Promise.resolve(wb.ensureWorldsMounted(drawOriginWorldIds, { reason: 'phone-gacha-draw', silent: true }))
+              .then(res => {
+                if (isDestroyed || epoch !== chatEpoch || res?.aborted) return;
+                const cb = consoleBridge();
+                if (cb && typeof cb.syncWorldbook === 'function') {
+                  return cb.syncWorldbook(true);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } catch {}
+
       const nextOdds = computeNextPullOdds(pool.id);
       return {
         ok: true,
@@ -6579,14 +6621,37 @@
       savePhoneState();
       emitUnreadIfChanged();
 
-      // When joining immediately (or syncing new cross-world member), refresh Console worldbook & backfill character's own initial equipment (local 金钱 stays 0!)
+      // Scheme A Phase 2 (v0.4.1): await mounting origin worldbook shard before loadout backfill & worldbook sync
+      const wb = cloudWorldbookBridge();
+      const regWorlds = getRegWorldsMap();
+      const hasRegWorlds = Object.keys(regWorlds).length > 0;
+      const mountTargetWorldId = originWorldId && (!hasRegWorlds || Boolean(regWorlds[originWorldId]))
+        ? originWorldId
+        : '';
+      let mountRes = null;
+      let worldbookMounted = true;
+      if (mountTargetWorldId && isCloudWorldbookMountActive(wb)) {
+        try {
+          mountRes = await wb.ensureWorldsMounted([mountTargetWorldId], { reason: 'phone-gacha-deploy', silent: true });
+          if (mountRes && mountRes.ok === false && !mountRes.skipped) {
+            worldbookMounted = false;
+          }
+        } catch {
+          worldbookMounted = false;
+        }
+      }
+      if (isDestroyed || epoch !== chatEpoch) {
+        return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
+      }
+
+      // Refresh Console worldbook & force-backfill character's initial appearance/equipment across all arrival modes (local 金钱 stays 0!)
       const cb = consoleBridge();
       try {
-        if (modeKey === 'join_now' && cb && typeof cb.backfillCharacterLoadouts === 'function') {
-          await cb.backfillCharacterLoadouts(false);
+        if (cb && typeof cb.backfillCharacterLoadouts === 'function') {
+          await cb.backfillCharacterLoadouts(true);
         }
         if (cb && typeof cb.syncWorldbook === 'function') {
-          await cb.syncWorldbook();
+          await cb.syncWorldbook(true);
         }
       } catch {}
 
@@ -6598,7 +6663,10 @@
         `通过跨界结缘以「${modeCfg.label}」方式引入来自「${originWorldName}」的「${mergedInfo.name}」（${rawCharId}）`,
         '跨界结缘',
       );
-      showToast(`✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`);
+      const deployToast = worldbookMounted
+        ? `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`
+        : `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）（原世界书暂未缓存，联网后将自动补全档案与装备）`;
+      showToast(deployToast);
       if (uiState.open) renderPhone();
 
       return {
@@ -6607,6 +6675,7 @@
         arrivalMode: modeKey,
         arrivalLabel: modeCfg.label,
         originWorldId,
+        worldbookMounted,
         isUpgrade,
         introMessage,
         record: createdRecord,

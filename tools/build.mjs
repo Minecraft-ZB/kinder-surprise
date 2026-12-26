@@ -27,6 +27,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeCardPayloads, embedCardIntoPng } from './png-codec.mjs';
 import { syncWorldbookManifest } from './sync-worldbook-manifest.mjs';
+import {
+  KS_CLOUD_WB_STAMP_UID,
+  ccv3EntryToTavernHelperEntry,
+  classifyWorldbookEntryShard,
+  createCcv3CloudStampEntry,
+} from '../src/scripts/shared/worldbook-shard-codec.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,6 +90,8 @@ const INJECT_PATTERNS = {
   charParser: /\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g,
   mediaHelper: /\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g,
   economyHelper: /\/\*\s*__KS_INJECT_ECONOMY_HELPER__\s*\*\//g,
+  wbCodec: /\/\*\s*__KS_INJECT_WB_CODEC__\s*\*\//g,
+  cloudWb: /\/\*\s*__KS_INJECT_CLOUD_WB__\s*\*\//g,
   statusShell: /\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g,
 };
 
@@ -389,6 +397,28 @@ export function compileScriptContent(rawSource, injectionContext = {}) {
   }
   INJECT_PATTERNS.economyHelper.lastIndex = 0;
 
+  if (INJECT_PATTERNS.wbCodec.test(out)) {
+    INJECT_PATTERNS.wbCodec.lastIndex = 0;
+    const rawWbCodec = injectionContext.wbCodecSource ?? injectionContext.wbCodec;
+    if (typeof rawWbCodec !== 'string') {
+      throw new Error('脚本包含 /* __KS_INJECT_WB_CODEC__ */ 占位符，但 injectionContext 缺少 wbCodecSource');
+    }
+    const stripped = stripExportKeywords(rawWbCodec);
+    out = out.replace(INJECT_PATTERNS.wbCodec, () => stripped);
+  }
+  INJECT_PATTERNS.wbCodec.lastIndex = 0;
+
+  if (INJECT_PATTERNS.cloudWb.test(out)) {
+    INJECT_PATTERNS.cloudWb.lastIndex = 0;
+    const rawCloudWb = injectionContext.cloudWbSource ?? injectionContext.cloudWb;
+    if (typeof rawCloudWb !== 'string') {
+      throw new Error('脚本包含 /* __KS_INJECT_CLOUD_WB__ */ 占位符，但 injectionContext 缺少 cloudWbSource');
+    }
+    const stripped = stripExportKeywords(rawCloudWb);
+    out = out.replace(INJECT_PATTERNS.cloudWb, () => stripped);
+  }
+  INJECT_PATTERNS.cloudWb.lastIndex = 0;
+
   if (INJECT_PATTERNS.statusShell.test(out)) {
     INJECT_PATTERNS.statusShell.lastIndex = 0;
     const rawHtml = injectionContext.statusShellHtml ?? injectionContext.statusBarShellHtml;
@@ -420,6 +450,8 @@ export async function loadInjectionContext(srcDir) {
   const charParserPath = resolveSrcFile(srcDir, 'scripts/shared/character-parser.js', 'injection.charParser');
   const mediaHelperPath = resolveSrcFile(srcDir, 'scripts/shared/media-helper.js', 'injection.mediaHelper');
   const economyHelperPath = resolveSrcFile(srcDir, 'scripts/shared/economy-helper.js', 'injection.economyHelper');
+  const wbCodecPath = resolveSrcFile(srcDir, 'scripts/shared/worldbook-shard-codec.js', 'injection.wbCodec');
+  const cloudWbPath = resolveSrcFile(srcDir, 'scripts/shared/cloud-worldbook-mounter.js', 'injection.cloudWb');
   const statusShellPath = resolveSrcFile(srcDir, 'ui/templates/status-bar-shell.html', 'injection.statusShell');
 
   const registryMod = await import(pathToFileURL(registryPath).href);
@@ -455,11 +487,13 @@ export async function loadInjectionContext(srcDir) {
     charParserSource: fs.readFileSync(charParserPath, 'utf8'),
     mediaHelperSource: fs.readFileSync(mediaHelperPath, 'utf8'),
     economyHelperSource: fs.readFileSync(economyHelperPath, 'utf8'),
+    wbCodecSource: fs.readFileSync(wbCodecPath, 'utf8'),
+    cloudWbSource: fs.readFileSync(cloudWbPath, 'utf8'),
     statusShellHtml: fs.readFileSync(statusShellPath, 'utf8'),
   };
 }
 
-export function buildWorldbook(srcDir) {
+export function buildWorldbookWithShards(srcDir) {
   const manifestPath = path.join(srcDir, 'worldbook', 'manifest.json');
   const manifest = readJsonFile(manifestPath, 'worldbook/manifest.json');
 
@@ -479,6 +513,8 @@ export function buildWorldbook(srcDir) {
   const seenIds = new Set();
   const seenFiles = new Set();
   const builtEntries = [];
+  const coreEntries = [];
+  const worldEntriesMap = {};
 
   for (let i = 0; i < manifest.entries.length; i++) {
     const entry = manifest.entries[i];
@@ -517,9 +553,23 @@ export function buildWorldbook(srcDir) {
       `${ctx}(id=${entry.id})`
     );
     builtEntries.push(assembled);
+
+    const shardInfo = classifyWorldbookEntryShard({ ...assembled, contentFile: entry.contentFile });
+    if (shardInfo.kind === 'core') {
+      coreEntries.push(assembled);
+    } else if (shardInfo.kind === 'world' && shardInfo.worldId) {
+      if (!worldEntriesMap[shardInfo.worldId]) {
+        worldEntriesMap[shardInfo.worldId] = [];
+      }
+      worldEntriesMap[shardInfo.worldId].push(assembled);
+    } else {
+      throw new Error(
+        `[${ctx}] (id=${entry.id}, file=${entry.contentFile}) 无法归类到 core 或 worlds/<worldId> 分片 (kind=${shardInfo.kind})`
+      );
+    }
   }
 
-  return assembleOrderedObject(
+  const characterBook = assembleOrderedObject(
     {
       entries: builtEntries,
       name: manifest.name,
@@ -528,6 +578,22 @@ export function buildWorldbook(srcDir) {
     manifest.bookKeyOrder,
     'character_book'
   );
+
+  return {
+    characterBook,
+    entryKeyOrder: manifest.entryKeyOrder,
+    bookKeyOrder: manifest.bookKeyOrder,
+    name: manifest.name,
+    extensions: manifest.extensions,
+    shards: {
+      core: coreEntries,
+      worlds: worldEntriesMap,
+    },
+  };
+}
+
+export function buildWorldbook(srcDir) {
+  return buildWorldbookWithShards(srcDir).characterBook;
 }
 
 function buildRegexScripts(srcDir) {
@@ -609,6 +675,10 @@ function buildCloudHeadersContent() {
     '  Access-Control-Allow-Origin: *',
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
+    '/v1/worldbooks/*',
+    '  Access-Control-Allow-Origin: *',
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
   ].join('\n');
 }
 
@@ -618,6 +688,9 @@ function buildCloudIndexHtml(manifest) {
     .join('\n');
   const worldRows = Object.entries(manifest.registry.worlds)
     .map(([wid, item]) => `      <li><code>v1/${item.file}</code> (${wid}, ${item.bytes.toLocaleString('en-US')} B, #${item.shortHash})</li>`)
+    .join('\n');
+  const wbWorldRows = Object.entries(manifest.worldbooks.worlds)
+    .map(([wid, item]) => `      <li><code>v1/${item.file}</code> (${wid}, ${item.entryCount} entries, ${item.bytes.toLocaleString('en-US')} B, #${item.shortHash})</li>`)
     .join('\n');
   return [
     '<!doctype html>',
@@ -639,6 +712,11 @@ function buildCloudIndexHtml(manifest) {
     '  <ul>',
     `      <li><code>v1/${manifest.registry.core.file}</code> (core, ${manifest.registry.core.bytes.toLocaleString('en-US')} B, #${manifest.registry.core.shortHash})</li>`,
     worldRows,
+    '  </ul>',
+    '  <h2>Worldbook Shards</h2>',
+    '  <ul>',
+    `      <li><code>v1/${manifest.worldbooks.core.file}</code> (core, ${manifest.worldbooks.core.entryCount} entries, ${manifest.worldbooks.core.bytes.toLocaleString('en-US')} B, #${manifest.worldbooks.core.shortHash})</li>`,
+    wbWorldRows,
     '  </ul>',
     '</body>',
     '</html>',
@@ -674,7 +752,7 @@ function assertSingleRegistryOwner(registryInjectedScripts) {
   return registryOwner;
 }
 
-function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersion = '' } = {}) {
+function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersion = '', wbBuilt = null } = {}) {
   const manifestPath = path.join(srcDir, 'scripts', 'manifest.json');
   const manifest = readJsonFile(manifestPath, 'scripts/manifest.json');
 
@@ -850,7 +928,87 @@ function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersi
       worlds: cloudManifestWorlds,
     };
 
-    // 确定性构建标识：仅由版本号与全部 9 份资产 SHA-256 派生，确保双构建 100% 逐字节一致
+    // 构建 5 份云端世界书分片（1 core + 4 worlds，TavernHelper WorldbookEntry[] 无损格式）
+    if (!wbBuilt || !wbBuilt.shards) {
+      throw new Error('[cloud-bundle] 缺少世界书分片上下文 wbBuilt');
+    }
+    const coreWbThEntries = wbBuilt.shards.core.map((e) => ccv3EntryToTavernHelperEntry(e));
+    const coreWbUids = coreWbThEntries.map((e) => e.uid);
+    const coreWbObj = {
+      schemaVersion: 1,
+      kind: 'core',
+      worldId: null,
+      cardVersion,
+      entryCount: coreWbThEntries.length,
+      uids: coreWbUids,
+      entries: coreWbThEntries,
+    };
+    const coreWbBuf = Buffer.from(JSON.stringify(coreWbObj), 'utf8');
+    const coreWbSha = sha256Lower(coreWbBuf);
+    const coreWbShort = coreWbSha.slice(0, 8);
+    const coreWbRel = `worldbooks/core.${coreWbShort}.json`;
+    cloudFiles.set(`v1/${coreWbRel}`, coreWbBuf);
+
+    const cloudManifestWbWorlds = {};
+    let totalWbShardEntries = coreWbThEntries.length;
+    for (const worldId of worldOrder) {
+      const ccv3WorldEntries = wbBuilt.shards.worlds[worldId];
+      if (!Array.isArray(ccv3WorldEntries) || ccv3WorldEntries.length === 0) {
+        throw new Error(`[cloud-bundle] 世界 "${worldId}" 缺少世界书分片条目`);
+      }
+      const thEntries = ccv3WorldEntries.map((e) => ccv3EntryToTavernHelperEntry(e));
+      const uids = thEntries.map((e) => e.uid);
+      const shardObj = {
+        schemaVersion: 1,
+        kind: 'world',
+        worldId,
+        cardVersion,
+        entryCount: thEntries.length,
+        uids,
+        entries: thEntries,
+      };
+      const wBuf = Buffer.from(JSON.stringify(shardObj), 'utf8');
+      const wSha = sha256Lower(wBuf);
+      const wShort = wSha.slice(0, 8);
+      const wRel = `worldbooks/worlds/${worldId}.${wShort}.json`;
+      cloudFiles.set(`v1/${wRel}`, wBuf);
+      cloudManifestWbWorlds[worldId] = {
+        file: wRel,
+        sha256: wSha,
+        shortHash: wShort,
+        bytes: wBuf.length,
+        entryCount: thEntries.length,
+        uids,
+        verifyToken: `"worldId":"${worldId}"`,
+      };
+      totalWbShardEntries += thEntries.length;
+    }
+
+    const extraWbWorldIds = Object.keys(wbBuilt.shards.worlds).filter((w) => !worldOrder.includes(w));
+    if (extraWbWorldIds.length > 0) {
+      throw new Error(`[cloud-bundle] 存在未在 worldOrder 注册的世界书分片目录: ${extraWbWorldIds.join(', ')}`);
+    }
+    if (totalWbShardEntries !== wbBuilt.characterBook.entries.length) {
+      throw new Error(
+        `[cloud-bundle] 世界书分片条目总数 (${totalWbShardEntries}) 与源世界书 (${wbBuilt.characterBook.entries.length}) 不一致`
+      );
+    }
+
+    const worldbooksManifestObj = {
+      stampUid: KS_CLOUD_WB_STAMP_UID,
+      core: {
+        file: coreWbRel,
+        sha256: coreWbSha,
+        shortHash: coreWbShort,
+        bytes: coreWbBuf.length,
+        entryCount: coreWbThEntries.length,
+        uids: coreWbUids,
+        verifyToken: '"kind":"core"',
+      },
+      worlds: cloudManifestWbWorlds,
+    };
+
+    // 确定性构建标识：仅由版本号与全部 14 份资产 SHA-256 派生，确保双构建 100% 逐字节一致
     const deterministicDigest = sha256Lower(
       Buffer.from(
         JSON.stringify({
@@ -859,6 +1017,10 @@ function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersi
           registry: {
             core: registryManifestObj.core.sha256,
             worlds: Object.fromEntries(Object.entries(cloudManifestWorlds).map(([k, v]) => [k, v.sha256])),
+          },
+          worldbooks: {
+            core: worldbooksManifestObj.core.sha256,
+            worlds: Object.fromEntries(Object.entries(cloudManifestWbWorlds).map(([k, v]) => [k, v.sha256])),
           },
         }),
         'utf8'
@@ -871,6 +1033,7 @@ function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersi
       generatedAt: `v${cardVersion}+${deterministicDigest}`,
       scripts: scriptsOrdered,
       registry: registryManifestObj,
+      worldbooks: worldbooksManifestObj,
     };
 
     const manifestBuf = Buffer.from(`${JSON.stringify(cloudManifest, null, 2)}\n`, 'utf8');
@@ -885,13 +1048,15 @@ function buildTavernHelper(srcDir, injectionContext, { mode = 'cloud', cardVersi
     for (const entry of Object.values(scriptsOrdered)) totalAssetBytes += entry.bytes;
     totalAssetBytes += registryManifestObj.core.bytes;
     for (const entry of Object.values(cloudManifestWorlds)) totalAssetBytes += entry.bytes;
+    totalAssetBytes += worldbooksManifestObj.core.bytes;
+    for (const entry of Object.values(cloudManifestWbWorlds)) totalAssetBytes += entry.bytes;
 
     cloudBundle = {
       manifest: cloudManifest,
       manifestBytes: manifestBuf.length,
       manifestSha256: sha256Lower(manifestBuf),
       files: cloudFiles,
-      assetCount: CLOUD_SCRIPT_SPECS.length + 1 + worldOrder.length,
+      assetCount: CLOUD_SCRIPT_SPECS.length + 1 + worldOrder.length + 1 + worldOrder.length,
       totalAssetBytes,
       loaderBytesByKey,
       loaderTotalBytes: Object.values(loaderBytesByKey).reduce((a, b) => a + b, 0),
@@ -971,13 +1136,34 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir, options
 
   const cardVersion = String(cardManifest.data.character_version || '').trim();
   const injectionContext = await loadInjectionContext(srcDir);
-  const characterBook = buildWorldbook(srcDir);
+  const wbBuilt = buildWorldbookWithShards(srcDir);
   const regexScripts = buildRegexScripts(srcDir);
   const { tavernHelper, injectedScripts, registryInjection, cloudBundle } = buildTavernHelper(
     srcDir,
     injectionContext,
-    { mode, cardVersion }
+    { mode, cardVersion, wbBuilt }
   );
+
+  let characterBook = wbBuilt.characterBook;
+  if (mode === 'cloud') {
+    const coreWbSha = cloudBundle.manifest.worldbooks.core.sha256;
+    const stampEntry = createCcv3CloudStampEntry({
+      cardVersion,
+      coreSha256: coreWbSha,
+      mountedWorlds: {},
+      entryKeyOrder: wbBuilt.entryKeyOrder,
+      displayIndex: wbBuilt.shards.core.length,
+    });
+    characterBook = assembleOrderedObject(
+      {
+        entries: [...wbBuilt.shards.core, stampEntry],
+        name: wbBuilt.name,
+        extensions: wbBuilt.extensions,
+      },
+      wbBuilt.bookKeyOrder,
+      'character_book'
+    );
+  }
 
   const extensions = assembleOrderedObject(
     {
@@ -1016,6 +1202,7 @@ export async function assembleCardFromSrc(srcDir = DEFAULT_PATHS.srcDir, options
     stats: {
       mode,
       worldbookEntries: characterBook.entries.length,
+      sourceWorldbookEntries: wbBuilt.characterBook.entries.length,
       regexScripts: regexScripts.length,
       tavernHelperScripts: tavernHelper.scripts.length,
       textFileKeys: Object.keys(loadedTextFiles),
@@ -1065,13 +1252,15 @@ function stageAndVerifyCloudBundle(stagingCloudDir, cloudBundle) {
     }
   }
 
-  // 逐项核对暂存区 manifest.json 与全部 9 份哈希资产
+  // 逐项核对暂存区 manifest.json 与全部 14 份哈希资产（4 脚本 + 5 注册表 + 5 世界书）
   const manifestPath = path.join(stagingCloudDir, 'v1', 'manifest.json');
   const parsedManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const checkItems = [
     ...Object.values(parsedManifest.scripts),
     parsedManifest.registry.core,
     ...Object.values(parsedManifest.registry.worlds),
+    parsedManifest.worldbooks.core,
+    ...Object.values(parsedManifest.worldbooks.worlds),
   ];
   for (const item of checkItems) {
     const abs = path.join(stagingCloudDir, 'v1', ...item.file.split('/'));

@@ -519,7 +519,7 @@ test('v0.4.0 组⑤: 云端安全边界（非 localhost/127.0.0.1 强忽略测�
     assert.equal(/奇趣/.test(src), false, `组⑤: ${label} 严禁包含「奇趣」`);
   }
   assert.equal(CLOUD_LOADER_TEMPLATE.includes('91qubaobao.com'), false, '组⑤: cloud-loader.template.js 严禁硬编码 91qubaobao.com');
-  assert.ok(Buffer.byteLength(CLOUD_LOADER_TEMPLATE, 'utf8') < 10 * 1024, 'cloud-loader.template.js 单壳模板体积必须 < 10 KB');
+  assert.ok(Buffer.byteLength(CLOUD_LOADER_TEMPLATE, 'utf8') < 11 * 1024, 'cloud-loader.template.js 单壳模板体积必须 < 11 KB');
 
   // 2. Runtime non-localhost host MUST ignore __KS_CLOUD_BASE_OVERRIDE__ and __KS_CLOUD_TEST_EXECUTOR__!
   const fetchedUrls = [];
@@ -637,7 +637,7 @@ test('v0.4.0 组⑥: 03_zod_schema.js 无顶层 import 异步 IIFE + 5 镜像故
 test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidden===true + 双源 [hidden] CSS + 女管理员可切换）与 检查云端更新 / /ks-cloud-update 双模式反馈', async () => {
   const snap = getCompiledRegistrySnapshot();
   const baseStat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.0', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.1', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
     世界: {
       作品ID: 'mushoku-tensei',
       大版本: '无职转生',
@@ -681,7 +681,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(8);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.0');
+    assert.equal(api.version, '0.4.1');
 
     // 1. P2 Lightbox mask button hidden for Roxy & Yvonne (no masked variants), visible & toggleable for Endministrator-F!
     for (const [cid, name] of [['MT-CHAR-ROXY-001', '洛琪希'], ['EF-CHAR-YVONNE-001', '伊冯']]) {
@@ -779,7 +779,7 @@ test('v0.4.0 组⑦: v0.3.9 P2 回归（洛琪希/伊冯灯箱面具按钮 hidde
     cmdFn();
     await flushMicrotasks(4);
     assert.equal(checkNowCalls, 3, '执行 /ks-cloud-update 斜杠命令必须触发 checkCloudUpdates -> checkNow');
-    assert.equal(snap.meta.version, '0.4.0');
+    assert.equal(snap.meta.version, '0.4.1');
     assert.equal(env.document._innerHtmlWriteCount, 0);
   } finally {
     delete env.HOST.__KS_CLOUD_SYNC__;
@@ -997,7 +997,7 @@ test('v0.4.0 Round 2 (A-P1-1b): 云端卡切离线备份卡免 F5 防串卡（�
     assert.equal(env.HOST.__KS_CLOUD_SYNC__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_SYNC__');
     assert.equal(env.HOST.__KS_CLOUD_REGISTRY_PARTS__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_REGISTRY_PARTS__');
     assert.equal(env.HOST.__KS_CLOUD_MANIFEST_PROMISE__, undefined, 'A-P1-1b: 离线卡启动必须清空残留 HOST.__KS_CLOUD_MANIFEST_PROMISE__');
-    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.0', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.0 权威注册表');
+    assert.equal(env.HOST.__KS_REGISTRY__?.meta?.version, '0.4.1', 'A-P1-1b: 离线卡必须正常水合并发布 0.4.1 权威注册表');
     assert.equal(Object.keys(env.HOST.__KS_REGISTRY__?.characters || {}).length, 149, 'A-P1-1b: 离线水合注册表必须包含全部 149 名角色');
   } finally {
     env.HOST.__KS_OPENING__?.destroy?.();

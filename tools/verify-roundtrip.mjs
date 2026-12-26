@@ -8,8 +8,8 @@
  *    - 校验 PNG 全部 chunk CRC32、空 IEND 结尾、`src/card/cover.png` 图像壳逐字节无损保留；
  *    - 三组深度逐字段比对（含键序与精确字符串字节）+ 字节级一致性（dist JSON / PNG chara / PNG ccv3）；
  *    - 独立 Build #2 到 OS 临时目录，校验两次构建 JSON 与 PNG SHA-256 100% 字节一致；
- *    - 云端模式额外校验 `dist/cloud/` 全量文件（含 `v1/manifest.json`、`_headers`、`index.html` 与全部 9 份哈希资产）
- *      双构建 SHA-256 逐字节一致与 `verifyLocalCloudDir()` 完整性通过！
+ *    - 云端模式额外校验 `dist/cloud/` 全量文件（含 `v1/manifest.json`、`_headers`、`index.html` 与全部 14 份哈希资产：4 脚本 + 5 注册表 + 5 世界书）
+ *      双构建 SHA-256 逐字节一致与 `verifyLocalCloudDir()` 完整性通过，以及云端卡仅内嵌 17 条核心+印章条目！
  * 任何失败均以非零退出码终止。
  */
 
@@ -414,6 +414,21 @@ async function verifySingleMode({ mode, skipBuild, srcDir, distDir, coverPng, co
     fs.rmSync(tempDistDir, { recursive: true, force: true });
   }
 
+  // 结构基数硬核验：云端轻卡 17 条（16 核心 + id=16 印章）+ 14 份云端哈希资产；离线备份卡完整 394 条
+  const inventory = inspectCardInventory(distJsonObj);
+  if (mode === 'cloud') {
+    if (inventory.worldbookEntriesCount !== 17) {
+      errors.push(`[cloud] 云端轻卡内嵌世界书应为 17 条（16 核心 + id=16 印章），实际 ${inventory.worldbookEntriesCount} 条`);
+    }
+    if (cloudVerify?.ok && cloudVerify.assetCount !== 14) {
+      errors.push(`[cloud] dist/cloud/ 哈希资产应为 14 项（4 脚本 + 5 注册表 + 5 世界书），实际 ${cloudVerify.assetCount} 项`);
+    }
+  } else if (mode === 'offline') {
+    if (inventory.worldbookEntriesCount !== 394) {
+      errors.push(`[offline] 离线备份卡内嵌世界书应为 394 条，实际 ${inventory.worldbookEntriesCount} 条`);
+    }
+  }
+
   return {
     mode,
     passed: errors.length === 0,
@@ -436,7 +451,7 @@ async function verifySingleMode({ mode, skipBuild, srcDir, distDir, coverPng, co
     comparisons,
     cloudVerify,
     determinism,
-    inventory: inspectCardInventory(distJsonObj),
+    inventory,
   };
 }
 

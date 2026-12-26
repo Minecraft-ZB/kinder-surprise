@@ -86,7 +86,7 @@ function listFilesRecursive(dirPath, baseDir = dirPath, out = []) {
 }
 
 /**
- * 从 manifest.json 提取并规范化全部声明资产条目（4 脚本 + core + 全世界分片）。
+ * 从 manifest.json 提取并规范化全部声明资产条目（4 脚本 + 5 注册表分片 + 5 世界书分片 = 14 项）。
  */
 export function collectManifestEntries(manifest) {
   if (!isPlainObject(manifest)) {
@@ -104,9 +104,15 @@ export function collectManifestEntries(manifest) {
   if (!isPlainObject(manifest.registry) || !isPlainObject(manifest.registry.core) || !isPlainObject(manifest.registry.worlds)) {
     throw new Error('manifest.json 缺少 registry.core 或 registry.worlds');
   }
+  if (!isPlainObject(manifest.worldbooks) || !isPlainObject(manifest.worldbooks.core) || !isPlainObject(manifest.worldbooks.worlds)) {
+    throw new Error('manifest.json 缺少 worldbooks.core 或 worldbooks.worlds');
+  }
+  if (manifest.worldbooks.stampUid !== 16) {
+    throw new Error(`manifest.json worldbooks.stampUid 必须为 16，实际为 ${manifest.worldbooks.stampUid}`);
+  }
 
   const entries = [];
-  const pushEntry = (kind, key, raw) => {
+  const pushEntry = (kind, key, raw, { requireWorldbookMeta = false } = {}) => {
     const label = `${kind}.${key}`;
     if (!isPlainObject(raw)) {
       throw new Error(`[${label}] 清单条目必须为对象`);
@@ -124,6 +130,18 @@ export function collectManifestEntries(manifest) {
       throw new Error(`[${label}] bytes 必须为正整数: ${raw.bytes}`);
     }
     const verifyToken = typeof raw.verifyToken === 'string' ? raw.verifyToken : '';
+    let entryCount = null;
+    let uids = null;
+    if (requireWorldbookMeta) {
+      if (typeof raw.entryCount !== 'number' || !Number.isInteger(raw.entryCount) || raw.entryCount <= 0) {
+        throw new Error(`[${label}] entryCount 必须为正整数: ${raw.entryCount}`);
+      }
+      if (!Array.isArray(raw.uids) || raw.uids.length !== raw.entryCount) {
+        throw new Error(`[${label}] uids 数组长度 (${raw.uids?.length}) 必须等于 entryCount (${raw.entryCount})`);
+      }
+      entryCount = raw.entryCount;
+      uids = raw.uids;
+    }
     entries.push({
       kind,
       key,
@@ -132,6 +150,7 @@ export function collectManifestEntries(manifest) {
       shortHash,
       bytes: raw.bytes,
       verifyToken,
+      ...(requireWorldbookMeta ? { entryCount, uids } : {}),
     });
   };
 
@@ -155,6 +174,16 @@ export function collectManifestEntries(manifest) {
   }
   for (const wid of worldKeys) {
     pushEntry('registry.worlds', wid, manifest.registry.worlds[wid]);
+  }
+
+  pushEntry('worldbooks', 'core', manifest.worldbooks.core, { requireWorldbookMeta: true });
+
+  const wbWorldKeys = Object.keys(manifest.worldbooks.worlds);
+  if (wbWorldKeys.length === 0) {
+    throw new Error('manifest.json worldbooks.worlds 不能为空');
+  }
+  for (const wid of wbWorldKeys) {
+    pushEntry('worldbooks.worlds', wid, manifest.worldbooks.worlds[wid], { requireWorldbookMeta: true });
   }
 
   return entries;
@@ -225,6 +254,36 @@ export function verifyLocalCloudDir(cloudDir = DEFAULT_CLOUD_DIR) {
         throw new Error(`注册表分片 JSON 无效 v1/${entry.file}: ${err.message}`);
       }
     }
+    if (entry.kind.startsWith('worldbooks')) {
+      let wbShard;
+      try {
+        wbShard = JSON.parse(text);
+      } catch (err) {
+        throw new Error(`世界书分片 JSON 无效 v1/${entry.file}: ${err.message}`);
+      }
+      if (!isPlainObject(wbShard) || wbShard.schemaVersion !== 1 || !Array.isArray(wbShard.entries)) {
+        throw new Error(`世界书分片结构无效 v1/${entry.file}`);
+      }
+      if (wbShard.entryCount !== wbShard.entries.length || wbShard.entryCount !== entry.entryCount) {
+        throw new Error(
+          `世界书分片 entryCount 不匹配 v1/${entry.file}: manifest=${entry.entryCount}, shard=${wbShard.entryCount}, entries=${wbShard.entries.length}`
+        );
+      }
+      if (!Array.isArray(wbShard.uids) || wbShard.uids.length !== wbShard.entryCount) {
+        throw new Error(`世界书分片 uids 长度不匹配 v1/${entry.file}`);
+      }
+      for (let ui = 0; ui < entry.uids.length; ui++) {
+        if (wbShard.uids[ui] !== entry.uids[ui] || wbShard.entries[ui]?.uid !== entry.uids[ui]) {
+          throw new Error(`世界书分片 uids 顺序/值不匹配 v1/${entry.file} @ index=${ui}`);
+        }
+      }
+      if (entry.kind === 'worldbooks' && (wbShard.kind !== 'core' || wbShard.worldId !== null)) {
+        throw new Error(`核心世界书分片 kind/worldId 无效 v1/${entry.file}`);
+      }
+      if (entry.kind === 'worldbooks.worlds' && (wbShard.kind !== 'world' || wbShard.worldId !== entry.key)) {
+        throw new Error(`世界分片 kind/worldId 不匹配 v1/${entry.file}: expected=${entry.key}, actual=${wbShard.worldId}`);
+      }
+    }
     expectedV1Files.add(relCheck);
     totalAssetBytes += buf.length;
   }
@@ -245,7 +304,7 @@ export function verifyLocalCloudDir(cloudDir = DEFAULT_CLOUD_DIR) {
         throw new Error(`[卫生门禁] dist/cloud/${rel} 命中禁止模式: ${rule.label}`);
       }
     }
-    if (rel === '_headers' || rel === 'index.html' || rel === 'v1/manifest.json') {
+    if (rel === '_headers' || rel === 'index.html' || rel === 'v1/manifest.json' || rel.startsWith('v1/worldbooks/')) {
       if (/91qubaobao\.com/i.test(text)) {
         throw new Error(`[域名红线] dist/cloud/${rel} 严禁引用 91qubaobao.com`);
       }

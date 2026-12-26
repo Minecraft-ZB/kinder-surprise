@@ -121,7 +121,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与双模式打包产物校验：精确 12 条局部正则、394 条四世界世界书、v0.4.0 版本、云端轻壳卫生与单份水合 + 离线卡 KS_REGISTRY 单份去重', async () => {
+test('正则清单与双模式打包产物校验：精确 12 条局部正则、云端卡 17 条核心+印章与 5 世界书分片、离线卡 394 条世界书、v0.4.1 版本、单份水合与 KS_REGISTRY 单份去重', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -130,15 +130,21 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、3
 
   const scriptsManifest = JSON.parse(fs.readFileSync(path.join(SRC_DIR, 'scripts', 'manifest.json'), 'utf8'));
 
-  // 1. Cloud mode (default): 4 lightweight loaders (<40 KB total, zero inline KS_REGISTRY, zero 91qubaobao.com, zero eval/new Function) + single-hydrator ks-opening
+  // 1. Cloud mode (default): <1MB cloud card with 17 embedded entries (16 core + 1 disabled uid=16 stamp) + 4 lightweight loaders (<44 KB total)
   const { card: cloudCard, stats: cloudStats } = await assembleCardFromSrc(SRC_DIR, { mode: 'cloud' });
   const cardRegexes = cloudCard?.data?.extensions?.regex_scripts || [];
   assert.equal(cardRegexes.length, 12, 'build.mjs 云端模式组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(cloudStats.regexScripts, 12);
   assert.equal(cloudCard?.data?.name, 'KinderSurprise');
-  assert.equal(cloudCard?.data?.character_version, '0.4.0');
+  assert.equal(cloudCard?.data?.character_version, '0.4.1');
   assert.equal(cloudCard?.data?.extensions?.world, 'KinderSurprise');
-  assert.equal((cloudCard?.data?.character_book?.entries || []).length, 394, '云端卡世界书必须精确包含 394 条条目');
+
+  const cloudWbEntries = cloudCard?.data?.character_book?.entries || [];
+  assert.equal(cloudWbEntries.length, 17, `v0.4.1 云端轻卡内嵌世界书必须精确包含 17 条（16 核心 + 1 uid=16 印章），实际 ${cloudWbEntries.length}`);
+  const cloudStamp = cloudWbEntries.find(e => Number(e.id) === 16);
+  assert.ok(cloudStamp, '云端轻卡世界书必须包含 id=16 印章条目');
+  assert.equal(cloudStamp.enabled, false, 'id=16 印章必须 enabled === false（0 Token）');
+  assert.deepEqual(cloudStamp.keys, [], 'id=16 印章 keys 必须为空数组');
 
   const cloudScripts = Array.isArray(cloudCard?.data?.extensions?.tavern_helper?.scripts)
     ? cloudCard.data.extensions.tavern_helper.scripts
@@ -146,20 +152,29 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、3
   assert.equal(cloudScripts.length, 5, '云端卡组装产出必须包含 5 份助手脚本（1 MVU + 4 云端轻壳）');
   const cloudShells = cloudScripts.slice(1);
   const totalCloudShellBytes = cloudShells.reduce((acc, s) => acc + Buffer.byteLength(String(s.content || ''), 'utf8'), 0);
-  assert.ok(totalCloudShellBytes < 40 * 1024, `v0.4.0 云端卡 4 份 Loader 轻壳总大小必须 < 40 KB，实际 ${totalCloudShellBytes} B`);
+  assert.ok(totalCloudShellBytes < 44 * 1024, `v0.4.1 云端卡 4 份 Loader 轻壳总大小必须 < 44 KB，实际 ${totalCloudShellBytes} B`);
   for (const s of cloudShells) {
     const body = String(s.content || '');
+    assert.ok(Buffer.byteLength(body, 'utf8') < 11 * 1024, `单份云端轻壳 ${s.name} 体积必须 < 11 KB`);
     assert.equal(/\bconst\s+KS_REGISTRY\s*=/.test(body), false, `云端轻壳 ${s.name} 严禁内联 KS_REGISTRY`);
     assert.equal(body.includes('91qubaobao.com'), false, `云端轻壳 ${s.name} 严禁包含 91qubaobao.com`);
     assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(body), false, `云端轻壳 ${s.name} 严禁包含 eval/new Function`);
   }
 
-  // Verify dist/cloud/v1/manifest.json & single hydrateCompactRegistry in ks-opening.<sha8>.js!
+  // Verify dist/cloud/v1/manifest.json (v0.4.1, 4 scripts + 5 registry + 5 worldbook shards = 394 union) & single hydrateCompactRegistry!
   const cloudDistDir = path.join(PROJECT_ROOT, 'dist', 'cloud', 'v1');
   const cloudManifestPath = path.join(cloudDistDir, 'manifest.json');
   assert.equal(fs.existsSync(cloudManifestPath), true, 'dist/cloud/v1/manifest.json 必须已生成');
   const cloudManifest = JSON.parse(fs.readFileSync(cloudManifestPath, 'utf8'));
-  assert.equal(cloudManifest.version, '0.4.0');
+  assert.equal(cloudManifest.version, '0.4.1');
+  assert.equal(cloudManifest.worldbooks?.stampUid, 16);
+  const wbCoreShard = cloudManifest.worldbooks?.core;
+  const wbWorldShards = cloudManifest.worldbooks?.worlds || {};
+  assert.equal(wbCoreShard?.entryCount, 16);
+  const wbUnionCount = Number(wbCoreShard?.entryCount || 0)
+    + Object.values(wbWorldShards).reduce((acc, w) => acc + Number(w?.entryCount || 0), 0);
+  assert.equal(wbUnionCount, 394, `dist/cloud/v1/manifest.json 5 份世界书分片并集必须精确等于 394，实际 ${wbUnionCount}`);
+
   const hydratorUsers = [];
   for (const [k, entry] of Object.entries(cloudManifest.scripts || {})) {
     const filePath = path.join(cloudDistDir, entry.file);
@@ -168,12 +183,12 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、3
     assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(content), false, `云端脚本包 ${entry.file} 严禁使用 eval/new Function`);
     if (content.includes('hydrateCompactRegistry(')) hydratorUsers.push(k);
   }
-  assert.deepEqual(hydratorUsers, ['opening'], `v0.4.0 单份水合红线：仅 opening 云端脚本可调用 hydrateCompactRegistry，实际：${hydratorUsers.join(', ')}`);
+  assert.deepEqual(hydratorUsers, ['opening'], `v0.4.1 单份水合红线：仅 opening 云端脚本可调用 hydrateCompactRegistry，实际：${hydratorUsers.join(', ')}`);
 
-  // 2. Offline mode: single-copy KS_REGISTRY strictly in 01_ks_opening.js (hydrated from compact registry)
+  // 2. Offline mode: full 394 entries + single-copy KS_REGISTRY strictly in 01_ks_opening.js
   const { card: offlineCard, stats: offlineStats } = await assembleCardFromSrc(SRC_DIR, { mode: 'offline' });
   assert.equal(offlineStats.regexScripts, 12);
-  assert.equal(offlineCard?.data?.character_version, '0.4.0');
+  assert.equal(offlineCard?.data?.character_version, '0.4.1');
   assert.equal((offlineCard?.data?.character_book?.entries || []).length, 394, '离线卡世界书必须精确包含 394 条条目');
 
   const compiledScripts = Array.isArray(offlineCard?.data?.extensions?.tavern_helper?.scripts)

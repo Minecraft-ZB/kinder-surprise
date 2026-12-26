@@ -21,6 +21,14 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assembleCardFromSrc, buildCard, buildWorldbook, DEFAULT_PATHS, ROOT_DIR } from './build.mjs';
 import { verifyLocalCloudDir } from './publish-cloud.mjs';
+import {
+  KS_CLOUD_WB_STAMP_UID,
+  KS_CLOUD_WB_STAMP_COMMENT,
+  KS_WB_IMPLICIT_KEYS,
+  ccv3EntryToTavernHelperEntry,
+  verifyLosslessWorldbookEntry,
+  parseCloudStampEntry,
+} from '../src/scripts/shared/worldbook-shard-codec.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -66,11 +74,23 @@ const COMPILED_REGISTRY_DECL_RE = /\bconst\s+KS_REGISTRY\s*=\s*Object\.freeze\s*
 const HYDRATE_CALL_RE = /\bhydrateCompactRegistry\s*\(/g;
 const CLOUD_FORBIDDEN_HOST_RE = /91qubaobao\.com/i;
 const CLOUD_LOADER_PLACEHOLDER_RE = /__KS_(?:SCRIPT_KEY|DISPLAY_NAME|CARD_VERSION|VERIFY_TOKEN)__/;
-const CLOUD_CARD_JSON_MAX_BYTES = Math.floor(2.7 * 1024 * 1024);
-const CLOUD_CARD_PNG_MAX_BYTES = Math.floor(7.5 * 1024 * 1024);
-const CLOUD_LOADERS_TOTAL_MAX_BYTES = 40 * 1024;
+const CLOUD_CARD_JSON_MAX_BYTES = 400 * 1024;
+const CLOUD_CARD_PNG_MAX_BYTES = 1_250_000;
+const CLOUD_LOADERS_TOTAL_MAX_BYTES = 44 * 1024;
+const CLOUD_LOADER_SINGLE_MAX_BYTES = 11 * 1024;
 const OFFLINE_CARD_PNG_MAX_BYTES = Math.floor(15.0 * 1024 * 1024);
 const REQUIRED_CLOUD_SCRIPT_KEYS = Object.freeze(['opening', 'console', 'zod', 'phone']);
+const EXPECTED_CLOUD_WB_EMBEDDED_COUNT = 17;
+const EXPECTED_CLOUD_WB_CORE_COUNT = 16;
+const EXPECTED_CLOUD_WB_SHARD_COUNTS = Object.freeze({
+  core: 16,
+  'silver-palace': 65,
+  'eminence-in-shadow': 91,
+  'arknights-endfield': 114,
+  'mushoku-tensei': 108,
+});
+const EXPECTED_CLOUD_WB_TOTAL_COUNT = 394;
+const NATIVE_BLOCKING_DIALOG_RE = /\b(?:window|globalThis|self)\s*\.\s*(?:confirm|alert|prompt)\s*\(/;
 
 const EXTERNAL_IMAGE_URL_RE = /https?:\/\/[^\s"'`<>)\]}]+\.(?:png|jpe?g|webp|gif|bmp|avif)(?:[?#][^\s"'`<>)\]}]*)?/gi;
 const MEDIA_SSOT_FILES = new Set([
@@ -2166,14 +2186,157 @@ export function validateRegistryHydration(registrySnapshot, hydratorMod) {
 }
 
 /**
- * 校验 v0.4.0 云端轻卡产物（dist/KinderSurprise-vX.Y.Z.{json,png} + dist/cloud/）及可选离线备份卡。
+ * 校验云端轻卡内嵌世界书（严格 17 条：id 0..15 核心规则 + id=16 禁用 0-Token 云端分片印章）。
+ */
+export function validateCloudEmbeddedWorldbook(
+  wbEntries,
+  {
+    cardVersion = '0.4.1',
+    expectedCoreSha256 = null,
+    sourceEntriesById = null,
+    labelPrefix = '[云端世界书]',
+  } = {}
+) {
+  const errors = [];
+  let stamp = null;
+  let coreVerifiedCount = 0;
+
+  if (!Array.isArray(wbEntries)) {
+    errors.push(`${labelPrefix} data.character_book.entries 必须为数组`);
+    return { errors, stamp, embeddedCount: 0, coreVerifiedCount };
+  }
+
+  if (wbEntries.length !== EXPECTED_CLOUD_WB_EMBEDDED_COUNT) {
+    errors.push(
+      `${labelPrefix} 云端轻卡内嵌世界书条目数必须严格为 ${EXPECTED_CLOUD_WB_EMBEDDED_COUNT}（16条核心 id 0..15 + 1条 id=16 印章），实际为 ${wbEntries.length}`
+    );
+  }
+
+  const seenIds = new Set();
+  const coreEntries = [];
+  const stampEntries = [];
+
+  for (let i = 0; i < wbEntries.length; i++) {
+    const entry = wbEntries[i];
+    const uid = Number(entry?.id);
+    if (!Number.isInteger(uid)) {
+      errors.push(`${labelPrefix} entries[${i}] 缺少合法整数 id: ${JSON.stringify(entry?.id)}`);
+      continue;
+    }
+    if (seenIds.has(uid)) {
+      errors.push(`${labelPrefix} 检测到重复条目 id=${uid}`);
+      continue;
+    }
+    seenIds.add(uid);
+
+    if (uid === KS_CLOUD_WB_STAMP_UID) {
+      stampEntries.push(entry);
+    } else if (uid >= 0 && uid <= 15) {
+      coreEntries.push(entry);
+    } else {
+      errors.push(
+        `${labelPrefix} 发现非核心/非印章条目 id=${uid} (${entry?.comment || ''})，云端卡严禁内嵌世界分片词条`
+      );
+    }
+  }
+
+  const missingCoreIds = [];
+  for (let id = 0; id < EXPECTED_CLOUD_WB_CORE_COUNT; id++) {
+    if (!seenIds.has(id)) missingCoreIds.push(id);
+  }
+  if (missingCoreIds.length > 0) {
+    errors.push(`${labelPrefix} 缺少核心规则条目 id: [${missingCoreIds.join(', ')}]`);
+  }
+  if (coreEntries.length !== EXPECTED_CLOUD_WB_CORE_COUNT) {
+    errors.push(`${labelPrefix} 核心规则条目数应为 ${EXPECTED_CLOUD_WB_CORE_COUNT}，实际为 ${coreEntries.length}`);
+  }
+
+  if (sourceEntriesById && sourceEntriesById.size > 0) {
+    for (const coreEntry of coreEntries) {
+      const srcEntry = sourceEntriesById.get(Number(coreEntry.id));
+      if (!srcEntry) {
+        errors.push(`${labelPrefix} 核心条目 id=${coreEntry.id} 在源码世界书中不存在`);
+        continue;
+      }
+      const check = verifyLosslessWorldbookEntry(srcEntry, ccv3EntryToTavernHelperEntry(coreEntry));
+      if (!check.ok) {
+        errors.push(
+          `${labelPrefix} 核心条目 id=${coreEntry.id} (${coreEntry.comment || ''}) 与源码世界书存在差异: ${check.diffs.slice(0, 5).join('; ')}`
+        );
+      } else {
+        coreVerifiedCount++;
+      }
+    }
+  }
+
+  if (stampEntries.length !== 1) {
+    errors.push(`${labelPrefix} 必须恰好包含 1 条 id=${KS_CLOUD_WB_STAMP_UID} 云端分片印章条目，实际为 ${stampEntries.length}`);
+  } else {
+    const stampEntry = stampEntries[0];
+    if (String(stampEntry.comment || '').trim() !== KS_CLOUD_WB_STAMP_COMMENT) {
+      errors.push(
+        `${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章 comment 须为 "${KS_CLOUD_WB_STAMP_COMMENT}"，实际为 ${JSON.stringify(stampEntry.comment)}`
+      );
+    }
+    if (stampEntry.enabled !== false) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章必须 enabled === false（实际为 ${JSON.stringify(stampEntry.enabled)}）`);
+    }
+    if (stampEntry.constant !== false) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章必须 constant === false（实际为 ${JSON.stringify(stampEntry.constant)}）`);
+    }
+    if (stampEntry.selective !== true) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章必须 selective === true（实际为 ${JSON.stringify(stampEntry.selective)}）`);
+    }
+    if (!Array.isArray(stampEntry.keys) || stampEntry.keys.length !== 0) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章必须 keys.length === 0（0-Token 铁律），实际为 ${JSON.stringify(stampEntry.keys)}`);
+    }
+    if (CLOUD_FORBIDDEN_HOST_RE.test(String(stampEntry.content || ''))) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章严禁包含 91qubaobao.com`);
+    }
+
+    const parsedStamp = parseCloudStampEntry(stampEntry);
+    if (!parsedStamp) {
+      errors.push(`${labelPrefix} id=${KS_CLOUD_WB_STAMP_UID} 印章 content 解析失败或 schemaVersion/mode 不合法`);
+    } else {
+      stamp = parsedStamp;
+      const ver = String(cardVersion || '').trim();
+      if (parsedStamp.mode !== 'cloud-sharded') {
+        errors.push(`${labelPrefix} 印章 mode 必须为 "cloud-sharded"，实际为 ${JSON.stringify(parsedStamp.mode)}`);
+      }
+      if (ver && parsedStamp.cardVersion !== ver) {
+        errors.push(`${labelPrefix} 印章 cardVersion (${parsedStamp.cardVersion}) 与卡版本 (${ver}) 不一致`);
+      }
+      if (!/^[0-9a-f]{64}$/.test(parsedStamp.coreSha256)) {
+        errors.push(`${labelPrefix} 印章 coreSha256 格式无效: ${JSON.stringify(parsedStamp.coreSha256)}`);
+      } else if (expectedCoreSha256 && parsedStamp.coreSha256 !== String(expectedCoreSha256).trim().toLowerCase()) {
+        errors.push(
+          `${labelPrefix} 印章 coreSha256 (${parsedStamp.coreSha256}) 与云端 manifest.worldbooks.core.sha256 (${expectedCoreSha256}) 不一致`
+        );
+      }
+      if (
+        !parsedStamp.mountedWorlds ||
+        typeof parsedStamp.mountedWorlds !== 'object' ||
+        Array.isArray(parsedStamp.mountedWorlds) ||
+        Object.keys(parsedStamp.mountedWorlds).length !== 0
+      ) {
+        errors.push(`${labelPrefix} 初始云端轻卡印章 mountedWorlds 必须为空对象 {}，实际为 ${JSON.stringify(parsedStamp.mountedWorlds)}`);
+      }
+    }
+  }
+
+  return { errors, stamp, embeddedCount: wbEntries.length, coreVerifiedCount };
+}
+
+/**
+ * 校验 v0.4.1 云端轻卡产物（17条卡内世界书 + <1.25 MB PNG + dist/cloud/ 14份哈希资产与 394/394 世界书分片无损并集）及可选离线备份卡。
  */
 export function validateCloudArtifacts({
   distDir = DEFAULT_PATHS.distDir,
-  cardVersion = '0.4.0',
+  cardVersion = '0.4.1',
   registrySnapshot = null,
   hydratorMod = null,
   scriptsManifest = null,
+  sourceCharacterBook = null,
 } = {}) {
   const errors = [];
   let cloudJsonBytes = 0;
@@ -2182,6 +2345,11 @@ export function validateCloudArtifacts({
   let cloudFilesCount = 0;
   let offlineChecked = false;
   let offlinePngBytes = 0;
+  let cloudEmbeddedWbCount = 0;
+  let cloudCardStamp = null;
+  let worldbookShardCount = 0;
+  let worldbookUnionCount = 0;
+  let worldbookLosslessCount = 0;
   const cloudLoaderScripts = [];
   const cloudBundleScripts = [];
 
@@ -2189,6 +2357,10 @@ export function validateCloudArtifacts({
   const cloudJsonPath = path.join(distDir, `KinderSurprise-v${ver}.json`);
   const cloudPngPath = path.join(distDir, `KinderSurprise-v${ver}.png`);
   const cloudDir = path.join(distDir, 'cloud');
+  const sourceWbEntries = Array.isArray(sourceCharacterBook?.entries) ? sourceCharacterBook.entries : null;
+  const sourceEntriesById = sourceWbEntries
+    ? new Map(sourceWbEntries.map((e) => [Number(e?.id), e]))
+    : null;
 
   if (!fs.existsSync(cloudJsonPath)) {
     errors.push(`[云端产物] 缺少云端角色卡 JSON: ${relToRoot(cloudJsonPath)}`);
@@ -2196,7 +2368,7 @@ export function validateCloudArtifacts({
     const jsonBuf = fs.readFileSync(cloudJsonPath);
     cloudJsonBytes = jsonBuf.length;
     if (cloudJsonBytes >= CLOUD_CARD_JSON_MAX_BYTES) {
-      errors.push(`[云端体积] 云端卡 JSON 超过 2.7 MB 预算: ${cloudJsonBytes} B`);
+      errors.push(`[云端体积] 云端卡 JSON 超过 400 KB 硬预算: ${cloudJsonBytes} B（要求 < ${CLOUD_CARD_JSON_MAX_BYTES} B）`);
     }
     try {
       const cloudCard = JSON.parse(jsonBuf.toString('utf8'));
@@ -2204,6 +2376,22 @@ export function validateCloudArtifacts({
       if (cVer !== ver) {
         errors.push(`[云端产物] 云端卡 character_version (${cVer}) 与当前版本 (${ver}) 不一致`);
       }
+      const cExtWorld = cloudCard?.data?.extensions?.world;
+      const cWbName = cloudCard?.data?.character_book?.name;
+      if (cExtWorld !== 'KinderSurprise' || cWbName !== 'KinderSurprise') {
+        errors.push(
+          `[云端世界书] 云端卡世界书绑定须为 "KinderSurprise"，实际 extensions.world=${JSON.stringify(cExtWorld)}, character_book.name=${JSON.stringify(cWbName)}`
+        );
+      }
+      const embeddedWbAudit = validateCloudEmbeddedWorldbook(cloudCard?.data?.character_book?.entries, {
+        cardVersion: ver,
+        sourceEntriesById,
+        labelPrefix: '[云端卡内世界书]',
+      });
+      cloudEmbeddedWbCount = embeddedWbAudit.embeddedCount;
+      cloudCardStamp = embeddedWbAudit.stamp;
+      errors.push(...embeddedWbAudit.errors);
+
       const scripts = cloudCard?.data?.extensions?.tavern_helper?.scripts ?? [];
       if (scripts.length !== 5) {
         errors.push(`[云端产物] 云端卡脚本数应为 5，实际为 ${scripts.length}`);
@@ -2226,6 +2414,9 @@ export function validateCloudArtifacts({
         const bytes = Buffer.byteLength(code, 'utf8');
         loadersTotalBytes += bytes;
         cloudLoaderScripts.push({ name, content: code });
+        if (bytes >= CLOUD_LOADER_SINGLE_MAX_BYTES) {
+          errors.push(`[云端体积] 云端 Loader "${name}" 超过 11 KB 硬预算: ${bytes} B（要求 < ${CLOUD_LOADER_SINGLE_MAX_BYTES} B）`);
+        }
 
         if (CLOUD_FORBIDDEN_HOST_RE.test(code)) {
           errors.push(`[云端红线] 云端 Loader "${name}" 严禁包含 91qubaobao.com`);
@@ -2250,7 +2441,7 @@ export function validateCloudArtifacts({
         errors.push(`[云端产物] 云端卡业务 Loader 数量应为 4，实际为 ${loaderCount}`);
       }
       if (loadersTotalBytes >= CLOUD_LOADERS_TOTAL_MAX_BYTES) {
-        errors.push(`[云端体积] 4 份云端 Loader 合计超 40 KB 预算: ${loadersTotalBytes} B`);
+        errors.push(`[云端体积] 4 份云端 Loader 合计超 44 KB 硬预算: ${loadersTotalBytes} B（要求 < ${CLOUD_LOADERS_TOTAL_MAX_BYTES} B）`);
       }
     } catch (err) {
       errors.push(`[云端产物] 解析 ${relToRoot(cloudJsonPath)} 失败: ${err.message}`);
@@ -2262,11 +2453,11 @@ export function validateCloudArtifacts({
   } else {
     cloudPngBytes = fs.statSync(cloudPngPath).size;
     if (cloudPngBytes >= CLOUD_CARD_PNG_MAX_BYTES) {
-      errors.push(`[云端体积] 云端卡 PNG 超过 7.5 MB 硬预算: ${cloudPngBytes} B`);
+      errors.push(`[云端体积] 云端卡 PNG 超过 1.25 MB 硬预算: ${cloudPngBytes} B（要求 < ${CLOUD_CARD_PNG_MAX_BYTES} B）`);
     }
   }
 
-  // Verify dist/cloud/ manifest, all 9 hashed files, SHA-256/bytes/verifyToken, zero orphans, _headers, index.html
+  // Verify dist/cloud/ manifest, all 14 hashed files, SHA-256/bytes/verifyToken, zero orphans, _headers, index.html, registry hydration & 394/394 worldbook lossless union
   if (!fs.existsSync(cloudDir)) {
     errors.push(`[云端目录] 缺少云端静态发布目录: ${relToRoot(cloudDir)}`);
   } else {
@@ -2289,8 +2480,12 @@ export function validateCloudArtifacts({
           errors.push(`[云端清单] manifest.registry.worlds 缺少世界分片 "${reqW}"`);
         }
       }
-      if (entries.length !== 4 + 1 + REQUIRED_OFFICIAL_WORLD_IDS.length) {
-        errors.push(`[云端清单] 期望 9 份哈希资产（4脚本+core+4世界），实际为 ${entries.length}`);
+      const expectedCloudAssetCount =
+        4 + 1 + REQUIRED_OFFICIAL_WORLD_IDS.length + 1 + REQUIRED_OFFICIAL_WORLD_IDS.length;
+      if (entries.length !== expectedCloudAssetCount) {
+        errors.push(
+          `[云端清单] 期望 ${expectedCloudAssetCount} 份哈希资产（4脚本+1核心注册表+4世界注册表+1核心世界书+4世界世界书），实际为 ${entries.length}`
+        );
       }
 
       // Verify ks-opening.<sha8>.js is the UNIQUE cloud script running hydrateCompactRegistry
@@ -2318,7 +2513,7 @@ export function validateCloudArtifacts({
           if (!stripped.includes('__KS_CLOUD_REGISTRY_PARTS__')) {
             errors.push(`[云端去重] 云端脚本 ${entry.file} 未通过 HOST.__KS_CLOUD_REGISTRY_PARTS__ 水合注册表`);
           }
-          if (Buffer.byteLength(code, 'utf8') > 700 * 1024) {
+          if (Buffer.byteLength(code, 'utf8') > 900 * 1024) {
             errors.push(`[云端去重] 云端脚本 ${entry.file} 体积异常 (${Buffer.byteLength(code, 'utf8')} B)，疑似误将完整注册表硬编码入脚本`);
           }
         }
@@ -2328,8 +2523,15 @@ export function validateCloudArtifacts({
         errors.push(`[云端水合唯一] 仅允许 ks-opening.<sha8>.js 唯一调用 hydrateCompactRegistry，实际: ${desc}`);
       }
 
-      // Verify _headers & index.html policies
+      // Verify _headers, index.html & manifest.json policies (including /v1/worldbooks/* immutable + CORS & zero 91qubaobao.com)
+      const manifestRaw = fs.readFileSync(path.join(v1Dir, 'manifest.json'), 'utf8');
+      if (CLOUD_FORBIDDEN_HOST_RE.test(manifestRaw)) {
+        errors.push('[云端红线] dist/cloud/v1/manifest.json 严禁包含 91qubaobao.com');
+      }
       const headersRaw = fs.readFileSync(path.join(cloudDir, '_headers'), 'utf8');
+      if (CLOUD_FORBIDDEN_HOST_RE.test(headersRaw)) {
+        errors.push('[云端红线] dist/cloud/_headers 严禁包含 91qubaobao.com');
+      }
       if (!/Access-Control-Allow-Origin:\s*\*/i.test(headersRaw)) {
         errors.push('[云端Headers] dist/cloud/_headers 缺少 Access-Control-Allow-Origin: *');
       }
@@ -2339,9 +2541,27 @@ export function validateCloudArtifacts({
       if (!/immutable/i.test(headersRaw)) {
         errors.push('[云端Headers] dist/cloud/_headers 缺少哈希资源的 immutable 缓存策略');
       }
+      const wbHeadersBlockMatch = headersRaw.match(/(?:^|\n)\/v1\/worldbooks\/\*\s*\r?\n([\s\S]*?)(?=\r?\n\/|\s*$)/);
+      if (!wbHeadersBlockMatch) {
+        errors.push('[云端Headers] dist/cloud/_headers 缺少 /v1/worldbooks/* 路由策略');
+      } else {
+        const wbBlock = wbHeadersBlockMatch[1];
+        if (!/Access-Control-Allow-Origin:\s*\*/i.test(wbBlock)) {
+          errors.push('[云端Headers] dist/cloud/_headers 的 /v1/worldbooks/* 缺少 Access-Control-Allow-Origin: *');
+        }
+        if (!/immutable/i.test(wbBlock)) {
+          errors.push('[云端Headers] dist/cloud/_headers 的 /v1/worldbooks/* 缺少 immutable 缓存策略');
+        }
+      }
       const indexRaw = fs.readFileSync(path.join(cloudDir, 'index.html'), 'utf8');
+      if (CLOUD_FORBIDDEN_HOST_RE.test(indexRaw)) {
+        errors.push('[云端红线] dist/cloud/index.html 严禁包含 91qubaobao.com');
+      }
       if (!indexRaw.includes('manifest.json')) {
         errors.push('[云端首页] dist/cloud/index.html 缺少 manifest.json 入口说明');
+      }
+      if (!indexRaw.includes('worldbooks/')) {
+        errors.push('[云端首页] dist/cloud/index.html 缺少 worldbooks/ 世界书分片清单说明');
       }
 
       // End-to-end hydration check of actual dist/cloud/v1/registry/*.json files against registrySnapshot
@@ -2355,6 +2575,201 @@ export function validateCloudArtifacts({
         const hydratedFromCloud = hydratorMod.hydrateCompactRegistry(coreObj, worldsObj);
         if (!isDeepStrictEqual(JSON.parse(JSON.stringify(hydratedFromCloud)), registrySnapshot)) {
           errors.push('[云端水合一致] dist/cloud/v1/registry/* 实盘 JSON 水合结果与 KS_REGISTRY 快照不一致');
+        }
+      }
+
+      // Cloud Worldbook Shard Lossless Union Gate: core (16) + 4 worlds (65+91+114+108) === 394, 0 missing/dup UIDs, 394/394 lossless
+      const wbManifest = manifest?.worldbooks;
+      if (!wbManifest || typeof wbManifest !== 'object' || Array.isArray(wbManifest)) {
+        errors.push('[云端世界书分片] manifest.json 缺少 worldbooks 对象字段');
+      } else {
+        if (wbManifest.stampUid !== KS_CLOUD_WB_STAMP_UID) {
+          errors.push(`[云端世界书分片] manifest.worldbooks.stampUid 须为 ${KS_CLOUD_WB_STAMP_UID}，实际为 ${JSON.stringify(wbManifest.stampUid)}`);
+        }
+        const coreWbMeta = wbManifest.core;
+        const worldsWbMeta = wbManifest.worlds;
+        if (!coreWbMeta || typeof coreWbMeta !== 'object') {
+          errors.push('[云端世界书分片] manifest.worldbooks.core 缺失');
+        } else if (cloudCardStamp) {
+          const manifestCoreSha = String(coreWbMeta.sha256 || '').trim().toLowerCase();
+          if (!manifestCoreSha || cloudCardStamp.coreSha256 !== manifestCoreSha) {
+            errors.push(
+              `[云端世界书印章] 云端卡 id=16 印章 coreSha256 (${cloudCardStamp.coreSha256}) 与 manifest.worldbooks.core.sha256 (${manifestCoreSha}) 不一致`
+            );
+          }
+        }
+        if (!worldsWbMeta || typeof worldsWbMeta !== 'object' || Array.isArray(worldsWbMeta)) {
+          errors.push('[云端世界书分片] manifest.worldbooks.worlds 缺失');
+        } else {
+          const wbWorldKeys = Object.keys(worldsWbMeta);
+          for (const reqW of REQUIRED_OFFICIAL_WORLD_IDS) {
+            if (!wbWorldKeys.includes(reqW)) {
+              errors.push(`[云端世界书分片] manifest.worldbooks.worlds 缺少世界分片 "${reqW}"`);
+            }
+          }
+          if (wbWorldKeys.length !== REQUIRED_OFFICIAL_WORLD_IDS.length) {
+            errors.push(
+              `[云端世界书分片] manifest.worldbooks.worlds 世界数量应为 ${REQUIRED_OFFICIAL_WORLD_IDS.length}，实际为 ${wbWorldKeys.length}`
+            );
+          }
+        }
+
+        const shardSpecs = [
+          {
+            key: 'core',
+            kind: 'core',
+            worldId: null,
+            meta: coreWbMeta,
+            expectedCount: EXPECTED_CLOUD_WB_SHARD_COUNTS.core,
+          },
+          ...REQUIRED_OFFICIAL_WORLD_IDS.map((wid) => ({
+            key: wid,
+            kind: 'world',
+            worldId: wid,
+            meta: worldsWbMeta?.[wid],
+            expectedCount: EXPECTED_CLOUD_WB_SHARD_COUNTS[wid],
+          })),
+        ];
+
+        const unionByUid = new Map();
+        let totalShardEntries = 0;
+
+        for (const spec of shardSpecs) {
+          if (!spec.meta || typeof spec.meta.file !== 'string' || !spec.meta.file.trim()) {
+            errors.push(`[云端世界书分片] 分片 "${spec.key}" 缺少有效 manifest 文件声明`);
+            continue;
+          }
+          const absShard = path.join(v1Dir, spec.meta.file);
+          if (!fs.existsSync(absShard)) {
+            errors.push(`[云端世界书分片] 分片文件不存在: v1/${spec.meta.file}`);
+            continue;
+          }
+          worldbookShardCount++;
+          let shardObj;
+          try {
+            shardObj = JSON.parse(fs.readFileSync(absShard, 'utf8'));
+          } catch (err) {
+            errors.push(`[云端世界书分片] 解析 v1/${spec.meta.file} 失败: ${err.message}`);
+            continue;
+          }
+
+          if (shardObj?.schemaVersion !== 1) {
+            errors.push(`[云端世界书分片] ${spec.key} schemaVersion 须为 1，实际为 ${JSON.stringify(shardObj?.schemaVersion)}`);
+          }
+          if (shardObj?.kind !== spec.kind) {
+            errors.push(`[云端世界书分片] ${spec.key} kind 须为 "${spec.kind}"，实际为 ${JSON.stringify(shardObj?.kind)}`);
+          }
+          if (shardObj?.worldId !== spec.worldId) {
+            errors.push(`[云端世界书分片] ${spec.key} worldId 须为 ${JSON.stringify(spec.worldId)}，实际为 ${JSON.stringify(shardObj?.worldId)}`);
+          }
+          if (String(shardObj?.cardVersion || '').trim() !== ver) {
+            errors.push(`[云端世界书分片] ${spec.key} cardVersion (${shardObj?.cardVersion}) 与当前版本 (${ver}) 不一致`);
+          }
+          if (!Array.isArray(shardObj?.entries) || !Array.isArray(shardObj?.uids)) {
+            errors.push(`[云端世界书分片] ${spec.key} 缺少数组字段 entries 或 uids`);
+            continue;
+          }
+          if (shardObj.entryCount !== shardObj.entries.length) {
+            errors.push(`[云端世界书分片] ${spec.key} entryCount (${shardObj.entryCount}) 与 entries.length (${shardObj.entries.length}) 不一致`);
+          }
+          if (shardObj.uids.length !== shardObj.entries.length) {
+            errors.push(`[云端世界书分片] ${spec.key} uids.length (${shardObj.uids.length}) 与 entries.length (${shardObj.entries.length}) 不一致`);
+          }
+          if (spec.meta.entryCount !== shardObj.entries.length) {
+            errors.push(`[云端世界书分片] ${spec.key} manifest.entryCount (${spec.meta.entryCount}) 与分片 entries.length (${shardObj.entries.length}) 不一致`);
+          }
+          if (!Array.isArray(spec.meta.uids) || !isDeepStrictEqual(spec.meta.uids, shardObj.uids)) {
+            errors.push(`[云端世界书分片] ${spec.key} manifest.uids 与分片 uids 不一致`);
+          }
+          if (shardObj.entries.length !== spec.expectedCount) {
+            errors.push(`[云端世界书分片] ${spec.key} 条目数应严格为 ${spec.expectedCount}，实际为 ${shardObj.entries.length}`);
+          }
+
+          const entryUids = shardObj.entries.map((e) => Number(e?.uid));
+          if (!isDeepStrictEqual(shardObj.uids, entryUids)) {
+            errors.push(`[云端世界书分片] ${spec.key} uids 清单与 entries[].uid 顺序/内容不一致`);
+          }
+
+          for (const thEntry of shardObj.entries) {
+            totalShardEntries++;
+            const uid = Number(thEntry?.uid);
+            if (!Number.isInteger(uid)) {
+              errors.push(`[云端世界书分片] ${spec.key} 存在非法非整数 uid: ${JSON.stringify(thEntry?.uid)}`);
+              continue;
+            }
+            if (uid === KS_CLOUD_WB_STAMP_UID) {
+              errors.push(`[云端世界书分片] ${spec.key} 不得包含 id=${KS_CLOUD_WB_STAMP_UID} 分片印章条目`);
+              continue;
+            }
+            if (unionByUid.has(uid)) {
+              errors.push(
+                `[云端世界书分片] 检测到重复 UID=${uid}（重复出现在 "${spec.key}" 与 "${unionByUid.get(uid).shardKey}"）`
+              );
+              continue;
+            }
+            for (const implicitKey of KS_WB_IMPLICIT_KEYS) {
+              if (!Object.prototype.hasOwnProperty.call(thEntry, implicitKey)) {
+                errors.push(`[云端世界书隐式键] ${spec.key} UID=${uid} 缺失 TavernHelper 驼峰隐式键 "${implicitKey}"`);
+                break;
+              }
+            }
+            unionByUid.set(uid, { shardKey: spec.key, thEntry });
+          }
+        }
+
+        worldbookUnionCount = unionByUid.size;
+        if (totalShardEntries !== EXPECTED_CLOUD_WB_TOTAL_COUNT || unionByUid.size !== EXPECTED_CLOUD_WB_TOTAL_COUNT) {
+          errors.push(
+            `[云端世界书并集] 5 份分片总条目/唯一 UID 必须严格为 ${EXPECTED_CLOUD_WB_TOTAL_COUNT}（16+65+91+114+108），实际总计 ${totalShardEntries}、唯一 ${unionByUid.size}`
+          );
+        }
+
+        const uid5Entry = unionByUid.get(5)?.thEntry || null;
+        if (!uid5Entry) {
+          errors.push('[云端世界书哨兵] 并集中缺少 id=5 在场监视器条目');
+        } else if (
+          uid5Entry.position?.type !== 'at_depth' ||
+          uid5Entry.position?.role !== 'user' ||
+          uid5Entry.position?.depth !== 1
+        ) {
+          errors.push(
+            `[云端世界书哨兵] id=5 在场监视器位置映射失真：actual={type:${JSON.stringify(uid5Entry.position?.type)}, role:${JSON.stringify(uid5Entry.position?.role)}, depth:${JSON.stringify(uid5Entry.position?.depth)}}，期望 {type:"at_depth", role:"user", depth:1}`
+          );
+        }
+
+        if (sourceEntriesById) {
+          if (sourceEntriesById.size !== EXPECTED_CLOUD_WB_TOTAL_COUNT) {
+            errors.push(
+              `[云端世界书并集] 源码编译世界书条目数 (${sourceEntriesById.size}) 与期望并集总数 (${EXPECTED_CLOUD_WB_TOTAL_COUNT}) 不一致`
+            );
+          }
+          const missingUids = [];
+          const extraUids = [];
+          for (const srcUid of sourceEntriesById.keys()) {
+            if (!unionByUid.has(srcUid)) missingUids.push(srcUid);
+          }
+          for (const shardUid of unionByUid.keys()) {
+            if (!sourceEntriesById.has(shardUid)) extraUids.push(shardUid);
+          }
+          if (missingUids.length > 0) {
+            errors.push(`[云端世界书并集] 缺失 ${missingUids.length} 个源码 UID: [${missingUids.slice(0, 15).join(', ')}${missingUids.length > 15 ? ', ...' : ''}]`);
+          }
+          if (extraUids.length > 0) {
+            errors.push(`[云端世界书并集] 存在 ${extraUids.length} 个多余未知 UID: [${extraUids.slice(0, 15).join(', ')}${extraUids.length > 15 ? ', ...' : ''}]`);
+          }
+
+          for (const [srcUid, srcEntry] of sourceEntriesById.entries()) {
+            const matched = unionByUid.get(srcUid);
+            if (!matched) continue;
+            const lossless = verifyLosslessWorldbookEntry(srcEntry, matched.thEntry);
+            if (!lossless.ok) {
+              errors.push(
+                `[云端世界书无损] UID=${srcUid} (${srcEntry.comment || ''}) 在分片 "${matched.shardKey}" 中存在 ${lossless.diffs.length} 项字段差异: ${lossless.diffs.slice(0, 5).join('; ')}`
+              );
+            } else {
+              worldbookLosslessCount++;
+            }
+          }
         }
       }
     } catch (err) {
@@ -2375,6 +2790,10 @@ export function validateCloudArtifacts({
         const offVer = String(offCard?.data?.character_version || '').trim();
         if (offVer !== ver) {
           errors.push(`[离线备份卡] character_version (${offVer}) 与当前版本 (${ver}) 不一致`);
+        }
+        const offWbCount = offCard?.data?.character_book?.entries?.length ?? 0;
+        if (offWbCount !== EXPECTED_CLOUD_WB_TOTAL_COUNT) {
+          errors.push(`[离线备份卡] 内嵌世界书条目数必须保持全量 ${EXPECTED_CLOUD_WB_TOTAL_COUNT}，实际为 ${offWbCount}`);
         }
         const offScripts = offCard?.data?.extensions?.tavern_helper?.scripts ?? [];
         const offSingleAudit = validateSingleRegistryInjection(offScripts, scriptsManifest);
@@ -2407,6 +2826,10 @@ export function validateCloudArtifacts({
     cloudPngBytes,
     loadersTotalBytes,
     cloudFilesCount,
+    cloudEmbeddedWbCount,
+    worldbookShardCount,
+    worldbookUnionCount,
+    worldbookLosslessCount,
     offlineChecked,
     offlinePngBytes,
     cloudLoaderScripts,
@@ -2414,7 +2837,7 @@ export function validateCloudArtifacts({
   };
 }
 
-function createIdleWorldStatData(cardVersion = '0.4.0') {
+function createIdleWorldStatData(cardVersion = '0.4.1') {
   return {
     元数据: {
       schema版本: 1,
@@ -2594,7 +3017,7 @@ export async function runValidation({
   // ==================== Gate A: Manifest, Structure, Version Parity, Dual-Mode Cloud/Offline & World Maps Gate ====================
   let assembled = null;
   let assembledCloud = null;
-  let resolvedCardVersion = '0.4.0';
+  let resolvedCardVersion = '0.4.1';
   let loadedRegistryMod = null;
   let cloudArtifactAudit = null;
   {
@@ -2604,8 +3027,9 @@ export async function runValidation({
       assembled = await assembleCardFromSrc(srcDir, { mode: 'offline' });
       try {
         assembledCloud = await assembleCardFromSrc(srcDir, { mode: 'cloud' });
-      } catch {
+      } catch (err) {
         assembledCloud = null;
+        errors.push(`[云端组装] assembleCardFromSrc(mode='cloud') 失败: ${err.message}`);
       }
       const { card, stats } = assembled;
 
@@ -2826,6 +3250,43 @@ export async function runValidation({
         errors.push(...econAudit.errors);
       }
 
+      const sourceWbEntries = card?.data?.character_book?.entries ?? [];
+      const sourceWbById = new Map(sourceWbEntries.map((e) => [Number(e?.id), e]));
+
+      if (assembledCloud?.mode === 'cloud') {
+        const acCard = assembledCloud.card;
+        const acExtWorld = acCard?.data?.extensions?.world;
+        const acWbName = acCard?.data?.character_book?.name;
+        if (acExtWorld !== 'KinderSurprise' || acWbName !== 'KinderSurprise') {
+          errors.push(
+            `[云端组装卡] 世界书绑定须为 "KinderSurprise"，实际 extensions.world=${JSON.stringify(acExtWorld)}, character_book.name=${JSON.stringify(acWbName)}`
+          );
+        }
+        const acExpectedCoreSha = assembledCloud?.cloudManifest?.worldbooks?.core?.sha256 || null;
+        const acWbAudit = validateCloudEmbeddedWorldbook(acCard?.data?.character_book?.entries, {
+          cardVersion: resolvedCardVersion,
+          expectedCoreSha256: acExpectedCoreSha,
+          sourceEntriesById: sourceWbById,
+          labelPrefix: '[云端组装卡世界书]',
+        });
+        errors.push(...acWbAudit.errors);
+
+        const acScripts = acCard?.data?.extensions?.tavern_helper?.scripts ?? [];
+        let acLoaderBytes = 0;
+        for (const sc of acScripts) {
+          const name = String(sc?.name || '');
+          if (name.toUpperCase() === 'MVU') continue;
+          const bytes = Buffer.byteLength(String(sc?.content || ''), 'utf8');
+          acLoaderBytes += bytes;
+          if (bytes >= CLOUD_LOADER_SINGLE_MAX_BYTES) {
+            errors.push(`[云端组装体积] Loader "${name}" 超过 11 KB 硬预算: ${bytes} B`);
+          }
+        }
+        if (acLoaderBytes >= CLOUD_LOADERS_TOTAL_MAX_BYTES) {
+          errors.push(`[云端组装体积] 4 份 Loader 合计超 44 KB 硬预算: ${acLoaderBytes} B`);
+        }
+      }
+
       if (checkCloudDist) {
         cloudArtifactAudit = validateCloudArtifacts({
           distDir,
@@ -2833,13 +3294,14 @@ export async function runValidation({
           registrySnapshot,
           hydratorMod: loadedHydratorMod,
           scriptsManifest,
+          sourceCharacterBook: card?.data?.character_book || null,
         });
         cloudDistOk = cloudArtifactAudit.errors.length === 0;
         errors.push(...cloudArtifactAudit.errors);
       }
 
       const cloudLabel = checkCloudDist
-        ? `云端(${cloudDistOk ? `${(cloudArtifactAudit.cloudPngBytes / (1024 * 1024)).toFixed(2)}MB` : 'FAIL'}${cloudArtifactAudit?.offlineChecked ? `/离线${(cloudArtifactAudit.offlinePngBytes / (1024 * 1024)).toFixed(2)}MB` : ''})`
+        ? `云端(${cloudDistOk ? `${(cloudArtifactAudit.cloudPngBytes / (1024 * 1024)).toFixed(2)}MB/云书${cloudArtifactAudit.cloudEmbeddedWbCount}+${cloudArtifactAudit.worldbookLosslessCount}无损` : 'FAIL'}${cloudArtifactAudit?.offlineChecked ? `/离线${(cloudArtifactAudit.offlinePngBytes / (1024 * 1024)).toFixed(2)}MB` : ''})`
         : '云端(SKIP)';
 
       summary = `CCv3 v${cardVersion || '?'} (${versionParityOk ? '4源一致' : '版本异常'}) | 水合(${hydrationOk ? 'OK' : 'FAIL'}) | ${cloudLabel} | 世界 ${worldCount} | 默认章(${defaultChapterOk ? 'OK' : 'FAIL'}) | 世界书 ${stats.worldbookEntries} | 正则 ${stats.regexScripts} | 脚本 ${stats.tavernHelperScripts} | 地图 ${mapCount} | 注册表单份(${singleRegistryOk ? 'OK' : 'FAIL'}) | 经济(${economyOk ? 'OK' : 'FAIL'})`;
@@ -2961,7 +3423,7 @@ export async function runValidation({
         }
       }
 
-      // Check shared ESM modules & registry modules syntax (explicitly requiring economy-helper.js & registry-hydrator.js)
+      // Check shared ESM modules & registry modules syntax (explicitly requiring economy-helper.js, registry-hydrator.js, worldbook-shard-codec.js, cloud-worldbook-mounter.js)
       const economyHelperAbs = path.join(srcDir, 'scripts', 'shared', 'economy-helper.js');
       if (!fs.existsSync(economyHelperAbs)) {
         errors.push('[经济模块] 缺少共享经济换算模块 src/scripts/shared/economy-helper.js');
@@ -2969,6 +3431,35 @@ export async function runValidation({
       const registryHydratorAbs = path.join(srcDir, 'scripts', 'shared', 'registry-hydrator.js');
       if (!fs.existsSync(registryHydratorAbs)) {
         errors.push('[水合模块] 缺少共享注册表水合模块 src/scripts/shared/registry-hydrator.js');
+      }
+      const wbShardCodecAbs = path.join(srcDir, 'scripts', 'shared', 'worldbook-shard-codec.js');
+      if (!fs.existsSync(wbShardCodecAbs)) {
+        errors.push('[分片编解码] 缺少共享世界书编解码模块 src/scripts/shared/worldbook-shard-codec.js');
+      } else {
+        checkScriptSyntaxAndSecurity(
+          'src/scripts/shared/worldbook-shard-codec.js',
+          fs.readFileSync(wbShardCodecAbs, 'utf8'),
+          extraScriptIdx++,
+          { forbid91qubaobao: true }
+        );
+      }
+      const cloudWbMounterAbs = path.join(srcDir, 'scripts', 'shared', 'cloud-worldbook-mounter.js');
+      if (!fs.existsSync(cloudWbMounterAbs)) {
+        errors.push('[云端世界书挂载] 缺少共享世界书动态挂载模块 src/scripts/shared/cloud-worldbook-mounter.js');
+      } else {
+        const mounterCode = fs.readFileSync(cloudWbMounterAbs, 'utf8');
+        checkScriptSyntaxAndSecurity(
+          'src/scripts/shared/cloud-worldbook-mounter.js',
+          mounterCode,
+          extraScriptIdx++,
+          { forbid91qubaobao: true }
+        );
+        const mounterStripped = stripJsComments(mounterCode);
+        const dialogMatch = NATIVE_BLOCKING_DIALOG_RE.exec(mounterStripped);
+        if (dialogMatch) {
+          const line = findLineNumber(mounterStripped, dialogMatch.index);
+          errors.push(`[安全-High] src/scripts/shared/cloud-worldbook-mounter.js:${line} 禁止使用原生阻塞弹窗 (${dialogMatch[0].trim()})`);
+        }
       }
       const extraJsFiles = [
         ...collectTextFiles(path.join(srcDir, 'registry')),

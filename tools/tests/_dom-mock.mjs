@@ -1633,6 +1633,9 @@ export function createMockHost(options = {}) {
   const spies = {
     getWorldbookCalls: [],
     replaceWorldbookCalls: [],
+    updateWorldbookCalls: [],
+    createOrReplaceWorldbookCalls: [],
+    rebindCharWorldbooksCalls: [],
     injectPromptsCalls: [],
     uninjectPromptsCalls: [],
     setExtensionPromptCalls: [],
@@ -1743,6 +1746,8 @@ export function createMockHost(options = {}) {
   }
 
   // Worldbook APIs
+  let charWbBinding = { primary: 'KinderSurprise', additional: [] };
+
   async function getWorldbook(name) {
     spies.getWorldbookCalls.push(name);
     if (!name || typeof name !== 'string') return [];
@@ -1756,12 +1761,39 @@ export function createMockHost(options = {}) {
     return true;
   }
 
+  async function updateWorldbookWith(name, updater) {
+    const current = worldbooks.has(name) ? structuredClone(worldbooks.get(name)) : [];
+    const next = typeof updater === 'function' ? await updater(current) : current;
+    const finalList = Array.isArray(next) ? structuredClone(next) : current;
+    worldbooks.set(name, finalList);
+    spies.updateWorldbookCalls.push({ name, count: finalList.length });
+    return structuredClone(finalList);
+  }
+
+  async function createOrReplaceWorldbook(name, entries = []) {
+    const list = Array.isArray(entries) ? structuredClone(entries) : [];
+    worldbooks.set(name, list);
+    spies.createOrReplaceWorldbookCalls.push({ name, count: list.length });
+    return true;
+  }
+
+  async function rebindCharWorldbooks(target, bound) {
+    spies.rebindCharWorldbooksCalls.push({ target, bound: structuredClone(bound) });
+    if (bound && typeof bound === 'object') {
+      charWbBinding = {
+        primary: typeof bound.primary === 'string' ? bound.primary : charWbBinding.primary,
+        additional: Array.isArray(bound.additional) ? [...bound.additional] : charWbBinding.additional,
+      };
+    }
+    return structuredClone(charWbBinding);
+  }
+
   function getWorldbookNames() {
     return [...worldbooks.keys()];
   }
 
   function getCharWorldbookNames() {
-    return { primary: 'KinderSurprise', additional: [] };
+    return structuredClone(charWbBinding);
   }
 
   async function injectPrompts(prompts) {
@@ -1977,6 +2009,9 @@ export function createMockHost(options = {}) {
   const TavernHelper = {
     getWorldbook,
     replaceWorldbook,
+    updateWorldbookWith,
+    createOrReplaceWorldbook,
+    rebindCharWorldbooks,
     getWorldbookNames,
     getCharWorldbookNames,
     injectPrompts,
@@ -2106,6 +2141,9 @@ export function createMockHost(options = {}) {
     },
     getWorldbook,
     replaceWorldbook,
+    updateWorldbookWith,
+    createOrReplaceWorldbook,
+    rebindCharWorldbooks,
     getWorldbookNames,
     getCharWorldbookNames,
     injectPrompts,
@@ -2174,6 +2212,10 @@ export async function loadInjectionContext(force = false) {
   const mediaHelperSrc = fs.existsSync(mediaHelperPath) ? fs.readFileSync(mediaHelperPath, 'utf8') : '';
   const economyHelperPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'economy-helper.js');
   const economyHelperSrc = fs.existsSync(economyHelperPath) ? fs.readFileSync(economyHelperPath, 'utf8') : '';
+  const wbCodecPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'worldbook-shard-codec.js');
+  const wbCodecSrc = fs.existsSync(wbCodecPath) ? fs.readFileSync(wbCodecPath, 'utf8') : '';
+  const cloudWbPath = path.join(PROJECT_ROOT, 'src', 'scripts', 'shared', 'cloud-worldbook-mounter.js');
+  const cloudWbSrc = fs.existsSync(cloudWbPath) ? fs.readFileSync(cloudWbPath, 'utf8') : '';
   const statusShellPath = path.join(PROJECT_ROOT, 'src', 'ui', 'templates', 'status-bar-shell.html');
   const statusShellHtml = fs.existsSync(statusShellPath) ? fs.readFileSync(statusShellPath, 'utf8') : '';
 
@@ -2183,6 +2225,8 @@ export async function loadInjectionContext(force = false) {
     charParserCode: stripExportKeywords(charParserSrc),
     mediaHelperCode: stripExportKeywords(mediaHelperSrc),
     economyHelperCode: stripExportKeywords(economyHelperSrc),
+    wbCodecCode: stripExportKeywords(wbCodecSrc),
+    cloudWbCode: stripExportKeywords(cloudWbSrc),
     statusShellHtml,
   };
   return cachedInjectionContext;
@@ -2195,6 +2239,8 @@ export function compileScriptWithInjections(rawSource, ctx) {
   out = out.replace(/\/\*\s*__KS_INJECT_CHAR_PARSER__\s*\*\//g, () => ctx.charParserCode);
   out = out.replace(/\/\*\s*__KS_INJECT_MEDIA_HELPER__\s*\*\//g, () => ctx.mediaHelperCode || '');
   out = out.replace(/\/\*\s*__KS_INJECT_ECONOMY_HELPER__\s*\*\//g, () => ctx.economyHelperCode || '');
+  out = out.replace(/\/\*\s*__KS_INJECT_WB_CODEC__\s*\*\//g, () => ctx.wbCodecCode || '');
+  out = out.replace(/\/\*\s*__KS_INJECT_CLOUD_WB__\s*\*\//g, () => ctx.cloudWbCode || '');
   out = out.replace(/\/\*\s*__KS_INJECT_STATUS_SHELL__\s*\*\//g, `const KS_STATUS_SHELL_HTML = ${JSON.stringify(ctx.statusShellHtml)};`);
   return out;
 }
