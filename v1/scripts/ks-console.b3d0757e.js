@@ -739,6 +739,152 @@ function flushChatSave(hostRef) {
 
 const KS_CHAR_ID_PATTERN = /^[A-Z][A-Z0-9_-]{1,15}-CHAR-[A-Z0-9_-]{2,48}$/;
 
+const _ksCharDirectorMetaKeywordsSource = [
+  '未到.{0,14}(?:幕|章|揭晓|真相)',
+  '高幕',
+  '真相揭晓',
+  '仅写',
+  '不提前',
+  '严禁(?:提前|在|称|编造|杜撰|混淆|写成|自行|虚构|直出|误写|直破|凭空|剧透)',
+  '切勿(?:提前|写成|误写成|编造|擅自|剧透)',
+  '不可(?:提前|擅自|自行)',
+  '不得(?:提前|擅自|编造)',
+  '暂缺(?:完整|公测|1\\.0|国服|实机)',
+  '严格(?:收于|锁至|止步|保密|留于|按阶段|隔离|限定)',
+  '(?:详)?见(?:下方)?阶段差异',
+  '阶段差异',
+  '随(?:剧情|旅途)?阶段解锁',
+  '写作提示',
+  '导演注?',
+  '叙事提示',
+  'AI\\s*注',
+  '模型注',
+  '防剧透',
+  '剧透锁',
+  '未解锁前',
+  '前期(?:切勿|严禁|公开身份)',
+  '中文跑团禁止',
+  '官方(?:英文|主线)?\\s*PV',
+  '官方尚未公布',
+  '单向伏笔',
+  '保持克制留白',
+  '里身份仅在',
+  '待(?:官方|后续章节|实机|版本实装|实况)(?:补充|补全|揭晓|复核)',
+  '标\\s*`?uncertain`?',
+].join('|');
+
+const _ksCharDirectorMetaInnerRe = new RegExp(`^(?:\\*{0,2}\\s*注[：:]|[\\s\\S]*(?:${_ksCharDirectorMetaKeywordsSource}))`, 'iu');
+
+const KS_DIRECTOR_META_PAREN_RE = new RegExp(
+  `[（(](?:\\*{0,2}\\s*注[：:]|[^）)\\n]*(?:${_ksCharDirectorMetaKeywordsSource}))[^）)\\n]*[）)]`,
+  'iu',
+);
+
+function hasDirectorMetaParen(text) {
+  const s = _ksCharSafeText(text);
+  if (!s) return false;
+  if (KS_DIRECTOR_META_PAREN_RE.test(s)) return true;
+  // Also catch balanced nested parens whose inner text carries director meta keywords
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '（' || ch === '(') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if ((ch === '）' || ch === ')') && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        const inner = s.slice(start + 1, i);
+        if (_ksCharDirectorMetaInnerRe.test(inner)) return true;
+        start = -1;
+      }
+    }
+  }
+  return false;
+}
+
+function _ksCharStripDirectorMetaParens(text) {
+  const s = _ksCharSafeText(text);
+  if (!s || (s.indexOf('（') < 0 && s.indexOf('(') < 0)) return s;
+  let out = '';
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '（' || ch === '(') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if ((ch === '）' || ch === ')') && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        const whole = s.slice(start, i + 1);
+        const inner = s.slice(start + 1, i);
+        if (!_ksCharDirectorMetaInnerRe.test(inner)) {
+          out += whole;
+        }
+        start = -1;
+      }
+    } else if (depth === 0) {
+      out += ch;
+    }
+  }
+  if (depth > 0 && start >= 0) {
+    const tail = s.slice(start);
+    if (!_ksCharDirectorMetaInnerRe.test(tail.slice(1))) {
+      out += tail;
+    }
+  }
+  return out;
+}
+
+function _ksCharNormalizeProfilePunctuation(text) {
+  let s = _ksCharSafeText(text);
+  if (!s) return '';
+  s = s
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s*([。；;，,、！？!?])/g, '$1')
+    .replace(/。+[；;]+/g, '；')
+    .replace(/([！？!?])[；;]+/g, '$1 ')
+    .replace(/[；;]+。+/g, '。')
+    .replace(/[；;]{2,}/g, '；')
+    .replace(/[，,、]+[；;]+/g, '；')
+    .replace(/[；;]+[，,、]+/g, '；')
+    .replace(/[，,、]+。/g, '。')
+    .replace(/。{2,}/g, '。')
+    .replace(/[，,、]{2,}/g, '，')
+    .replace(/([（(])[；;，,、\s]+/g, '$1')
+    .replace(/[；;，,、\s]+([）)])/g, '$1')
+    .replace(/[（(]\s*[）)]/g, '')
+    .replace(/^[\s；;，,、]+/, '')
+    .replace(/[\s；;，,、]+$/, '')
+    .trim();
+  if (/^[。；;，,、.!?\-\s]+$/.test(s)) return '';
+  return s;
+}
+
+function sanitizePlayerFacingProfileText(text) {
+  const raw = _ksCharSafeText(text).trim();
+  if (!raw) return '';
+  const noMeta = _ksCharStripDirectorMetaParens(raw);
+  return _ksCharNormalizeProfilePunctuation(noMeta);
+}
+
+function joinCleanProfileClauses(items) {
+  const cleaned = [];
+  for (const item of items || []) {
+    const c = sanitizePlayerFacingProfileText(item)
+      .replace(/[。；;，,、\s]+$/u, '')
+      .trim();
+    if (!c || _ksCharIsEmptyPlaceholder(c)) continue;
+    if (cleaned.length > 0 && cleaned[cleaned.length - 1] === c) continue;
+    cleaned.push(c);
+  }
+  if (!cleaned.length) return '';
+  return _ksCharNormalizeProfilePunctuation(cleaned.join('；'));
+}
+
 const _ksCharStandardBasicKeys = new Set([
   '本名',
   '代号',
@@ -848,7 +994,7 @@ function _ksCharSplitListValue(raw) {
 function _ksCharIsEmptyPlaceholder(text) {
   const s = _ksCharSafeText(text).trim();
   if (!s) return true;
-  return /^(?:""|''|“”|无|暂无|没有|无。|暂无。|none|null|n\/a|-|—)$/i.test(s);
+  return /^(?:""|''|“”|无|暂无|没有|未记录|无。|暂无。|none|null|n\/a|-|—)$/i.test(s);
 }
 
 function _ksCharParseInlineFlowMap(raw) {
@@ -1262,6 +1408,15 @@ function _ksCharParseLoadoutYaml(yamlText) {
     }
   }
 
+  for (const bucketKey of ['装备', '背包', '素材']) {
+    for (const item of Object.values(out[bucketKey])) {
+      if (item && typeof item === 'object') {
+        item.描述 = sanitizePlayerFacingProfileText(item.描述);
+        if (item.位置) item.位置 = sanitizePlayerFacingProfileText(item.位置);
+      }
+    }
+  }
+
   if (hasCurrencies) out.多币种 = currencies;
 
   const hasData = hasMoney
@@ -1278,11 +1433,11 @@ function _ksCharParseNaturalLoadout(sections) {
   const 素材 = {};
 
   function addUniqueItem(bucketObj, rawBullet, bucketName, itemType, quality, equipped, tag) {
-    const clean = _ksCharSafeText(rawBullet).trim();
+    const clean = sanitizePlayerFacingProfileText(rawBullet);
     if (_ksCharIsEmptyPlaceholder(clean)) return;
     const colonIdx = clean.search(/[:：]/);
     let name = colonIdx > 0 ? clean.slice(0, colonIdx).trim() : clean;
-    const desc = colonIdx > 0 ? clean.slice(colonIdx + 1).trim() : clean;
+    const desc = colonIdx > 0 ? sanitizePlayerFacingProfileText(clean.slice(colonIdx + 1)) : clean;
     if (!name || _ksCharIsEmptyPlaceholder(name)) return;
     if (name.length > 40) {
       name = name.slice(0, 40).trim();
@@ -1326,62 +1481,771 @@ function _ksCharParseNaturalLoadout(sections) {
 }
 
 function _ksCharJoinClauses(items) {
-  return (items || [])
-    .map(s => _ksCharSafeText(s).trim().replace(/[。；;]+$/, '').trim())
-    .filter(Boolean)
-    .join('；');
+  return joinCleanProfileClauses(items);
+}
+
+const _ksCharAppearanceSlotKeys = Object.freeze(['外貌', '上装', '下装', '饰品', '其他']);
+
+const _ksCharTopKwRe = /(?:上装|上衣|外套|衬衫|衬衣|夹克|大衣|风衣|披风|斗篷|披肩|制服|长袍|法袍|旅袍|长衫|棉衫|开衫|胸甲|轻甲|皮甲|护臂|战衣|战服|战斗衣|背心|卫衣|毛衣|(?<![」』”表里])马甲|旗袍|内衬|礼服|礼裙|抹胸|婚纱|洋装|病服|吊带|训练服|学徒装|西装|白大褂|小丑装|魔导铠|套裙|短袍|短衣|便装)/;
+const _ksCharBottomKwRe = /(?:下装|长裤|短裤|七分裤|工装裤|骑行长裤|旅裤|裤装|白裤|裤|短裙|长裙|百褶裙|常裙|裙装|及膝裙|裙摆|裙|长袜|短袜|高筒袜|连裤袜|吊袜带|丝袜|黑丝|袜|高跟鞋|凉鞋|软鞋|皮鞋|礼鞋|鞋|战靴|短靴|长靴|旅靴|骑士靴|旧靴|护胫靴|靴|护腿|护胫|腿环|下肢金属板甲|板甲)/;
+const _ksCharAccKwRe = /(?:饰品|配饰|耳环|耳饰|耳坠|项链|颈链|颈圈|项圈|胸针|徽章|挂坠|吊坠|发卡|发夹|发饰|发箍|手套|护腕|手环|手镯|戒指|印戒|眼镜|墨镜|面具|围巾|腰带|腰包|帽子|礼帽|魔女帽|猎人帽|头冠|铁冠|冠环|领结|领扣|丝带|腕表|听诊器|魔杖|银杖|短杖|手杖|护符|绷带|创可贴|扑克牌|魔导义手|义手|臂带|鞋垫|刺剑|单刃剑|旧剑|凤雅龙剑|双佩|长剑|短刃|酒壶|笔记本|钢笔|数码相机|图纸|炭笔|怀表|帽饰)/;
+const _ksCharAppearanceKwRe = /(?:长发|短发|卷发|直发|碎发|波波头|马尾|刘海|发色|红发|银发|金发|黑发|绿发|白发|乱发|呆毛|削发|剪短|蓄起|虹膜|眼瞳|眼眸|双眸|大眼|蓝眸|红眼|竖瞳|泪痣|美人痣|精灵耳|虎牙|胡茬|络腮胡|面庞|面容|脸颊|左颊|光纹|身量|体态|身形|剪影|枯瘦|健美|高挑|肤色|嘴唇|外貌蜕变|摘下面具|摘下墨镜|解除男装|双手健全|无魔眼|失焦)/;
+const _ksCharPlotActionNoiseRe = /(?:阵亡|腰斩|死亡|消亡|复活|结婚|成婚|迎娶|诞下|生下|接纳|斩杀|秒杀|击败|拜入|救出|救回|救母|潜入|遭.*下药|遇袭|暴走|烧死|伏诛|收押|离城|辞去|归顺|逃亡|弑父|背叛|欺凌|相救|结伴|清剿|坦白|告别|远走|休眠|停滞|病危|救命|引荐|监测|领旨|放倒|试探|排演|撤离|铺进|打入|夺回|拿下|挤兑|绝地反杀|顶撞|熟睡|对练|营救|拒婚|宣判|加冕|改革|警告|拆穿|毒计|决战|荣列|误判|留信|切磋|获封|获赐|驰援|斩断|无言谢幕|严禁活体|不以实体|仅存墓碑|对外保密|宽慰|嘱托|路标|定罪|审出|逼问|摊牌|结盟|阻断|挽留|挂念|心结|阴谋|诡计|真结局|误导|假死|窃取|递送|相称|交流|推进|试验|启用|顶替|连胜|揭面|封存|痛失)/;
+
+function _ksCharSplitTopLevel(text, sepRe) {
+  const s = _ksCharSafeText(text);
+  const parts = [];
+  let cur = '';
+  let depth = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '（' || ch === '(' || ch === '「' || ch === '《') depth += 1;
+    else if ((ch === '）' || ch === ')' || ch === '」' || ch === '》') && depth > 0) depth -= 1;
+    if (depth === 0 && sepRe.test(ch)) {
+      if (cur.trim()) parts.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function _ksCharBuildFormMeta(forms) {
+  const list = Array.isArray(forms) ? forms.map((f) => _ksCharSafeText(f).trim()).filter(Boolean) : [];
+  const shadowRe = /^(?:暗影|阿尔法|贝塔|伽玛|德尔塔|伊普西隆|泽塔|伊塔|努|维多利亚|编号[0-9μ]+|白袍秘员|灰姑娘|狂剑王|古吸血鬼|迷宫重甲|老鲁迪)/;
+  let shadowForm = '';
+  let publicForm = '';
+  const items = list.map((name, idx) => {
+    const stems = new Set([name]);
+    const parts = name.split(/[·/／\s]+/).filter(Boolean);
+    for (const part of parts) {
+      if (part.length >= 2) stems.add(part);
+    }
+    const numMatch = name.match(/^编号([0-9μ]+)$/);
+    if (numMatch) stems.add(numMatch[1]);
+    if (name.length === 4 && !name.includes('·') && !/^编号/.test(name)) {
+      stems.add(name.slice(0, 2));
+    }
+    if (name.endsWith('学长') && name.length >= 4) stems.add(name.slice(0, -2));
+    if (name.endsWith('秘员') && name.length >= 4) stems.add(name.slice(0, -2));
+    if (name.startsWith('拉诺亚')) stems.add('拉诺亚');
+    if (name.includes('迷宫重甲')) stems.add('重甲');
+    if (name === '摘面具') {
+      stems.add('摘下面具');
+    }
+    if (name === '白面具') {
+      stems.add('纯白微笑面具');
+      stems.add('微笑面具');
+    }
+    if (name === '成年') {
+      stems.add('成年战备');
+      stems.add('贝卡利特与成年');
+    }
+    const isShadow = shadowRe.test(name);
+    if (isShadow && !shadowForm) shadowForm = name;
+    if (!isShadow && !publicForm) publicForm = name;
+    return {
+      name,
+      idx,
+      isShadow,
+      stems: [...stems].sort((a, b) => b.length - a.length),
+    };
+  });
+  if (!shadowForm && items.length >= 2) {
+    shadowForm = items[1].name;
+  }
+  if (!publicForm && items.length >= 1) {
+    publicForm = items[0].name;
+  }
+  return { list, items, shadowForm, publicForm };
+}
+
+function _ksCharMatchFormFromTag(rawTag, formMeta) {
+  const tag = _ksCharSafeText(rawTag).trim();
+  if (!tag || !formMeta?.items?.length) return '';
+  for (const item of formMeta.items) {
+    if (item.name === tag) return item.name;
+  }
+  for (const item of formMeta.items) {
+    for (const stem of item.stems) {
+      if (stem.length >= 2 && (tag === stem || tag.includes(stem) || stem.includes(tag))) {
+        return item.name;
+      }
+    }
+  }
+  if (/^(?:暗影|暗影行动|战斗|庭园|异世界庭园|隐秘|觉醒|黑史莱姆)/.test(tag)) {
+    return formMeta.shadowForm || '';
+  }
+  if (/^(?:学园|表世界|表世界校医|校医|地球|四越|四越日常|潜入学园|日常|公开|常规)/.test(tag)) {
+    return formMeta.publicForm || '';
+  }
+  if (/^(?:纯白长袍|白袍|泽塔隐秘)/.test(tag)) {
+    const white = formMeta.items.find((it) => it.name.includes('白袍'));
+    return white ? white.name : (formMeta.shadowForm || '');
+  }
+  return '';
+}
+
+function _ksCharStripLeadingWearVerb(text) {
+  return _ksCharSafeText(text)
+    .trim()
+    .replace(/^(?:常|平日|初期|可切换为|切换为|改换|换作|换穿|换上|必配|身着|敞穿|外披|居家穿|外出护卫穿|穿|着|配|裹|披|借穿|驾|则)(?=\S)/, '')
+    .trim();
+}
+
+function _ksCharClassifyOutfitSlot(rawLine) {
+  const line = _ksCharSafeText(rawLine).trim();
+  if (!line) return { slot: '其他', body: '' };
+  const explicitTop = line.match(/^(?:上装|上衣|外套)[：:]\s*(.+)$/);
+  if (explicitTop) return { slot: '上装', body: explicitTop[1].trim() };
+  const explicitBottom = line.match(/^(?:下装|裤装|裙装|鞋靴|下身)[：:]\s*(.+)$/);
+  if (explicitBottom) return { slot: '下装', body: explicitBottom[1].trim() };
+  const explicitAcc = line.match(/^(?:饰品|配饰|首饰|头饰|装饰)[：:]\s*(.+)$/);
+  if (explicitAcc) return { slot: '饰品', body: explicitAcc[1].trim() };
+  const explicitOther = line.match(/^(?:其他|其它|随身)[：:]\s*(.+)$/);
+  if (explicitOther) return { slot: '其他', body: explicitOther[1].trim() };
+
+  if (/(?:上装|上衣|外套|衬衫|夹克|大衣|风衣|披风|斗篷|制服|长袍|胸甲|战衣|背心|卫衣|毛衣|马甲|旗袍|内衬)/.test(line)) {
+    return { slot: '上装', body: line };
+  }
+  if (/(?:下装|长裤|短裤|工装裤|裤|短裙|长裙|百褶裙|裙|长袜|短袜|袜|鞋|靴|护腿|腿环)/.test(line)) {
+    return { slot: '下装', body: line };
+  }
+  if (/(?:饰品|配饰|耳环|耳饰|项链|胸针|徽章|挂坠|发卡|发饰|手套|护腕|手环|戒指|眼镜|围巾|腰带|帽子|头冠|冠环|领结|丝带|腕表)/.test(line)) {
+    return { slot: '饰品', body: line };
+  }
+  return { slot: '其他', body: line };
 }
 
 function _ksCharBuildAppearanceSummary(sections) {
-  const appearanceLines = (sections.外貌 || []).filter(item => !_ksCharIsEmptyPlaceholder(item));
-  const outfitLines = (sections.服装 || []).filter(item => !_ksCharIsEmptyPlaceholder(item));
+  const appearanceLines = (sections.外貌 || [])
+    .map((item) => sanitizePlayerFacingProfileText(item))
+    .filter((item) => !_ksCharIsEmptyPlaceholder(item));
+  const outfitLines = (sections.服装 || [])
+    .map((item) => sanitizePlayerFacingProfileText(item))
+    .filter((item) => !_ksCharIsEmptyPlaceholder(item));
 
-  const top = [];
-  const bottom = [];
-  const accessory = [];
-  const other = [];
-
-  for (const raw of outfitLines) {
-    const line = _ksCharSafeText(raw).trim();
-    if (!line) continue;
-    const explicitTop = line.match(/^(?:上装|上衣|外套)[：:]\s*(.+)$/);
-    if (explicitTop) {
-      top.push(explicitTop[1].trim());
-      continue;
-    }
-    const explicitBottom = line.match(/^(?:下装|裤装|裙装|鞋靴|下身)[：:]\s*(.+)$/);
-    if (explicitBottom) {
-      bottom.push(explicitBottom[1].trim());
-      continue;
-    }
-    const explicitAcc = line.match(/^(?:饰品|配饰|首饰|头饰|装饰)[：:]\s*(.+)$/);
-    if (explicitAcc) {
-      accessory.push(explicitAcc[1].trim());
-      continue;
-    }
-    const explicitOther = line.match(/^(?:其他|其它|随身)[：:]\s*(.+)$/);
-    if (explicitOther) {
-      other.push(explicitOther[1].trim());
-      continue;
-    }
-
-    if (/(?:上装|上衣|外套|衬衫|夹克|大衣|风衣|披风|斗篷|制服|长袍|胸甲|战衣|背心|卫衣|毛衣|马甲|旗袍|内衬)/.test(line)) {
-      top.push(line);
-    } else if (/(?:下装|长裤|短裤|工装裤|裤|短裙|长裙|百褶裙|裙|长袜|短袜|袜|鞋|靴|护腿|腿环)/.test(line)) {
-      bottom.push(line);
-    } else if (/(?:饰品|配饰|耳环|耳饰|项链|胸针|徽章|挂坠|发卡|发饰|手套|护腕|手环|戒指|眼镜|围巾|腰带|帽子|头冠|冠环|领结|丝带|腕表)/.test(line)) {
-      accessory.push(line);
-    } else {
-      other.push(line);
+  const buckets = { 上装: [], 下装: [], 饰品: [], 其他: [] };
+  for (const line of outfitLines) {
+    const { slot, body } = _ksCharClassifyOutfitSlot(line);
+    const cleanBody = sanitizePlayerFacingProfileText(body);
+    if (cleanBody && !_ksCharIsEmptyPlaceholder(cleanBody)) {
+      buckets[slot].push(cleanBody);
     }
   }
 
   return {
-    外貌: _ksCharJoinClauses(appearanceLines),
-    上装: _ksCharJoinClauses(top),
-    下装: _ksCharJoinClauses(bottom),
-    饰品: _ksCharJoinClauses(accessory),
-    其他: _ksCharJoinClauses(other),
+    外貌: joinCleanProfileClauses(appearanceLines),
+    上装: joinCleanProfileClauses(buckets.上装),
+    下装: joinCleanProfileClauses(buckets.下装),
+    饰品: joinCleanProfileClauses(buckets.饰品),
+    其他: joinCleanProfileClauses(buckets.其他),
+  };
+}
+
+function _ksCharParseInlineFormAppearances(sections, formMeta) {
+  const perForm = {};
+  const slotHadTagged = {};
+  const sharedSlots = { 外貌: [], 上装: [], 下装: [], 饰品: [], 其他: [] };
+
+  for (const name of formMeta.list) {
+    perForm[name] = { 外貌: [], 上装: [], 下装: [], 饰品: [], 其他: [] };
+    slotHadTagged[name] = { 外貌: false, 上装: false, 下装: false, 饰品: false, 其他: false };
+  }
+  const anySlotTagged = { 外貌: false, 上装: false, 下装: false, 饰品: false, 其他: false };
+
+  function pushInlineClause(slot, rawClause) {
+    let clause = sanitizePlayerFacingProfileText(rawClause);
+    if (!clause || _ksCharIsEmptyPlaceholder(clause)) return;
+
+    // 1. Check inline parenthetical form swap e.g. （迷宫重甲期换...） / （战斗态换作...） / （幼年及魔大陆期着...）
+    const parenSwapRe = /[（(]([^）)\n]{1,18}?)(?:期|态)(?:换作|换穿|换上|换|着|穿|改换)([^）)\n]+)[）)]/g;
+    let swapped = false;
+    clause = clause.replace(parenSwapRe, (whole, tagPart, outfitPart) => {
+      let target = _ksCharMatchFormFromTag(tagPart, formMeta);
+      if (!target && tagPart.includes('及')) {
+        for (const sub of tagPart.split(/[及与、]/)) {
+          target = _ksCharMatchFormFromTag(sub.trim(), formMeta);
+          if (target) break;
+        }
+      }
+      if (!target) return whole;
+      swapped = true;
+      const cleanPart = sanitizePlayerFacingProfileText(outfitPart);
+      if (cleanPart) {
+        perForm[target][slot].push(cleanPart);
+        slotHadTagged[target][slot] = true;
+        anySlotTagged[slot] = true;
+      }
+      return '';
+    });
+    if (swapped) {
+      clause = sanitizePlayerFacingProfileText(clause);
+      if (!clause) return;
+    }
+
+    // 2. Check explicit switch clause e.g. 切换为暗影态时以流体史莱姆瞬间重塑为...风衣与...战靴
+    const switchMatch = clause.match(/^(?:切换为|变身为|转为)([\u4e00-\u9fa5A-Za-z0-9·μ]{1,10}?)(?:态时|态|时)(.*)$/);
+    if (switchMatch) {
+      const target = _ksCharMatchFormFromTag(switchMatch[1], formMeta);
+      const rest = sanitizePlayerFacingProfileText(switchMatch[2]);
+      if (target && rest) {
+        anySlotTagged[slot] = true;
+        const cleanRest = rest.replace(/[。.]$/, '').trim();
+        const coatBootSplit = cleanRest.match(/^(.+?(?:风衣|大衣|长袍|斗篷|战衣|制服|外套))[与和及](.+?(?:战靴|长靴|短靴|皮鞋|靴|鞋|护腿|长裤|短裤))$/);
+        if (coatBootSplit && slot === '饰品') {
+          perForm[target].上装.push(sanitizePlayerFacingProfileText(coatBootSplit[1]));
+          perForm[target].下装.push(sanitizePlayerFacingProfileText(coatBootSplit[2]));
+          slotHadTagged[target].上装 = true;
+          slotHadTagged[target].下装 = true;
+          anySlotTagged.上装 = true;
+          anySlotTagged.下装 = true;
+        } else {
+          const targetSlot = slot === '饰品' && _ksCharTopKwRe.test(cleanRest) ? '上装' : slot;
+          perForm[target][targetSlot].push(cleanRest);
+          slotHadTagged[target][targetSlot] = true;
+          anySlotTagged[targetSlot] = true;
+        }
+        return;
+      }
+    }
+
+    // 3. Check `<tag>态...` prefix
+    const stateMatch = clause.match(/^([\u4e00-\u9fa5A-Za-z0-9·μ]{1,10}?)态(.*)$/);
+    if (stateMatch) {
+      const target = _ksCharMatchFormFromTag(stateMatch[1], formMeta);
+      const rest = _ksCharStripLeadingWearVerb(sanitizePlayerFacingProfileText(stateMatch[2]));
+      if (target && rest) {
+        perForm[target][slot].push(rest);
+        slotHadTagged[target][slot] = true;
+        anySlotTagged[slot] = true;
+        return;
+      }
+    }
+
+    // 4. Check domain/context prefixes (表世界 / 四越日常 / 潜入学园时 / 执行...隐秘任务时 / 公开露面时 / 唯有在...摘下面具时)
+    const contextMatchers = [
+      { re: /^(?:表世界(?:校医态)?|四越日常|在四越柜台|潜入学园时|白天潜入[^，；]{0,12}时)(.*)$/, tag: '表世界' },
+      { re: /^执行[^，；]{0,12}隐秘任务时(.*)$/, tag: '白袍' },
+      { re: /^公开露面时(.*)$/, tag: '白面具' },
+      { re: /^唯有在[^，；]{0,16}摘下面具时[，,]?(?:才)?(.*)$/, tag: '摘面具' },
+    ];
+    for (const cm of contextMatchers) {
+      const m = clause.match(cm.re);
+      if (m) {
+        const target = _ksCharMatchFormFromTag(cm.tag, formMeta);
+        const rest = _ksCharStripLeadingWearVerb(sanitizePlayerFacingProfileText(m[1]));
+        if (target && rest) {
+          perForm[target][slot].push(rest);
+          slotHadTagged[target][slot] = true;
+          anySlotTagged[slot] = true;
+          return;
+        }
+      }
+    }
+
+    sharedSlots[slot].push(clause);
+  }
+
+  for (const rawApp of sections.外貌 || []) {
+    const subClauses = _ksCharSplitTopLevel(rawApp, /[；;]/);
+    for (const sub of subClauses) {
+      pushInlineClause('外貌', sub);
+    }
+  }
+
+  for (const rawOutfit of sections.服装 || []) {
+    const { slot, body } = _ksCharClassifyOutfitSlot(rawOutfit);
+    const subClauses = _ksCharSplitTopLevel(body, /[；;]/);
+    for (const sub of subClauses) {
+      pushInlineClause(slot, sub);
+    }
+  }
+
+  return { perForm, slotHadTagged, sharedSlots, anySlotTagged };
+}
+
+function _ksCharParseStageDiffBullets(stageDiff) {
+  const text = _ksCharNormalizeNewlines(stageDiff).trim();
+  if (!text) return [];
+  const lines = text.split('\n');
+  const bullets = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^[-*•]\s+/.test(trimmed) && _ksCharIndentOf(line) <= 2) {
+      bullets.push(trimmed.replace(/^[-*•]\s+/, '').trim());
+    } else if (bullets.length > 0) {
+      bullets[bullets.length - 1] = `${bullets[bullets.length - 1]} ${trimmed}`.trim();
+    } else {
+      bullets.push(trimmed);
+    }
+  }
+  return bullets;
+}
+
+function _ksCharMatchStageBulletToForm(bullet, formMeta) {
+  const s = _ksCharSafeText(bullet).trim();
+  if (!s || !formMeta?.items?.length) return null;
+
+  let colonIdx = -1;
+  let depth = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === '（' || ch === '(') depth += 1;
+    else if ((ch === '）' || ch === ')') && depth > 0) depth -= 1;
+    else if (depth === 0 && (ch === '：' || ch === ':')) {
+      colonIdx = i;
+      break;
+    }
+  }
+  const header = colonIdx > 0 ? s.slice(0, colonIdx).trim() : s.slice(0, 48);
+  const body = colonIdx > 0 ? s.slice(colonIdx + 1).trim() : s;
+
+  for (const item of formMeta.items) {
+    for (const stem of item.stems) {
+      if (stem.length >= 2 && header.includes(stem)) {
+        return { formName: item.name, header, body };
+      }
+    }
+  }
+
+  const quotedAliasMatches = body.match(/(?:启用|顶替|领号|化名|改换|以)(?:初代)?[「『“]([^」』”]{2,20})[」』”]/g) || [];
+  for (const qm of quotedAliasMatches) {
+    const inner = qm.match(/[「『“]([^」』”]+)[」』”]/)?.[1] || '';
+    const matched = _ksCharMatchFormFromTag(inner.replace(/[（(][^）)]*[）)]/g, '').trim(), formMeta);
+    if (matched) {
+      return { formName: matched, header, body };
+    }
+  }
+
+  return null;
+}
+
+function _ksCharClassifyAttireAtom(atom, out) {
+  const clean = _ksCharStripLeadingWearVerb(atom);
+  if (!clean || clean.length < 2 || _ksCharPlotActionNoiseRe.test(clean)) return;
+
+  // Split explicit `<top>与/和/配<bottom/acc>` pair when sides clearly belong to different buckets
+  const pairMatch = clean.match(/^(.+?)(?:与|和|配)(.+)$/);
+  if (pairMatch) {
+    const left = pairMatch[1].trim();
+    const right = pairMatch[2].trim();
+    const leftTop = _ksCharTopKwRe.test(left);
+    const leftBot = _ksCharBottomKwRe.test(left);
+    const rightTop = _ksCharTopKwRe.test(right);
+    const rightBot = _ksCharBottomKwRe.test(right);
+    const rightAcc = _ksCharAccKwRe.test(right);
+    if (leftTop && rightBot && !rightTop) {
+      out.上装.push(left);
+      out.下装.push(right);
+      return;
+    }
+    if ((leftTop || leftBot) && rightAcc && !rightTop && !rightBot) {
+      if (leftTop) out.上装.push(left);
+      else out.下装.push(left);
+      out.饰品.push(right);
+      return;
+    }
+    if (leftBot && rightBot && !leftTop && !rightTop) {
+      out.下装.push(clean);
+      return;
+    }
+  }
+
+  if (_ksCharTopKwRe.test(clean) && !/下肢金属板甲/.test(clean)) {
+    out.上装.push(clean);
+  } else if (_ksCharBottomKwRe.test(clean)) {
+    out.下装.push(clean);
+  } else if (_ksCharAccKwRe.test(clean) && !/摘下|卸下/.test(clean)) {
+    out.饰品.push(clean);
+  }
+}
+
+function _ksCharExtractVisualClausesFromStageBody(body) {
+  const out = {
+    外貌: [],
+    上装: [],
+    下装: [],
+    饰品: [],
+    其他: [],
+    removedFlags: new Set(),
+  };
+  const cleanBody = sanitizePlayerFacingProfileText(body).replace(/\*\*/g, '');
+  if (!cleanBody) return out;
+
+  if (/摘下墨镜|卸下墨镜|解除男装/.test(cleanBody)) out.removedFlags.add('glasses');
+  if (/摘下面具|卸下面具/.test(cleanBody)) out.removedFlags.add('mask');
+
+  const sentences = _ksCharSplitTopLevel(cleanBody, /[。；;]/);
+  for (const sentence of sentences) {
+    const trimmedSent = sentence.trim();
+    if (!trimmedSent) continue;
+
+    const morphIdx = trimmedSent.indexOf('外貌蜕变为');
+    const targetSentence = morphIdx >= 0 ? trimmedSent.slice(morphIdx + '外貌蜕变为'.length) : trimmedSent;
+
+    const pieces = _ksCharSplitTopLevel(targetSentence, /[，,]/);
+    for (let pi = 0; pi < pieces.length; pi += 1) {
+      const piece = pieces[pi].trim();
+      if (!piece || piece.length < 2) continue;
+
+      // 1. Always split `、` lists first so mixed visual + wear-verb lists (e.g. `灰白乱发、眼窝深陷枯瘦、花白络腮胡、裹破旧褐紫斗篷` or `敞穿深褐宽毛领短夹克、白色高领露脐短衣、黑双排扣短裤与皮革护腿`) preserve every item!
+      const subItems = _ksCharSplitTopLevel(piece, /[、]/);
+      const hasMultiSub = subItems.length > 1;
+      let pieceStartedWithWearVerb = /^(?:居家穿|外出护卫穿|换穿|换上|改换|身着|敞穿|外披|穿|着|披|裹|驾)/.test(piece);
+      if (hasMultiSub && pieceStartedWithWearVerb) {
+        for (const sub of subItems) {
+          const trimmedTail = sub.replace(/(?:启用|顶替|再战|决战|参战|活跃|执教|并随夫)[\s\S]*$/, '').trim();
+          _ksCharClassifyAttireAtom(trimmedTail, out);
+        }
+        continue;
+      }
+
+      // 2. Single or mixed sub-items: inspect each `、` sub-item when there are multiple visual/wear tokens
+      if (hasMultiSub) {
+        let handledAny = false;
+        for (const rawSub of subItems) {
+          const sub = rawSub
+            .replace(/^(?:洞窟暴雨夜相认后|转移坠落耗尽魔力致|重逢儿子并锁定塞妮丝位置后)/, '')
+            .replace(/(?:启用|顶替|再战|决战|参战|活跃|执教|并随夫)[\s\S]*$/, '')
+            .trim();
+          if (!sub || sub.length < 2) continue;
+          if (/^(?:居家穿|外出护卫穿|换穿|换上|改换|身着|敞穿|外披|穿|着|披|裹|驾)/.test(sub)) {
+            _ksCharClassifyAttireAtom(sub, out);
+            handledAny = true;
+            continue;
+          }
+          if (/^(?:摘下|卸下)/.test(sub)) {
+            out.外貌.push(sub);
+            handledAny = true;
+            continue;
+          }
+          if (_ksCharPlotActionNoiseRe.test(sub)) continue;
+          const isApp = _ksCharAppearanceKwRe.test(sub);
+          const isTop = _ksCharTopKwRe.test(sub) && !/下肢金属板甲/.test(sub);
+          const isBot = _ksCharBottomKwRe.test(sub);
+          const isAcc = _ksCharAccKwRe.test(sub);
+          if (isApp && !isTop && !isBot) {
+            out.外貌.push(sub);
+            handledAny = true;
+          } else if (isTop || isBot || isAcc) {
+            _ksCharClassifyAttireAtom(sub, out);
+            handledAny = true;
+          }
+        }
+        if (handledAny) continue;
+      }
+
+      // 3. Explicit wear-verb phrase inside a single comma piece (e.g. `换穿雪姬所赠西装启用...`, `披小丑装与扑克牌启用...`, `居家穿绿扣短披肩配白色长裙`)
+      const wearVerbIdx = piece.search(/(?:居家穿|外出护卫穿|换穿|换上|改换|身着|敞穿|外披|穿|着|披|裹|驾)(?=\S)/);
+      if (wearVerbIdx >= 0 && !/递送/.test(piece)) {
+        const afterWear = piece
+          .slice(wearVerbIdx)
+          .replace(/(?:启用|顶替|再战|决战|参战|活跃|执教|并随夫|并当众|后封存|逐一|救出)[\s\S]*$/, '')
+          .trim();
+        if (afterWear.length >= 3 && (_ksCharTopKwRe.test(afterWear) || _ksCharBottomKwRe.test(afterWear))) {
+          const wearSubs = _ksCharSplitTopLevel(afterWear, /[、]/);
+          for (const ws of wearSubs) {
+            _ksCharClassifyAttireAtom(ws, out);
+          }
+          continue;
+        }
+      }
+
+      // 4. Explicit footwear / bottom clause like `踏燃烧琥珀红水晶高跟鞋`
+      const footMatch = piece.match(/^(?:踏|足蹬|配)([^，。；]{2,28}(?:高跟鞋|水晶高跟鞋|骑士靴|过膝靴|短靴|长靴|软鞋|白靴|凉鞋|旧靴|护腿|短裤|长裤|七分裤|板甲))/);
+      if (footMatch) {
+        out.下装.push(footMatch[1].trim());
+        continue;
+      }
+
+      // 5. Explicit accessory/gear clause (hats, crowns, glasses, staves, collars, swords, prosthetics, cards)
+      const accMatch = piece.match(/(?:斜戴|佩戴|佩|戴|手持|左右腰双佩|双佩|帽饰改为|装|捡起)(?:标志性)?[^，。；]{0,36}?(?:铁冠|头冠|魔女帽|墨镜|太阳眼镜|微笑面具|面具|发箍|银杖|短杖|魔杖|旧剑|凤雅龙剑|宽带|项圈|魔导义手|义手|扑克牌|绷带|创可贴)[」』”]?((?:[与和及][^，。；]{2,18})?)/);
+      if (accMatch && !/摘下|卸下/.test(piece)) {
+        const accClean = accMatch[0].replace(/^(?:.*?捡起|.*?装)/, '').trim();
+        if (accClean && !_ksCharPlotActionNoiseRe.test(accClean)) {
+          out.饰品.push(accClean);
+        }
+        continue;
+      }
+
+      if (_ksCharPlotActionNoiseRe.test(piece)) continue;
+
+      const cleanedPiece = piece.replace(/^(?:洞窟暴雨夜相认后|转移坠落耗尽魔力致|重逢儿子并锁定塞妮丝位置后)/, '').trim();
+      const hasApp = _ksCharAppearanceKwRe.test(cleanedPiece);
+      const hasTop = _ksCharTopKwRe.test(cleanedPiece) && !/下肢金属板甲/.test(cleanedPiece);
+      const hasBot = _ksCharBottomKwRe.test(cleanedPiece);
+      const hasAcc = _ksCharAccKwRe.test(cleanedPiece);
+
+      if (hasApp && !hasTop && !hasBot) {
+        out.外貌.push(cleanedPiece);
+      } else if (hasTop || hasBot || hasAcc) {
+        _ksCharClassifyAttireAtom(cleanedPiece, out);
+      }
+    }
+  }
+
+  return out;
+}
+
+function _ksCharBigramOverlapRatio(shortText, baseText) {
+  const a = _ksCharSafeText(shortText).replace(/[\s，。；、（）()「」]/g, '');
+  const b = _ksCharSafeText(baseText).replace(/[\s，。；、（）()「」]/g, '');
+  if (a.length < 2 || b.length < 2) return 0;
+  let hits = 0;
+  const total = a.length - 1;
+  for (let i = 0; i < total; i += 1) {
+    if (b.includes(a.slice(i, i + 2))) hits += 1;
+  }
+  return total > 0 ? hits / total : 0;
+}
+
+function _ksCharFilterRemovedClauses(text, removedFlags) {
+  const s = sanitizePlayerFacingProfileText(text);
+  if (!s || !removedFlags || removedFlags.size === 0) return s;
+  const parts = _ksCharSplitTopLevel(s, /[；;]/);
+  const kept = parts.filter((p) => {
+    if (removedFlags.has('glasses') && /(?:太阳眼镜|墨镜)/.test(p)) return false;
+    if (removedFlags.has('mask') && /(?:纯白(?:色|微笑)?面具|遮掩容貌)/.test(p) && !/摘下面具/.test(p)) return false;
+    return true;
+  });
+  return joinCleanProfileClauses(kept);
+}
+
+function _ksCharBuildFormAppearances(sections, stageDiff, forms, baseSummary) {
+  const formMeta = _ksCharBuildFormMeta(forms);
+  if (formMeta.list.length <= 1) return {};
+
+  const inlineRes = _ksCharParseInlineFormAppearances(sections, formMeta);
+  const stageBullets = _ksCharParseStageDiffBullets(stageDiff);
+  const stageByForm = {};
+
+  for (const bullet of stageBullets) {
+    const matched = _ksCharMatchStageBulletToForm(bullet, formMeta);
+    if (!matched) continue;
+    const extracted = _ksCharExtractVisualClausesFromStageBody(matched.body);
+    if (!stageByForm[matched.formName]) {
+      stageByForm[matched.formName] = extracted;
+    } else {
+      const target = stageByForm[matched.formName];
+      for (const k of _ksCharAppearanceSlotKeys) {
+        target[k].push(...extracted[k]);
+      }
+      for (const flag of extracted.removedFlags) {
+        target.removedFlags.add(flag);
+      }
+    }
+  }
+
+  const formAppearances = {};
+  for (const formName of formMeta.list) {
+    const inlineSlots = inlineRes.perForm[formName];
+    const inlineTagged = inlineRes.slotHadTagged[formName];
+    const stageSlots = stageByForm[formName] || null;
+    const removedFlags = stageSlots?.removedFlags || new Set();
+
+    const resolved = {};
+    for (const slot of _ksCharAppearanceSlotKeys) {
+      if (inlineRes.anySlotTagged[slot]) {
+        if (inlineTagged[slot]) {
+          // For 外貌, preserve shared base traits + form-specific traits;
+          // for attire slots (上装/下装/饰品/其他), form-specific clauses replace the other form's attire cleanly!
+          resolved[slot] = slot === '外貌'
+            ? joinCleanProfileClauses([...inlineRes.sharedSlots[slot], ...inlineSlots[slot]])
+            : joinCleanProfileClauses(inlineSlots[slot]);
+        } else if (inlineRes.sharedSlots[slot].length > 0) {
+          resolved[slot] = joinCleanProfileClauses(inlineRes.sharedSlots[slot]);
+        } else {
+          resolved[slot] = '';
+        }
+      } else {
+        resolved[slot] = baseSummary[slot] || '';
+      }
+    }
+
+    if (stageSlots) {
+      const stageApp = joinCleanProfileClauses(stageSlots.外貌);
+      const stageTop = joinCleanProfileClauses(stageSlots.上装);
+      const stageBot = joinCleanProfileClauses(stageSlots.下装);
+      const stageAcc = joinCleanProfileClauses(stageSlots.饰品);
+      const stageOther = joinCleanProfileClauses(stageSlots.其他);
+
+      // Detect whether this stage bullet is merely summarizing the character's ALREADY-detailed base appearanceSummary
+      const topOverlap = stageTop && resolved.上装 ? _ksCharBigramOverlapRatio(stageTop, resolved.上装) : 0;
+      const appOverlap = stageApp && resolved.外貌 ? _ksCharBigramOverlapRatio(stageApp, resolved.外貌) : 0;
+      const isBaseSummaryEcho = (
+        removedFlags.size === 0
+        && ((topOverlap >= 0.48 && resolved.上装.length >= stageTop.length)
+          || (appOverlap >= 0.48 && (!stageTop || topOverlap >= 0.35)))
+      );
+
+      if (!isBaseSummaryEcho) {
+        const isSilhouetteOnly = Boolean(stageApp && /剪影/.test(stageApp));
+        const isMajorOverhaul = isSilhouetteOnly || Boolean(stageApp && (stageTop || stageBot));
+
+        if (stageApp && !inlineTagged.外貌) {
+          const hasCoreFaceOrHair = /(?:发|发色|剪短|蓄起|剪影|波波头|马尾|面庞|眼眸|虹膜|眼瞳|蓝眸|红眼|竖瞳|枯瘦)/.test(stageApp);
+          if ((!hasCoreFaceOrHair || stageApp.length < 12) && resolved.外貌) {
+            const baseParts = _ksCharSplitTopLevel(resolved.外貌, /[；;]/);
+            const nonConflicting = stageApp.length < 12
+              ? baseParts.filter((p) => !/(?:卷发|长发|短发|波波头)/.test(p))
+              : [baseParts[0] || ''];
+            resolved.外貌 = joinCleanProfileClauses([stageApp, ...nonConflicting]);
+          } else {
+            resolved.外貌 = stageApp;
+          }
+        } else if (removedFlags.size > 0) {
+          resolved.外貌 = _ksCharFilterRemovedClauses(resolved.外貌, removedFlags);
+        }
+
+        if (stageTop) {
+          resolved.上装 = stageTop;
+        } else if (isSilhouetteOnly) {
+          resolved.上装 = '';
+        }
+
+        if (stageBot) {
+          resolved.下装 = stageBot;
+        } else if (isMajorOverhaul && !inlineTagged.下装) {
+          resolved.下装 = '';
+        }
+
+        if (stageAcc) {
+          resolved.饰品 = stageAcc;
+        } else if (isMajorOverhaul && !inlineTagged.饰品) {
+          resolved.饰品 = '';
+        } else if (removedFlags.size > 0) {
+          const filteredAcc = _ksCharFilterRemovedClauses(resolved.饰品, removedFlags);
+          resolved.饰品 = removedFlags.has('mask')
+            ? joinCleanProfileClauses(['摘下纯白微笑面具', filteredAcc])
+            : filteredAcc;
+        }
+
+        if (stageOther) {
+          resolved.其他 = stageOther;
+        } else if (isMajorOverhaul && !inlineTagged.其他) {
+          resolved.其他 = '';
+        }
+      }
+    }
+
+    if (formName === '摘面具' && resolved.饰品 && /(?:纯白(?:色|微笑)?面具)/.test(resolved.饰品) && !/摘下/.test(resolved.饰品)) {
+      const strippedAcc = _ksCharFilterRemovedClauses(resolved.饰品, new Set(['mask']));
+      resolved.饰品 = joinCleanProfileClauses(['摘下纯白微笑面具', strippedAcc]);
+    }
+
+    formAppearances[formName] = {
+      外貌: sanitizePlayerFacingProfileText(resolved.外貌),
+      上装: sanitizePlayerFacingProfileText(resolved.上装),
+      下装: sanitizePlayerFacingProfileText(resolved.下装),
+      饰品: sanitizePlayerFacingProfileText(resolved.饰品),
+      其他: sanitizePlayerFacingProfileText(resolved.其他),
+    };
+  }
+
+  return formAppearances;
+}
+
+function _ksCharLookupFormEntry(mapObj, activeForm) {
+  if (!mapObj || typeof mapObj !== 'object' || Array.isArray(mapObj)) return null;
+  const target = _ksCharSafeText(activeForm).trim();
+  if (!target) return null;
+  if (Object.prototype.hasOwnProperty.call(mapObj, target) && mapObj[target] && typeof mapObj[target] === 'object') {
+    return mapObj[target];
+  }
+  const lower = target.toLowerCase();
+  for (const [k, v] of Object.entries(mapObj)) {
+    if (!v || typeof v !== 'object') continue;
+    if (String(k).trim().toLowerCase() === lower) return v;
+  }
+  return null;
+}
+
+function _ksCharNormalizeSlotValue(val) {
+  const cleaned = sanitizePlayerFacingProfileText(val);
+  return _ksCharIsEmptyPlaceholder(cleaned) ? '' : cleaned;
+}
+
+function resolveCharacterFormAppearance(
+  parsedOrProfile,
+  activeForm = '',
+  regFormOverrides = null,
+  runtimeOverride = null,
+) {
+  const src = parsedOrProfile && typeof parsedOrProfile === 'object' ? parsedOrProfile : {};
+  const summarySrc = src.appearanceSummary && typeof src.appearanceSummary === 'object'
+    ? src.appearanceSummary
+    : null;
+
+  const base = {
+    外貌: _ksCharNormalizeSlotValue(summarySrc?.外貌 ?? src.appearance ?? src.外貌 ?? ''),
+    上装: _ksCharNormalizeSlotValue(summarySrc?.上装 ?? src.outfitTop ?? src.上装 ?? ''),
+    下装: _ksCharNormalizeSlotValue(summarySrc?.下装 ?? src.outfitBottom ?? src.下装 ?? ''),
+    饰品: _ksCharNormalizeSlotValue(summarySrc?.饰品 ?? src.outfitAccessory ?? src.饰品 ?? ''),
+    其他: _ksCharNormalizeSlotValue(summarySrc?.其他 ?? src.outfitOther ?? src.其他 ?? ''),
+  };
+
+  const formKey = _ksCharSafeText(activeForm).trim();
+  const parsedFormMap = src.formAppearances && typeof src.formAppearances === 'object'
+    ? src.formAppearances
+    : (src.primaryParsed?.formAppearances || src.detailParsed?.formAppearances || null);
+  const parsedFormEntry = _ksCharLookupFormEntry(parsedFormMap, formKey);
+
+  const resolved = { ...base };
+  if (parsedFormEntry) {
+    for (const slot of _ksCharAppearanceSlotKeys) {
+      if (Object.prototype.hasOwnProperty.call(parsedFormEntry, slot)) {
+        resolved[slot] = _ksCharNormalizeSlotValue(parsedFormEntry[slot]);
+      }
+    }
+  }
+
+  const regEntry = _ksCharLookupFormEntry(regFormOverrides, formKey);
+  if (regEntry) {
+    for (const slot of _ksCharAppearanceSlotKeys) {
+      if (Object.prototype.hasOwnProperty.call(regEntry, slot)) {
+        resolved[slot] = _ksCharNormalizeSlotValue(regEntry[slot]);
+      } else if (slot === '其他') {
+        resolved.其他 = '';
+      }
+    }
+  }
+
+  let isOverridden = false;
+  if (runtimeOverride && typeof runtimeOverride === 'object' && !Array.isArray(runtimeOverride)) {
+    for (const slot of _ksCharAppearanceSlotKeys) {
+      if (!Object.prototype.hasOwnProperty.call(runtimeOverride, slot)) continue;
+      const rawVal = _ksCharSafeText(runtimeOverride[slot]).trim();
+      if (!rawVal) continue;
+      const cleanVal = _ksCharNormalizeSlotValue(rawVal);
+      if (cleanVal) {
+        resolved[slot] = cleanVal;
+        isOverridden = true;
+      }
+    }
+  }
+
+  const hasSubItems = Boolean(resolved.上装 || resolved.下装 || resolved.饰品 || resolved.其他);
+  let fallbackOutfit = '';
+  if (!hasSubItems) {
+    const rawOutfitLines = Array.isArray(src.sections?.服装)
+      ? src.sections.服装
+      : (Array.isArray(src.outfitLines) ? src.outfitLines : []);
+    fallbackOutfit = joinCleanProfileClauses(rawOutfitLines);
+  }
+
+  return {
+    外貌: resolved.外貌,
+    上装: resolved.上装,
+    下装: resolved.下装,
+    饰品: resolved.饰品,
+    其他: resolved.其他,
+    hasSubItems,
+    fallbackOutfit,
+    isOverridden,
   };
 }
 
@@ -1389,14 +2253,14 @@ function _ksCharBuildAbilitiesMap(sections) {
   const map = {};
 
   function addAbilityEntry(rawBullet, categoryPrefix = '') {
-    const clean = _ksCharSafeText(rawBullet).trim();
+    const clean = sanitizePlayerFacingProfileText(rawBullet);
     if (_ksCharIsEmptyPlaceholder(clean)) return;
     const colonIdx = clean.search(/[:：]/);
     let name;
     let desc;
     if (colonIdx > 0 && colonIdx <= 32) {
-      name = clean.slice(0, colonIdx).trim();
-      desc = clean.slice(colonIdx + 1).trim();
+      name = sanitizePlayerFacingProfileText(clean.slice(0, colonIdx));
+      desc = sanitizePlayerFacingProfileText(clean.slice(colonIdx + 1));
     } else if (categoryPrefix) {
       name = categoryPrefix;
       desc = clean;
@@ -1412,13 +2276,15 @@ function _ksCharBuildAbilitiesMap(sections) {
       idx += 1;
     }
     const condMatch = desc.match(/(?:使用条件|条件|限制|代价)[：:]\s*([^；。]+)/);
-    const fullDesc = categoryPrefix && name !== categoryPrefix
-      ? `[${categoryPrefix}] ${desc || clean}`
-      : (desc || clean);
+    const fullDesc = sanitizePlayerFacingProfileText(
+      categoryPrefix && name !== categoryPrefix
+        ? `[${categoryPrefix}] ${desc || clean}`
+        : (desc || clean),
+    );
     map[key] = {
       说明: fullDesc,
-      现实作用: desc || clean,
-      使用条件: condMatch ? condMatch[1].trim() : '遵循当前世界规则与体能消耗',
+      现实作用: sanitizePlayerFacingProfileText(desc || clean),
+      使用条件: condMatch ? sanitizePlayerFacingProfileText(condMatch[1]) : '遵循当前世界规则与体能消耗',
       当前损耗: '无',
     };
   }
@@ -1576,9 +2442,10 @@ function parseCharacterFormatV1(rawContent, entryMeta = {}) {
         if (!rawKey) continue;
         const mappedKey = _ksCharBasicKeyAliases[rawKey] || rawKey;
         if (_ksCharStandardBasicKeys.has(mappedKey)) {
-          if (val) basicInfo[mappedKey] = val;
+          if (val) basicInfo[mappedKey] = sanitizePlayerFacingProfileText(val) || val;
         } else if (val) {
-          basicInfo.extensions[rawKey] = val;
+          const cleanExtVal = sanitizePlayerFacingProfileText(val);
+          if (cleanExtVal) basicInfo.extensions[rawKey] = cleanExtVal;
         }
       }
       continue;
@@ -1691,7 +2558,16 @@ function parseCharacterFormatV1(rawContent, entryMeta = {}) {
   const hasV1Shape = Boolean(rawMeta['人物ID']) || (Boolean(title) && hasBasicInfoSection);
   const formatVersion = hasV1Shape ? 'v1' : 'legacy';
 
+  // Sanitize player-facing 外貌 / 服装 lines (preserving non-empty lore parens while stripping AI director meta-parens)
+  sections.外貌 = sections.外貌
+    .map((item) => sanitizePlayerFacingProfileText(item))
+    .filter((item) => !_ksCharIsEmptyPlaceholder(item));
+  sections.服装 = sections.服装
+    .map((item) => sanitizePlayerFacingProfileText(item))
+    .filter((item) => !_ksCharIsEmptyPlaceholder(item));
+
   const appearanceSummary = _ksCharBuildAppearanceSummary(sections);
+  const formAppearances = _ksCharBuildFormAppearances(sections, stageDiff, forms, appearanceSummary);
   const abilitiesMap = _ksCharBuildAbilitiesMap(sections);
   const relationshipClues = _ksCharBuildRelationshipClues(sections.relationships);
 
@@ -1707,6 +2583,7 @@ function parseCharacterFormatV1(rawContent, entryMeta = {}) {
     basicInfo,
     sections,
     appearanceSummary,
+    formAppearances,
     abilitiesMap,
     relationshipClues,
     stageDiff,
@@ -1785,6 +2662,11 @@ function buildCharacterPairingIndex(entries) {
   for (const group of Object.values(byId)) {
     group.primaryEntry = group.detailEntry || group.briefEntry;
     group.primaryParsed = group.detailParsed || group.briefParsed;
+    group.formAppearances = (
+      group.detailParsed?.formAppearances && Object.keys(group.detailParsed.formAppearances).length > 0
+        ? group.detailParsed.formAppearances
+        : (group.briefParsed?.formAppearances || {})
+    );
     group.canSwitch = Boolean(group.hasDetail && group.hasBrief);
   }
 
@@ -3886,7 +4768,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     nextSettledTime,
   };
 }
-  const KS_STATUS_SHELL_HTML = "<div class=\"ks-status-root\" data-ks-status=\"1\" data-ks-v=\"3\" data-ui-visible=\"true\" data-tab=\"overview\" data-ks-stage-mode=\"layout-a\" data-ks-has-portrait=\"false\" data-ks-has-custom-bg=\"false\" data-ks-safe-mode=\"false\" data-ks-readonly=\"false\" data-swipe-ignore=\"true\">\n  <div class=\"ks-status-topbar\">\n    <div class=\"ks-status-location-wrap\">\n      <span class=\"ks-status-world-tag\" data-field=\"worldName\">当前世界</span>\n      <span class=\"ks-status-location-pair\">\n        <span class=\"ks-status-pin\" aria-hidden=\"true\">●</span>\n        <strong class=\"ks-status-location\" data-field=\"location\">未记录地点</strong>\n        <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"location\" title=\"编辑当前地点\" aria-label=\"编辑当前地点\">✎</button>\n      </span>\n    </div>\n    <div class=\"ks-status-world-meta\">\n      <span class=\"ks-status-time-wrap\">\n        <span class=\"ks-status-time\" data-field=\"time\">时间未知</span>\n        <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"time\" title=\"编辑当前时间\" aria-label=\"编辑当前时间\">✎</button>\n      </span>\n      <span class=\"ks-status-mode\" data-field=\"mode\">主线</span>\n      <span class=\"ks-status-readonly-badge\" data-field=\"readonlyBadge\" hidden>历史楼层只读</span>\n      <div class=\"ks-status-quick-actions\" role=\"toolbar\" aria-label=\"快捷控制台工具栏\">\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-plot-btn\" data-ks-status-action=\"open-plot\" title=\"打开剧情控制台\" aria-label=\"打开剧情控制台\">剧情台</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-safe-btn\" data-ks-status-action=\"toggle-safe-mode\" data-field=\"safeModeBtn\" aria-pressed=\"false\" title=\"安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服\" aria-label=\"切换安全模式（老板键）\"><span class=\"ks-safe-dot\" aria-hidden=\"true\"></span><span data-field=\"safeModeLabel\">安全模式</span></button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-wb-btn\" data-ks-status-action=\"open-worldbook\" title=\"打开世界书控制台\" aria-label=\"打开世界书控制台\">世界书</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-opt-btn\" data-ks-status-action=\"open-options-drawer\" title=\"打开快捷行动选项\" aria-label=\"打开快捷行动选项\">\n          <span>选项</span>\n          <span class=\"ks-status-opt-badge\" data-field=\"actionOptionsCount\" hidden>0</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-dock-btn\" data-ks-status-action=\"open-phone\" title=\"打开通讯终端（小手机）\" aria-label=\"打开通讯终端（小手机）\">\n          <span>通讯终端</span>\n          <span class=\"ks-status-dock-badge\" data-field=\"phoneUnreadBadge\" hidden>0</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-visual-entry\" data-ks-status-action=\"open-visuals\" title=\"自定义头像、立绘与状态栏背景\" aria-label=\"自定义头像、立绘与状态栏背景\">视觉</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-zoom-btn\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">立绘</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，仅欣赏立绘\" aria-label=\"隐藏状态栏面板，仅欣赏立绘\">\n          <span data-field=\"uiToggleLabel\">隐藏面板</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-collapse-btn\" data-ks-status-action=\"toggle-collapse\" aria-expanded=\"true\" title=\"折叠或展开状态栏\" aria-label=\"折叠或展开状态栏\">\n          <span class=\"ks-status-collapse-label\">折叠</span>\n          <span class=\"ks-status-collapse-chevron\" aria-hidden=\"true\">▴</span>\n        </button>\n      </div>\n    </div>\n  </div>\n  <div class=\"ks-status-stage-body\" data-ks-stage-body=\"1\">\n    <div class=\"ks-status-portrait-stage\" data-field=\"portraitStage\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" role=\"button\" tabindex=\"0\" title=\"点击放大查看立绘\" aria-label=\"放大查看角色立绘\">\n      <img class=\"ks-status-portrait-image ks-portrait-layer-prev\" data-field=\"portraitPrev\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <img class=\"ks-status-portrait-image ks-portrait-layer-curr\" data-field=\"portrait\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <span class=\"ks-status-portrait-scrim\" aria-hidden=\"true\"></span>\n      <span class=\"ks-status-zoom-hint ks-status-portrait-zoom-hint\" data-field=\"portraitZoomHint\" aria-hidden=\"true\">🔍 点击放大</span>\n    </div>\n    <div class=\"ks-status-art-controls\">\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" aria-label=\"显示状态栏面板\">\n        <span data-field=\"uiToggleLabel\">显示面板</span>\n      </button>\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-art-zoom\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">⤢ 放大</button>\n    </div>\n    <div class=\"ks-variant-stage-dock\" data-field=\"variantDock\" data-ks-variant-dock=\"stage\" hidden>\n      <div class=\"ks-variant-capsule\" data-field=\"variantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n        <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"variantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\">\n          <span class=\"ks-variant-label\" data-field=\"variantLabel\">默认常服</span>\n          <span class=\"ks-variant-counter\" data-field=\"variantCounter\">1/1</span>\n        </button>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n      </div>\n      <button type=\"button\" class=\"ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"maskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n    </div>\n    <div class=\"ks-variant-popover\" data-field=\"variantPopover\" data-ks-variant-popover=\"1\" role=\"dialog\" aria-label=\"立绘分组选单\" hidden>\n      <div class=\"ks-variant-popover-head\">\n        <div class=\"ks-variant-popover-title-wrap\">\n          <strong class=\"ks-variant-popover-title\" data-field=\"variantPopoverTitle\">立绘切换</strong>\n          <span class=\"ks-variant-mode-tag\" data-field=\"variantModeTag\">自动匹配</span>\n        </div>\n        <div class=\"ks-variant-popover-tools\">\n          <button type=\"button\" class=\"ks-variant-auto-btn\" data-ks-status-action=\"variant-reset-auto\" data-field=\"variantAutoBtn\" aria-pressed=\"true\" title=\"恢复按剧情与状态自动匹配立绘\" aria-label=\"恢复自动匹配\">恢复自动</button>\n          <button type=\"button\" class=\"ks-variant-close-btn\" data-ks-status-action=\"close-variant-menu\" title=\"关闭立绘选单\" aria-label=\"关闭立绘选单\">✕</button>\n        </div>\n      </div>\n      <div class=\"ks-variant-popover-body\" data-field=\"variantPopoverBody\"></div>\n    </div>\n  <div class=\"ks-status-scroll\">\n    <div class=\"ks-status-panes\">\n      <section class=\"ks-status-pane\" data-ks-pane=\"overview\" role=\"tabpanel\">\n        <div class=\"ks-status-status-content\" data-field=\"overviewContent\">\n          <section class=\"ks-status-section\">\n            <h4>主角概览</h4>\n            <div class=\"ks-status-player-hero\">\n              <div class=\"ks-status-player-portrait-box\" data-ks-player-portrait-box=\"1\" data-action=\"open-lightbox\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-target=\"player\" data-ks-lightbox-source=\"player\" role=\"button\" tabindex=\"0\" title=\"点击放大查看主角立绘\" aria-label=\"点击放大查看主角立绘\">\n                <img class=\"ks-status-player-portrait-img\" data-field=\"playerPortrait\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n                <div class=\"ks-status-player-monogram\" data-field=\"playerMonogram\">?</div>\n                <span class=\"ks-status-player-portrait-tag\" data-field=\"playerPortraitTag\">上传立绘</span>\n              </div>\n              <div class=\"ks-status-detail-grid\">\n                <div class=\"ks-status-detail\"><span>姓名</span><strong data-field=\"playerName\">尚未创建身份</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerGender\"><span>性别与代词</span><strong data-field=\"playerGender\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerAge\"><span>年龄或外观年龄</span><strong data-field=\"playerAge\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerRaceOrigin\"><span>种族或出身</span><strong data-field=\"playerRaceOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerIdentityOrigin\"><span>身份来历</span><strong data-field=\"playerIdentityOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerLocation\" hidden><span>所在地点</span><strong data-field=\"playerLocation\">未记录</strong></div>\n                <div class=\"ks-status-detail ks-status-detail--wide\">\n                  <span>当前目标 <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"goal\" title=\"编辑当前目标\" aria-label=\"编辑当前目标\">✎</button></span>\n                  <strong data-field=\"playerGoal\">未设置</strong>\n                </div>\n                <div class=\"ks-status-detail ks-status-detail--wide\"><span>身份档案</span><strong data-field=\"playerSummary\">未记录</strong></div>\n              </div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>资金与多币种</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>随身持有速览</h4>\n            <div class=\"ks-status-list\" data-field=\"playerHoldings\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"roles\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-relation-rail\">\n          <div class=\"ks-status-rail-items\" data-field=\"relationRail\" data-swipe-ignore=\"true\"></div>\n        </div>\n        <div class=\"ks-role-mobile-hero\" data-ks-mobile-hero=\"1\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"点击放大查看立绘\">\n          <div class=\"ks-role-mobile-hero-actions\">\n            <div class=\"ks-variant-capsule ks-variant-capsule--mobile\" data-field=\"mobileVariantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n              <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"mobileVariantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\"><span class=\"ks-variant-counter\" data-field=\"mobileVariantCounter\">1/1</span></button>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n            </div>\n            <button type=\"button\" class=\"ks-role-hero-pill ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"mobileMaskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">⤢ 大图</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，纯赏立绘\" aria-label=\"隐藏状态栏面板，纯赏立绘\">纯赏</button>\n          </div>\n        </div>\n        <div class=\"ks-status-status-content\" data-field=\"roleContent\">\n          <div class=\"ks-status-current\">\n            <div class=\"ks-status-monogram ks-status-avatar-frame\" data-field=\"avatarFrame\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"avatar\" role=\"button\" tabindex=\"0\" title=\"点击放大查看头像与立绘\" aria-label=\"放大查看角色头像与立绘\">\n              <img class=\"ks-status-avatar-image\" data-field=\"avatar\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n              <span data-field=\"monogram\">?</span>\n              <span class=\"ks-status-zoom-hint ks-status-avatar-zoom-hint\" aria-hidden=\"true\">🔍</span>\n            </div>\n            <div class=\"ks-status-identity-col\">\n              <div class=\"ks-status-name-row\">\n                <strong class=\"ks-status-name\" data-field=\"name\">尚未邂逅角色</strong>\n                <span class=\"ks-status-codename\" data-field=\"roleCodename\"></span>\n                <span class=\"ks-status-role\" data-field=\"characterRoles\">角色</span>\n              </div>\n              <div class=\"ks-status-subtitle\" data-field=\"characterSubtitle\">在对话中结识伙伴后将在此展示档案</div>\n              <div class=\"ks-status-form-bar\" data-field=\"roleFormBar\" hidden></div>\n            </div>\n            <div class=\"ks-status-affection\">\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">好感度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterAffection\">--</strong><span class=\"ks-status-affection-stage\" data-field=\"characterRelationshipStage\">阶段未记录</span></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"affection\" title=\"调整好感度\" aria-label=\"调整好感度\">✎</button>\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">信任度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterTrust\">--</strong></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"trust\" title=\"调整信任度\" aria-label=\"调整信任度\">✎</button>\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">情欲值</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterDesire\">--</strong></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"desire\" title=\"调整情欲值\" aria-label=\"调整情欲值\">✎</button>\n              </div>\n            </div>\n          </div>\n          <div class=\"ks-status-badges\">\n            <div class=\"ks-status-badge\" data-field=\"presence\">当前在场</div>\n            <div class=\"ks-status-badge\" data-field=\"intimacy\" hidden>非性爱状态</div>\n          </div>\n          <section class=\"ks-status-section\">\n            <h4>心里话</h4>\n            <blockquote class=\"ks-status-quote\" data-field=\"innerThought\">本轮心里话尚未更新</blockquote>\n          </section>\n          <section class=\"ks-status-section\">\n            <div class=\"ks-status-sec-head\">\n              <h4>当前态度</h4>\n              <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"attitude\" title=\"编辑当前态度\" aria-label=\"编辑当前态度\">✎</button>\n            </div>\n            <div class=\"ks-status-attitude\" data-field=\"characterAttitude\">未记录</div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>战力与特征</h4>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail\" data-ks-detail=\"combatPower\"><span>当前战斗力</span><strong data-field=\"combatPower\">未评定</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"bondAffinity\" hidden><span>羁绊契合度</span><strong data-field=\"affinity\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"signatureGear\" hidden><span>专属装配</span><strong data-field=\"exclusiveGear\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"specialMark\" hidden><span>特殊印记</span><strong data-field=\"specialMark\">—</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"extraTraits\" hidden>\n            <h4>扩展特征</h4>\n            <div class=\"ks-status-chips\" data-field=\"roleExtensions\" hidden></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>外貌与衣着</h4>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\"><span>外貌</span><strong data-field=\"roleAppearance\">未记录</strong></div>\n              <div class=\"ks-status-detail ks-status-detail--wide\"><span>服装</span><strong data-field=\"roleOutfit\">未记录</strong></div>\n              <div class=\"ks-status-detail\"><span>上装</span><strong data-field=\"outfitTop\">未记录</strong></div>\n              <div class=\"ks-status-detail\"><span>下装</span><strong data-field=\"outfitBottom\">未记录</strong></div>\n              <div class=\"ks-status-detail\"><span>饰品</span><strong data-field=\"outfitAccessory\">未记录</strong></div>\n              <div class=\"ks-status-detail\"><span>其他</span><strong data-field=\"outfitOther\">未记录</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备与随身物品</h4>\n            <div class=\"ks-status-list\" data-field=\"roleGearList\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>能力与特长</h4>\n            <div class=\"ks-status-list\" data-field=\"roleAbilities\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>人际关系线索</h4>\n            <div class=\"ks-status-list\" data-field=\"roleRelationships\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"inventory\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"inventoryContent\">\n          <section class=\"ks-status-section\">\n            <h4>钱包与多币种</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section ks-assets-section\" data-ks-assets-section=\"1\">\n            <div class=\"ks-status-sec-head\">\n              <h4 data-field=\"assetsSectionTitle\">名下资产与经营</h4>\n              <button type=\"button\" class=\"ks-status-quick-button ks-asset-settle-btn\" data-ks-action=\"settle-assets\" data-ks-status-action=\"settle-assets\" hidden>领取到期收益</button>\n            </div>\n            <div class=\"ks-assets-subtitle\" data-field=\"assetsSectionSubtitle\" hidden></div>\n            <div class=\"ks-assets-due-banner\" data-field=\"assetsDueBanner\" hidden></div>\n            <div class=\"ks-asset-groups\" data-field=\"assetGroups\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备、背包与素材</h4>\n            <div class=\"ks-inv-toolbar\">\n              <input type=\"search\" class=\"ks-inv-search\" data-ks-inv-search=\"1\" placeholder=\"搜索装备 / 背包 / 素材…\" aria-label=\"搜索物品\">\n              <div class=\"ks-inv-filters\" role=\"group\" aria-label=\"物品筛选\">\n                <button type=\"button\" class=\"ks-inv-chip is-active\" data-ks-inv-filter=\"all\" aria-pressed=\"true\">全部</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipped\" aria-pressed=\"false\">已装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"starred\" aria-pressed=\"false\">已标星</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipment\" aria-pressed=\"false\">装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"backpack\" aria-pressed=\"false\">背包</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"materials\" aria-pressed=\"false\">素材</button>\n              </div>\n            </div>\n            <div class=\"ks-status-list ks-inv-list\" data-field=\"inventoryItems\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"plot\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"plotContent\">\n          <section class=\"ks-status-section\">\n            <h4>当前世界与章节</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-kv=\"version\"><span>原著设定基准</span><strong data-field=\"version\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"chapter\"><span>当前章节</span><strong data-field=\"chapter\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyLocation\" hidden><span>当前地点</span><strong data-field=\"storyLocation\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyTime\" hidden><span>当前时间</span><strong data-field=\"storyTime\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyMode\" hidden><span>游玩模式</span><strong data-field=\"storyMode\">主线</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>剧情推进</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\"><span>当前目标</span><div class=\"ks-status-inline-edit\"><strong data-field=\"goal\">未设置</strong><button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"goal\" title=\"编辑当前目标\" aria-label=\"编辑当前目标\">✎</button></div></div>\n              <div class=\"ks-status-kv\"><span>当前事件</span><strong data-field=\"event\">暂无进行中事件</strong></div>\n              <div class=\"ks-status-kv\"><span>上一事件</span><strong data-field=\"lastEvent\">无</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>已激活暗线 / 关键节点</h4>\n            <div class=\"ks-status-list\" data-field=\"storyTriggers\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>世界线变化</h4>\n            <div class=\"ks-status-list\" data-field=\"worldlineChanges\"></div>\n          </section>\n        </div>\n      </section>\n    </div>\n  </div>\n  <nav class=\"ks-status-footer\" style=\"--ks-status-tab-count:4\" role=\"tablist\" aria-label=\"状态栏分区\">\n    <button type=\"button\" class=\"ks-status-tab is-active\" data-ks-tab=\"overview\" role=\"tab\" aria-selected=\"true\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◎</span><span>概览</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"roles\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◉</span><span>角色</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"inventory\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▣</span><span>持有</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"plot\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▤</span><span>剧情</span></button>\n  </nav>\n  </div>\n</div>\n<style>\n.ks-status-root{position:relative;display:flex;flex-direction:column;width:100%;max-width:100%;margin:10px 0;border:1px solid rgba(56,189,248,.28);border-radius:14px;background:linear-gradient(160deg,rgba(15,23,42,.95),rgba(11,17,32,.98));color:#e2e8f0;font:13px/1.5 \"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif;box-sizing:border-box;overflow:hidden}\n.ks-status-root *,.ks-status-root *::before,.ks-status-root *::after{box-sizing:border-box}\n.ks-status-root [hidden]{display:none!important}\n.ks-status-stage-body,.custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0;max-width:100%}\n.ks-status-portrait-stage,.custom-ks-status-portrait-stage{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit;background-size:cover;background-position:center;background-repeat:no-repeat}\n.ks-status-portrait-image,.custom-ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;opacity:0;transition:opacity .26s ease;will-change:opacity}\n.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev{z-index:1;pointer-events:none;transition:opacity .26s ease}\n.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{z-index:2;transition:opacity .26s ease}\n.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.62),rgba(11,17,32,.88));transition:opacity .22s ease}\n.ks-status-art-controls,.custom-ks-status-art-controls{display:none;position:relative;z-index:5;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}\n.ks-status-topbar,.custom-ks-status-topbar,.ks-status-scroll,.custom-ks-status-scroll,.ks-status-footer,.custom-ks-status-footer{position:relative;z-index:4}\n.ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}\n.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}\n.ks-status-inline-edit{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0;max-width:100%}\n.ks-status-inline-edit strong,.ks-status-inline-edit span{min-width:0;flex:1 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-inline-edit .ks-micro-edit-btn,.ks-status-inline-edit [data-ks-micro-edit]{flex:0 0 auto}\n.ks-status-sec-head{justify-content:space-between;margin-bottom:6px}\n.ks-status-sec-head h4{margin:0}\n.ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}\n.ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}\n.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty,.ks-status-opt-badge:empty{display:none}\n.ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}\n.ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}\n.ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}\n.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px}\n.ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}\n.ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}\n.ks-status-player-portrait-box{position:relative;flex:0 0 auto;width:88px;height:116px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.38);background:radial-gradient(circle at 50% 24%,rgba(56,189,248,.22),rgba(15,23,42,.94) 78%);box-shadow:0 6px 16px rgba(0,0,0,.32);cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}\n.ks-status-player-portrait-box:hover,.ks-status-player-portrait-box:focus-visible{border-color:rgba(125,211,252,.78);box-shadow:0 8px 22px rgba(56,189,248,.24)}\n.ks-status-player-portrait-img{width:100%;height:100%;object-fit:cover;object-position:center 15%;display:block;opacity:1}\n.ks-status-player-portrait-img[data-ks-crop=\"fullbody\"]{object-fit:contain;object-position:center top}\n.ks-status-player-portrait-img[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}\n.ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}\n.ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}\n.ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}\n.ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}\n.ks-status-avatar-image{width:100%;height:100%;object-fit:cover;object-position:center top}\n.ks-status-avatar-image[data-ks-crop=\"fullbody\"]{transform:scale(2.15);transform-origin:50% 14%}\n.ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.custom-ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.ks-rail-avatar[data-ks-crop=\"fullbody\"] .ks-rail-avatar-img,.custom-ks-rail-avatar[data-ks-crop=\"fullbody\"] .custom-ks-rail-avatar-img,.ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.ks-status-rail-avatar[data-ks-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-ks-crop=\"fullbody\"]{object-fit:cover;object-position:50% 10%;transform:scale(1.45);transform-origin:50% 12%}\n.ks-status-avatar-image[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}\n.ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}\n.ks-status-portrait-zoom-hint{right:10px;bottom:10px;z-index:4;padding:3px 8px;border-radius:999px;font-size:11px;display:none}\n.ks-status-affection{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 200px;min-width:0;max-width:100%}\n.ks-status-meter{display:grid;grid-template-columns:46px minmax(0,1fr) 26px;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}\n.ks-status-meter-label{color:#cbd5e1;white-space:nowrap}\n.ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0;white-space:normal}\n.ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}\n.ks-status-affection-stage{font-size:11px;color:#cbd5e1}\n.ks-status-meter .ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}\n.ks-status-meter-spacer{display:inline-block;width:24px;height:1px}\n.ks-empty-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border:1px dashed rgba(148,163,184,.22);border-radius:8px;background:rgba(15,23,42,.48);color:#cbd5e1;font-size:11.5px;line-height:1.35}\n.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}\n.ks-status-section[data-ks-empty=\"true\"]{padding:6px 10px;margin:5px 0}\n.ks-status-section[data-ks-empty=\"true\"] h4{margin-bottom:3px}\n.ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}\n.ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}\n.ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);font-size:12.5px;color:#e2e8f0;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}\n.ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}\n.ks-status-detail span{display:block;font-size:11px;color:#94a3b8}\n.ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-detail--wide{grid-column:1/-1}\n.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}\n.ks-status-relation-rail{position:relative;max-width:100%}\n.ks-status-rail-items{display:flex;gap:6px;overflow-x:auto;padding:0 18px 4px 0;max-width:100%;scrollbar-width:thin;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}\n.ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}\n.ks-inv-toolbar{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0;max-width:100%}\n.ks-inv-search{width:100%;max-width:100%;min-width:0;padding:6px 10px;border:1px solid rgba(148,163,184,.32);border-radius:8px;background:rgba(15,23,42,.82);color:#f1f5f9;font:inherit;font-size:12px}\n.ks-inv-search::placeholder{color:#94a3b8}\n.ks-inv-search:focus-visible{outline:2px solid #38bdf8;outline-offset:1px;border-color:#38bdf8}\n.ks-inv-filters{display:flex;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}\n.ks-inv-chip{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid rgba(148,163,184,.28);border-radius:999px;background:rgba(30,41,59,.72);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-inv-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}\n.ks-inv-item[data-ks-starred=\"true\"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}\n.ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.ks-inv-item-actions{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:100%}\n.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-inv-star-btn{order:99;min-width:28px}\n.ks-inv-gift-btn{border-color:rgba(192,132,252,.44);background:rgba(59,28,92,.42);color:#e9d5ff}\n.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}\n.ks-portfolio-summary:empty{display:none}\n.ks-portfolio-summary strong{color:#fde68a;font-weight:700}\n.ks-portfolio-summary .ks-muted,.ks-portfolio-summary span{color:#cbd5e1}\n.ks-assets-section{border-color:rgba(245,158,11,.24)}\n.ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}\n.ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%}\n.ks-asset-settle-btn{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.22);color:#6ee7b7;font-size:11.5px;font-weight:700;padding:3px 9px;white-space:nowrap}\n.ks-asset-groups{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}\n.ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}\n.ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(245,158,11,.24)}\n.ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:9px;background:rgba(30,41,59,.54);min-width:0;max-width:100%}\n.ks-asset-card-main{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:3px;min-width:0}\n.ks-asset-card-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:#94a3b8;min-width:0}\n.ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}\n.ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-asset-toggle-btn[aria-pressed=\"true\"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}\n.ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-avatar-frame,.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-avatar-frame,.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"]{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before{content:\"\";position:absolute;inset:-24px;background:var(--ks-portrait-edge-bg,none) center/cover no-repeat;filter:blur(22px) brightness(.42) saturate(1.15);pointer-events:none;z-index:0;transition:background-image .26s ease,opacity .26s ease}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"]{opacity:1;z-index:2}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"]{z-index:1;transition:opacity .26s ease}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"]{object-fit:cover;object-position:50% 12%;padding-top:14px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"]{object-fit:cover;object-position:50% 0%;padding-top:24px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"]{object-fit:cover;object-position:50% 10%}\n.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"]{object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-role-mobile-hero,.custom-ks-role-mobile-hero{display:none}\n.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;z-index:2}\n.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);white-space:nowrap}\n.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible,.ks-variant-nav-btn:focus-visible,.custom-ks-variant-nav-btn:focus-visible,.ks-variant-trigger-btn:focus-visible,.custom-ks-variant-trigger-btn:focus-visible,.ks-variant-mask-btn:focus-visible,.custom-ks-variant-mask-btn:focus-visible,.ks-variant-auto-btn:focus-visible,.custom-ks-variant-auto-btn:focus-visible,.ks-variant-close-btn:focus-visible,.custom-ks-variant-close-btn:focus-visible,.ks-variant-option:focus-visible,.custom-ks-variant-option:focus-visible,.ks-lightbox-safe-btn:focus-visible,.custom-ks-lightbox-safe-btn:focus-visible,.ks-lightbox-mask-btn:focus-visible,.custom-ks-lightbox-mask-btn:focus-visible,.ks-lightbox-thumb:focus-visible,.custom-ks-lightbox-thumb:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-lightbox-safe-btn,.custom-ks-lightbox-safe-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid rgba(148,163,184,.32);border-radius:999px;background:rgba(30,41,59,.78);color:#cbd5e1;font:inherit;font-size:11.5px;line-height:1.25;padding:3px 9px;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-safe-dot,.custom-ks-safe-dot{width:6px;height:6px;border-radius:999px;background:rgba(148,163,184,.58);flex:0 0 auto;transition:background .16s ease,box-shadow .16s ease}\n.ks-status-safe-btn[aria-pressed=\"true\"],.ks-status-safe-btn.is-active,.custom-ks-status-safe-btn[aria-pressed=\"true\"],.custom-ks-status-safe-btn.is-active,.ks-lightbox-safe-btn[aria-pressed=\"true\"],.ks-lightbox-safe-btn.is-active,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"],.custom-ks-lightbox-safe-btn.is-active{border-color:rgba(52,211,153,.78);background:rgba(16,185,129,.24);color:#a7f3d0;font-weight:600;box-shadow:0 0 0 1px rgba(52,211,153,.28) inset}\n.ks-status-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-status-safe-btn.is-active .ks-safe-dot,.custom-ks-status-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-status-safe-btn.is-active .custom-ks-safe-dot,.ks-lightbox-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-lightbox-safe-btn.is-active .ks-safe-dot,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-lightbox-safe-btn.is-active .custom-ks-safe-dot{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.78)}\n.ks-variant-stage-dock,.custom-ks-variant-stage-dock{position:absolute;right:10px;bottom:54px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:5px;max-width:calc(100% - 20px);pointer-events:auto}\n.ks-variant-capsule,.custom-ks-variant-capsule{display:inline-flex;align-items:center;gap:0;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.72);color:#f1f5f9;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(2,6,23,.42);overflow:hidden;max-width:100%}\n.ks-variant-nav-btn,.custom-ks-variant-nav-btn{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:0;background:transparent;color:#e2e8f0;font:inherit;font-size:13px;line-height:1;cursor:pointer;transition:background .14s ease,color .14s ease}\n.ks-variant-nav-btn:hover,.custom-ks-variant-nav-btn:hover{background:rgba(56,189,248,.22);color:#f0f9ff}\n.ks-variant-trigger-btn,.custom-ks-variant-trigger-btn{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:168px;height:24px;padding:0 7px;border:0;border-left:1px solid rgba(148,163,184,.2);border-right:1px solid rgba(148,163,184,.2);background:transparent;color:#f1f5f9;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .14s ease}\n.ks-variant-trigger-btn:hover,.custom-ks-variant-trigger-btn:hover{background:rgba(56,189,248,.16)}\n.ks-variant-label,.custom-ks-variant-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:106px}\n.ks-variant-counter,.custom-ks-variant-counter{flex:0 0 auto;font-size:10.5px;color:#7dd3fc;font-variant-numeric:tabular-nums}\n.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{background:rgba(9,14,26,.68);box-shadow:none}\n.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:21px;height:22px;padding:0 5px;font-size:12px}\n.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn{height:22px;padding:0 6px;max-width:74px;font-size:10.5px}\n.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-lightbox-mask-btn,.custom-ks-lightbox-mask-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;padding:2px 9px;border:1px solid rgba(148,163,184,.4);border-radius:999px;background:rgba(9,14,26,.72);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-variant-mask-btn[aria-pressed=\"true\"],.ks-variant-mask-btn.is-active,.custom-ks-variant-mask-btn[aria-pressed=\"true\"],.custom-ks-variant-mask-btn.is-active,.ks-lightbox-mask-btn[aria-pressed=\"true\"],.ks-lightbox-mask-btn.is-active,.custom-ks-lightbox-mask-btn[aria-pressed=\"true\"],.custom-ks-lightbox-mask-btn.is-active{border-color:rgba(56,189,248,.82);background:rgba(12,74,110,.78);color:#e0f2fe;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:12;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}\n.ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.86);flex:0 0 auto;min-width:0}\n.ks-variant-popover-title-wrap,.custom-ks-variant-popover-title-wrap{display:inline-flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;overflow:hidden}\n.ks-variant-popover-tools,.custom-ks-variant-popover-tools{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}\n.ks-variant-popover-title,.custom-ks-variant-popover-title{font-size:11.5px;color:#f8fafc;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-mode-tag,.custom-ks-variant-mode-tag{flex:0 0 auto;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.34);background:rgba(14,165,233,.16);color:#bae6fd;white-space:nowrap}\n.ks-variant-auto-btn,.custom-ks-variant-auto-btn,.ks-variant-close-btn,.custom-ks-variant-close-btn{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border:1px solid rgba(148,163,184,.32);border-radius:7px;background:rgba(30,41,59,.84);color:#e2e8f0;font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap}\n.ks-variant-auto-btn[aria-pressed=\"true\"],.ks-variant-auto-btn.is-active,.custom-ks-variant-auto-btn[aria-pressed=\"true\"],.custom-ks-variant-auto-btn.is-active{border-color:rgba(56,189,248,.76);background:rgba(14,165,233,.22);color:#e0f2fe;font-weight:600}\n.ks-variant-popover-body,.custom-ks-variant-popover-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 9px 14px 9px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%)}\n.ks-variant-group,.custom-ks-variant-group{display:flex;flex-direction:column;gap:5px;min-width:0}\n.ks-variant-group-head,.custom-ks-variant-group-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:#7dd3fc;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(148,163,184,.18)}\n.ks-variant-group[data-ks-variant-group=\"intimate\"] .ks-variant-group-head,.custom-ks-variant-group[data-ks-variant-group=\"intimate\"] .custom-ks-variant-group-head{color:#fda4af;border-bottom-color:rgba(244,114,182,.26)}\n.ks-variant-grid,.custom-ks-variant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}\n.ks-variant-option,.custom-ks-variant-option{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-width:0;padding:5px 7px;border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.25;text-align:left;cursor:pointer;transition:border-color .14s ease,background .14s ease}\n.ks-variant-option:hover,.custom-ks-variant-option:hover{border-color:rgba(125,211,252,.65);background:rgba(30,41,59,.88)}\n.ks-variant-option.is-active,.ks-variant-option[aria-pressed=\"true\"],.ks-variant-option[aria-selected=\"true\"],.custom-ks-variant-option.is-active,.custom-ks-variant-option[aria-pressed=\"true\"],.custom-ks-variant-option[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f0f9ff;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.24) inset}\n.ks-variant-option[data-ks-safe=\"false\"],.custom-ks-variant-option[data-ks-safe=\"false\"]{border-color:rgba(244,114,182,.36)}\n.ks-variant-option-label,.custom-ks-variant-option-label{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-option-tag,.custom-ks-variant-option-tag{flex:0 0 auto;font-size:9.5px;line-height:1.2;padding:1px 4px;border-radius:4px;background:rgba(30,41,59,.86);color:#94a3b8}\n.ks-variant-option-tag.is-masked,.custom-ks-variant-option-tag.is-masked{background:rgba(12,74,110,.72);color:#bae6fd}\n.ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}\n.ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"]{display:none!important}\n.ks-status-root[data-tab=\"inventory\"] .ks-variant-stage-dock,.ks-status-root[data-tab=\"plot\"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"inventory\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"plot\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait=\"false\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-lightbox-overlay [hidden],.custom-ks-lightbox-overlay [hidden],.ks-lightbox-mask-btn[hidden],.custom-ks-lightbox-mask-btn[hidden]{display:none!important}\n.ks-lightbox-nav-pair,.custom-ks-lightbox-nav-pair{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}\n.ks-lightbox-nav-pair[hidden],.custom-ks-lightbox-nav-pair[hidden]{display:none!important}\n.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}\n.ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar{height:5px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-track,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-track{background:transparent}\n.ks-lightbox-thumb,.custom-ks-lightbox-thumb{position:relative;flex:0 0 auto;width:76px;display:flex;flex-direction:column;gap:3px;padding:3px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.82);color:#cbd5e1;font:inherit;cursor:pointer;text-align:center;transition:border-color .16s ease,transform .16s ease,background .16s ease}\n.ks-lightbox-thumb:hover,.custom-ks-lightbox-thumb:hover{border-color:rgba(125,211,252,.78);background:rgba(30,41,59,.92);transform:translateY(-1px)}\n.ks-lightbox-thumb.is-active,.ks-lightbox-thumb[aria-current=\"true\"],.ks-lightbox-thumb[aria-pressed=\"true\"],.custom-ks-lightbox-thumb.is-active,.custom-ks-lightbox-thumb[aria-current=\"true\"],.custom-ks-lightbox-thumb[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.42) inset,0 4px 14px rgba(14,165,233,.26)}\n.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{position:relative;width:100%;height:64px;border-radius:6px;overflow:hidden;background:rgba(9,14,26,.9)}\n.ks-lightbox-thumb-img,.custom-ks-lightbox-thumb-img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block}\n.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges{position:absolute;top:3px;right:3px;left:3px;display:flex;align-items:center;justify-content:flex-end;gap:2px;pointer-events:none;z-index:2}\n.ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badge{position:absolute;top:3px;right:3px;padding:0 4px;border-radius:4px;font-size:9px;line-height:1.35;background:rgba(9,14,26,.82);border:1px solid rgba(148,163,184,.34);color:#e2e8f0;pointer-events:none}\n.ks-lightbox-thumb-badges .ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badges .custom-ks-lightbox-thumb-badge{position:static}\n.ks-lightbox-thumb-badge.is-intimate+.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-intimate+.custom-ks-lightbox-thumb-badge.is-masked{left:3px;right:auto}\n.ks-lightbox-thumb-badge.is-intimate,.custom-ks-lightbox-thumb-badge.is-intimate{border-color:rgba(244,114,182,.65);background:rgba(131,24,67,.82);color:#fbcfe8}\n.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-masked{border-color:rgba(56,189,248,.65);background:rgba(12,74,110,.82);color:#bae6fd}\n.ks-lightbox-thumb-label,.custom-ks-lightbox-thumb-label{font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}\n.ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}\n.ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}\n.ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-topbar{background:rgba(11,17,32,.80);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-footer,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-footer,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-footer{background:rgba(9,14,26,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-current,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-section{background:rgba(11,17,32,.76);border-color:rgba(148,163,184,.24);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.18);border-radius:8px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary .ks-muted,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary .ks-muted{color:#cbd5e1}\n.ks-status-root .ks-rail-item.is-active,.ks-status-root .ks-rail-item[aria-selected=\"true\"],.ks-status-root .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-pressed=\"true\"]{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-stage-body,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-stage-body,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"]{min-height:min(440px, calc(100dvh - 390px));max-height:min(480px, calc(100dvh - 390px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before{display:none!important;content:none!important}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions{gap:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{right:10px;bottom:88px;width:min(288px,calc(47% - 16px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-footer,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-footer{flex:0 0 auto}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar{width:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16);border-radius:999px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb:hover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,.42)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-track,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-track{background:transparent}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-current{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;padding:8px 8px;background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.24)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-identity-col,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-identity-col{flex:0 0 auto;width:100%}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-affection,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-affection{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%;flex:0 0 auto;padding:4px 4px;background:rgba(15,23,42,.68)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:3px 2px;padding:5px 5px;min-width:0;border-radius:7px;background:rgba(11,17,32,.56);border:1px solid rgba(148,163,184,.14);white-space:nowrap}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter-label,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter-label{grid-column:1;grid-row:1;font-size:10px;line-height:1.2;color:#94a3b8;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter .ks-micro-edit-btn,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter [data-ks-micro-edit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter [data-ks-micro-edit]{grid-column:2;grid-row:1;padding:0 4px;font-size:10px;line-height:1.25}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter-val,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter-val{grid-column:1/-1;grid-row:2;font-size:10.5px;line-height:1.25;flex-wrap:wrap;row-gap:1px;column-gap:3px;min-width:0;overflow-wrap:anywhere}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-affection-stage,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-affection-stage{font-size:9.5px;line-height:1.2;color:#cbd5e1}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-player-hero,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-player-hero{flex-wrap:wrap;gap:8px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-section{background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.22)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{display:flex;align-items:flex-end;justify-content:flex-end;position:relative;height:204px;min-height:196px;padding:8px;background:transparent;pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.18) 0%,rgba(8,12,24,.03) 24%,rgba(8,12,24,.12) 44%,rgba(8,12,24,.78) 62%,rgba(8,12,24,.94) 100%);box-shadow:inset 0 0 36px 2px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-field=\"roleContent\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-field=\"roleContent\"]{position:relative;margin:0;padding:10px 8px 8px;border-radius:12px;border:1px solid rgba(148,163,184,.16);background:linear-gradient(180deg,rgba(9,14,26,.82) 0%,rgba(11,17,32,.92) 32px,rgba(11,17,32,.95) 100%)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{left:8px;right:8px;top:8px;bottom:auto;width:auto;max-height:calc(100% - 58px)}\n.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:5;margin:0}\n.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:5;margin:0}\n.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"]{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:480px}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-stage,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-stage,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"]{pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim{opacity:0}\n.ks-status-root[data-ui-visible=\"false\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"]{display:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-zoom-hint,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-zoom-hint,.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"]{display:none!important;opacity:0!important;pointer-events:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-topbar,.ks-status-root[data-ui-visible=\"false\"] .ks-status-scroll,.ks-status-root[data-ui-visible=\"false\"] .ks-status-footer,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-scroll,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-footer{display:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-controls,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-art-controls{display:flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-ui-restore{display:inline-flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-zoom{display:inline-flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}\n.ks-status-root[data-collapsed=\"true\"] .ks-status-stage-body,.ks-status-root[data-collapsed=\"true\"] .ks-status-scroll,.ks-status-root[data-collapsed=\"true\"] .ks-status-footer,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-scroll,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-footer{display:none}\n.ks-status-root[data-ks-readonly=\"true\"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-item-action],.ks-status-root[data-ks-readonly=\"true\"] .ks-inv-gift-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-toggle-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-settle-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-action=\"settle-assets\"],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-asset-action],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}\n.ks-status-tab.is-active,.ks-status-tab[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}\n.ks-inv-chip.is-active,.ks-inv-chip[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}\n.ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-star\"][aria-pressed=\"true\"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}\n.ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-equip\"][aria-pressed=\"true\"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}\n@media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}\n@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.82)}}\n@media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}}\n@media (max-width:600px){.ks-status-pin{display:none}}\n@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}.ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]),.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-topbar,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-topbar{flex:0 0 auto}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-stage-body,.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) [data-ks-stage-body=\"1\"],.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-stage-body,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) [data-ks-stage-body=\"1\"]{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-scroll,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-footer,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-footer{flex:0 0 auto}.ks-status-topbar,.custom-ks-status-topbar{padding:6px 8px;gap:4px}.ks-status-location-wrap,.custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}.ks-status-world-tag,.custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}.ks-status-location-pair,.custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}.ks-status-location,.custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}.ks-status-world-meta,.custom-ks-status-world-meta{width:100%;gap:4px 6px}.ks-status-time-wrap,.custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}.ks-status-time,.custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}.ks-status-mode,.custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}.ks-status-quick-actions,.custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}.ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:3px 6px;font-size:11px}.ks-status-role{font-size:10.5px;padding:1px 6px}}\n@media (max-width:400px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:192px;min-height:186px}.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}.ks-asset-card{padding:7px 8px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}\n@media (max-width:420px){.ks-status-current,.custom-ks-status-current{padding:7px 8px;gap:7px}.ks-status-affection,.custom-ks-status-affection{padding:5px 7px;gap:3px}.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{grid-template-columns:38px minmax(0,1fr) 24px;gap:4px;font-size:11px}.ks-status-meter-label,.custom-ks-status-meter-label{font-size:11px}.ks-status-meter-val,.custom-ks-status-meter-val{min-width:0;padding-right:2px;font-size:11px;line-height:1.3;gap:2px 4px;white-space:normal;overflow-wrap:anywhere}.ks-status-meter-val strong,.custom-ks-status-meter-val strong{white-space:normal;min-width:0;overflow-wrap:anywhere;word-break:break-word}.ks-status-affection-stage,.custom-ks-status-affection-stage{font-size:10px;line-height:1.25}.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{padding:1px 5px;font-size:10.5px}}\n@media (max-width:380px),(max-width:420px) and (max-height:830px){.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]),.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]){max-height:calc(100vh - 274px);max-height:calc(100dvh - 274px);margin:4px 0}}\n@media (max-width:380px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:176px;min-height:170px;padding:6px 5px}}\n@media (prefers-reduced-motion:reduce){.ks-status-portrait-image,.custom-ks-status-portrait-image,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr,.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim,.ks-status-zoom-hint,.ks-status-player-portrait-box,[data-field=\"portraitStage\"]::before,.ks-lightbox-thumb,.custom-ks-lightbox-thumb,.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-variant-mask-btn,.custom-ks-variant-mask-btn{transition:none!important}}\n</style>\n";
+  const KS_STATUS_SHELL_HTML = "<div class=\"ks-status-root\" data-ks-status=\"1\" data-ks-v=\"3\" data-ui-visible=\"true\" data-tab=\"overview\" data-ks-stage-mode=\"layout-a\" data-ks-has-portrait=\"false\" data-ks-has-custom-bg=\"false\" data-ks-safe-mode=\"false\" data-ks-readonly=\"false\" data-swipe-ignore=\"true\">\n  <div class=\"ks-status-topbar\">\n    <div class=\"ks-status-location-wrap\">\n      <span class=\"ks-status-world-tag\" data-field=\"worldName\">当前世界</span>\n      <span class=\"ks-status-location-pair\">\n        <span class=\"ks-status-pin\" aria-hidden=\"true\">●</span>\n        <strong class=\"ks-status-location\" data-field=\"location\">未记录地点</strong>\n        <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"location\" title=\"编辑当前地点\" aria-label=\"编辑当前地点\">✎</button>\n      </span>\n    </div>\n    <div class=\"ks-status-world-meta\">\n      <span class=\"ks-status-time-wrap\">\n        <span class=\"ks-status-time\" data-field=\"time\">时间未知</span>\n        <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"time\" title=\"编辑当前时间\" aria-label=\"编辑当前时间\">✎</button>\n      </span>\n      <span class=\"ks-status-mode\" data-field=\"mode\">主线</span>\n      <span class=\"ks-status-readonly-badge\" data-field=\"readonlyBadge\" hidden>历史楼层只读</span>\n      <div class=\"ks-status-quick-actions\" role=\"toolbar\" aria-label=\"快捷控制台工具栏\">\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-plot-btn\" data-ks-status-action=\"open-plot\" title=\"打开剧情控制台\" aria-label=\"打开剧情控制台\">剧情台</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-safe-btn\" data-ks-status-action=\"toggle-safe-mode\" data-field=\"safeModeBtn\" aria-pressed=\"false\" title=\"安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服\" aria-label=\"切换安全模式（老板键）\"><span class=\"ks-safe-dot\" aria-hidden=\"true\"></span><span data-field=\"safeModeLabel\">安全模式</span></button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-wb-btn\" data-ks-status-action=\"open-worldbook\" title=\"打开世界书控制台\" aria-label=\"打开世界书控制台\">世界书</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-opt-btn\" data-ks-status-action=\"open-options-drawer\" title=\"打开快捷行动选项\" aria-label=\"打开快捷行动选项\">\n          <span>选项</span>\n          <span class=\"ks-status-opt-badge\" data-field=\"actionOptionsCount\" hidden>0</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-dock-btn\" data-ks-status-action=\"open-phone\" title=\"打开通讯终端（小手机）\" aria-label=\"打开通讯终端（小手机）\">\n          <span>通讯终端</span>\n          <span class=\"ks-status-dock-badge\" data-field=\"phoneUnreadBadge\" hidden>0</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-visual-entry\" data-ks-status-action=\"open-visuals\" title=\"自定义头像、立绘与状态栏背景\" aria-label=\"自定义头像、立绘与状态栏背景\">视觉</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-zoom-btn\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">立绘</button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，仅欣赏立绘\" aria-label=\"隐藏状态栏面板，仅欣赏立绘\">\n          <span data-field=\"uiToggleLabel\">隐藏面板</span>\n        </button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-collapse-btn\" data-ks-status-action=\"toggle-collapse\" aria-expanded=\"true\" title=\"折叠或展开状态栏\" aria-label=\"折叠或展开状态栏\">\n          <span class=\"ks-status-collapse-label\">折叠</span>\n          <span class=\"ks-status-collapse-chevron\" aria-hidden=\"true\">▴</span>\n        </button>\n      </div>\n    </div>\n  </div>\n  <div class=\"ks-status-stage-body\" data-ks-stage-body=\"1\">\n    <div class=\"ks-status-portrait-stage\" data-field=\"portraitStage\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" role=\"button\" tabindex=\"0\" title=\"点击放大查看立绘\" aria-label=\"放大查看角色立绘\">\n      <img class=\"ks-status-portrait-image ks-portrait-layer-prev\" data-field=\"portraitPrev\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <img class=\"ks-status-portrait-image ks-portrait-layer-curr\" data-field=\"portrait\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <span class=\"ks-status-portrait-scrim\" aria-hidden=\"true\"></span>\n      <span class=\"ks-status-zoom-hint ks-status-portrait-zoom-hint\" data-field=\"portraitZoomHint\" aria-hidden=\"true\">🔍 点击放大</span>\n    </div>\n    <div class=\"ks-status-art-controls\">\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" aria-label=\"显示状态栏面板\">\n        <span data-field=\"uiToggleLabel\">显示面板</span>\n      </button>\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-art-zoom\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">⤢ 放大</button>\n    </div>\n    <div class=\"ks-variant-stage-dock\" data-field=\"variantDock\" data-ks-variant-dock=\"stage\" hidden>\n      <div class=\"ks-variant-capsule\" data-field=\"variantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n        <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"variantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\">\n          <span class=\"ks-variant-label\" data-field=\"variantLabel\">默认常服</span>\n          <span class=\"ks-variant-counter\" data-field=\"variantCounter\">1/1</span>\n        </button>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n      </div>\n      <button type=\"button\" class=\"ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"maskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n    </div>\n    <div class=\"ks-variant-popover\" data-field=\"variantPopover\" data-ks-variant-popover=\"1\" role=\"dialog\" aria-label=\"立绘分组选单\" hidden>\n      <div class=\"ks-variant-popover-head\">\n        <div class=\"ks-variant-popover-title-wrap\">\n          <strong class=\"ks-variant-popover-title\" data-field=\"variantPopoverTitle\">立绘切换</strong>\n          <span class=\"ks-variant-mode-tag\" data-field=\"variantModeTag\">自动匹配</span>\n        </div>\n        <div class=\"ks-variant-popover-tools\">\n          <button type=\"button\" class=\"ks-variant-auto-btn\" data-ks-status-action=\"variant-reset-auto\" data-field=\"variantAutoBtn\" aria-pressed=\"true\" title=\"恢复按剧情与状态自动匹配立绘\" aria-label=\"恢复自动匹配\">恢复自动</button>\n          <button type=\"button\" class=\"ks-variant-close-btn\" data-ks-status-action=\"close-variant-menu\" title=\"关闭立绘选单\" aria-label=\"关闭立绘选单\">✕</button>\n        </div>\n      </div>\n      <div class=\"ks-variant-popover-body\" data-field=\"variantPopoverBody\"></div>\n    </div>\n  <div class=\"ks-status-scroll\">\n    <div class=\"ks-status-panes\">\n      <section class=\"ks-status-pane\" data-ks-pane=\"overview\" role=\"tabpanel\">\n        <div class=\"ks-status-status-content\" data-field=\"overviewContent\">\n          <section class=\"ks-status-section\">\n            <h4>主角概览</h4>\n            <div class=\"ks-status-player-hero\">\n              <div class=\"ks-status-player-portrait-box\" data-ks-player-portrait-box=\"1\" data-action=\"open-lightbox\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-target=\"player\" data-ks-lightbox-source=\"player\" role=\"button\" tabindex=\"0\" title=\"点击放大查看主角立绘\" aria-label=\"点击放大查看主角立绘\">\n                <img class=\"ks-status-player-portrait-img\" data-field=\"playerPortrait\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n                <div class=\"ks-status-player-monogram\" data-field=\"playerMonogram\">?</div>\n                <span class=\"ks-status-player-portrait-tag\" data-field=\"playerPortraitTag\">上传立绘</span>\n              </div>\n              <div class=\"ks-status-detail-grid\">\n                <div class=\"ks-status-detail\"><span>姓名</span><strong data-field=\"playerName\">尚未创建身份</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerGender\"><span>性别与代词</span><strong data-field=\"playerGender\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerAge\"><span>年龄或外观年龄</span><strong data-field=\"playerAge\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerRaceOrigin\"><span>种族或出身</span><strong data-field=\"playerRaceOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerIdentityOrigin\"><span>身份来历</span><strong data-field=\"playerIdentityOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerLocation\" hidden><span>所在地点</span><strong data-field=\"playerLocation\">未记录</strong></div>\n                <div class=\"ks-status-detail ks-status-detail--wide\">\n                  <span>当前目标 <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"goal\" title=\"编辑当前目标\" aria-label=\"编辑当前目标\">✎</button></span>\n                  <strong data-field=\"playerGoal\">未设置</strong>\n                </div>\n                <div class=\"ks-status-detail ks-status-detail--wide\"><span>身份档案</span><strong data-field=\"playerSummary\">未记录</strong></div>\n              </div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>资金与多币种</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>随身持有速览</h4>\n            <div class=\"ks-status-list\" data-field=\"playerHoldings\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"roles\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-relation-rail\">\n          <div class=\"ks-status-rail-items\" data-field=\"relationRail\" data-swipe-ignore=\"true\"></div>\n        </div>\n        <div class=\"ks-role-mobile-hero\" data-ks-mobile-hero=\"1\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"点击放大查看立绘\">\n          <div class=\"ks-role-mobile-hero-actions\">\n            <div class=\"ks-variant-capsule ks-variant-capsule--mobile\" data-field=\"mobileVariantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n              <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"mobileVariantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\"><span class=\"ks-variant-counter\" data-field=\"mobileVariantCounter\">1/1</span></button>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n            </div>\n            <button type=\"button\" class=\"ks-role-hero-pill ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"mobileMaskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"全屏放大查看立绘\" aria-label=\"全屏放大查看立绘\">⤢ 大图</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，纯赏立绘\" aria-label=\"隐藏状态栏面板，纯赏立绘\">纯赏</button>\n          </div>\n        </div>\n        <div class=\"ks-status-status-content\" data-field=\"roleContent\">\n          <div class=\"ks-status-current\">\n            <div class=\"ks-status-monogram ks-status-avatar-frame\" data-field=\"avatarFrame\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"avatar\" role=\"button\" tabindex=\"0\" title=\"点击放大查看头像与立绘\" aria-label=\"放大查看角色头像与立绘\">\n              <img class=\"ks-status-avatar-image\" data-field=\"avatar\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n              <span data-field=\"monogram\">?</span>\n              <span class=\"ks-status-zoom-hint ks-status-avatar-zoom-hint\" aria-hidden=\"true\">🔍</span>\n            </div>\n            <div class=\"ks-status-identity-col\">\n              <div class=\"ks-status-name-row\">\n                <strong class=\"ks-status-name\" data-field=\"name\">尚未邂逅角色</strong>\n                <span class=\"ks-status-codename\" data-field=\"roleCodename\"></span>\n                <span class=\"ks-status-role\" data-field=\"characterRoles\">角色</span>\n              </div>\n              <div class=\"ks-status-subtitle\" data-field=\"characterSubtitle\">在对话中结识伙伴后将在此展示档案</div>\n              <div class=\"ks-status-form-bar\" data-field=\"roleFormBar\" hidden></div>\n            </div>\n            <div class=\"ks-status-affection\">\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">好感度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterAffection\">--</strong><span class=\"ks-status-affection-stage\" data-field=\"characterRelationshipStage\">阶段未记录</span></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"affection\" title=\"调整好感度\" aria-label=\"调整好感度\">✎</button>\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">信任度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterTrust\">--</strong></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"trust\" title=\"调整信任度\" aria-label=\"调整信任度\">✎</button>\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\">\n                <span class=\"ks-status-meter-label\">情欲值</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterDesire\">--</strong></span>\n                <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"desire\" title=\"调整情欲值\" aria-label=\"调整情欲值\">✎</button>\n              </div>\n            </div>\n          </div>\n          <div class=\"ks-status-badges\">\n            <div class=\"ks-status-badge\" data-field=\"presence\">当前在场</div>\n            <div class=\"ks-status-badge\" data-field=\"intimacy\" hidden>非性爱状态</div>\n          </div>\n          <section class=\"ks-status-section\">\n            <h4>心里话</h4>\n            <blockquote class=\"ks-status-quote\" data-field=\"innerThought\">本轮心里话尚未更新</blockquote>\n          </section>\n          <section class=\"ks-status-section\">\n            <div class=\"ks-status-sec-head\">\n              <h4>当前态度</h4>\n              <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"attitude\" title=\"编辑当前态度\" aria-label=\"编辑当前态度\">✎</button>\n            </div>\n            <div class=\"ks-status-attitude\" data-field=\"characterAttitude\">未记录</div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>战力与特征</h4>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail\" data-ks-detail=\"combatPower\"><span>当前战斗力</span><strong data-field=\"combatPower\">未评定</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"bondAffinity\" hidden><span>羁绊契合度</span><strong data-field=\"affinity\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"signatureGear\" hidden><span>专属装配</span><strong data-field=\"exclusiveGear\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"specialMark\" hidden><span>特殊印记</span><strong data-field=\"specialMark\">—</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"extraTraits\" hidden>\n            <h4>扩展特征</h4>\n            <div class=\"ks-status-chips\" data-field=\"roleExtensions\" hidden></div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"appearanceOutfit\">\n            <div class=\"ks-status-sec-head\">\n              <div class=\"ks-status-sec-title-group\">\n                <h4>外貌与衣着</h4>\n                <span class=\"ks-outfit-variant-badge\" data-field=\"roleOutfitVariantBadge\" hidden></span>\n                <span class=\"ks-outfit-override-badge\" data-field=\"roleOutfitOverrideBadge\" hidden>已微调</span>\n              </div>\n              <button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"outfit\" title=\"编辑当前外貌与衣着\" aria-label=\"编辑当前外貌与衣着\">✎</button>\n            </div>\n            <div class=\"ks-status-outfit-grid\" data-field=\"roleOutfitGrid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"appearance\"><span>外貌</span><strong data-field=\"roleAppearance\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"top\"><span>上装</span><strong data-field=\"outfitTop\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"bottom\"><span>下装</span><strong data-field=\"outfitBottom\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"accessory\"><span>饰品</span><strong data-field=\"outfitAccessory\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"other\" hidden><span>其他</span><strong data-field=\"outfitOther\">未记录</strong></div>\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"fallbackOutfit\" hidden><span>服装</span><strong data-field=\"roleOutfitFallback\">未记录</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备与随身物品</h4>\n            <div class=\"ks-status-list\" data-field=\"roleGearList\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>能力与特长</h4>\n            <div class=\"ks-status-list\" data-field=\"roleAbilities\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>人际关系线索</h4>\n            <div class=\"ks-status-list\" data-field=\"roleRelationships\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"inventory\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"inventoryContent\">\n          <section class=\"ks-status-section\">\n            <h4>钱包与多币种</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section ks-assets-section\" data-ks-assets-section=\"1\">\n            <div class=\"ks-status-sec-head\">\n              <h4 data-field=\"assetsSectionTitle\">名下资产与经营</h4>\n              <button type=\"button\" class=\"ks-status-quick-button ks-asset-settle-btn\" data-ks-action=\"settle-assets\" data-ks-status-action=\"settle-assets\" hidden>领取到期收益</button>\n            </div>\n            <div class=\"ks-assets-subtitle\" data-field=\"assetsSectionSubtitle\" hidden></div>\n            <div class=\"ks-assets-due-banner\" data-field=\"assetsDueBanner\" hidden></div>\n            <div class=\"ks-asset-groups\" data-field=\"assetGroups\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备、背包与素材</h4>\n            <div class=\"ks-inv-toolbar\">\n              <input type=\"search\" class=\"ks-inv-search\" data-ks-inv-search=\"1\" placeholder=\"搜索装备 / 背包 / 素材…\" aria-label=\"搜索物品\">\n              <div class=\"ks-inv-filters\" role=\"group\" aria-label=\"物品筛选\">\n                <button type=\"button\" class=\"ks-inv-chip is-active\" data-ks-inv-filter=\"all\" aria-pressed=\"true\">全部</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipped\" aria-pressed=\"false\">已装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"starred\" aria-pressed=\"false\">已标星</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipment\" aria-pressed=\"false\">装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"backpack\" aria-pressed=\"false\">背包</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"materials\" aria-pressed=\"false\">素材</button>\n              </div>\n            </div>\n            <div class=\"ks-status-list ks-inv-list\" data-field=\"inventoryItems\"></div>\n          </section>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"plot\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"plotContent\">\n          <section class=\"ks-status-section\">\n            <h4>当前世界与章节</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-kv=\"version\"><span>原著设定基准</span><strong data-field=\"version\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"chapter\"><span>当前章节</span><strong data-field=\"chapter\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyLocation\" hidden><span>当前地点</span><strong data-field=\"storyLocation\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyTime\" hidden><span>当前时间</span><strong data-field=\"storyTime\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyMode\" hidden><span>游玩模式</span><strong data-field=\"storyMode\">主线</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>剧情推进</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\"><span>当前目标</span><div class=\"ks-status-inline-edit\"><strong data-field=\"goal\">未设置</strong><button type=\"button\" class=\"ks-micro-edit-btn\" data-ks-micro-edit=\"goal\" title=\"编辑当前目标\" aria-label=\"编辑当前目标\">✎</button></div></div>\n              <div class=\"ks-status-kv\"><span>当前事件</span><strong data-field=\"event\">暂无进行中事件</strong></div>\n              <div class=\"ks-status-kv\"><span>上一事件</span><strong data-field=\"lastEvent\">无</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>已激活暗线 / 关键节点</h4>\n            <div class=\"ks-status-list\" data-field=\"storyTriggers\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>世界线变化</h4>\n            <div class=\"ks-status-list\" data-field=\"worldlineChanges\"></div>\n          </section>\n        </div>\n      </section>\n    </div>\n  </div>\n  <nav class=\"ks-status-footer\" style=\"--ks-status-tab-count:4\" role=\"tablist\" aria-label=\"状态栏分区\">\n    <button type=\"button\" class=\"ks-status-tab is-active\" data-ks-tab=\"overview\" role=\"tab\" aria-selected=\"true\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◎</span><span>概览</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"roles\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◉</span><span>角色</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"inventory\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▣</span><span>持有</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"plot\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▤</span><span>剧情</span></button>\n  </nav>\n  </div>\n</div>\n<style>\n.ks-status-root{position:relative;display:flex;flex-direction:column;width:100%;max-width:100%;margin:10px 0;border:1px solid rgba(56,189,248,.28);border-radius:14px;background:linear-gradient(160deg,rgba(15,23,42,.95),rgba(11,17,32,.98));color:#e2e8f0;font:13px/1.5 \"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif;box-sizing:border-box;overflow:hidden}\n.ks-status-root *,.ks-status-root *::before,.ks-status-root *::after{box-sizing:border-box}\n.ks-status-root [hidden]{display:none!important}\n.ks-status-stage-body,.custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0;max-width:100%}\n.ks-status-portrait-stage,.custom-ks-status-portrait-stage{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit;background-size:cover;background-position:center;background-repeat:no-repeat}\n.ks-status-portrait-image,.custom-ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;opacity:0;transition:opacity .26s ease;will-change:opacity}\n.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev{z-index:1;pointer-events:none;transition:opacity .26s ease}\n.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{z-index:2;transition:opacity .26s ease}\n.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.62),rgba(11,17,32,.88));transition:opacity .22s ease}\n.ks-status-art-controls,.custom-ks-status-art-controls{display:none;position:relative;z-index:5;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}\n.ks-status-topbar,.custom-ks-status-topbar,.ks-status-scroll,.custom-ks-status-scroll,.ks-status-footer,.custom-ks-status-footer{position:relative;z-index:4}\n.ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}\n.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}\n.ks-status-inline-edit{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0;max-width:100%}\n.ks-status-inline-edit strong,.ks-status-inline-edit span{min-width:0;flex:1 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-inline-edit .ks-micro-edit-btn,.ks-status-inline-edit [data-ks-micro-edit]{flex:0 0 auto}\n.ks-status-sec-head{justify-content:space-between;margin-bottom:6px}\n.ks-status-sec-head h4{margin:0}\n.ks-status-sec-title-group,.custom-ks-status-sec-title-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;flex:1 1 auto}\n.ks-outfit-variant-badge,.custom-ks-outfit-variant-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.42);background:rgba(14,165,233,.16);color:#bae6fd;font-size:10.5px;line-height:1.25;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-outfit-variant-badge:empty,.custom-ks-outfit-variant-badge:empty{display:none}\n.ks-outfit-override-badge,.custom-ks-outfit-override-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.46);background:rgba(245,158,11,.16);color:#fde68a;font-size:10px;font-weight:600;line-height:1.25;white-space:nowrap}\n.ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}\n.ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}\n.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty,.ks-status-opt-badge:empty{display:none}\n.ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}\n.ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}\n.ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}\n.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-scroll,.custom-ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:10px 12px 16px 12px;scroll-padding-top:44px}\n.ks-status-root[data-tab=\"roles\"] .ks-status-scroll,.custom-ks-status-root[data-tab=\"roles\"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-tab=\"overview\"] .ks-status-scroll,.ks-status-root[data-tab=\"inventory\"] .ks-status-scroll,.ks-status-root[data-tab=\"plot\"] .ks-status-scroll,.custom-ks-status-root[data-tab=\"overview\"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab=\"inventory\"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab=\"plot\"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}\n.ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}\n.ks-status-player-portrait-box{position:relative;flex:0 0 auto;width:88px;height:116px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.38);background:radial-gradient(circle at 50% 24%,rgba(56,189,248,.22),rgba(15,23,42,.94) 78%);box-shadow:0 6px 16px rgba(0,0,0,.32);cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}\n.ks-status-player-portrait-box:hover,.ks-status-player-portrait-box:focus-visible{border-color:rgba(125,211,252,.78);box-shadow:0 8px 22px rgba(56,189,248,.24)}\n.ks-status-player-portrait-img{width:100%;height:100%;object-fit:cover;object-position:center 15%;display:block;opacity:1}\n.ks-status-player-portrait-img[data-ks-crop=\"fullbody\"]{object-fit:contain;object-position:center top}\n.ks-status-player-portrait-img[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}\n.ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}\n.ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}\n.ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}\n.ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}\n.ks-status-avatar-image{width:100%;height:100%;object-fit:cover;object-position:center top}\n.ks-status-avatar-image[data-ks-crop=\"fullbody\"]{transform:scale(2.15);transform-origin:50% 14%}\n.ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.custom-ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.ks-rail-avatar[data-ks-crop=\"fullbody\"] .ks-rail-avatar-img,.custom-ks-rail-avatar[data-ks-crop=\"fullbody\"] .custom-ks-rail-avatar-img,.ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.ks-status-rail-avatar[data-ks-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-ks-crop=\"fullbody\"]{object-fit:cover;object-position:50% 10%;transform:scale(1.45);transform-origin:50% 12%}\n.ks-status-avatar-image[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}\n.ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}\n.ks-status-portrait-zoom-hint{right:10px;bottom:10px;z-index:4;padding:3px 8px;border-radius:999px;font-size:11px;display:none}\n.ks-status-affection{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-radius:10px;border:1px solid rgba(245,158,11,.28);background:rgba(30,41,59,.62);flex:1 1 200px;min-width:0;max-width:100%}\n.ks-status-meter{display:grid;grid-template-columns:46px minmax(0,1fr) 26px;align-items:center;gap:6px;white-space:nowrap;min-width:0;max-width:100%;font-size:12px}\n.ks-status-meter-label{color:#cbd5e1;white-space:nowrap}\n.ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;min-width:0;white-space:normal}\n.ks-status-meter-val strong{color:#f8fafc;white-space:nowrap}\n.ks-status-affection-stage{font-size:11px;color:#cbd5e1}\n.ks-status-meter .ks-micro-edit-btn{justify-self:end;flex:0 0 auto;padding:2px 6px;font-size:11px;line-height:1.2}\n.ks-status-meter-spacer{display:inline-block;width:24px;height:1px}\n.ks-empty-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border:1px dashed rgba(148,163,184,.22);border-radius:8px;background:rgba(15,23,42,.48);color:#cbd5e1;font-size:11.5px;line-height:1.35}\n.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}\n.ks-status-section[data-ks-empty=\"true\"]{padding:6px 10px;margin:5px 0}\n.ks-status-section[data-ks-empty=\"true\"] h4{margin-bottom:3px}\n.ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}\n.ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}\n.ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);font-size:12.5px;color:#e2e8f0;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}\n.ks-status-outfit-grid,.custom-ks-status-outfit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;max-width:100%}\n.ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}\n.ks-status-detail span{display:block;font-size:11px;color:#94a3b8}\n.ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-detail--wide,.custom-ks-status-detail--wide,.ks-status-detail--span2,.custom-ks-status-detail--span2{grid-column:1/-1}\n.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}\n.ks-status-relation-rail,.custom-ks-status-relation-rail{position:sticky;top:0;z-index:8;width:auto;max-width:none;margin:-10px -12px 6px -12px;padding:6px 12px 4px 12px;background:rgba(11,17,32,.90);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(56,189,248,.22)}\n.ks-status-relation-rail::after,.custom-ks-status-relation-rail::after{content:\"\";position:absolute;left:0;right:0;bottom:-10px;height:10px;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.72),rgba(11,17,32,0))}\n.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;align-items:center;gap:6px;overflow-x:auto;padding:0 18px 2px 0;max-width:100%;scrollbar-width:thin;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}\n.ks-status-rail-items:empty,.custom-ks-status-rail-items:empty{display:none;padding:0}\n.ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}\n.ks-inv-toolbar{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0;max-width:100%}\n.ks-inv-search{width:100%;max-width:100%;min-width:0;padding:6px 10px;border:1px solid rgba(148,163,184,.32);border-radius:8px;background:rgba(15,23,42,.82);color:#f1f5f9;font:inherit;font-size:12px}\n.ks-inv-search::placeholder{color:#94a3b8}\n.ks-inv-search:focus-visible{outline:2px solid #38bdf8;outline-offset:1px;border-color:#38bdf8}\n.ks-inv-filters{display:flex;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}\n.ks-inv-chip{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid rgba(148,163,184,.28);border-radius:999px;background:rgba(30,41,59,.72);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-inv-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}\n.ks-inv-item[data-ks-starred=\"true\"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}\n.ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.ks-inv-item-actions{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:100%}\n.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-inv-star-btn{order:99;min-width:28px}\n.ks-inv-gift-btn{border-color:rgba(192,132,252,.44);background:rgba(59,28,92,.42);color:#e9d5ff}\n.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}\n.ks-portfolio-summary:empty{display:none}\n.ks-portfolio-summary strong{color:#fde68a;font-weight:700}\n.ks-portfolio-summary .ks-muted,.ks-portfolio-summary span{color:#cbd5e1}\n.ks-assets-section{border-color:rgba(245,158,11,.24)}\n.ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}\n.ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%}\n.ks-asset-settle-btn{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.22);color:#6ee7b7;font-size:11.5px;font-weight:700;padding:3px 9px;white-space:nowrap}\n.ks-asset-groups{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}\n.ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}\n.ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(245,158,11,.24)}\n.ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:9px;background:rgba(30,41,59,.54);min-width:0;max-width:100%}\n.ks-asset-card-main{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:3px;min-width:0}\n.ks-asset-card-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:#94a3b8;min-width:0}\n.ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}\n.ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.ks-asset-toggle-btn[aria-pressed=\"true\"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}\n.ks-status-footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 10px;border-top:1px solid rgba(148,163,184,.18)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-avatar-frame,.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-avatar-frame,.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"]{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before{content:\"\";position:absolute;inset:-24px;background:var(--ks-portrait-edge-bg,none) center/cover no-repeat;filter:blur(22px) brightness(.42) saturate(1.15);pointer-events:none;z-index:0;transition:background-image .26s ease,opacity .26s ease}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"]{opacity:1;z-index:2}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"]{z-index:1;transition:opacity .26s ease}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"]{object-fit:cover;object-position:50% 12%;padding-top:14px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"]{object-fit:cover;object-position:50% 0%;padding-top:24px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"]{object-fit:cover;object-position:50% 10%}\n.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"]{object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-role-mobile-hero,.custom-ks-role-mobile-hero{display:none}\n.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;z-index:2}\n.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);white-space:nowrap}\n.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible,.ks-variant-nav-btn:focus-visible,.custom-ks-variant-nav-btn:focus-visible,.ks-variant-trigger-btn:focus-visible,.custom-ks-variant-trigger-btn:focus-visible,.ks-variant-mask-btn:focus-visible,.custom-ks-variant-mask-btn:focus-visible,.ks-variant-auto-btn:focus-visible,.custom-ks-variant-auto-btn:focus-visible,.ks-variant-close-btn:focus-visible,.custom-ks-variant-close-btn:focus-visible,.ks-variant-option:focus-visible,.custom-ks-variant-option:focus-visible,.ks-lightbox-safe-btn:focus-visible,.custom-ks-lightbox-safe-btn:focus-visible,.ks-lightbox-mask-btn:focus-visible,.custom-ks-lightbox-mask-btn:focus-visible,.ks-lightbox-thumb:focus-visible,.custom-ks-lightbox-thumb:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-lightbox-safe-btn,.custom-ks-lightbox-safe-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid rgba(148,163,184,.32);border-radius:999px;background:rgba(30,41,59,.78);color:#cbd5e1;font:inherit;font-size:11.5px;line-height:1.25;padding:3px 9px;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-safe-dot,.custom-ks-safe-dot{width:6px;height:6px;border-radius:999px;background:rgba(148,163,184,.58);flex:0 0 auto;transition:background .16s ease,box-shadow .16s ease}\n.ks-status-safe-btn[aria-pressed=\"true\"],.ks-status-safe-btn.is-active,.custom-ks-status-safe-btn[aria-pressed=\"true\"],.custom-ks-status-safe-btn.is-active,.ks-lightbox-safe-btn[aria-pressed=\"true\"],.ks-lightbox-safe-btn.is-active,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"],.custom-ks-lightbox-safe-btn.is-active{border-color:rgba(52,211,153,.78);background:rgba(16,185,129,.24);color:#a7f3d0;font-weight:600;box-shadow:0 0 0 1px rgba(52,211,153,.28) inset}\n.ks-status-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-status-safe-btn.is-active .ks-safe-dot,.custom-ks-status-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-status-safe-btn.is-active .custom-ks-safe-dot,.ks-lightbox-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-lightbox-safe-btn.is-active .ks-safe-dot,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-lightbox-safe-btn.is-active .custom-ks-safe-dot{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.78)}\n.ks-variant-stage-dock,.custom-ks-variant-stage-dock{position:absolute;right:10px;bottom:54px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:5px;max-width:calc(100% - 20px);pointer-events:auto}\n.ks-variant-capsule,.custom-ks-variant-capsule{display:inline-flex;align-items:center;gap:0;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.72);color:#f1f5f9;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(2,6,23,.42);overflow:hidden;max-width:100%}\n.ks-variant-nav-btn,.custom-ks-variant-nav-btn{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:0;background:transparent;color:#e2e8f0;font:inherit;font-size:13px;line-height:1;cursor:pointer;transition:background .14s ease,color .14s ease}\n.ks-variant-nav-btn:hover,.custom-ks-variant-nav-btn:hover{background:rgba(56,189,248,.22);color:#f0f9ff}\n.ks-variant-trigger-btn,.custom-ks-variant-trigger-btn{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:168px;height:24px;padding:0 7px;border:0;border-left:1px solid rgba(148,163,184,.2);border-right:1px solid rgba(148,163,184,.2);background:transparent;color:#f1f5f9;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .14s ease}\n.ks-variant-trigger-btn:hover,.custom-ks-variant-trigger-btn:hover{background:rgba(56,189,248,.16)}\n.ks-variant-label,.custom-ks-variant-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:106px}\n.ks-variant-counter,.custom-ks-variant-counter{flex:0 0 auto;font-size:10.5px;color:#7dd3fc;font-variant-numeric:tabular-nums}\n.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{background:rgba(9,14,26,.68);box-shadow:none}\n.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:21px;height:22px;padding:0 5px;font-size:12px}\n.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn{height:22px;padding:0 6px;max-width:74px;font-size:10.5px}\n.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-lightbox-mask-btn,.custom-ks-lightbox-mask-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;padding:2px 9px;border:1px solid rgba(148,163,184,.4);border-radius:999px;background:rgba(9,14,26,.72);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-variant-mask-btn[aria-pressed=\"true\"],.ks-variant-mask-btn.is-active,.custom-ks-variant-mask-btn[aria-pressed=\"true\"],.custom-ks-variant-mask-btn.is-active,.ks-lightbox-mask-btn[aria-pressed=\"true\"],.ks-lightbox-mask-btn.is-active,.custom-ks-lightbox-mask-btn[aria-pressed=\"true\"],.custom-ks-lightbox-mask-btn.is-active{border-color:rgba(56,189,248,.82);background:rgba(12,74,110,.78);color:#e0f2fe;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:12;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}\n.ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.86);flex:0 0 auto;min-width:0}\n.ks-variant-popover-title-wrap,.custom-ks-variant-popover-title-wrap{display:inline-flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;overflow:hidden}\n.ks-variant-popover-tools,.custom-ks-variant-popover-tools{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}\n.ks-variant-popover-title,.custom-ks-variant-popover-title{font-size:11.5px;color:#f8fafc;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-mode-tag,.custom-ks-variant-mode-tag{flex:0 0 auto;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.34);background:rgba(14,165,233,.16);color:#bae6fd;white-space:nowrap}\n.ks-variant-auto-btn,.custom-ks-variant-auto-btn,.ks-variant-close-btn,.custom-ks-variant-close-btn{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border:1px solid rgba(148,163,184,.32);border-radius:7px;background:rgba(30,41,59,.84);color:#e2e8f0;font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap}\n.ks-variant-auto-btn[aria-pressed=\"true\"],.ks-variant-auto-btn.is-active,.custom-ks-variant-auto-btn[aria-pressed=\"true\"],.custom-ks-variant-auto-btn.is-active{border-color:rgba(56,189,248,.76);background:rgba(14,165,233,.22);color:#e0f2fe;font-weight:600}\n.ks-variant-popover-body,.custom-ks-variant-popover-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 9px 14px 9px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%)}\n.ks-variant-group,.custom-ks-variant-group{display:flex;flex-direction:column;gap:5px;min-width:0}\n.ks-variant-group-head,.custom-ks-variant-group-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:#7dd3fc;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(148,163,184,.18)}\n.ks-variant-group[data-ks-variant-group=\"intimate\"] .ks-variant-group-head,.custom-ks-variant-group[data-ks-variant-group=\"intimate\"] .custom-ks-variant-group-head{color:#fda4af;border-bottom-color:rgba(244,114,182,.26)}\n.ks-variant-grid,.custom-ks-variant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}\n.ks-variant-option,.custom-ks-variant-option{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-width:0;padding:5px 7px;border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.25;text-align:left;cursor:pointer;transition:border-color .14s ease,background .14s ease}\n.ks-variant-option:hover,.custom-ks-variant-option:hover{border-color:rgba(125,211,252,.65);background:rgba(30,41,59,.88)}\n.ks-variant-option.is-active,.ks-variant-option[aria-pressed=\"true\"],.ks-variant-option[aria-selected=\"true\"],.custom-ks-variant-option.is-active,.custom-ks-variant-option[aria-pressed=\"true\"],.custom-ks-variant-option[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f0f9ff;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.24) inset}\n.ks-variant-option[data-ks-safe=\"false\"],.custom-ks-variant-option[data-ks-safe=\"false\"]{border-color:rgba(244,114,182,.36)}\n.ks-variant-option-label,.custom-ks-variant-option-label{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-option-tag,.custom-ks-variant-option-tag{flex:0 0 auto;font-size:9.5px;line-height:1.2;padding:1px 4px;border-radius:4px;background:rgba(30,41,59,.86);color:#94a3b8}\n.ks-variant-option-tag.is-masked,.custom-ks-variant-option-tag.is-masked{background:rgba(12,74,110,.72);color:#bae6fd}\n.ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}\n.ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"]{display:none!important}\n.ks-status-root[data-tab=\"inventory\"] .ks-variant-stage-dock,.ks-status-root[data-tab=\"plot\"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"inventory\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"plot\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait=\"false\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-lightbox-overlay [hidden],.custom-ks-lightbox-overlay [hidden],.ks-lightbox-mask-btn[hidden],.custom-ks-lightbox-mask-btn[hidden]{display:none!important}\n.ks-lightbox-nav-pair,.custom-ks-lightbox-nav-pair{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}\n.ks-lightbox-nav-pair[hidden],.custom-ks-lightbox-nav-pair[hidden]{display:none!important}\n.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}\n.ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar{height:5px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-track,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-track{background:transparent}\n.ks-lightbox-thumb,.custom-ks-lightbox-thumb{position:relative;flex:0 0 auto;width:76px;display:flex;flex-direction:column;gap:3px;padding:3px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.82);color:#cbd5e1;font:inherit;cursor:pointer;text-align:center;transition:border-color .16s ease,transform .16s ease,background .16s ease}\n.ks-lightbox-thumb:hover,.custom-ks-lightbox-thumb:hover{border-color:rgba(125,211,252,.78);background:rgba(30,41,59,.92);transform:translateY(-1px)}\n.ks-lightbox-thumb.is-active,.ks-lightbox-thumb[aria-current=\"true\"],.ks-lightbox-thumb[aria-pressed=\"true\"],.custom-ks-lightbox-thumb.is-active,.custom-ks-lightbox-thumb[aria-current=\"true\"],.custom-ks-lightbox-thumb[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.42) inset,0 4px 14px rgba(14,165,233,.26)}\n.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{position:relative;width:100%;height:64px;border-radius:6px;overflow:hidden;background:rgba(9,14,26,.9)}\n.ks-lightbox-thumb-img,.custom-ks-lightbox-thumb-img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block}\n.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges{position:absolute;top:3px;right:3px;left:3px;display:flex;align-items:center;justify-content:flex-end;gap:2px;pointer-events:none;z-index:2}\n.ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badge{position:absolute;top:3px;right:3px;padding:0 4px;border-radius:4px;font-size:9px;line-height:1.35;background:rgba(9,14,26,.82);border:1px solid rgba(148,163,184,.34);color:#e2e8f0;pointer-events:none}\n.ks-lightbox-thumb-badges .ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badges .custom-ks-lightbox-thumb-badge{position:static}\n.ks-lightbox-thumb-badge.is-intimate+.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-intimate+.custom-ks-lightbox-thumb-badge.is-masked{left:3px;right:auto}\n.ks-lightbox-thumb-badge.is-intimate,.custom-ks-lightbox-thumb-badge.is-intimate{border-color:rgba(244,114,182,.65);background:rgba(131,24,67,.82);color:#fbcfe8}\n.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-masked{border-color:rgba(56,189,248,.65);background:rgba(12,74,110,.82);color:#bae6fd}\n.ks-lightbox-thumb-label,.custom-ks-lightbox-thumb-label{font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}\n.ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}\n.ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}\n.ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-topbar{background:rgba(11,17,32,.80);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-footer,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-footer,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-footer{background:rgba(9,14,26,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-current,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-section{background:rgba(11,17,32,.76);border-color:rgba(148,163,184,.24);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.18);border-radius:8px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary .ks-muted,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary .ks-muted{color:#cbd5e1}\n.ks-status-root .ks-rail-item.is-active,.ks-status-root .ks-rail-item[aria-selected=\"true\"],.ks-status-root .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-pressed=\"true\"]{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-stage-body,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-stage-body,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"]{min-height:min(440px, calc(100dvh - 390px));max-height:min(480px, calc(100dvh - 390px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before{display:none!important;content:none!important}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scroll-padding-top:44px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"][data-tab=\"overview\"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"][data-tab=\"overview\"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-relation-rail,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-relation-rail{margin:-10px -10px 6px -10px;padding:6px 10px 4px 10px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions{gap:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{right:10px;bottom:88px;width:min(288px,calc(47% - 16px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-footer,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-footer{flex:0 0 auto}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar{width:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16);border-radius:999px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb:hover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,.42)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-track,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-track{background:transparent}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-current{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;padding:8px 8px;background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.24)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-identity-col,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-identity-col{flex:0 0 auto;width:100%}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-affection,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-affection{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;width:100%;flex:0 0 auto;padding:4px 4px;background:rgba(15,23,42,.68)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:3px 2px;padding:5px 5px;min-width:0;border-radius:7px;background:rgba(11,17,32,.56);border:1px solid rgba(148,163,184,.14);white-space:nowrap}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter-label,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter-label{grid-column:1;grid-row:1;font-size:10px;line-height:1.2;color:#94a3b8;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter .ks-micro-edit-btn,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter [data-ks-micro-edit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter [data-ks-micro-edit]{grid-column:2;grid-row:1;padding:0 4px;font-size:10px;line-height:1.25}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-meter-val,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-meter-val{grid-column:1/-1;grid-row:2;font-size:10.5px;line-height:1.25;flex-wrap:wrap;row-gap:1px;column-gap:3px;min-width:0;overflow-wrap:anywhere}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-affection-stage,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-affection-stage{font-size:9.5px;line-height:1.2;color:#cbd5e1}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-player-hero,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-player-hero{flex-wrap:wrap;gap:8px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-section{background:rgba(9,14,26,.72);border-color:rgba(148,163,184,.22)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{display:flex;align-items:flex-end;justify-content:flex-end;position:relative;height:204px;min-height:196px;padding:8px;background:transparent;pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.18) 0%,rgba(8,12,24,.03) 24%,rgba(8,12,24,.12) 44%,rgba(8,12,24,.78) 62%,rgba(8,12,24,.94) 100%);box-shadow:inset 0 0 36px 2px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-field=\"roleContent\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-field=\"roleContent\"]{position:relative;margin:0;padding:10px 8px 8px;border-radius:12px;border:1px solid rgba(148,163,184,.16);background:linear-gradient(180deg,rgba(9,14,26,.82) 0%,rgba(11,17,32,.92) 32px,rgba(11,17,32,.95) 100%)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{left:8px;right:8px;top:8px;bottom:auto;width:auto;max-height:calc(100% - 58px)}\n.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:5;margin:0}\n.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:5;margin:0}\n.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"]{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:480px}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-stage,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-stage,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"]{pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim{opacity:0}\n.ks-status-root[data-ui-visible=\"false\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"]{display:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-zoom-hint,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-zoom-hint,.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"]{display:none!important;opacity:0!important;pointer-events:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-topbar,.ks-status-root[data-ui-visible=\"false\"] .ks-status-scroll,.ks-status-root[data-ui-visible=\"false\"] .ks-status-footer,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-scroll,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-footer{display:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-controls,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-art-controls{display:flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-ui-restore{display:inline-flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-zoom{display:inline-flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}\n.ks-status-root[data-collapsed=\"true\"] .ks-status-stage-body,.ks-status-root[data-collapsed=\"true\"] .ks-status-scroll,.ks-status-root[data-collapsed=\"true\"] .ks-status-footer,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-scroll,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-footer{display:none}\n.ks-status-root[data-ks-readonly=\"true\"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-item-action],.ks-status-root[data-ks-readonly=\"true\"] .ks-inv-gift-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-toggle-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-settle-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-action=\"settle-assets\"],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-asset-action],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}\n.ks-status-tab.is-active,.ks-status-tab[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}\n.ks-inv-chip.is-active,.ks-inv-chip[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}\n.ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-star\"][aria-pressed=\"true\"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}\n.ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-equip\"][aria-pressed=\"true\"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}\n@media (hover:none){.ks-status-avatar-zoom-hint{opacity:.78}}\n@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover,.ks-status-relation-rail,.custom-ks-status-relation-rail{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-relation-rail,.custom-ks-status-relation-rail{background:rgba(11,17,32,.95)}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.82)}}\n@media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}}\n@media (max-width:600px){.ks-status-pin{display:none}}\n@media (max-width:559px){.ks-status-outfit-grid,.custom-ks-status-outfit-grid{grid-template-columns:minmax(0,1fr);gap:6px}}\n@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}.ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]),.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-topbar,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-topbar{flex:0 0 auto}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-stage-body,.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) [data-ks-stage-body=\"1\"],.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-stage-body,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) [data-ks-stage-body=\"1\"]{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-scroll,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px 16px 9px;scroll-padding-top:40px}.ks-status-relation-rail,.custom-ks-status-relation-rail{margin:-7px -9px 4px -9px;padding:3px 9px 2px 9px}.ks-status-rail-items,.custom-ks-status-rail-items{gap:4px;padding:0 16px 1px 0}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-footer,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-footer{flex:0 0 auto}.ks-status-topbar,.custom-ks-status-topbar{padding:6px 8px;gap:4px}.ks-status-location-wrap,.custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}.ks-status-world-tag,.custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}.ks-status-location-pair,.custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}.ks-status-location,.custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}.ks-status-world-meta,.custom-ks-status-world-meta{width:100%;gap:4px 6px}.ks-status-time-wrap,.custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}.ks-status-time,.custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}.ks-status-mode,.custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}.ks-status-quick-actions,.custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}.ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.ks-status-player-hero .ks-status-detail-grid{width:100%}.ks-status-player-portrait-box{width:76px;height:100px}.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ks-status-quick-button{padding:3px 6px;font-size:11px}.ks-status-role{font-size:10.5px;padding:1px 6px}}\n@media (max-width:400px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:192px;min-height:186px}.ks-status-footer{padding:6px 6px;gap:4px}.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.ks-inv-chip{padding:3px 7px;font-size:11px}.ks-asset-card{padding:7px 8px;gap:6px}.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}\n@media (max-width:420px){.ks-status-current,.custom-ks-status-current{padding:7px 8px;gap:7px}.ks-status-affection,.custom-ks-status-affection{padding:5px 7px;gap:3px}.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{grid-template-columns:38px minmax(0,1fr) 24px;gap:4px;font-size:11px}.ks-status-meter-label,.custom-ks-status-meter-label{font-size:11px}.ks-status-meter-val,.custom-ks-status-meter-val{min-width:0;padding-right:2px;font-size:11px;line-height:1.3;gap:2px 4px;white-space:normal;overflow-wrap:anywhere}.ks-status-meter-val strong,.custom-ks-status-meter-val strong{white-space:normal;min-width:0;overflow-wrap:anywhere;word-break:break-word}.ks-status-affection-stage,.custom-ks-status-affection-stage{font-size:10px;line-height:1.25}.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{padding:1px 5px;font-size:10.5px}}\n@media (max-width:380px),(max-width:420px) and (max-height:830px){.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]),.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]){max-height:calc(100vh - 274px);max-height:calc(100dvh - 274px);margin:4px 0}}\n@media (max-width:380px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:176px;min-height:170px;padding:6px 5px}}\n@media (prefers-reduced-motion:reduce){.ks-status-portrait-image,.custom-ks-status-portrait-image,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr,.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim,.ks-status-zoom-hint,.ks-status-player-portrait-box,[data-field=\"portraitStage\"]::before,.ks-lightbox-thumb,.custom-ks-lightbox-thumb,.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-variant-mask-btn,.custom-ks-variant-mask-btn{transition:none!important}}\n</style>\n";
 
   // =========================================================================
   // 0. Hot-Reload Guard & Safe Runtime Fallbacks
@@ -3895,7 +4777,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.4.1';
+  const KS_CONSOLE_VERSION = '0.4.2';
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
   const STAGE_WIDE_BREAKPOINT = STAGE_MOBILE_VIEWPORT_BREAKPOINT;
@@ -4021,7 +4903,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.4.1',
+        version: '0.4.2',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -5911,15 +6793,351 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   let lastPairingIndex = new Map();
   let lastWorldbookEntries = [];
 
+  const KS_CONSOLE_DIRECTOR_META_PAREN_RE = /[（(][^）()]*?(?:未到|高幕|真相揭晓|仅写|不提前|严禁提前|严禁剧透|暂缺完整|严格收于|阶段差异|写作提示|导演|叙事提示|AI注|模型注|防剧透|剧透锁|未解锁前|暂不揭露|不要剧透|勿提前|不可提前|不可揭示|供AI|写给AI|系统提示|仅描写|未揭晓前|未揭示前|前期严禁|前四幕严禁|后期觉醒|立绘细部|待补全|占位提示|游戏实装|仅在[^）()]{0,12}时描写)[^）()]*?[）)]/gi;
+  const OUTFIT_FIELD_KEYS = Object.freeze(['外貌', '上装', '下装', '饰品', '其他']);
+
+  function normalizeProfilePunctuation(raw) {
+    let s = safeText(raw).trim();
+    if (!s) return '';
+    s = s
+      .replace(KS_CONSOLE_DIRECTOR_META_PAREN_RE, '')
+      .replace(/[（(]\s*[）)]/g, '')
+      .replace(/。+[；;]+/g, '；')
+      .replace(/[；;]+。+/g, '；')
+      .replace(/([！？!?])[；;]+/g, '$1 ')
+      .replace(/[，,][；;]+/g, '；')
+      .replace(/[；;]+[，,]/g, '；')
+      .replace(/[；;]{2,}/g, '；')
+      .replace(/^[；;，,、\s]+|[；;，,、\s]+$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (!s || /^[。；;，,、\-—·…\s]+$/.test(s)) return '';
+    return s;
+  }
+
+  function fallbackSanitizePlayerFacingProfileText(raw) {
+    return normalizeProfilePunctuation(raw);
+  }
+
+  function fallbackJoinCleanProfileClauses(items) {
+    const parts = (Array.isArray(items) ? items : [])
+      .map(item => normalizeProfilePunctuation(item))
+      .map(s => s.replace(/[。；;，,、\s]+$/u, '').trim())
+      .filter(Boolean);
+    return normalizeProfilePunctuation(parts.join('；'));
+  }
+
+  function cleanProfileDisplayText(raw) {
+    const stripped = stripDisplayMarkdown(safeText(raw)).trim();
+    if (!stripped) return '';
+    const parser = resolveCharParser();
+    const firstPass = typeof parser.sanitizePlayerFacingProfileText === 'function'
+      ? parser.sanitizePlayerFacingProfileText(stripped)
+      : stripped;
+    return normalizeProfilePunctuation(firstPass);
+  }
+
+  function joinCleanDisplayClauses(items) {
+    const cleanedList = (Array.isArray(items) ? items : [])
+      .map(item => cleanProfileDisplayText(item))
+      .filter(Boolean);
+    if (!cleanedList.length) return '';
+    const parser = resolveCharParser();
+    const joined = typeof parser.joinCleanProfileClauses === 'function'
+      ? parser.joinCleanProfileClauses(cleanedList)
+      : fallbackJoinCleanProfileClauses(cleanedList);
+    return normalizeProfilePunctuation(joined);
+  }
+
+  function isOutfitBlankValue(raw) {
+    const s = cleanProfileDisplayText(raw);
+    if (!s) return true;
+    return /^(?:未记录|未知|无|暂无|没有|无。|暂无。|—|-|–|n\/a|none|null)$/i.test(s);
+  }
+
+  function sanitizeOutfitFieldsObject(obj) {
+    const out = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+    if (!obj || typeof obj !== 'object') return out;
+    OUTFIT_FIELD_KEYS.forEach(k => {
+      const cleaned = cleanProfileDisplayText(obj[k]);
+      out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+    });
+    return out;
+  }
+
+  function hasNonEmptyOutfitOverride(overrideObj) {
+    if (!overrideObj || typeof overrideObj !== 'object') return false;
+    return OUTFIT_FIELD_KEYS.some(k => !isOutfitBlankValue(overrideObj[k]));
+  }
+
+  function matchFormKeyInMap(mapObj, activeForm) {
+    if (!mapObj || typeof mapObj !== 'object' || !activeForm) return null;
+    const target = safeText(activeForm).trim();
+    if (!target) return null;
+    if (Object.prototype.hasOwnProperty.call(mapObj, target) && mapObj[target] && typeof mapObj[target] === 'object') {
+      return { key: target, value: mapObj[target] };
+    }
+    const targetLower = target.toLowerCase();
+    const targetNorm = normalizeFormLookupKey(target);
+    const entries = Object.entries(mapObj).filter(([, v]) => v && typeof v === 'object');
+    for (const [k, v] of entries) {
+      if (safeText(k).trim().toLowerCase() === targetLower) return { key: k, value: v };
+    }
+    if (targetNorm) {
+      for (const [k, v] of entries) {
+        if (normalizeFormLookupKey(k) === targetNorm) return { key: k, value: v };
+      }
+      for (const [k, v] of entries) {
+        const kNorm = normalizeFormLookupKey(k);
+        if (kNorm && (kNorm.includes(targetNorm) || targetNorm.includes(kNorm))) {
+          return { key: k, value: v };
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseStageDiffFormAppearanceFallback(stageDiffText, activeForm) {
+    const raw = safeText(stageDiffText).replace(/\r\n?/g, '\n').trim();
+    const target = safeText(activeForm).trim();
+    if (!raw || !target) return null;
+    const targetNorm = normalizeFormLookupKey(target);
+    const blocks = {};
+    let curHeader = '';
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const mdHead = trimmed.match(/^#{2,6}\s+(.+?)[：:]?\s*$/);
+      const bulletHead = trimmed.match(/^[-*•]\s*([^:：\n]{1,28})[：:]\s*(.*)$/);
+      const fieldMatch = trimmed.replace(/^[-*•]\s*/, '').match(/^(外貌|上装|上衣|外套|下装|裤装|裙装|鞋靴|饰品|配饰|其他|其它|服装)[：:]\s*(.+)$/);
+      if (mdHead) {
+        curHeader = mdHead[1].trim();
+        if (!blocks[curHeader]) blocks[curHeader] = {};
+        continue;
+      }
+      if (fieldMatch && curHeader) {
+        const fk = fieldMatch[1];
+        const fv = cleanProfileDisplayText(fieldMatch[2]);
+        if (!fv) continue;
+        const normK = fk === '外貌'
+          ? '外貌'
+          : (/^(?:上装|上衣|外套)$/.test(fk)
+            ? '上装'
+            : (/^(?:下装|裤装|裙装|鞋靴)$/.test(fk)
+              ? '下装'
+              : (/^(?:饰品|配饰)$/.test(fk)
+                ? '饰品'
+                : (fk === '服装' ? '服装' : '其他'))));
+        blocks[curHeader][normK] = blocks[curHeader][normK]
+          ? joinCleanDisplayClauses([blocks[curHeader][normK], fv])
+          : fv;
+        continue;
+      }
+      if (bulletHead && !/^(?:外貌|上装|下装|饰品|其他|服装|说明|能力|关系|备注)$/.test(bulletHead[1].trim())) {
+        curHeader = bulletHead[1].trim();
+        if (!blocks[curHeader]) blocks[curHeader] = {};
+        const inlineTail = cleanProfileDisplayText(bulletHead[2]);
+        if (inlineTail) {
+          const inlineApp = inlineTail.match(/外貌[：:]\s*([^；;]+)/);
+          const inlineTop = inlineTail.match(/(?:上装|上衣)[：:]\s*([^；;]+)/);
+          const inlineBot = inlineTail.match(/下装[：:]\s*([^；;]+)/);
+          const inlineAcc = inlineTail.match(/(?:饰品|配饰)[：:]\s*([^；;]+)/);
+          if (inlineApp) blocks[curHeader].外貌 = inlineApp[1].trim();
+          if (inlineTop) blocks[curHeader].上装 = inlineTop[1].trim();
+          if (inlineBot) blocks[curHeader].下装 = inlineBot[1].trim();
+          if (inlineAcc) blocks[curHeader].饰品 = inlineAcc[1].trim();
+        }
+      }
+    }
+    const matched = matchFormKeyInMap(blocks, target)
+      || (targetNorm
+        ? Object.entries(blocks).map(([k, v]) => ({ key: k, value: v })).find(it => {
+            const kn = normalizeFormLookupKey(it.key);
+            return kn && (kn.includes(targetNorm) || targetNorm.includes(kn));
+          })
+        : null);
+    if (!matched || !matched.value || Object.keys(matched.value).length === 0) return null;
+    return matched.value;
+  }
+
+  function fallbackResolveCharacterFormAppearance(parsedOrProfile, activeForm = '', regFormOverrides = null, runtimeOverride = null) {
+    const src = parsedOrProfile && typeof parsedOrProfile === 'object' ? parsedOrProfile : {};
+    const rawParsed = src.rawParsed && typeof src.rawParsed === 'object' ? src.rawParsed : src;
+    const baseSummary = sanitizeOutfitFieldsObject(src.appearanceSummary || rawParsed.appearanceSummary || {});
+    const appearanceLines = Array.isArray(src.appearanceLines)
+      ? src.appearanceLines
+      : (Array.isArray(rawParsed.sections?.外貌) ? rawParsed.sections.外貌 : []);
+    const outfitLines = Array.isArray(src.outfitLines)
+      ? src.outfitLines
+      : (Array.isArray(rawParsed.sections?.服装) ? rawParsed.sections.服装 : []);
+
+    const out = {
+      外貌: baseSummary.外貌 || joinCleanDisplayClauses(appearanceLines),
+      上装: baseSummary.上装,
+      下装: baseSummary.下装,
+      饰品: baseSummary.饰品,
+      其他: baseSummary.其他,
+    };
+    let formFallbackOutfit = '';
+
+    const applyFormPatch = patch => {
+      if (!patch || typeof patch !== 'object') return false;
+      const hasFullOutfitOverride = !isOutfitBlankValue(patch.上装) && !isOutfitBlankValue(patch.下装);
+      let applied = false;
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(patch, k)) {
+          const cleaned = cleanProfileDisplayText(patch[k]);
+          out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+          applied = true;
+        } else if (k === '其他' && hasFullOutfitOverride) {
+          out.其他 = '';
+        }
+      });
+      if (patch.服装 || patch.fallbackOutfit) {
+        const fb = cleanProfileDisplayText(patch.服装 || patch.fallbackOutfit);
+        if (!isOutfitBlankValue(fb)) {
+          formFallbackOutfit = fb;
+          applied = true;
+        }
+      }
+      return applied;
+    };
+
+    const formMap = (src.formAppearances && typeof src.formAppearances === 'object' && Object.keys(src.formAppearances).length)
+      ? src.formAppearances
+      : (rawParsed.formAppearances && typeof rawParsed.formAppearances === 'object' ? rawParsed.formAppearances : null);
+    const parsedMatch = matchFormKeyInMap(formMap, activeForm);
+    if (parsedMatch) {
+      applyFormPatch(parsedMatch.value);
+    } else if (activeForm) {
+      const stageDiffText = safeText(src.stageDiff || rawParsed.stageDiff || '');
+      const stagePatch = parseStageDiffFormAppearanceFallback(stageDiffText, activeForm);
+      if (stagePatch) applyFormPatch(stagePatch);
+    }
+
+    const regMap = (regFormOverrides && typeof regFormOverrides === 'object')
+      ? regFormOverrides
+      : (src.formAppearanceOverrides && typeof src.formAppearanceOverrides === 'object' ? src.formAppearanceOverrides : null);
+    const regMatch = matchFormKeyInMap(regMap, activeForm);
+    if (regMatch) {
+      applyFormPatch(regMatch.value);
+    }
+
+    const cleanRuntimeOverride = sanitizeOutfitFieldsObject(runtimeOverride);
+    const isOverridden = hasNonEmptyOutfitOverride(cleanRuntimeOverride);
+    if (isOverridden) {
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (cleanRuntimeOverride[k]) out[k] = cleanRuntimeOverride[k];
+      });
+    }
+
+    const hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    const fallbackOutfit = !hasSubItems
+      ? (formFallbackOutfit || joinCleanDisplayClauses(outfitLines))
+      : '';
+    return {
+      外貌: out.外貌,
+      上装: out.上装,
+      下装: out.下装,
+      饰品: out.饰品,
+      其他: out.其他,
+      hasSubItems,
+      fallbackOutfit: isOutfitBlankValue(fallbackOutfit) ? '' : fallbackOutfit,
+      isOverridden,
+    };
+  }
+
+  function resolveRoleAppearanceForDisplay(charId, rec = null, profile = null, regChar = null, activeForm = '', opts = {}) {
+    const parser = resolveCharParser();
+    const effectiveForm = safeText(activeForm || rec?.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+    const regOverrides = (regChar?.formAppearanceOverrides && typeof regChar.formAppearanceOverrides === 'object')
+      ? regChar.formAppearanceOverrides
+      : (profile?.formAppearanceOverrides || null);
+    const runtimeOverride = (opts.ignoreRuntimeOverride === true)
+      ? null
+      : (rec?.衣着覆写 && typeof rec.衣着覆写 === 'object' ? rec.衣着覆写 : null);
+
+    let resolved = null;
+    if (typeof parser.resolveCharacterFormAppearance === 'function') {
+      try {
+        resolved = parser.resolveCharacterFormAppearance(profile || {}, effectiveForm, regOverrides, runtimeOverride);
+      } catch {
+        resolved = null;
+      }
+    }
+    if (!resolved || typeof resolved !== 'object') {
+      resolved = fallbackResolveCharacterFormAppearance(profile || {}, effectiveForm, regOverrides, runtimeOverride);
+    }
+
+    const out = sanitizeOutfitFieldsObject(resolved);
+    let hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    let fallbackOutfit = !hasSubItems
+      ? cleanProfileDisplayText(resolved.fallbackOutfit || joinCleanDisplayClauses(profile?.outfitLines || []))
+      : '';
+    if (isOutfitBlankValue(fallbackOutfit)) fallbackOutfit = '';
+    const isOverridden = Boolean(resolved.isOverridden || hasNonEmptyOutfitOverride(runtimeOverride));
+    const hasCanonProfileData = Boolean(out.外貌 || hasSubItems || fallbackOutfit);
+
+    if (opts.ignoreRecordAppearance !== true && rec && typeof rec === 'object') {
+      const recSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
+        ? rec.外观与衣着
+        : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : null);
+      if (recSrc) {
+        const cleanRec = sanitizeOutfitFieldsObject(recSrc);
+        if (!hasCanonProfileData) {
+          OUTFIT_FIELD_KEYS.forEach(k => {
+            if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
+          });
+        } else {
+          if (!out.外貌 && cleanRec.外貌) out.外貌 = cleanRec.外貌;
+          if (!hasSubItems && !fallbackOutfit) {
+            ['上装', '下装', '饰品', '其他'].forEach(k => {
+              if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
+            });
+          }
+        }
+      }
+    }
+
+    // Re-apply runtime override last as strict top priority
+    if (isOverridden && runtimeOverride) {
+      const cleanOv = sanitizeOutfitFieldsObject(runtimeOverride);
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        if (cleanOv[k]) out[k] = cleanOv[k];
+      });
+    }
+
+    hasSubItems = Boolean(out.上装 || out.下装 || out.饰品 || out.其他);
+    if (hasSubItems) fallbackOutfit = '';
+    const hasAny = Boolean(out.外貌 || hasSubItems || fallbackOutfit);
+    return {
+      外貌: out.外貌,
+      上装: out.上装,
+      下装: out.下装,
+      饰品: out.饰品,
+      其他: out.其他,
+      hasSubItems,
+      fallbackOutfit,
+      isOverridden,
+      hasAny,
+    };
+  }
+
   function resolveCharParser() {
     const injectedParse = typeof parseCharacterFormatV1 === 'function' ? parseCharacterFormatV1 : null;
     const injectedStrip = typeof stripStageDiffSection === 'function' ? stripStageDiffSection : null;
     const injectedPair = typeof buildCharacterPairingIndex === 'function' ? buildCharacterPairingIndex : null;
+    const injectedSanitize = typeof sanitizePlayerFacingProfileText === 'function' ? sanitizePlayerFacingProfileText : null;
+    const injectedJoin = typeof joinCleanProfileClauses === 'function' ? joinCleanProfileClauses : null;
+    const injectedResolveFormApp = typeof resolveCharacterFormAppearance === 'function' ? resolveCharacterFormAppearance : null;
     const hostParser = HOST.__KS_CHAR_PARSER__ || globalThis.__KS_CHAR_PARSER__ || {};
     return {
       parse: injectedParse || hostParser.parseCharacterFormatV1 || fallbackParseCharacterFormatV1,
       stripStageDiff: injectedStrip || hostParser.stripStageDiffSection || fallbackStripStageDiff,
       buildPairing: injectedPair || hostParser.buildCharacterPairingIndex || fallbackBuildPairingIndex,
+      sanitizePlayerFacingProfileText: injectedSanitize || hostParser.sanitizePlayerFacingProfileText || fallbackSanitizePlayerFacingProfileText,
+      joinCleanProfileClauses: injectedJoin || hostParser.joinCleanProfileClauses || fallbackJoinCleanProfileClauses,
+      resolveCharacterFormAppearance: injectedResolveFormApp || hostParser.resolveCharacterFormAppearance || fallbackResolveCharacterFormAppearance,
     };
   }
 
@@ -6073,12 +7291,19 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const appearanceSummary = primary?.appearanceSummary && typeof primary.appearanceSummary === 'object'
       ? primary.appearanceSummary
       : {
-          外貌: appearanceLines.join('；'),
-          上装: outfitLines[0] || '',
-          下装: outfitLines[1] || '',
-          饰品: outfitLines[2] || '',
-          其他: outfitLines.slice(3).join('；'),
+          外貌: joinCleanDisplayClauses(appearanceLines),
+          上装: cleanProfileDisplayText(outfitLines[0] || ''),
+          下装: cleanProfileDisplayText(outfitLines[1] || ''),
+          饰品: cleanProfileDisplayText(outfitLines[2] || ''),
+          其他: joinCleanDisplayClauses(outfitLines.slice(3)),
         };
+    const formAppearances = primary?.formAppearances && typeof primary.formAppearances === 'object'
+      ? primary.formAppearances
+      : {};
+    const stageDiff = safeText(primary?.stageDiff || '').trim();
+    const formAppearanceOverrides = regChar?.formAppearanceOverrides && typeof regChar.formAppearanceOverrides === 'object'
+      ? cloneJson(regChar.formAppearanceOverrides)
+      : null;
 
     const entryComment = safeText(
       pairRecord?.detailEntry?.comment || pairRecord?.detailEntry?.name
@@ -6116,6 +7341,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       appearanceSummary,
       appearanceLines,
       outfitLines,
+      formAppearances,
+      stageDiff,
+      formAppearanceOverrides,
       abilitiesMap,
       relationships,
       relationshipClues,
@@ -6276,7 +7504,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     fillIfEmpty(record.身体资料, '身高', profile.height);
 
     if (!record.外观与衣着 || typeof record.外观与衣着 !== 'object') record.外观与衣着 = {};
-    const appSum = profile.appearanceSummary || {};
+    const regCharForApp = REG.characters?.[charId] || null;
+    const appSum = resolveRoleAppearanceForDisplay(
+      charId,
+      record,
+      profile,
+      regCharForApp,
+      record.当前形态 || profile.defaultForm || regCharForApp?.defaultForm || '',
+      { ignoreRecordAppearance: true },
+    );
     fillIfEmpty(record.外观与衣着, '外貌', appSum.外貌);
     fillIfEmpty(record.外观与衣着, '上装', appSum.上装);
     fillIfEmpty(record.外观与衣着, '下装', appSum.下装);
@@ -7303,6 +8539,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     unlockedForms.forEach(pushForm);
     pushForm(canonical);
 
+    const resolvedNextFormApp = resolveRoleAppearanceForDisplay(
+      charId,
+      record,
+      profile,
+      regChar,
+      canonical,
+      { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+    );
+
     const res = await commitMvuChanges(stat => {
       stat.角色状态 = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
       if (!stat.角色状态[charId]) {
@@ -7320,6 +8565,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         stat.角色状态[charId].当前形态 = canonical;
         stat.角色状态[charId].可用形态 = availableForms;
         stat.角色状态[charId].多形态支持 = availableForms.length > 1;
+      }
+      const targetRec = stat.角色状态[charId];
+      if (!hasNonEmptyOutfitOverride(targetRec.衣着覆写) && resolvedNextFormApp.hasAny) {
+        targetRec.外观与衣着 = {
+          外貌: resolvedNextFormApp.外貌 || '',
+          上装: resolvedNextFormApp.上装 || '',
+          下装: resolvedNextFormApp.下装 || '',
+          饰品: resolvedNextFormApp.饰品 || '',
+          其他: resolvedNextFormApp.其他 || '',
+        };
       }
       return true;
     }, { source: 'switch-character-form' });
@@ -7349,6 +8604,116 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       avatarUrl: nextVis.avatarUrl,
       portraitKind: nextVis.portraitKind,
     };
+  }
+
+  async function microEditCharacterOutfit(charId, nextFields = {}) {
+    if (!isSafeKey(charId)) return { ok: false, reason: '无效角色ID' };
+    if (!nextFields || typeof nextFields !== 'object') return { ok: false, reason: '缺少外貌与衣着数据' };
+    for (const k of OUTFIT_FIELD_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(nextFields, k) && safeText(nextFields[k]).trim().length > 600) {
+        return { ok: false, reason: `「${k}」内容过长（请控制在 600 字以内）` };
+      }
+    }
+
+    const profile = getParsedCharacter(charId);
+    const regChar = REG.characters?.[charId] || null;
+    let found = false;
+    let savedOverride = null;
+    let savedAppearance = null;
+
+    const res = await commitMvuChanges(stat => {
+      const rec = stat.角色状态?.[charId];
+      if (!rec || typeof rec !== 'object') return false;
+      found = true;
+      const activeForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+      const canonBase = resolveRoleAppearanceForDisplay(
+        charId,
+        rec,
+        profile,
+        regChar,
+        activeForm,
+        { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+      );
+      const prevOverride = sanitizeOutfitFieldsObject(rec.衣着覆写);
+      const prevDisplay = resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, activeForm);
+      const nextOverride = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+      const nextAppearance = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+
+      OUTFIT_FIELD_KEYS.forEach(k => {
+        const hasInput = Object.prototype.hasOwnProperty.call(nextFields, k);
+        const rawVal = hasInput ? cleanProfileDisplayText(nextFields[k]) : prevDisplay[k];
+        const cleanVal = isOutfitBlankValue(rawVal) ? '' : rawVal;
+        const baseVal = isOutfitBlankValue(canonBase[k]) ? '' : canonBase[k];
+
+        if (!hasInput) {
+          nextOverride[k] = prevOverride[k];
+          nextAppearance[k] = prevOverride[k] || prevDisplay[k] || baseVal;
+          return;
+        }
+        if (cleanVal && cleanVal !== baseVal) {
+          nextOverride[k] = cleanVal;
+          nextAppearance[k] = cleanVal;
+        } else {
+          nextOverride[k] = '';
+          nextAppearance[k] = cleanVal;
+        }
+      });
+
+      rec.衣着覆写 = nextOverride;
+      rec.外观与衣着 = nextAppearance;
+      savedOverride = { ...nextOverride };
+      savedAppearance = { ...nextAppearance };
+      return true;
+    }, { source: 'micro-edit-outfit' });
+
+    if (!found) return { ok: false, reason: '未找到目标角色记录' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return {
+      ok: true,
+      charId,
+      override: savedOverride,
+      appearance: savedAppearance,
+      isOverridden: hasNonEmptyOutfitOverride(savedOverride),
+    };
+  }
+
+  async function resetCharacterOutfitOverride(charId) {
+    if (!isSafeKey(charId)) return { ok: false, reason: '无效角色ID' };
+    const profile = getParsedCharacter(charId);
+    const regChar = REG.characters?.[charId] || null;
+    let found = false;
+    let restoredAppearance = null;
+
+    const res = await commitMvuChanges(stat => {
+      const rec = stat.角色状态?.[charId];
+      if (!rec || typeof rec !== 'object') return false;
+      found = true;
+      const activeForm = safeText(rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+      const canonBase = resolveRoleAppearanceForDisplay(
+        charId,
+        rec,
+        profile,
+        regChar,
+        activeForm,
+        { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
+      );
+      rec.衣着覆写 = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+      if (canonBase.hasAny) {
+        rec.外观与衣着 = {
+          外貌: canonBase.外貌 || '',
+          上装: canonBase.上装 || '',
+          下装: canonBase.下装 || '',
+          饰品: canonBase.饰品 || '',
+          其他: canonBase.其他 || '',
+        };
+      }
+      restoredAppearance = { ...(rec.外观与衣着 || {}) };
+      return true;
+    }, { source: 'reset-character-outfit' });
+
+    if (!found) return { ok: false, reason: '未找到目标角色记录' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, charId, appearance: restoredAppearance, isOverridden: false };
   }
 
   async function microEditWorldField(field, nextValue) {
@@ -9903,6 +11268,96 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return hero;
   }
 
+  function ensureOptionAOutfitDomOnRoot(root) {
+    if (!root || !DOC) return false;
+    const existingGrid = queryOne(root, '[data-field="roleOutfitGrid"], .ks-status-outfit-grid, .custom-ks-status-outfit-grid');
+    const existingEdit = queryOne(root, '[data-ks-micro-edit="outfit"], [data-micro-edit="outfit"]');
+    const existingLegacyOutfit = queryOne(root, '[data-field="roleOutfit"]');
+    const existingVariantBadge = queryOne(root, '[data-field="roleOutfitVariantBadge"]');
+    const existingOverrideBadge = queryOne(root, '[data-field="roleOutfitOverrideBadge"]');
+    const existingFallback = queryOne(root, '[data-field="roleOutfitFallback"]');
+    if (
+      existingGrid
+      && existingEdit
+      && existingVariantBadge
+      && existingOverrideBadge
+      && existingFallback
+      && !existingLegacyOutfit
+    ) {
+      return false;
+    }
+
+    const anchor = queryOne(root, '[data-ks-section="appearanceOutfit"]')
+      || existingLegacyOutfit
+      || queryOne(root, '[data-field="roleAppearance"]')
+      || queryOne(root, '[data-field="outfitTop"]');
+    if (!anchor) return false;
+    const sec = anchor.tagName === 'SECTION'
+      ? anchor
+      : findAncestor(anchor, n => n.tagName === 'SECTION');
+    if (!sec) return false;
+
+    const readOnly = isHistoricalFloor(root);
+    writeDataAttr(sec, 'data-ks-section', 'ksSection', 'appearanceOutfit');
+    clearNode(sec);
+
+    const editBtn = el('button', {
+      type: 'button',
+      className: 'ks-micro-edit-btn',
+      text: '✎',
+      title: '编辑当前外貌与衣着',
+      disabled: readOnly,
+      dataset: { ksMicroEdit: 'outfit' },
+      attrs: {
+        'aria-label': '编辑当前外貌与衣着',
+        'aria-disabled': readOnly ? 'true' : 'false',
+      },
+    });
+    const secHead = el('div', { className: 'ks-status-sec-head' }, [
+      el('div', { className: 'ks-status-sec-title-group' }, [
+        el('h4', { text: '外貌与衣着' }),
+        el('span', {
+          className: 'ks-outfit-variant-badge',
+          dataset: { field: 'roleOutfitVariantBadge' },
+          hidden: true,
+        }),
+        el('span', {
+          className: 'ks-outfit-override-badge',
+          text: '已微调',
+          dataset: { field: 'roleOutfitOverrideBadge' },
+          hidden: true,
+        }),
+      ]),
+      editBtn,
+    ]);
+
+    const makeDetailCell = (cellKey, labelText, fieldKey, { wide = false, hidden = false } = {}) => el('div', {
+      className: wide ? 'ks-status-detail ks-status-detail--wide' : 'ks-status-detail',
+      dataset: { ksOutfitCell: cellKey },
+      hidden,
+    }, [
+      el('span', { text: labelText }),
+      el('strong', { text: '未记录', dataset: { field: fieldKey } }),
+    ]);
+
+    const grid = el('div', {
+      className: 'ks-status-outfit-grid',
+      dataset: { field: 'roleOutfitGrid' },
+    }, [
+      makeDetailCell('appearance', '外貌', 'roleAppearance', { wide: true }),
+      makeDetailCell('top', '上装', 'outfitTop'),
+      makeDetailCell('bottom', '下装', 'outfitBottom'),
+      makeDetailCell('accessory', '饰品', 'outfitAccessory'),
+      makeDetailCell('other', '其他', 'outfitOther', { hidden: true }),
+      makeDetailCell('fallbackOutfit', '服装', 'roleOutfitFallback', { wide: true, hidden: true }),
+    ]);
+
+    sec.appendChild(secHead);
+    sec.appendChild(grid);
+    bindMicroEditBtn(editBtn, root);
+    return true;
+  }
+
   function ensureVariantControlsOnRoot(root) {
     if (!root || !DOC) return;
     const stageBody = queryOne(root, '[data-ks-stage-body="1"], .ks-status-stage-body, .custom-ks-status-stage-body');
@@ -10164,6 +11619,30 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return true;
   }
 
+  function syncRoleOutfitVariantBadgeForRoot(root, activeVar, displayName = '', isRoleTabActive = true) {
+    if (!root || !isRoleTabActive) return;
+    const badges = queryAll(root, '[data-field="roleOutfitVariantBadge"]');
+    if (!badges.length) return;
+    let badgeText = '';
+    if (activeVar && typeof activeVar === 'object') {
+      const isDefaultVar = activeVar.isDefault === true || safeText(activeVar.id).trim() === 'default';
+      if (!isDefaultVar) {
+        const rawLbl = safeText(activeVar.label || activeVar.id).trim();
+        const shortLbl = formatShortVariantLabel(rawLbl, displayName, activeVar);
+        if (shortLbl) badgeText = `当前立绘：${shortLbl}`;
+      }
+    }
+    badges.forEach(badge => {
+      badge.textContent = badgeText;
+      badge.hidden = !badgeText;
+      if (badgeText && activeVar?.label) {
+        badge.title = safeText(activeVar.label);
+      } else if (badge.removeAttribute) {
+        try { badge.removeAttribute('title'); } catch {}
+      }
+    });
+  }
+
   function syncVariantControlsForRoot(root, target, state, activeTab) {
     if (!root) return;
     syncSafeModeDomForRoot(root);
@@ -10226,6 +11705,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       btn.classList?.toggle?.('is-active', isMasked);
       btn.classList?.toggle?.('custom-is-active', isMasked);
     });
+
+    if (activeTab === 'roles') {
+      syncRoleOutfitVariantBadgeForRoot(root, hasVariantTarget ? activeVar : null, target?.alt || '', true);
+    }
 
     const popover = queryOne(root, '[data-field="variantPopover"]');
     if (popover && !popover.hidden) {
@@ -11011,9 +12494,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         : rawCurrentForm;
       const rawDesire = rec.情欲度 !== undefined ? rec.情欲度 : rec.情欲值;
       const rawDesireStage = safeText(rec._情欲阶段 || '').trim();
-      const appearanceSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
-        ? rec.外观与衣着
-        : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : {});
+      const resolvedAppearance = resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, currentForm);
       const nestedBag = rec.背包 && typeof rec.背包 === 'object' && !Array.isArray(rec.背包)
         && (
           (rec.背包.装备 && typeof rec.背包.装备 === 'object')
@@ -11061,12 +12542,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           ...(rec.扩展特征 && typeof rec.扩展特征 === 'object' ? rec.扩展特征 : {}),
         },
         appearance: {
-          外貌: safeText(appearanceSrc.外貌 || profile?.appearanceSummary?.外貌 || '未记录'),
-          上装: safeText(appearanceSrc.上装 || profile?.appearanceSummary?.上装 || '未记录'),
-          下装: safeText(appearanceSrc.下装 || profile?.appearanceSummary?.下装 || '未记录'),
-          饰品: safeText(appearanceSrc.饰品 || profile?.appearanceSummary?.饰品 || '未记录'),
-          其他: safeText(appearanceSrc.其他 || profile?.appearanceSummary?.其他 || '未记录'),
+          外貌: resolvedAppearance.外貌 || '未记录',
+          上装: resolvedAppearance.上装 || '',
+          下装: resolvedAppearance.下装 || '',
+          饰品: resolvedAppearance.饰品 || '',
+          其他: resolvedAppearance.其他 || '',
         },
+        resolvedAppearance,
+        outfitOverridden: Boolean(resolvedAppearance.isOverridden),
         appearanceLines: profile?.appearanceLines || [],
         outfitLines: profile?.outfitLines || [],
         abilities: {
@@ -12761,7 +14244,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (!isSafeKey(key)) return;
         const isObj = item && typeof item === 'object';
         const name = isObj ? safeText(item.名称 || item.显示名 || key) : key;
-        const desc = isObj ? safeText(item.描述 || item.说明 || item.备注 || '') : safeText(item);
+        const rawDesc = isObj ? safeText(item.描述 || item.说明 || item.备注 || '') : safeText(item);
+        const desc = cleanProfileDisplayText(rawDesc);
         const typeStr = isObj ? safeText(item.类型 || '') : '';
         const tagsStr = isObj && Array.isArray(item.标签) ? item.标签.join(' ') : '';
         const qty = isObj && item.数量 !== undefined ? `×${item.数量}` : '';
@@ -13844,6 +15328,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   function hydrateRoleSection(root, state, roles, options = {}) {
+    ensureOptionAOutfitDomOnRoot(root);
     roleContextByRoot.set(root, { state, roles, fromOverride: Boolean(options?.fromOverride) });
     const rail = queryOne(root, '[data-field="relationRail"]');
     if (!roles.length) {
@@ -13863,6 +15348,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       queryAll(root, '[data-field="characterSubtitle"]').forEach(node => {
         node.textContent = '在对话中结识伙伴后将在此展示档案';
         node.hidden = false;
+      });
+      queryAll(root, '[data-field="roleOutfitVariantBadge"]').forEach(node => {
+        node.textContent = '';
+        node.hidden = true;
+      });
+      queryAll(root, '[data-field="roleOutfitOverrideBadge"]').forEach(node => {
+        node.hidden = true;
       });
       syncStatusRootBackdrop(root, state);
       return;
@@ -14034,6 +15526,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
     // Stage v0.3.2 Task 2: Option A full-backdrop portrait sync (tab-aware + dual-layer crossfade + suppresses world scene clash)
     syncStatusRootBackdrop(root, state);
+    syncRoleOutfitVariantBadgeForRoot(
+      root,
+      (!vis.hasCustomPortrait && vis.variantInfo?.activeVariant) ? vis.variantInfo.activeVariant : null,
+      activeRole.displayName,
+      true,
+    );
 
     // Stage v0.3.2 Task 3: Semantic deduplicated role header (fixes Munin 3x repeat & V031-UI-03 Perlica!)
     const headerMeta = dedupeRoleHeaderMeta({
@@ -14155,9 +15653,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
     });
 
-    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + #860 A-P2-01 strip meta stage-diff hints + Stage 2.9 hide empty section)
+    // World-specific Extension Attributes chips (V022-UI-01 pure DOM masking + #860 A-P2-01 strip meta stage-diff hints + Stage 2.9 hide empty section + v0.4.2 Task 2 director-paren wash)
     const sanitizeExtensionDisplayValue = rawVal => {
-      let s = stripDisplayMarkdown(safeText(rawVal)).trim();
+      let s = cleanProfileDisplayText(rawVal);
       if (!s) return '';
       s = s
         .replace(/[（(][^）)]*(?:见阶段差异|详见阶段差异|阶段差异)[^）)]*[）)]/g, '')
@@ -14197,23 +15695,68 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       sec.hidden = !hasVisibleExtraTraits;
     });
 
-    // Appearance & Outfit (Character Format v1 multi-line clean, 阶段差异 stripped + V022-UI-01 pure DOM masking!)
-    const rawAppText = activeRole.appearanceLines.length
-      ? activeRole.appearanceLines.join('；')
-      : activeRole.appearance.外貌;
-    const rawOutfitText = activeRole.outfitLines.length
-      ? activeRole.outfitLines.join('；')
-      : [activeRole.appearance.上装, activeRole.appearance.下装, activeRole.appearance.饰品, activeRole.appearance.其他]
-          .filter(s => s && s !== '未记录').join('；') || '未记录';
-    setFieldText(root, 'roleAppearance', stripDisplayMarkdown(maskFieldText(rawAppText || '未记录')));
-    setFieldText(root, 'roleOutfit', stripDisplayMarkdown(maskFieldText(rawOutfitText)));
-    setFieldText(root, 'outfitAppearance', stripDisplayMarkdown(maskFieldText(activeRole.appearance.外貌)));
-    setFieldText(root, 'outfitTop', stripDisplayMarkdown(maskFieldText(activeRole.appearance.上装)));
-    setFieldText(root, 'outfitBottom', stripDisplayMarkdown(maskFieldText(activeRole.appearance.下装)));
-    setFieldText(root, 'outfitAccessory', stripDisplayMarkdown(maskFieldText(activeRole.appearance.饰品)));
-    setFieldText(root, 'outfitOther', stripDisplayMarkdown(maskFieldText(activeRole.appearance.其他)));
+    // Stage v0.4.2 Option A Appearance & Outfit (0% duplication, smart empty hide, odd span2, multi-form + override + Task 2 defense-in-depth wash!)
+    const resolvedApp = activeRole.resolvedAppearance || resolveRoleAppearanceForDisplay(
+      activeRole.id,
+      activeRole.record,
+      activeRole.profile,
+      REG.characters?.[activeRole.id] || null,
+      activeRole.currentForm,
+    );
+    const maskAndCleanOutfitSlot = raw => {
+      const cleaned = cleanProfileDisplayText(raw);
+      if (isOutfitBlankValue(cleaned)) return '';
+      const masked = maskFieldText(cleaned);
+      const finalStr = cleanProfileDisplayText(masked);
+      return isOutfitBlankValue(finalStr) ? '' : finalStr;
+    };
+    const displayAppearance = maskAndCleanOutfitSlot(resolvedApp.外貌) || '未记录';
+    const subCellDefs = [
+      { key: 'top', field: 'outfitTop', value: maskAndCleanOutfitSlot(resolvedApp.上装) },
+      { key: 'bottom', field: 'outfitBottom', value: maskAndCleanOutfitSlot(resolvedApp.下装) },
+      { key: 'accessory', field: 'outfitAccessory', value: maskAndCleanOutfitSlot(resolvedApp.饰品) },
+      { key: 'other', field: 'outfitOther', value: maskAndCleanOutfitSlot(resolvedApp.其他) },
+    ];
+    const visibleSubCells = subCellDefs.filter(c => Boolean(c.value));
+    const displayFallbackOutfit = visibleSubCells.length === 0
+      ? maskAndCleanOutfitSlot(resolvedApp.fallbackOutfit || joinCleanDisplayClauses(activeRole.outfitLines || []))
+      : '';
+    const showFallbackOutfit = visibleSubCells.length === 0 && Boolean(displayFallbackOutfit);
 
-    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw **)
+    setFieldText(root, 'roleAppearance', displayAppearance);
+    setFieldText(root, 'outfitAppearance', displayAppearance);
+    setFieldText(root, 'outfitTop', subCellDefs[0].value || '未记录');
+    setFieldText(root, 'outfitBottom', subCellDefs[1].value || '未记录');
+    setFieldText(root, 'outfitAccessory', subCellDefs[2].value || '未记录');
+    setFieldText(root, 'outfitOther', subCellDefs[3].value || '未记录');
+    setFieldText(root, 'roleOutfitFallback', showFallbackOutfit ? displayFallbackOutfit : '');
+
+    const oddSpanKey = visibleSubCells.length % 2 === 1
+      ? visibleSubCells[visibleSubCells.length - 1].key
+      : '';
+    queryAll(root, '[data-field="roleOutfitGrid"], .ks-status-outfit-grid, .custom-ks-status-outfit-grid').forEach(gridEl => {
+      subCellDefs.forEach(item => {
+        const cell = queryOne(gridEl, `[data-ks-outfit-cell="${item.key}"]`);
+        if (!cell) return;
+        const isVisible = Boolean(item.value);
+        cell.hidden = !isVisible;
+        const shouldSpan2 = isVisible && item.key === oddSpanKey;
+        cell.classList?.toggle?.('ks-status-detail--span2', shouldSpan2);
+        cell.classList?.toggle?.('custom-ks-status-detail--span2', shouldSpan2);
+      });
+      const fallbackCell = queryOne(gridEl, '[data-ks-outfit-cell="fallbackOutfit"]');
+      if (fallbackCell) {
+        fallbackCell.hidden = !showFallbackOutfit;
+      }
+    });
+
+    const isOutfitOverridden = Boolean(resolvedApp.isOverridden || activeRole.outfitOverridden);
+    queryAll(root, '[data-field="roleOutfitOverrideBadge"]').forEach(badge => {
+      badge.textContent = '已微调';
+      badge.hidden = !isOutfitOverridden;
+    });
+
+    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw ** + v0.4.2 Task 2 clean)
     queryAll(root, '[data-field="roleAbilities"], [data-field="abilityList"]').forEach(box => {
       clearNode(box);
       const entries = Object.entries(activeRole.abilities || {});
@@ -14227,54 +15770,52 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (typeof abData === 'string') {
           rawDesc = abData;
         } else {
-          const explain = safeText(abData?.说明).trim();
-          const effect = safeText(abData?.现实作用).trim();
-          const cond = safeText(abData?.使用条件).trim();
+          const explain = cleanProfileDisplayText(abData?.说明);
+          const effect = cleanProfileDisplayText(abData?.现实作用);
+          const cond = cleanProfileDisplayText(abData?.使用条件);
           const parts = [];
           if (explain) parts.push(explain);
           if (effect && effect !== explain) parts.push(effect);
           if (cond) parts.push(`条件：${cond}`);
           rawDesc = parts.join(' · ');
         }
-        const desc = stripDisplayMarkdown(rawDesc);
-        const cleanAbName = stripDisplayMarkdown(abName);
+        const desc = cleanProfileDisplayText(rawDesc);
+        const cleanAbName = cleanProfileDisplayText(abName);
         if (spoilerMasked && (hasSpoilerToken(cleanAbName) || hasSpoilerToken(desc))) {
           maskedAbilities += 1;
           return;
         }
         box.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('strong', { text: cleanAbName }),
+          el('strong', { text: cleanAbName || stripDisplayMarkdown(abName) }),
           desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
         ]));
       });
       if (maskedAbilities > 0) appendSpoilerLockedRow(box);
     });
 
-    // Relationships clues (V022-UI-01 pure DOM masking + V023-UI-05 strip raw **)
+    // Relationships clues (V022-UI-01 pure DOM masking + V023-UI-05 strip raw ** + v0.4.2 Task 2 clean clause join)
     queryAll(root, '[data-field="roleRelationships"], [data-field="relationshipList"]').forEach(box => {
       clearNode(box);
       if (activeRole.relationships.length) {
         let maskedRels = 0;
         activeRole.relationships.forEach(rel => {
-          const targetName = stripDisplayMarkdown(rel.target);
-          const summaryText = stripDisplayMarkdown(rel.summary || '');
-          const detailText = stripDisplayMarkdown(
-            [rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])].filter(Boolean).join('；'),
-          );
+          const targetName = cleanProfileDisplayText(rel.target) || stripDisplayMarkdown(rel.target);
+          const summaryText = cleanProfileDisplayText(rel.summary || '');
+          const detailText = joinCleanDisplayClauses([rel.summary, ...(Array.isArray(rel.details) ? rel.details : [])]);
           const isMaskedSecretRelTarget = activeRole.id === 'SP-CHAR-CINDERELLA-001' && targetName === '红蔷薇';
           if (spoilerMasked && (isMaskedSecretRelTarget || hasSpoilerToken(targetName))) {
             maskedRels += 1;
             return;
           }
           if (spoilerMasked && summaryText && hasSpoilerToken(summaryText)) {
-            const safeSummary = maskBelowFoldText(summaryText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
+            const safeSummary = cleanProfileDisplayText(maskBelowFoldText(summaryText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe }));
             if (!safeSummary || DANGLING_CONJUNCTION_RE.test(safeSummary)) {
               maskedRels += 1;
               return;
             }
           }
           if (spoilerMasked && hasSpoilerToken(detailText)) {
-            const safeDetail = maskBelowFoldText(detailText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe });
+            const safeDetail = cleanProfileDisplayText(maskBelowFoldText(detailText, { fallbackLabel: '', extraRe: roleExtraSpoilerRe }));
             if (!safeDetail || DANGLING_CONJUNCTION_RE.test(safeDetail)) {
               maskedRels += 1;
               return;
@@ -14300,8 +15841,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
       let maskedClues = 0;
       clueEntries.forEach(([target, summary]) => {
-        const cleanTarget = stripDisplayMarkdown(target);
-        const sumText = stripDisplayMarkdown(summary);
+        const cleanTarget = cleanProfileDisplayText(target) || stripDisplayMarkdown(target);
+        const sumText = cleanProfileDisplayText(summary);
         if (spoilerMasked && (hasSpoilerToken(cleanTarget) || hasSpoilerToken(sumText))) {
           maskedClues += 1;
           return;
@@ -14384,9 +15925,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
     });
 
-    // Bind inline micro-edit buttons for selected character
-    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="desire"], [data-ks-micro-edit="attitude"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="desire"], [data-micro-edit="attitude"]').forEach(btn => {
+    // Bind inline micro-edit buttons for selected character (incl. v0.4.2 Option A outfit button)
+    queryAll(root, '[data-ks-micro-edit="affection"], [data-ks-micro-edit="trust"], [data-ks-micro-edit="desire"], [data-ks-micro-edit="attitude"], [data-ks-micro-edit="outfit"], [data-micro-edit="affection"], [data-micro-edit="trust"], [data-micro-edit="desire"], [data-micro-edit="attitude"], [data-micro-edit="outfit"]').forEach(btn => {
       writeDataAttr(btn, 'data-ks-role-id', 'ksRoleId', activeRole.id);
+      btn.disabled = roleReadOnly;
+      btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
     });
   }
 
@@ -14429,6 +15972,21 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
   }
 
+  function bindMicroEditBtn(btn, root) {
+    if (!btn || !root) return;
+    bindOnce(btn, 'click', ev => {
+      ev.stopPropagation?.();
+      if (isHistoricalFloor(root)) {
+        showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+        return;
+      }
+      const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
+        || readDataAttr(btn, 'data-micro-edit', 'microEdit');
+      const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
+      openMicroEditPopover(kind, btn, { roleId, sourceRoot: root });
+    });
+  }
+
   function bindStatusRootInteractions(root) {
     if (!root || (boundElements && boundElements.has(root))) return;
     if (boundElements) boundElements.add(root);
@@ -14465,17 +16023,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
     // Micro-edit buttons (respects historical-floor read-only guard!)
     queryAll(root, '[data-ks-micro-edit], [data-micro-edit]').forEach(btn => {
-      bindOnce(btn, 'click', ev => {
-        ev.stopPropagation?.();
-        if (isHistoricalFloor(root)) {
-          showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
-          return;
-        }
-        const kind = readDataAttr(btn, 'data-ks-micro-edit', 'ksMicroEdit')
-          || readDataAttr(btn, 'data-micro-edit', 'microEdit');
-        const roleId = readDataAttr(btn, 'data-ks-role-id', 'ksRoleId') || getSelectedRoleForRoot(root);
-        openMicroEditPopover(kind, btn, { roleId, sourceRoot: root });
-      });
+      bindMicroEditBtn(btn, root);
     });
 
     // Inventory Search Input (allowed even on historical floors!)
@@ -14714,6 +16262,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   function hydrateStatusBar(root, overrideState = null) {
     if (!root || destroyed) return false;
     ensureStyles();
+    ensureOptionAOutfitDomOnRoot(root);
     bindStatusRootInteractions(root);
 
     const floorIdx = getStatusRootFloorIndex(root);
@@ -15179,6 +16728,143 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     removeNode(existing);
   }
 
+  function openOutfitMicroEditModal(roleId, anchorEl = null, contextInfo = {}) {
+    if (destroyed || !DOC || !DOC.body) return null;
+    const sourceRoot = contextInfo.sourceRoot
+      || (anchorEl ? findAncestor(anchorEl, n => readDataAttr(n, 'data-ks-status', 'ksStatus') === '1') : null);
+    if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+      showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
+      return null;
+    }
+    const targetRoleId = safeText(roleId || lastClickedRoleId || (sourceRoot ? getSelectedRoleForRoot(sourceRoot) : '')).trim();
+    const state = currentState();
+    const rec = targetRoleId ? state.角色状态?.[targetRoleId] : null;
+    if (!targetRoleId || !rec) {
+      showToast('warning', '当前暂无可编辑的角色外貌与衣着记录。');
+      return null;
+    }
+
+    const profile = getParsedCharacter(targetRoleId);
+    const regChar = REG.characters?.[targetRoleId] || null;
+    const roles = collectMergedRoles(state);
+    const activeRoleObj = roles.find(r => r.id === targetRoleId) || null;
+    const displayName = safeText(activeRoleObj?.displayName || rec.显示名 || profile?.displayName || targetRoleId).trim();
+    const activeForm = safeText(activeRoleObj?.currentForm || rec.当前形态 || profile?.defaultForm || regChar?.defaultForm || '').trim();
+    const resolvedApp = resolveRoleAppearanceForDisplay(targetRoleId, rec, profile, regChar, activeForm);
+    const hasOverride = Boolean(resolvedApp.isOverridden || hasNonEmptyOutfitOverride(rec.衣着覆写));
+
+    activeOverlayKind = 'outfit-edit';
+    return openOverlay(
+      `编辑外貌与衣着（${displayName}）`,
+      `${activeForm ? `当前形态：${activeForm} · ` : ''}修改内容将持久保存于当前存档，可随时一键恢复原档默认`,
+      body => {
+        const fieldSpecs = [
+          { key: '外貌', label: '外貌', rows: '3', placeholder: '发型、发色、眸色、神态与体态特征…' },
+          { key: '上装', label: '上装', rows: '2', placeholder: '外套、上衣、马甲、连衣裙上半身等…' },
+          { key: '下装', label: '下装', rows: '2', placeholder: '裤装、裙装、袜类、鞋靴等…' },
+          { key: '饰品', label: '饰品', rows: '2', placeholder: '礼帽、耳饰、手套、胸针、腕表等…' },
+          { key: '其他', label: '其他（留空则自动隐藏该栏位）', rows: '2', placeholder: '留空则状态栏自动隐藏此格，不占版面' },
+        ];
+        const inputs = {};
+        const grid = el('div', {
+          className: 'ks-outfit-edit-grid',
+          dataset: { ksOutfitEditForm: targetRoleId },
+        });
+        fieldSpecs.forEach(spec => {
+          const initialVal = isOutfitBlankValue(resolvedApp[spec.key]) ? '' : resolvedApp[spec.key];
+          const textarea = el('textarea', {
+            className: 'ks-input ks-outfit-edit-textarea',
+            value: initialVal,
+            placeholder: spec.placeholder,
+            dataset: { ksOutfitInput: spec.key },
+            attrs: { rows: spec.rows, 'aria-label': spec.label },
+          });
+          inputs[spec.key] = textarea;
+          grid.appendChild(el('label', {
+            className: `ks-outfit-edit-field${spec.key === '外貌' || spec.key === '其他' ? ' ks-outfit-edit-field--wide' : ''}`,
+          }, [
+            el('span', { className: 'ks-outfit-edit-label', text: spec.label }),
+            textarea,
+          ]));
+        });
+
+        const errorEl = el('div', { className: 'ks-error-text', hidden: true });
+        const resetBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '恢复原档默认',
+          dataset: { ksOutfitAction: 'reset' },
+          title: '清空当前角色的自定义衣着覆写，恢复世界书/当前形态默认描述',
+        });
+        const cancelBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '取消',
+          dataset: { ksOutfitAction: 'cancel' },
+          on: { click: closeOverlay },
+        });
+        const saveBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: '保存修改',
+          dataset: { ksOutfitAction: 'save' },
+        });
+
+        resetBtn.addEventListener('click', withButtonLock(resetBtn, async () => {
+          if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+            errorEl.textContent = '历史楼层只读，请前往最新楼层编辑。';
+            errorEl.hidden = false;
+            return;
+          }
+          const res = await resetCharacterOutfitOverride(targetRoleId);
+          if (!res?.ok) {
+            errorEl.textContent = res?.reason || '恢复失败';
+            errorEl.hidden = false;
+            return;
+          }
+          closeOverlay();
+          showToast('success', `已恢复 ${displayName} 原档默认外貌与衣着`);
+        }));
+
+        saveBtn.addEventListener('click', withButtonLock(saveBtn, async () => {
+          if (sourceRoot && isHistoricalFloor(sourceRoot)) {
+            errorEl.textContent = '历史楼层只读，请前往最新楼层编辑。';
+            errorEl.hidden = false;
+            return;
+          }
+          const payload = {};
+          OUTFIT_FIELD_KEYS.forEach(k => {
+            payload[k] = safeText(inputs[k]?.value ?? '');
+          });
+          const res = await microEditCharacterOutfit(targetRoleId, payload);
+          if (!res?.ok) {
+            errorEl.textContent = res?.reason || '保存失败';
+            errorEl.hidden = false;
+            return;
+          }
+          closeOverlay();
+          showToast('success', res.isOverridden ? `已保存 ${displayName} 的外貌与衣着微调` : `已更新 ${displayName} 的外貌与衣着`);
+        }));
+
+        const statusHint = el('div', {
+          className: 'ks-hint-text',
+          text: hasOverride
+            ? '当前角色存在自定义微调（状态栏已显示「已微调」徽章），点击「恢复原档默认」可还原世界书默认设定。'
+            : '提示：仅修改需要调整的栏目即可，留空「其他」会自动隐藏该格。',
+        });
+
+        body.appendChild(grid);
+        body.appendChild(statusHint);
+        body.appendChild(errorEl);
+        body.appendChild(el('div', { className: 'ks-outfit-edit-actions' }, [
+          resetBtn,
+          el('div', { className: 'ks-btn-row' }, [cancelBtn, saveBtn]),
+        ]));
+        try { inputs.上装?.focus?.(); } catch {}
+      },
+    );
+  }
+
   function openMicroEditPopover(kind, anchorEl, contextInfo = {}) {
     if (destroyed || !DOC || !DOC.body) return null;
     const sourceRoot = contextInfo.sourceRoot
@@ -15186,6 +16872,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (sourceRoot && isHistoricalFloor(sourceRoot)) {
       showToast('info', '历史楼层为只读快照，请前往最新楼层编辑。');
       return null;
+    }
+    if (kind === 'outfit') {
+      const targetRoleId = contextInfo.roleId || lastClickedRoleId || (sourceRoot ? getSelectedRoleForRoot(sourceRoot) : '');
+      return openOutfitMicroEditModal(targetRoleId, anchorEl, { sourceRoot });
     }
     ensureStyles();
     closeMicroEditPopover();
@@ -17217,8 +18907,25 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-regex-toast{position:fixed;right:16px;top:calc(100vh - 16px);top:calc(100dvh - 16px);bottom:auto;transform:translateY(-100%);z-index:9980;width:min(360px,calc(100vw - 32px));background:#1e293b;color:#f8fafc;border:1px solid rgba(245,158,11,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box}
 .ks-regex-toast-title{font-size:13px;font-weight:700;color:#fcd34d}
 .ks-regex-toast-body{font-size:12px;line-height:1.5;color:#cbd5e1}
-.ks-status-relation-rail,.custom-ks-status-relation-rail{position:relative;max-width:100%}
-.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;padding:0 18px 4px 0;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
+.ks-status-relation-rail,.custom-ks-status-relation-rail{position:sticky;top:0;z-index:8;width:auto;max-width:none;margin:-10px -12px 6px -12px;padding:6px 12px 4px 12px;background:rgba(11,17,32,.90);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(56,189,248,.22)}
+.ks-status-relation-rail::after,.custom-ks-status-relation-rail::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:10px;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.72),rgba(11,17,32,0))}
+.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;padding:0 18px 2px 0;max-width:100%;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.32) transparent;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}
+.ks-status-rail-items:empty,.custom-ks-status-rail-items:empty{display:none;padding:0}
+.ks-status-scroll,.custom-ks-status-scroll{scroll-padding-top:44px;padding-bottom:16px}
+[data-ks-status="1"][data-tab="roles"] .ks-status-scroll,[data-ks-status="1"][data-tab="roles"] .custom-ks-status-scroll,.ks-status-root[data-tab="roles"] .ks-status-scroll,.custom-ks-status-root[data-tab="roles"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-tab="overview"] .ks-status-scroll,[data-ks-status="1"][data-tab="inventory"] .ks-status-scroll,[data-ks-status="1"][data-tab="plot"] .ks-status-scroll,[data-ks-status="1"][data-tab="overview"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="inventory"] .custom-ks-status-scroll,[data-ks-status="1"][data-tab="plot"] .custom-ks-status-scroll,.ks-status-root[data-tab="overview"] .ks-status-scroll,.ks-status-root[data-tab="inventory"] .ks-status-scroll,.ks-status-root[data-tab="plot"] .ks-status-scroll,.custom-ks-status-root[data-tab="overview"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab="inventory"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab="plot"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}
+.ks-status-sec-title-group,.custom-ks-status-sec-title-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;flex:1 1 auto}
+.ks-outfit-variant-badge,.custom-ks-outfit-variant-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.42);background:rgba(14,165,233,.16);color:#bae6fd;font-size:10.5px;line-height:1.25;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-outfit-variant-badge:empty,.custom-ks-outfit-variant-badge:empty{display:none}
+.ks-outfit-override-badge,.custom-ks-outfit-override-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.46);background:rgba(245,158,11,.16);color:#fde68a;font-size:10px;font-weight:600;line-height:1.25;white-space:nowrap}
+.ks-status-outfit-grid,.custom-ks-status-outfit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;max-width:100%}
+.ks-status-detail--wide,.custom-ks-status-detail--wide,.ks-status-detail--span2,.custom-ks-status-detail--span2{grid-column:1/-1}
+.ks-outfit-edit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ks-outfit-edit-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ks-outfit-edit-field--wide{grid-column:1/-1}
+.ks-outfit-edit-label{font-size:12px;font-weight:600;color:#bae6fd}
+.ks-outfit-edit-textarea{width:100%;min-height:54px;resize:vertical;line-height:1.45;font-family:inherit}
+.ks-outfit-edit-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid rgba(148,163,184,.16)}
 .ks-status-rail-items::-webkit-scrollbar,.custom-ks-status-rail-items::-webkit-scrollbar{height:4px}
 .ks-status-rail-items::-webkit-scrollbar-track,.custom-ks-status-rail-items::-webkit-scrollbar-track{background:transparent}
 .ks-status-rail-items::-webkit-scrollbar-thumb,.custom-ks-status-rail-items::-webkit-scrollbar-thumb{background:rgba(148,163,184,.32);border-radius:999px}
@@ -17400,7 +19107,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitStage"]::before{display:none!important;content:none!important}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"],.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}
-[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"]:not([data-tab="inventory"]):not([data-tab="plot"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:10px 10px 18px 10px;scroll-padding-top:44px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .ks-status-scroll,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .custom-ks-status-scroll,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"][data-tab="overview"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}
+[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-relation-rail,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-relation-rail,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-relation-rail,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-relation-rail{margin:-10px -10px 6px -10px;padding:6px 10px 4px 10px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions{gap:4px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}
 [data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,[data-ks-status="1"][data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock,.ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode="cinema-wide"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}
@@ -17438,10 +19147,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 [data-ks-status="1"][data-ui-visible="false"] .ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-ui-restore,[data-ks-status="1"][data-ui-visible="false"] .ks-status-art-zoom,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-art-zoom{display:inline-flex}
 [data-ks-status="1"][data-ui-visible="false"] .ks-variant-stage-dock,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-stage-dock,.ks-status-root[data-ui-visible="false"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}
 [data-ks-status="1"][data-ui-visible="false"] .ks-variant-popover,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-variant-popover,.ks-status-root[data-ui-visible="false"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible="false"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}
-@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
+@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover,.ks-status-relation-rail,.custom-ks-status-relation-rail{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-status-relation-rail,.custom-ks-status-relation-rail{background:rgba(11,17,32,.95)}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-topbar,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-topbar,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-footer,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-footer,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-section,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-section,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-current,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-current,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-detail,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-detail,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-quote,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-quote,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-affection,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-affection,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-status-attitude,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-status-attitude,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-inv-item,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-inv-item,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-asset-card,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-asset-card,[data-ks-status="1"][data-ks-has-portrait="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-portrait="true"] .custom-ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .ks-portfolio-summary,[data-ks-status="1"][data-ks-has-custom-bg="true"] .custom-ks-portfolio-summary{background:rgba(11,17,32,.82)}}
 @media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-overlay{padding:8px}.ks-modal{max-height:92vh;max-height:92dvh}.ks-modal-body{padding:10px 12px}.ks-btn-danger-split{margin-left:0}[data-ks-status="1"][data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),[data-ks-status="1"][data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portrait"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]),.custom-ks-status-root[data-ui-visible="true"] [data-field="portraitPrev"][data-ks-portrait-kind="standing"]:not([data-ks-portrait-fit="feathered-contain"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}}
 @media (max-width:600px){[data-ks-status="1"] .ks-status-pin,[data-ks-status="1"] .custom-ks-status-pin{display:none}}
-@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
+@media (max-width:559px){.ks-status-outfit-grid,.custom-ks-status-outfit-grid{grid-template-columns:minmax(0,1fr);gap:6px}.ks-outfit-edit-grid{grid-template-columns:minmax(0,1fr);gap:8px}}
+@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 210px);max-height:calc(100dvh - 210px);display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .ks-status-topbar,[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]) .custom-ks-status-topbar{flex:0 0 auto}[data-ks-status="1"] [data-ks-stage-body="1"],[data-ks-status="1"] .ks-status-stage-body,[data-ks-status="1"] .custom-ks-status-stage-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}[data-ks-status="1"] .ks-status-footer,[data-ks-status="1"] .custom-ks-status-footer{flex:0 0 auto}[data-ks-status="1"][data-ui-visible="false"],.ks-status-root[data-ui-visible="false"],.custom-ks-status-root[data-ui-visible="false"],[data-ks-status="1"][data-ui-visible="false"] [data-ks-stage-body="1"],[data-ks-status="1"][data-ui-visible="false"] .ks-status-stage-body,[data-ks-status="1"][data-ui-visible="false"] .custom-ks-status-stage-body{min-height:380px}[data-ks-status="1"] .ks-status-topbar,[data-ks-status="1"] .custom-ks-status-topbar{padding:6px 8px;gap:4px}[data-ks-status="1"] .ks-status-location-wrap,[data-ks-status="1"] .custom-ks-status-location-wrap{flex-wrap:nowrap;width:100%;gap:5px;overflow:hidden}[data-ks-status="1"] .ks-status-world-tag,[data-ks-status="1"] .custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-location-pair,[data-ks-status="1"] .custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-location,[data-ks-status="1"] .custom-ks-status-location{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;overflow-wrap:normal}[data-ks-status="1"] .ks-status-world-meta,[data-ks-status="1"] .custom-ks-status-world-meta{width:100%;gap:4px 6px}[data-ks-status="1"] .ks-status-time-wrap,[data-ks-status="1"] .custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}[data-ks-status="1"] .ks-status-time,[data-ks-status="1"] .custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}[data-ks-status="1"] .ks-status-mode,[data-ks-status="1"] .custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}[data-ks-status="1"] .ks-status-quick-actions,[data-ks-status="1"] .custom-ks-status-quick-actions{flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;width:100%;gap:4px;padding:0 16px 1px 0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 14px),transparent 100%)}[data-ks-status="1"] .ks-status-quick-actions .ks-status-quick-button,[data-ks-status="1"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}[data-ks-status="1"] .ks-status-scroll,[data-ks-status="1"] .custom-ks-status-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:7px 9px 16px 9px;scroll-padding-top:40px}.ks-status-relation-rail,.custom-ks-status-relation-rail{margin:-7px -9px 4px -9px;padding:3px 9px 2px 9px}.ks-status-rail-items,.custom-ks-status-rail-items{gap:4px;padding:0 16px 1px 0}[data-ks-status="1"] .ks-status-role,[data-ks-status="1"] .custom-ks-status-role,[data-ks-status="1"] [data-field="characterRoles"]{font-size:10.5px;padding:1px 6px}}
 @media (max-width:400px){[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] .custom-ks-role-mobile-hero,[data-ks-status="1"][data-ks-stage-mode="mobile-hero"][data-ks-has-portrait="true"][data-ui-visible="true"] [data-ks-mobile-hero="1"]{height:192px;min-height:186px}.ks-asset-card,.custom-ks-asset-card{padding:8px 9px;gap:6px}.ks-asset-toggle-btn,.custom-ks-asset-toggle-btn,.ks-inv-gift-btn,.custom-ks-inv-gift-btn{padding:3px 8px;font-size:11px}}
 @media (max-width:420px){[data-ks-status="1"] .ks-status-current,[data-ks-status="1"] .custom-ks-status-current,.ks-status-current,.custom-ks-status-current{padding:7px 8px;gap:7px}[data-ks-status="1"] .ks-status-affection,[data-ks-status="1"] .custom-ks-status-affection,.ks-status-affection,.custom-ks-status-affection{padding:5px 7px;gap:3px}[data-ks-status="1"] .ks-status-meter,[data-ks-status="1"] .custom-ks-status-meter,[data-ks-status="1"] .ks-status-meter-row,[data-ks-status="1"] .custom-ks-status-meter-row,.ks-status-meter,.custom-ks-status-meter,.ks-status-meter-row,.custom-ks-status-meter-row{grid-template-columns:38px minmax(0,1fr) 24px;gap:4px;font-size:11px}[data-ks-status="1"] .ks-status-meter-label,[data-ks-status="1"] .custom-ks-status-meter-label,.ks-status-meter-label,.custom-ks-status-meter-label{font-size:11px}[data-ks-status="1"] .ks-status-meter-val,[data-ks-status="1"] .custom-ks-status-meter-val,.ks-status-meter-val,.custom-ks-status-meter-val{min-width:0;padding-right:2px;font-size:11px;line-height:1.3;gap:2px 4px;white-space:normal;overflow-wrap:anywhere}[data-ks-status="1"] .ks-status-meter-val strong,[data-ks-status="1"] .custom-ks-status-meter-val strong,.ks-status-meter-val strong,.custom-ks-status-meter-val strong{white-space:normal;min-width:0;overflow-wrap:anywhere;word-break:break-word}[data-ks-status="1"] .ks-status-affection-stage,[data-ks-status="1"] .custom-ks-status-affection-stage,.ks-status-affection-stage,.custom-ks-status-affection-stage{font-size:10px;line-height:1.25}[data-ks-status="1"] .ks-status-meter .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter .custom-ks-micro-edit-btn,[data-ks-status="1"] .ks-status-meter-row .ks-micro-edit-btn,[data-ks-status="1"] .custom-ks-status-meter-row .custom-ks-micro-edit-btn,.ks-status-meter .ks-micro-edit-btn,.custom-ks-status-meter .custom-ks-micro-edit-btn,.ks-status-meter-row .ks-micro-edit-btn,.custom-ks-status-meter-row .custom-ks-micro-edit-btn{padding:1px 5px;font-size:10.5px}}
 @media (max-width:380px),(max-width:420px) and (max-height:830px){[data-ks-status="1"]:not([data-collapsed="true"]):not([data-ui-visible="false"]),.ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]),.custom-ks-status-root:not([data-collapsed="true"]):not([data-ui-visible="false"]){max-height:calc(100vh - 274px);max-height:calc(100dvh - 274px);margin:4px 0}}
@@ -18547,10 +20257,22 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     toggleEpilogueMode,
     switchWorldCartridge,
     setScatteredLocation,
-    // Micro-Edits & In-Place Inventory Controls (Stage 1.5)
+    // Micro-Edits & In-Place Inventory Controls (Stage 1.5 / Stage v0.4.2 Option A Outfit Edit)
     microEditWorldField,
     microEditPlayerMoney,
     microEditCharacterMetric,
+    microEditCharacterOutfit,
+    resetCharacterOutfitOverride,
+    openOutfitMicroEditModal,
+    ensureOptionAOutfitDomOnRoot,
+    sanitizePlayerFacingProfileText: cleanProfileDisplayText,
+    resolveCharacterFormAppearance: (charId, formName = '', stateOverride = null) => {
+      const st = stateOverride || currentState();
+      const rec = charId ? st?.角色状态?.[charId] : null;
+      const profile = getParsedCharacter(charId);
+      const regChar = REG.characters?.[charId] || null;
+      return resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, formName);
+    },
     validateAttitudeFormat,
     toggleItemEquip,
     toggleItemStar,

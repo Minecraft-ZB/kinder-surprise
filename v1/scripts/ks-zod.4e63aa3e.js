@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 
-const KS_SCHEMA_VERSION = '0.4.1';
+const KS_SCHEMA_VERSION = '0.4.2';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -504,6 +504,7 @@ const 角色状态Schema = z.object({
   所在地点: z.string().prefault(''),
   身体资料,
   外观与衣着,
+  衣着覆写: 外观与衣着,
   金钱: 资金值.prefault(0),
   多币种: z.record(z.string(), 资金值).prefault({}),
   资产: z.record(z.string(), 不动产资产条目).prefault({}),
@@ -594,7 +595,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.4.1'),
+      卡版本: z.string().prefault('0.4.2'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),

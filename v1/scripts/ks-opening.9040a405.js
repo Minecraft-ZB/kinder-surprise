@@ -16,6 +16,7 @@ const _ksHydrateOptionalStage3Fields = Object.freeze([
   'firstVisibleChapter',
   'openingDisplayNameByChapter',
   'defaultFormByChapter',
+  'formAppearanceOverrides',
   'spoilerMaskChapters',
   'spoilerMaskUntilChapter',
   'openingMask',
@@ -6093,7 +6094,7 @@ function initCloudWorldbookMounter(options = {}) {
   return api;
 }
 
-  const KS_OPENING_VERSION = '0.4.1';
+  const KS_OPENING_VERSION = '0.4.2';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -6452,11 +6453,11 @@ function initCloudWorldbookMounter(options = {}) {
               Object.freeze({ 显示名: '莫格街证物袋', 品质: '普通', 类型: '道具', 位置: '随身背包', 描述: '内含放大镜、密封证物纸袋与炭笔勘查册。' }),
             ]),
             appearance: Object.freeze({
-              外貌: '银灰长发与清澈冷静双眸的维多利亚青年女侦探',
-              上装: '深色修身双排扣侦探大衣配白色立领衬衫与银扣领结',
-              下装: '利落长裤与深棕系带短靴',
-              饰品: '怀表与银质侦探徽章',
-              其他: '随身携带案件笔记与便携探查工具',
+              外貌: '浅银白色长发泛着淡薰衣草冷调，齐眉分层碎刘海，右侧肩前垂落一大束精细打卷的螺旋长卷发；清透的冰蓝至天蓝色虹膜（近看正中嵌有一点醒目猩红圆点），下眼睑带琥珀橘红晕染，唇角常含从容浅笑，带有维多利亚名侦探的克制气度',
+              上装: '高立领炭黑银饰披肩短斗篷外套，翻出亮紫罗兰内衬，左肩饰银雕徽板与蓝色排穗肩章，内搭白色竖褶衬衫与紫色翻领收腰马甲',
+              下装: '高腰修身包臀黑色短裤，内搭微透肤色质感的黑色连裤丝袜（黑丝），右大腿外侧紧扣一圈深色皮革战术腿环与枪套绑带（在黑丝腿肉上勒出利落贴合弧度），足蹬维多利亚深色修身外勤高跟短靴',
+              饰品: '头戴炭黑宽檐侦探礼帽（绕银灰丝带与黄铜半圆扣，左侧探出深蓝紫羽毛簇）；左耳垂细长蓝绿色菱形耳坠与银珠链；颈悬黑绳银吊坠；双手戴修身皮质短手套，左腕扣着银色蒸汽机械护腕仪表',
+              其他: '',
             }),
           }),
           Object.freeze({
@@ -7599,6 +7600,9 @@ function initCloudWorldbookMounter(options = {}) {
     const deadNum = (raw.deadFromChapter !== undefined && raw.deadFromChapter !== null && raw.deadFromChapter !== '')
       ? Number(raw.deadFromChapter)
       : NaN;
+    const firstVisNum = (raw.firstVisibleChapter !== undefined && raw.firstVisibleChapter !== null && raw.firstVisibleChapter !== '')
+      ? Number(raw.firstVisibleChapter)
+      : NaN;
     return {
       id,
       worldId: inferredWorld,
@@ -7633,7 +7637,11 @@ function initCloudWorldbookMounter(options = {}) {
         ? raw.spoilerMaskChapters.map(n => Number(n)).filter(n => Number.isFinite(n) && n >= 1).map(n => Math.trunc(n))
         : null,
       presenceByChapter: normalizePresenceByChapter(raw.presenceByChapter),
+      firstVisibleChapter: Number.isFinite(firstVisNum) && firstVisNum >= 1 ? Math.trunc(firstVisNum) : null,
       deadFromChapter: Number.isFinite(deadNum) && deadNum >= 1 ? Math.trunc(deadNum) : null,
+      formAppearanceOverrides: (raw.formAppearanceOverrides && typeof raw.formAppearanceOverrides === 'object' && !Array.isArray(raw.formAppearanceOverrides))
+        ? { ...raw.formAppearanceOverrides }
+        : null,
       avatarCrop: normalizeAvatarCropValue(raw.avatarCrop),
       portraitKind: normalizePortraitKindValue(raw.portraitKind, raw.avatarCrop),
       initialAffection: clampInt(raw.initialAffection ?? raw.starterDefaults?.affection, -100, 100, 20),
@@ -7667,6 +7675,15 @@ function initCloudWorldbookMounter(options = {}) {
     return ch.deadFromChapter !== null && ch.deadFromChapter !== undefined && Number(chapterNum) >= ch.deadFromChapter;
   }
 
+  function isCharAvailableAtChapter(ch, chapterNum = 1, isFreeMode = false) {
+    if (!ch || ch.defaultDisabled) return false;
+    if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
+    if (!isFreeMode && ch.firstVisibleChapter !== null && ch.firstVisibleChapter !== undefined && Number(chapterNum) < ch.firstVisibleChapter) {
+      return false;
+    }
+    return true;
+  }
+
   function resolveDefaultFormForChapter(ch, chapterNum = 1, isFreeMode = false) {
     if (!ch) return '';
     const chInt = clampInt(chapterNum, 1, 999, 1);
@@ -7689,8 +7706,7 @@ function initCloudWorldbookMounter(options = {}) {
   }
 
   function resolveDefaultPresenceForChapter(ch, chapterNum = 1, isFreeMode = false) {
-    if (!ch || ch.defaultDisabled) return false;
-    if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
+    if (!isCharAvailableAtChapter(ch, chapterNum, isFreeMode)) return false;
     const chInt = clampInt(chapterNum, 1, 999, 1);
     if (!isFreeMode && ch.presenceByChapter && Object.prototype.hasOwnProperty.call(ch.presenceByChapter, chInt)) {
       return Boolean(ch.presenceByChapter[chInt]);
@@ -7873,8 +7889,8 @@ function initCloudWorldbookMounter(options = {}) {
     }
     return all.filter(ch => {
       if (excludedSet.has(ch.id)) return false;
-      if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) return false;
       if (isFreeMode) return true;
+      if (!isCharAvailableAtChapter(ch, chapterNum, false)) return false;
       return !ch.worldId || ch.worldId === worldId || ch.worldId === 'global' || ch.worldId === 'guest';
     });
   }
@@ -8567,7 +8583,7 @@ function initCloudWorldbookMounter(options = {}) {
   function applySilverPalaceCh2FallbackPresence(map, chars, worldId, chapterNum, isFreeMode, identityMode) {
     if (isFreeMode || worldId !== 'silver-palace' || chapterNum !== 2) return;
     const spChars = chars.filter(c => c.worldId === 'silver-palace');
-    const anyPresent = spChars.some(c => map[c.id]?.present && !isCharDeadAtChapter(c, 2, false));
+    const anyPresent = spChars.some(c => map[c.id]?.present && isCharAvailableAtChapter(c, 2, false));
     if (anyPresent) return;
     const candidateIds = identityMode === 'canon'
       ? SP_CH2_DEFAULT_COMPANIONS_CANON
@@ -8575,7 +8591,7 @@ function initCloudWorldbookMounter(options = {}) {
     const byId = new Map(spChars.map(c => [c.id, c]));
     candidateIds.forEach(cid => {
       const ch = byId.get(cid);
-      if (!ch || ch.defaultDisabled || isCharDeadAtChapter(ch, 2, false)) return;
+      if (!isCharAvailableAtChapter(ch, 2, false)) return;
       if (!map[cid] || map[cid].presentCustomized) return;
       map[cid] = {
         ...map[cid],
@@ -8594,7 +8610,7 @@ function initCloudWorldbookMounter(options = {}) {
       const effectiveChNum = ch.worldId === worldId
         ? chapterNum
         : resolveDefaultChapterNum(charWorld);
-      const eligible = !ch.defaultDisabled && ch.worldId === worldId && !isCharDeadAtChapter(ch, effectiveChNum, isFreeMode);
+      const eligible = ch.worldId === worldId && isCharAvailableAtChapter(ch, effectiveChNum, isFreeMode);
       const resolvedPres = resolveDefaultPresenceForChapter(ch, effectiveChNum, isFreeMode);
       const defaultPres = eligible && (
         resolvedPres !== undefined
@@ -8646,9 +8662,11 @@ function initCloudWorldbookMounter(options = {}) {
         : preferredForm;
       let nextPresent = Boolean(prev.present);
       let nextAutoCh2 = Boolean(prev.autoDefaultedCh2);
-      if (isCharDeadAtChapter(ch, chapterNum, isFreeMode)) {
+      let nextPresentCustomized = Boolean(prev.presentCustomized);
+      if (!isFreeMode && !isCharAvailableAtChapter(ch, chapterNum, false)) {
         nextPresent = false;
         nextAutoCh2 = false;
+        nextPresentCustomized = false;
       } else if (!isFreeMode && ch.presenceByChapter && Object.prototype.hasOwnProperty.call(ch.presenceByChapter, chapterNum)) {
         nextPresent = Boolean(ch.presenceByChapter[chapterNum]);
         nextAutoCh2 = false;
@@ -8660,6 +8678,7 @@ function initCloudWorldbookMounter(options = {}) {
         ...prev,
         present: nextPresent,
         form: nextForm,
+        presentCustomized: nextPresentCustomized,
         autoDefaultedCh2: nextAutoCh2,
       };
     });
@@ -9089,7 +9108,7 @@ function initCloudWorldbookMounter(options = {}) {
 
     const excludedSet = getExcludedCharIdSet(draft, nextWorld);
     const nextWorldChars = getAllCharacters().filter(
-      c => c.worldId === nextWorld.id && !c.defaultDisabled && !isCharDeadAtChapter(c, nextChapterNum, isFreeMode) && !excludedSet.has(c.id),
+      c => c.worldId === nextWorld.id && isCharAvailableAtChapter(c, nextChapterNum, isFreeMode) && !excludedSet.has(c.id),
     );
     const hasSelectedInWorld = nextWorldChars.some(c => draft.companions[c.id]?.present);
     if (!hasSelectedInWorld && nextWorldChars.length > 0) {
@@ -9351,9 +9370,9 @@ function initCloudWorldbookMounter(options = {}) {
     const allCharsNorm = getAllCharacters();
     allCharsNorm.forEach((ch, idx) => {
       const saved = rawCompanions[ch.id];
-      const deadNow = isCharDeadAtChapter(ch, chapterNum, isFreeMode);
+      const unavailableNow = !isFreeMode && !isCharAvailableAtChapter(ch, chapterNum, false);
       const excludedNow = excludedSet.has(ch.id);
-      const eligible = !ch.defaultDisabled && ch.worldId === world.id && !deadNow && !excludedNow;
+      const eligible = ch.worldId === world.id && isCharAvailableAtChapter(ch, chapterNum, isFreeMode) && !excludedNow;
       const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
       const defaultPres = eligible && (
         resolvedPres !== undefined
@@ -9389,12 +9408,14 @@ function initCloudWorldbookMounter(options = {}) {
         || (savedHasTrust && !isLegacyUncustomizedSelfTrust && finalTrust !== effDefaults.trust && finalTrust !== ch.initialTrust),
       );
       companions[ch.id] = {
-        present: (deadNow || excludedNow) ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
+        present: (unavailableNow || excludedNow) ? false : (saved && typeof saved === 'object' ? Boolean(saved.present) : defaultPres),
         form: safeForm,
         affection: finalAff,
         trust: finalTrust,
         affectionCustomized: affCustomized,
         trustCustomized: trustCustomized,
+        ...(saved?.presentCustomized && !unavailableNow && !excludedNow ? { presentCustomized: true } : {}),
+        ...(saved?.autoDefaultedCh2 && !unavailableNow && !excludedNow ? { autoDefaultedCh2: true } : {}),
         ...(saved?.formCustomized ? { formCustomized: true } : {}),
       };
     });
@@ -10436,6 +10457,13 @@ function initCloudWorldbookMounter(options = {}) {
         饰品: '',
         其他: '',
       },
+      衣着覆写: {
+        外貌: '',
+        上装: '',
+        下装: '',
+        饰品: '',
+        其他: '',
+      },
       金钱: 0,
       多币种: {},
       资产: {},
@@ -10645,9 +10673,9 @@ function initCloudWorldbookMounter(options = {}) {
     };
     delete nextRoles.__player__;
     if (playedCharId) delete nextRoles[playedCharId];
-    // AI-05 & Stage 2.8: Never keep chapter-dead or worldline-excluded characters in 角色状态.
+    // AI-05 & Stage 2.8 & v0.4.2: Never keep chapter-unavailable (dead / firstVisibleChapter / defaultDisabled in Mainline) or worldline-excluded characters in 角色状态.
     getAllCharacters().forEach(ch => {
-      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode) || excludedSet.has(ch.id)) {
+      if (excludedSet.has(ch.id) || (!isFreeMode && !isCharAvailableAtChapter(ch, chapter.num, false))) {
         delete nextRoles[ch.id];
       }
     });
@@ -17841,7 +17869,7 @@ function initCloudWorldbookMounter(options = {}) {
     onUi(restoreDefaultBtn, 'click', () => {
       allViewChars.forEach(ch => {
         if (draft.companions[ch.id]) {
-          draft.companions[ch.id] = { ...draft.companions[ch.id], formCustomized: false };
+          draft.companions[ch.id] = { ...draft.companions[ch.id], formCustomized: false, presentCustomized: false };
         }
       });
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
@@ -18104,6 +18132,9 @@ function initCloudWorldbookMounter(options = {}) {
 
   function setDraft(patch) {
     if (!patch || typeof patch !== 'object') return cloneJson(draft);
+    const prevWorldId = draft?.worldId;
+    const prevChapterNum = draft?.chapterNum;
+    const prevPlayMode = draft?.playMode;
     const merged = { ...draft, ...patch };
     // Backward-compatible shim when caller supplies legacy protagonistMode without Stage 2.8 identityMode/dispositions
     if ('protagonistMode' in patch && !('identityMode' in patch) && !('protagonistDispositions' in patch)) {
@@ -18124,6 +18155,20 @@ function initCloudWorldbookMounter(options = {}) {
       }
     }
     draft = normalizeDraft(merged);
+    const chapterOrModeChanged = (
+      draft.worldId !== prevWorldId
+      || draft.chapterNum !== prevChapterNum
+      || draft.playMode !== prevPlayMode
+    );
+    if (chapterOrModeChanged && !('companions' in patch)) {
+      const nextWorld = getWorldById(draft.worldId);
+      syncCompanionsForChapter(nextWorld.id, draft.chapterNum, draft.playMode === 'free');
+      if (draft.identityMode === 'canon') {
+        const playedProtag = getWorldProtagonists(nextWorld).find(p => p.id === draft.playedProtagonistId) || null;
+        if (playedProtag) applyTwinSelectionRules(nextWorld, playedProtag);
+      }
+      syncDraftWithExclusions(draft, nextWorld);
+    }
     persistDraft();
     if (!destroyed && activeMount) renderLobby();
     return cloneJson(draft);
@@ -18209,6 +18254,7 @@ function initCloudWorldbookMounter(options = {}) {
     resolveChatId,
     resolveDefaultChapterNum,
     resolveDefaultChapterObj,
+    isCharAvailableAtChapter,
     collectRequiredWorldIdsForDraft,
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,
