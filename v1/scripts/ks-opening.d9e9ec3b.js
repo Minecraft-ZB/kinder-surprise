@@ -4175,6 +4175,10 @@ const _ksCwbDeferPrefix = 'ks_cloud_wb_defer::';
 const _ksCwbManifestCacheTtlMs = 5000;
 const _ksCwbCardSwitchedCode = 'KS_CLOUD_WB_CARD_SWITCHED';
 
+function _ksCwbNextUpgradeId() {
+  return `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
 function _ksCwbSafeText(value, fallback = '') {
   if (value === null || value === undefined) return fallback;
   return String(value);
@@ -5524,8 +5528,13 @@ function initCloudWorldbookMounter(options = {}) {
 
         if (!toMount.length && !needCoreHeal && !needCoreUpgrade && !primaryRes.autoCreated) {
           const remainingMods = computePendingModules(inspection);
+          const hasPendingUpdate = Boolean(
+            inspection.core.hasUpdate
+            || Object.values(inspection.worlds).some((w) => w.hasUpdate)
+            || dirtyConflictModules.length > 0,
+          );
           updateStatusSnapshot(wbName, manifest, inspection, {
-            hasPendingUpdate: remainingMods.length > 0 || dirtyConflictModules.length > 0,
+            hasPendingUpdate,
             pendingModules: remainingMods.length > 0 ? remainingMods : dirtyConflictModules,
             pendingReason: dirtyConflictModules.length > 0 ? 'dirty-conflict' : (remainingMods.length > 0 ? 'outdated' : ''),
           });
@@ -5537,6 +5546,7 @@ function initCloudWorldbookMounter(options = {}) {
             mountedNow: [],
             alreadyMounted,
             failed,
+            hasPendingUpdate,
             customEntryCount: inspection.customEntryCount,
             reason: failed.length ? failed.map((f) => f.error).join('; ') : '',
           };
@@ -5635,15 +5645,23 @@ function initCloudWorldbookMounter(options = {}) {
 
         const finalInspection = inspectWorldbookState(finalEntries, manifest);
         const finalPending = computePendingModules(finalInspection);
+        const hasPendingUpdate = Boolean(
+          finalInspection.core.hasUpdate
+          || Object.values(finalInspection.worlds).some((w) => w.hasUpdate)
+          || dirtyConflictModules.length > 0,
+        );
         updateStatusSnapshot(wbName, manifest, finalInspection, {
-          hasPendingUpdate: finalPending.length > 0 || dirtyConflictModules.length > 0,
+          hasPendingUpdate,
           pendingModules: finalPending.length > 0 ? finalPending : dirtyConflictModules,
           pendingReason: dirtyConflictModules.length > 0 ? 'dirty-conflict' : (finalPending.length > 0 ? 'outdated' : ''),
         });
 
+        let upgradeId = '';
         if (mountedNow.length > 0 || coreMutated || primaryRes.autoCreated) {
+          upgradeId = _ksCwbNextUpgradeId();
           await notifyPostMutation({
             action: outdatedWorldSet.size > 0 || coreMutated ? 'upgrade' : 'mount',
+            upgradeId,
             wbName,
             mountedWorlds: mountedNow,
             updatedModules,
@@ -5671,6 +5689,8 @@ function initCloudWorldbookMounter(options = {}) {
             mountedNow,
             alreadyMounted,
             failed,
+            hasPendingUpdate,
+            ...(upgradeId ? { upgradeId } : {}),
             reason: errSummary,
             customEntryCount: finalInspection.customEntryCount,
           };
@@ -5685,6 +5705,8 @@ function initCloudWorldbookMounter(options = {}) {
           mountedNow,
           alreadyMounted,
           failed: [],
+          hasPendingUpdate,
+          ...(upgradeId ? { upgradeId } : {}),
           customEntryCount: finalInspection.customEntryCount,
         };
       } catch (err) {
@@ -6113,8 +6135,10 @@ function initCloudWorldbookMounter(options = {}) {
           pendingReason: remainingPending.length > 0 ? 'outdated' : '',
         });
 
+        const upgradeId = _ksCwbNextUpgradeId();
         await notifyPostMutation({
           action: 'upgrade',
+          upgradeId,
           wbName,
           updatedModules,
           previousEntries,
@@ -6129,9 +6153,11 @@ function initCloudWorldbookMounter(options = {}) {
           ok: true,
           mode: 'cloud',
           wbName,
+          upgradeId,
           updated: updatedModules.length > 0,
           updatedModules,
           details,
+          hasPendingUpdate: remainingPending.length > 0,
           customEntryCount: finalInspection.customEntryCount,
         };
       } catch (err) {
@@ -9315,7 +9341,7 @@ function initCloudWorldbookMounter(options = {}) {
     draft.chapterNum = nextChapterNum;
     draft.location = '';
     draft.startTime = '';
-    if (nextWorld.id !== 'mushoku-tensei') {
+    if (!isMtCleanPrequelEligible(nextWorld.id, nextChapterNum, draft.identityMode === 'canon')) {
       draft.mtCleanPrequel = false;
     }
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
@@ -9687,7 +9713,7 @@ function initCloudWorldbookMounter(options = {}) {
       protagonistMode: legacyMode,
       protagonistDispositions,
       worldlineTransitionStyle,
-      mtCleanPrequel: Boolean(raw.mtCleanPrequel),
+      mtCleanPrequel: isMtCleanPrequelEligible(world.id, chapterNum, identityMode === 'canon') && Boolean(raw.mtCleanPrequel),
       excludedNpcIds,
       playedProtagonistId,
       keyEventBearer: safeText(raw.keyEventBearer || base.keyEventBearer).trim(),
@@ -11890,12 +11916,19 @@ function initCloudWorldbookMounter(options = {}) {
           if (syncOutdated && typeof cloudWb.checkAndSyncMountedWorldbooks === 'function') {
             try {
               const statusNow = typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : null;
+              const isDirtyOnly = statusNow?.pendingReason === 'dirty-conflict';
               const hasPendingUpdates = Boolean(
-                mountRes?.hasPendingUpdates
-                || (Array.isArray(mountRes?.outdatedWorlds) && mountRes.outdatedWorlds.length > 0)
-                || statusNow?.hasPendingUpdates
-                || statusNow?.core?.hasUpdate
-                || Object.values(statusNow?.worlds || {}).some(w => w && w.hasUpdate),
+                !isDirtyOnly && (
+                  mountRes?.hasPendingUpdate
+                  || mountRes?.hasPendingUpdates
+                  || (Array.isArray(mountRes?.outdatedWorlds) && mountRes.outdatedWorlds.length > 0)
+                  || statusNow?.hasPendingUpdate
+                  || statusNow?.hasPendingUpdates
+                  || (Array.isArray(statusNow?.pendingModules) && statusNow.pendingModules.length > 0)
+                  || Object.values(statusNow?.mountedWorlds || {}).some(w => w && w.hasUpdate)
+                  || statusNow?.core?.hasUpdate
+                  || Object.values(statusNow?.worlds || {}).some(w => w && w.hasUpdate)
+                ),
               );
               if (hasPendingUpdates) {
                 setStatusMessage('正在追平最新云端世界书分片，请稍候…', false);
@@ -12908,7 +12941,7 @@ function initCloudWorldbookMounter(options = {}) {
   margin-top: 9px;
   padding: 9px 11px;
   border-radius: 9px;
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  border: 1px solid color-mix(in srgb, var(--ks-theme) 28%, rgba(148, 163, 184, 0.24));
   background: rgba(15, 23, 42, 0.56);
   display: flex;
   flex-direction: column;
@@ -12919,8 +12952,8 @@ function initCloudWorldbookMounter(options = {}) {
   transition: border-color 0.16s ease, background 0.16s ease;
 }
 #ks-opening-root .ks-opening-worldline-toggle-box.is-checked {
-  border-color: rgba(56, 189, 248, 0.52);
-  background: rgba(14, 116, 144, 0.18);
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.90));
 }
 #ks-opening-root .ks-opening-worldline-toggle-label {
   align-items: flex-start;
@@ -14417,6 +14450,7 @@ function initCloudWorldbookMounter(options = {}) {
   #ks-opening-root .ks-opening-money-block,
   #ks-opening-root .ks-opening-gacha-card { padding: 8px 9px; }
   #ks-opening-root .ks-opening-footer { padding: 7px 9px; }
+  #ks-opening-root .ks-opening-worldline-toggle-label { gap: 6px; font-size: 12px; letter-spacing: -0.02em; }
   #ks-opening-root .ks-opening-header-top { flex-wrap: wrap; row-gap: 5px; column-gap: 6px; }
   #ks-opening-root .ks-opening-title-group { flex: 1 0 100%; min-width: 0; overflow: visible; }
   #ks-opening-root .ks-opening-ver-tag { display: none; }
@@ -15753,6 +15787,9 @@ function initCloudWorldbookMounter(options = {}) {
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
       draft.chapterNum = clampInt(chapterSelect.value, 1, 999, resolveDefaultChapterNum(world));
+      if (!isMtCleanPrequelEligible(world.id, draft.chapterNum, draft.identityMode === 'canon')) {
+        draft.mtCleanPrequel = false;
+      }
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
       if (draft.identityMode === 'canon' && playedProtag) {
         applyTwinSelectionRules(world, playedProtag);
@@ -16141,6 +16178,7 @@ function initCloudWorldbookMounter(options = {}) {
         summary: safeText(draft.summary),
       };
       draft.identityMode = 'canon';
+      draft.mtCleanPrequel = false;
       const chosen = canonProtags.find(p => p.id === draft.playedProtagonistId) || canonProtags[0] || null;
       if (chosen) {
         draft.playedProtagonistId = chosen.id;

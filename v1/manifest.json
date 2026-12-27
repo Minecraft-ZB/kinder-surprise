@@ -1,20 +1,20 @@
 {
   "version": "0.4.4",
   "schemaVersion": 1,
-  "generatedAt": "v0.4.4+3b7c222069a3",
+  "generatedAt": "v0.4.4+760ecdfb338c",
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.018a59d5.js",
-      "sha256": "018a59d51e8a276db69112a3f3f4d4c550d55cc2d2b6960bf873360789759c9c",
-      "shortHash": "018a59d5",
-      "bytes": 723845,
+      "file": "scripts/ks-opening.d9e9ec3b.js",
+      "sha256": "d9e9ec3b5d550d69365e45375f9921d0370f61404c0ce2fe195aa7333d825542",
+      "shortHash": "d9e9ec3b",
+      "bytes": 725635,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.e978b7b1.js",
-      "sha256": "e978b7b1b872b3cb82fb0f42536befb27ee0098a5fbae7e5bf7f8d5d30720612",
-      "shortHash": "e978b7b1",
-      "bytes": 1113028,
+      "file": "scripts/ks-console.32e1394b.js",
+      "sha256": "32e1394bef2b10fb587526a9788ef386dc4da6c9e138d05a912b08e6595d8243",
+      "shortHash": "32e1394b",
+      "bytes": 1115242,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
@@ -25,10 +25,10 @@
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.f7f8da7a.js",
-      "sha256": "f7f8da7a2ba63451b505f330dfd8732ebeab3aa86b9caf4ac867b48de1e1104f",
-      "shortHash": "f7f8da7a",
-      "bytes": 738716,
+      "file": "scripts/ks-phone.a94170fa.js",
+      "sha256": "a94170faca12ad0fd0dfc1df3ca65f664603b8b048c915554a2efd5608a3e26f",
+      "shortHash": "a94170fa",
+      "bytes": 740494,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
@@ -74,10 +74,10 @@
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.4bab9957.json",
-      "sha256": "4bab995774a4b7295533bfcb3f0c4c6c744403aa682b91c92e308ee9c0ed7472",
-      "shortHash": "4bab9957",
-      "bytes": 118526,
+      "file": "worldbooks/core.5de75f8a.json",
+      "sha256": "5de75f8a865d8ddc42483adfb31a4c67c30d50187f26052b89101ccb9d05bd14",
+      "shortHash": "5de75f8a",
+      "bytes": 118694,
       "entryCount": 16,
       "uids": [
         10,
@@ -401,10 +401,10 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.8da1ab71.json",
-        "sha256": "8da1ab71a933bf4db9f3fc1bbc1e140b769251527d895e86ce5d7ab55ed842c0",
-        "shortHash": "8da1ab71",
-        "bytes": 686325,
+        "file": "worldbooks/worlds/mushoku-tensei.514a8da8.json",
+        "sha256": "514a8da8f554298156504b7f97fa6df8fc58eea2706a26d3744135f20133a63e",
+        "shortHash": "514a8da8",
+        "bytes": 686560,
         "entryCount": 108,
         "uids": [
           500,

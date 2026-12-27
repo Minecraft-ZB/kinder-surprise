@@ -5757,6 +5757,32 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
   }
 
+  function isDeadFromChapterExempt(charId, state) {
+    if (!charId || !state || typeof state !== 'object') return false;
+    const rec = state.角色状态 && typeof state.角色状态 === 'object' ? state.角色状态[charId] : null;
+    if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+      const life = safeText(rec.生死状态 || '').trim();
+      const isDead = /死亡|已故|阵亡|殒命|逝世/.test(life);
+      if (isDead) return false;
+      if (life === '存活' || rec.当前在场 === true) {
+        return true;
+      }
+    }
+    if (charId === 'MT-CHAR-PAUL-001') {
+      const wlChanges = state.世界线?.已发生世界线变化 || state.世界线?.世界线变化 || null;
+      if (wlChanges && typeof wlChanges === 'object') {
+        const entries = Object.entries(wlChanges);
+        for (let i = 0; i < entries.length; i += 1) {
+          const combined = `${safeText(entries[i][0])} ${safeText(entries[i][1])}`;
+          if (/保罗/.test(combined) && /(?:生还|存活|救下|获救|改写.*阵亡|免于阵亡)/.test(combined)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   function isMainlineSpoilerGuarded(state) {
     const mode = safeText(state?.世界?.模式).trim();
     if (state?.控制?.自由模式 === true || mode === '自由模式') return false;
@@ -7489,6 +7515,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         '墨色暗纹长裙',
       ]),
     }),
+    'EIS-CHAR-MU-001': Object.freeze({
+      上装: Object.freeze([
+        '表世界校医态外披雪白硬挺翻领医师白大褂，内搭深褐金绣修身低领连身裙，领间挂专业医疗听诊器',
+      ]),
+    }),
+    'EIS-CHAR-NU-001': Object.freeze({
+      外貌: Object.freeze([
+        '深栗棕色长发梳理得一丝不苟，化着得体成熟的贵族秘书妆容，深褐双眸含着温婉客气的职业笑意；仪态端方从容，举手投足保留前侯爵千金的优雅教养，潜伏校园时则可盘起丸子头瞬间切换朴素学生感',
+        '仪态端方从容，举手投足保留前侯爵千金的优雅教养，潜伏校园时则可盘起丸子头瞬间切换朴素学生感',
+      ]),
+      饰品: Object.freeze([
+        '潜伏专用平光圆框眼镜、袖口暗藏通讯便条与精致商会胸针',
+      ]),
+    }),
   });
 
   function normalizeOutfitCompareText(val) {
@@ -8234,7 +8274,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         regChar?.deadFromChapter ?? regChar?.deadAtChapter ?? profile?.deadFromChapter ?? profile?.deadAtChapter,
       );
       if (!isFree && !isSummonedOrInState && override !== 'on' && override !== 'brief' && !isPinned) {
-        if ((charFirstVis > 0 && charFirstVis > activeChapter) || (charDeadFrom > 0 && activeChapter >= charDeadFrom)) {
+        const blockedByFirstVis = charFirstVis > 0 && charFirstVis > activeChapter;
+        const blockedByDeadFrom = charDeadFrom > 0 && activeChapter >= charDeadFrom && !isDeadFromChapterExempt(charId, state);
+        if (blockedByFirstVis || blockedByDeadFrom) {
           if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
           if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
           return;
@@ -13938,7 +13980,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return;
       const activeCh = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
       const deadCh = parsePositiveChapterNum(regChar.deadFromChapter);
-      if (isMainlineSpoilerGuarded(state) && deadCh > 0 && activeCh >= deadCh) {
+      if (isMainlineSpoilerGuarded(state) && deadCh > 0 && activeCh >= deadCh && !isDeadFromChapterExempt(regChar.id, state)) {
         return;
       }
       const firstVisCh = parsePositiveChapterNum(regChar.firstVisibleChapter);
@@ -18784,7 +18826,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
               openWorldbookConsole({ preserveScrollTop: keepScrollTop });
             }));
             const pendingText = pendingState.reason === 'dirty-conflict'
-              ? '检测到云端新版世界书待同步（部分官方词条存在手动编辑冲突，已跳过静默覆盖；自建词条会被完整保留）。'
+              ? '检测到云端新版世界书待同步（官方词条存在手动编辑冲突，已跳过静默覆盖；自建词条完整保留）。'
               : '检测到云端新版世界书待同步，立即同步可刷新最新剧情规则与角色外观衣着（自建词条完整保留）。';
             wbCloudBannerHost.appendChild(el('div', {
               className: 'ks-banner ks-banner-warn ks-wb-cloud-banner',
