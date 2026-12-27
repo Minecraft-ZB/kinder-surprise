@@ -4167,7 +4167,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.4.3';
+const KS_CLOUD_WB_VERSION = '0.4.4';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -4326,6 +4326,23 @@ function _ksCwbSortPlainObject(obj) {
   return out;
 }
 
+function _ksCwbReadRawStampObj(entries, stampUid, stampComment) {
+  const list = _ksCwbEntryList(entries);
+  const target = list.find((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const uid = _ksCwbEntryUid(item);
+    const label = _ksCwbSafeText(item.name ?? item.comment).trim();
+    return uid === stampUid || label === stampComment;
+  });
+  if (!target || typeof target.content !== 'string' || !target.content.trim()) return null;
+  try {
+    const parsed = JSON.parse(target.content.trim());
+    return _ksCwbIsPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function _ksCwbResolveCodec(optionsCodec) {
   const c = _ksCwbIsPlainObject(optionsCodec) ? optionsCodec : {};
   const stampUid = typeof c.KS_CLOUD_WB_STAMP_UID === 'number'
@@ -4424,6 +4441,7 @@ function _ksCwbResolveCodec(optionsCodec) {
         mode: 'cloud-sharded',
         coreSha256: _ksCwbSafeText(parsed.coreSha256).trim().toLowerCase(),
         mountedWorlds: _ksCwbIsPlainObject(parsed.mountedWorlds) ? { ...parsed.mountedWorlds } : {},
+        ...(parsed.legacy === true ? { legacy: true } : {}),
       };
     } catch {
       return null;
@@ -4658,6 +4676,9 @@ function initCloudWorldbookMounter(options = {}) {
     mountedWorlds: {},
     mountedWorldIds: [],
     customEntryCount: 0,
+    hasPendingUpdate: false,
+    pendingModules: [],
+    pendingReason: '',
     lastCheckedAt: 0,
     lastError: '',
   };
@@ -4936,6 +4957,8 @@ function initCloudWorldbookMounter(options = {}) {
     const stamp = codec.parseStamp(list);
     const wbManifest = manifest?.worldbooks || {};
     const stampUid = Number(wbManifest.stampUid ?? codec.stampUid);
+    const rawStamp = _ksCwbReadRawStampObj(list, stampUid, codec.stampComment);
+    const stampTopLegacy = Boolean(stamp?.legacy === true || rawStamp?.legacy === true);
     const coreMeta = wbManifest.core || { uids: [], entryCount: 16, sha256: '' };
     const worldsMap = _ksCwbIsPlainObject(wbManifest.worlds) ? wbManifest.worlds : {};
 
@@ -4981,21 +5004,32 @@ function initCloudWorldbookMounter(options = {}) {
       const allPresent = uids.length > 0 && presentCount === uids.length;
       const stampInfo = _ksCwbIsPlainObject(stamp?.mountedWorlds?.[wid]) ? stamp.mountedWorlds[wid] : null;
       const legacyDetected = allPresent && !stampInfo;
+      const stampLegacy = Boolean(stampInfo?.legacy === true || stampTopLegacy);
       const latestSha = _ksCwbSafeText(meta.sha256).trim().toLowerCase();
       const installedSha = _ksCwbSafeText(stampInfo?.sha256).trim().toLowerCase();
+      const unverifiedLegacy = Boolean(allPresent && (legacyDetected || stampLegacy || !installedSha));
       const shortHash = _ksCwbSafeText(
-        stampInfo?.shortHash || (installedSha ? installedSha.slice(0, 8) : (legacyDetected ? 'legacy' : '')),
+        unverifiedLegacy
+          ? 'legacy'
+          : (stampInfo?.shortHash || (installedSha ? installedSha.slice(0, 8) : '')),
       ).trim();
-      const hasUpdate = Boolean(allPresent && latestSha && installedSha && installedSha !== latestSha);
+      const hasUpdate = Boolean(
+        allPresent && (
+          unverifiedLegacy
+          || (latestSha && installedSha !== latestSha)
+        ),
+      );
 
       worlds[wid] = {
         id: wid,
         name: getWorldDisplayName(wid),
         mounted: allPresent,
         legacyDetected,
+        stampLegacy,
+        unverifiedLegacy,
         entryCount: presentCount,
         totalEntryCount: Number(meta.entryCount) || uids.length,
-        sha256: installedSha,
+        sha256: unverifiedLegacy ? '' : installedSha,
         shortHash,
         latestSha256: latestSha,
         latestShortHash: _ksCwbSafeText(meta.shortHash || latestSha.slice(0, 8)).trim(),
@@ -5004,18 +5038,36 @@ function initCloudWorldbookMounter(options = {}) {
 
       if (allPresent) {
         mountedWorldIds.push(wid);
-        effectiveMountedStampMap[wid] = stampInfo
-          ? { ...stampInfo }
-          : {
-            sha256: latestSha,
-            shortHash: _ksCwbSafeText(meta.shortHash || latestSha.slice(0, 8)).trim(),
+        if (stampInfo && !stampLegacy && installedSha) {
+          effectiveMountedStampMap[wid] = { ...stampInfo };
+        } else {
+          // 严禁对未验证旧分片伪造填入 latestSha！保持空 sha256 与 legacy: true 直到真正拉取云端正文验证落盘
+          effectiveMountedStampMap[wid] = {
+            sha256: '',
+            shortHash: 'legacy',
             entryCount: presentCount,
             legacy: true,
           };
+        }
       } else {
         unmountedWorldIds.push(wid);
       }
     }
+
+    const allMountedWorldsLegacy = mountedWorldIds.length > 0
+      && mountedWorldIds.every((wid) => worlds[wid]?.stampLegacy === true);
+    const coreUnverifiedLegacy = Boolean(
+      !stamp
+      || stampTopLegacy
+      || !coreInstalledSha
+      || allMountedWorldsLegacy,
+    );
+    const coreHasUpdate = Boolean(
+      coreMounted && (
+        coreUnverifiedLegacy
+        || (coreLatestSha && coreInstalledSha !== coreLatestSha)
+      ),
+    );
 
     return {
       stamp,
@@ -5024,13 +5076,14 @@ function initCloudWorldbookMounter(options = {}) {
       customEntryCount,
       core: {
         mounted: coreMounted,
+        unverifiedLegacy: coreUnverifiedLegacy,
         entryCount: corePresentCount,
         totalEntryCount: Number(coreMeta.entryCount) || coreUids.length,
-        sha256: coreInstalledSha,
-        shortHash: coreInstalledSha ? coreInstalledSha.slice(0, 8) : '',
+        sha256: coreUnverifiedLegacy ? '' : coreInstalledSha,
+        shortHash: coreUnverifiedLegacy ? 'legacy' : (coreInstalledSha ? coreInstalledSha.slice(0, 8) : ''),
         latestSha256: coreLatestSha,
         latestShortHash: _ksCwbSafeText(coreMeta.shortHash || coreLatestSha.slice(0, 8)).trim(),
-        hasUpdate: Boolean(coreMounted && coreLatestSha && coreInstalledSha && coreInstalledSha !== coreLatestSha),
+        hasUpdate: coreHasUpdate,
       },
       worlds,
       mountedWorldIds,
@@ -5039,24 +5092,50 @@ function initCloudWorldbookMounter(options = {}) {
     };
   }
 
-  function updateStatusSnapshot(wbName, manifest, inspection) {
+  function computePendingModules(inspection) {
+    if (!inspection) return [];
+    const mods = [];
+    if (inspection.core?.hasUpdate) mods.push('worldbook:core');
+    for (const wid of (inspection.mountedWorldIds || [])) {
+      if (inspection.worlds?.[wid]?.hasUpdate) mods.push(`worldbook:${wid}`);
+    }
+    return mods;
+  }
+
+  function updateStatusSnapshot(wbName, manifest, inspection, pendingOverride = null) {
     statusSnapshot.mode = isCloudMode() ? 'cloud' : 'offline';
     statusSnapshot.cloudMode = isCloudMode();
     if (wbName) statusSnapshot.wbName = wbName;
     if (manifest?.version) statusSnapshot.cardVersion = manifest.version;
     if (inspection) {
-      statusSnapshot.coreSha256 = inspection.core.sha256 || inspection.core.latestSha256 || '';
+      statusSnapshot.coreSha256 = inspection.core.unverifiedLegacy ? '' : (inspection.core.sha256 || '');
       statusSnapshot.mountedWorlds = {};
       for (const wid of inspection.mountedWorldIds) {
         const w = inspection.worlds[wid];
         statusSnapshot.mountedWorlds[wid] = {
-          sha256: w.sha256 || w.latestSha256,
-          shortHash: w.shortHash || w.latestShortHash,
+          sha256: w.unverifiedLegacy ? '' : (w.sha256 || ''),
+          shortHash: w.shortHash || '',
           entryCount: w.entryCount,
+          hasUpdate: Boolean(w.hasUpdate),
+          unverifiedLegacy: Boolean(w.unverifiedLegacy),
         };
       }
       statusSnapshot.mountedWorldIds = [...inspection.mountedWorldIds];
       statusSnapshot.customEntryCount = inspection.customEntryCount;
+    }
+    if (pendingOverride && _ksCwbIsPlainObject(pendingOverride)) {
+      statusSnapshot.hasPendingUpdate = Boolean(pendingOverride.hasPendingUpdate);
+      statusSnapshot.pendingModules = Array.isArray(pendingOverride.pendingModules)
+        ? [...pendingOverride.pendingModules]
+        : [];
+      statusSnapshot.pendingReason = _ksCwbSafeText(pendingOverride.pendingReason);
+    } else if (inspection) {
+      const mods = computePendingModules(inspection);
+      statusSnapshot.hasPendingUpdate = mods.length > 0;
+      statusSnapshot.pendingModules = mods;
+      statusSnapshot.pendingReason = mods.length > 0
+        ? (statusSnapshot.pendingReason === 'dirty-conflict' ? 'dirty-conflict' : 'outdated')
+        : '';
     }
     statusSnapshot.lastCheckedAt = Date.now();
   }
@@ -5278,6 +5357,13 @@ function initCloudWorldbookMounter(options = {}) {
       } catch {
         // ignore
       }
+      try {
+        if (typeof consoleApi?.reconcileMvuOutfitsAfterWorldbookUpgrade === 'function') {
+          await consoleApi.reconcileMvuOutfitsAfterWorldbookUpgrade(detail);
+        }
+      } catch {
+        // ignore
+      }
     }
 
     try {
@@ -5288,6 +5374,24 @@ function initCloudWorldbookMounter(options = {}) {
     } catch {
       // ignore
     }
+  }
+
+  async function detectSafeDirtyEntriesForShard(sync, liveEntries, shardKey, uids, installedSha, unverifiedLegacy) {
+    // 严禁对未验证旧世界书或哈希不匹配基线执行脏比对，避免把旧版官方正文误判为玩家手改而阻断自愈
+    if (unverifiedLegacy || !installedSha || typeof sync?.readCachedWorldbookShard !== 'function') {
+      return [];
+    }
+    try {
+      const prevCached = await sync.readCachedWorldbookShard(shardKey);
+      const prevSha = _ksCwbSafeText(prevCached?.sha256).trim().toLowerCase();
+      if (prevCached?.data?.entries && prevSha && prevSha === installedSha.toLowerCase()) {
+        return detectDirtyEntries(liveEntries, prevCached.data.entries, uids)
+          .map((item) => ({ ...item, shardKey }));
+      }
+    } catch {
+      // ignore IDB read errors
+    }
+    return [];
   }
 
   async function prefetchWorldShards(worldIds, optionsArg = {}) {
@@ -5356,9 +5460,16 @@ function initCloudWorldbookMounter(options = {}) {
         const wbName = primaryRes.wbName;
         const inspection = inspectWorldbookState(primaryRes.entries, manifest);
         const activeWorldId = resolveActiveWorldId();
+        const sync = getCloudSync();
+        const autoUpdateOn = typeof sync?.isAutoUpdateEnabled === 'function'
+          ? sync.isAutoUpdateEnabled() !== false
+          : true;
+        const shouldSyncOutdated = reqOpts.syncOutdated !== false && (autoUpdateOn || reqOpts.syncOutdated === true);
 
         const alreadyMounted = [];
         const toMount = [];
+        const outdatedWorldSet = new Set();
+        const dirtyConflictModules = [];
         const failed = [];
 
         for (const wid of targetIds) {
@@ -5367,16 +5478,57 @@ function initCloudWorldbookMounter(options = {}) {
             failed.push({ worldId: wid, error: `云端清单中不存在世界分片: ${wid}` });
             continue;
           }
-          if (inspection.worlds[wid]?.mounted && !reqOpts.force) {
-            alreadyMounted.push(wid);
+          const wState = inspection.worlds[wid];
+          if (wState?.mounted && !reqOpts.force) {
+            if (shouldSyncOutdated && wState.hasUpdate) {
+              const dirty = await detectSafeDirtyEntriesForShard(
+                sync,
+                primaryRes.entries,
+                `world:${wid}`,
+                wMeta.uids,
+                wState.sha256,
+                wState.unverifiedLegacy,
+              );
+              if (dirty.length > 0) {
+                alreadyMounted.push(wid);
+                dirtyConflictModules.push(`worldbook:${wid}`);
+              } else {
+                toMount.push(wid);
+                outdatedWorldSet.add(wid);
+              }
+            } else {
+              alreadyMounted.push(wid);
+            }
           } else {
             toMount.push(wid);
           }
         }
 
         const needCoreHeal = !inspection.core.mounted;
-        if (!toMount.length && !needCoreHeal && !primaryRes.autoCreated) {
-          updateStatusSnapshot(wbName, manifest, inspection);
+        let needCoreUpgrade = false;
+        if (inspection.core.mounted && shouldSyncOutdated && inspection.core.hasUpdate && manifest.worldbooks.core?.sha256) {
+          const coreDirty = await detectSafeDirtyEntriesForShard(
+            sync,
+            primaryRes.entries,
+            'core',
+            manifest.worldbooks.core.uids,
+            inspection.core.sha256,
+            inspection.core.unverifiedLegacy,
+          );
+          if (coreDirty.length > 0) {
+            dirtyConflictModules.push('worldbook:core');
+          } else {
+            needCoreUpgrade = true;
+          }
+        }
+
+        if (!toMount.length && !needCoreHeal && !needCoreUpgrade && !primaryRes.autoCreated) {
+          const remainingMods = computePendingModules(inspection);
+          updateStatusSnapshot(wbName, manifest, inspection, {
+            hasPendingUpdate: remainingMods.length > 0 || dirtyConflictModules.length > 0,
+            pendingModules: remainingMods.length > 0 ? remainingMods : dirtyConflictModules,
+            pendingReason: dirtyConflictModules.length > 0 ? 'dirty-conflict' : (remainingMods.length > 0 ? 'outdated' : ''),
+          });
           await ensureCoreBaselineCached(manifest, version);
           return {
             ok: failed.length === 0,
@@ -5390,31 +5542,52 @@ function initCloudWorldbookMounter(options = {}) {
           };
         }
 
+        const previousEntries = _ksCwbClone(primaryRes.entries);
         const shardPackages = [];
+        const updatedModules = [];
         const nextMountedMap = { ...inspection.effectiveMountedStampMap };
-        let nextCoreSha = inspection.core.sha256 || inspection.core.latestSha256;
+        let nextCoreSha = inspection.core.unverifiedLegacy ? '' : inspection.core.sha256;
+        let coreMutated = false;
 
-        if (needCoreHeal) {
-          const coreLoaded = await loadShard('core', manifest.worldbooks.core, version, { preferCacheOnError: true });
-          assertCardLock(lockBefore, wbApi);
-          nextCoreSha = coreLoaded.sha256;
-          shardPackages.push({
-            kind: 'core',
-            worldId: null,
-            uids: manifest.worldbooks.core.uids || [],
-            entries: coreLoaded.data.entries,
-            preserveEnabled: true,
-            isInitialNonActiveWorld: false,
-          });
+        if (needCoreHeal || needCoreUpgrade) {
+          try {
+            const coreLoaded = await loadShard(
+              'core',
+              manifest.worldbooks.core,
+              version,
+              { preferCacheOnError: needCoreHeal },
+            );
+            assertCardLock(lockBefore, wbApi);
+            nextCoreSha = coreLoaded.sha256;
+            shardPackages.push({
+              kind: 'core',
+              worldId: null,
+              uids: manifest.worldbooks.core.uids || [],
+              entries: coreLoaded.data.entries,
+              preserveEnabled: true,
+              isInitialNonActiveWorld: false,
+            });
+            updatedModules.push('worldbook:core');
+            coreMutated = true;
+          } catch (err) {
+            if (err?.code === _ksCwbCardSwitchedCode || needCoreHeal) throw err;
+            // 仅追平旧 core 且离线无新版缓存时不阻断正常开局，交由角标提示稍后同步
+          }
         }
 
         const mountedNow = [];
         for (const wid of toMount) {
           const wMeta = manifest.worldbooks.worlds[wid];
+          const wasMounted = Boolean(inspection.worlds[wid]?.mounted);
+          const isOpportunisticUpgrade = wasMounted && outdatedWorldSet.has(wid) && !reqOpts.force;
           try {
-            const loaded = await loadShard(`world:${wid}`, wMeta, version, { preferCacheOnError: true });
+            const loaded = await loadShard(
+              `world:${wid}`,
+              wMeta,
+              version,
+              { preferCacheOnError: !isOpportunisticUpgrade },
+            );
             assertCardLock(lockBefore, wbApi);
-            const wasMounted = Boolean(inspection.worlds[wid]?.mounted);
             shardPackages.push({
               kind: 'world',
               worldId: wid,
@@ -5430,9 +5603,15 @@ function initCloudWorldbookMounter(options = {}) {
               version,
             };
             mountedNow.push(wid);
+            updatedModules.push(`worldbook:${wid}`);
           } catch (err) {
             if (err?.code === _ksCwbCardSwitchedCode) throw err;
-            failed.push({ worldId: wid, error: _ksCwbSafeText(err?.message || err) });
+            if (isOpportunisticUpgrade) {
+              // 已挂载世界离线追平失败时优雅保留现有条目并保留待更新状态，绝不卡死开局
+              alreadyMounted.push(wid);
+            } else {
+              failed.push({ worldId: wid, error: _ksCwbSafeText(err?.message || err) });
+            }
           }
         }
 
@@ -5455,13 +5634,21 @@ function initCloudWorldbookMounter(options = {}) {
         }
 
         const finalInspection = inspectWorldbookState(finalEntries, manifest);
-        updateStatusSnapshot(wbName, manifest, finalInspection);
+        const finalPending = computePendingModules(finalInspection);
+        updateStatusSnapshot(wbName, manifest, finalInspection, {
+          hasPendingUpdate: finalPending.length > 0 || dirtyConflictModules.length > 0,
+          pendingModules: finalPending.length > 0 ? finalPending : dirtyConflictModules,
+          pendingReason: dirtyConflictModules.length > 0 ? 'dirty-conflict' : (finalPending.length > 0 ? 'outdated' : ''),
+        });
 
-        if (mountedNow.length > 0 || needCoreHeal || primaryRes.autoCreated) {
+        if (mountedNow.length > 0 || coreMutated || primaryRes.autoCreated) {
           await notifyPostMutation({
-            action: 'mount',
+            action: outdatedWorldSet.size > 0 || coreMutated ? 'upgrade' : 'mount',
             wbName,
             mountedWorlds: mountedNow,
+            updatedModules,
+            previousEntries,
+            nextEntries: _ksCwbClone(finalEntries),
             reason: _ksCwbSafeText(reqOpts.reason),
             source,
             customEntryCount: finalInspection.customEntryCount,
@@ -5605,7 +5792,7 @@ function initCloudWorldbookMounter(options = {}) {
 
         const stampPayload = codec.buildPayload({
           cardVersion: version || KS_CLOUD_WB_VERSION,
-          coreSha256: inspection.core.sha256 || inspection.core.latestSha256,
+          coreSha256: inspection.core.unverifiedLegacy ? '' : inspection.core.sha256,
           mountedWorlds: nextMountedMap,
         });
 
@@ -5709,6 +5896,7 @@ function initCloudWorldbookMounter(options = {}) {
         return { ok: false, aborted: true, reason: 'card-switched', updated: false, updatedModules: [], details: [] };
       }
 
+      let pendingModulesOnError = [];
       try {
         const { manifest, version, source } = await loadManifest({
           force,
@@ -5726,31 +5914,25 @@ function initCloudWorldbookMounter(options = {}) {
         if (
           inspection.core.mounted
           && coreLatest
-          && (force || (inspection.core.sha256 && inspection.core.sha256 !== coreLatest) || !inspection.stamp)
+          && (force || inspection.core.hasUpdate)
         ) {
-          // If no stamp exists (legacy 394-entry book), only treat core as needing update if force or content differs
-          const needsCoreUpdate = Boolean(
-            force
-            || (inspection.core.sha256 && inspection.core.sha256 !== coreLatest),
-          );
-          if (needsCoreUpdate) {
-            candidates.push({
-              kind: 'core',
-              worldId: null,
-              shardKey: 'core',
-              moduleKey: 'worldbook:core',
-              label: '核心规则',
-              meta: manifest.worldbooks.core,
-            });
-          }
+          candidates.push({
+            kind: 'core',
+            worldId: null,
+            shardKey: 'core',
+            moduleKey: 'worldbook:core',
+            label: '核心规则',
+            meta: manifest.worldbooks.core,
+            installedSha: inspection.core.sha256,
+            unverifiedLegacy: Boolean(inspection.core.unverifiedLegacy),
+          });
         }
 
         for (const wid of inspection.mountedWorldIds) {
           const wState = inspection.worlds[wid];
           const wMeta = manifest.worldbooks.worlds?.[wid];
           if (!wMeta || !wState) continue;
-          const needsUpdate = Boolean(force || wState.hasUpdate);
-          if (needsUpdate) {
+          if (force || wState.hasUpdate) {
             candidates.push({
               kind: 'world',
               worldId: wid,
@@ -5758,27 +5940,20 @@ function initCloudWorldbookMounter(options = {}) {
               moduleKey: `worldbook:${wid}`,
               label: wState.name,
               meta: wMeta,
+              installedSha: wState.sha256,
+              unverifiedLegacy: Boolean(wState.unverifiedLegacy),
             });
           }
         }
 
+        pendingModulesOnError = candidates.map((c) => c.moduleKey);
+
         if (!candidates.length) {
-          // Quietly stamp legacy 394-entry worldbooks if all 4 worlds are already present without a stamp
-          if (!inspection.stamp && inspection.mountedWorldIds.length > 0 && coreLatest) {
-            const quietStamp = codec.buildPayload({
-              cardVersion: version || KS_CLOUD_WB_VERSION,
-              coreSha256: coreLatest,
-              mountedWorlds: inspection.effectiveMountedStampMap,
-            });
-            const stampedEntries = await writeWorldbookAtomic(wbApi, wbName, lockBefore, (curEntries) => [
-              ...curEntries.filter((e) => _ksCwbEntryUid(e) !== inspection.stampUid),
-              codec.createThStamp(quietStamp),
-            ]);
-            mirrorStampMetadata(quietStamp, wbName);
-            updateStatusSnapshot(wbName, manifest, inspectWorldbookState(stampedEntries, manifest));
-          } else {
-            updateStatusSnapshot(wbName, manifest, inspection);
-          }
+          updateStatusSnapshot(wbName, manifest, inspection, {
+            hasPendingUpdate: false,
+            pendingModules: [],
+            pendingReason: '',
+          });
           await ensureCoreBaselineCached(manifest, version);
           return { ok: true, mode: 'cloud', updated: false, updatedModules: [], details: [] };
         }
@@ -5791,6 +5966,11 @@ function initCloudWorldbookMounter(options = {}) {
         const storage = _ksCwbGetLocalStorage(H);
 
         if (!force && !interactive && storage?.getItem?.(deferKey) === '1') {
+          updateStatusSnapshot(wbName, manifest, inspection, {
+            hasPendingUpdate: true,
+            pendingModules: candidates.map((c) => c.moduleKey),
+            pendingReason: statusSnapshot.pendingReason === 'dirty-conflict' ? 'dirty-conflict' : 'outdated',
+          });
           return {
             ok: true,
             mode: 'cloud',
@@ -5801,24 +5981,32 @@ function initCloudWorldbookMounter(options = {}) {
           };
         }
 
-        // Detect manually modified official entries compared against previous cached shards in IDB
+        // Detect manually modified official entries ONLY against verified matching cached baseline
         const sync = getCloudSync();
         const dirtyEntries = [];
-        if (typeof sync?.readCachedWorldbookShard === 'function') {
-          for (const cand of candidates) {
-            const prevCached = await sync.readCachedWorldbookShard(cand.shardKey);
-            if (prevCached?.data?.entries) {
-              const found = detectDirtyEntries(liveEntries, prevCached.data.entries, cand.meta.uids);
-              for (const item of found) {
-                dirtyEntries.push({ ...item, shardKey: cand.shardKey });
-              }
-            }
+        for (const cand of candidates) {
+          const found = await detectSafeDirtyEntriesForShard(
+            sync,
+            liveEntries,
+            cand.shardKey,
+            cand.meta.uids,
+            cand.installedSha,
+            cand.unverifiedLegacy,
+          );
+          for (const item of found) {
+            dirtyEntries.push(item);
           }
         }
         assertCardLock(lockBefore, wbApi);
 
         if (dirtyEntries.length > 0 || reqOpts.requireConfirm === true) {
+          const pendingReason = dirtyEntries.length > 0 ? 'dirty-conflict' : 'outdated';
           if (!interactive) {
+            updateStatusSnapshot(wbName, manifest, inspection, {
+              hasPendingUpdate: true,
+              pendingModules: candidates.map((c) => c.moduleKey),
+              pendingReason,
+            });
             return {
               ok: true,
               mode: 'cloud',
@@ -5839,6 +6027,11 @@ function initCloudWorldbookMounter(options = {}) {
             } catch {
               // ignore storage quota errors
             }
+            updateStatusSnapshot(wbName, manifest, inspection, {
+              hasPendingUpdate: true,
+              pendingModules: candidates.map((c) => c.moduleKey),
+              pendingReason,
+            });
             return {
               ok: true,
               mode: 'cloud',
@@ -5851,10 +6044,11 @@ function initCloudWorldbookMounter(options = {}) {
           }
         }
 
+        const previousEntries = _ksCwbClone(liveEntries);
         const shardPackages = [];
         const updatedModules = [];
         const details = [];
-        let nextCoreSha = inspection.core.sha256 || coreLatest;
+        let nextCoreSha = inspection.core.unverifiedLegacy ? '' : inspection.core.sha256;
         const nextMountedMap = { ...inspection.effectiveMountedStampMap };
 
         for (const cand of candidates) {
@@ -5912,12 +6106,19 @@ function initCloudWorldbookMounter(options = {}) {
         }
 
         const finalInspection = inspectWorldbookState(finalEntries, manifest);
-        updateStatusSnapshot(wbName, manifest, finalInspection);
+        const remainingPending = computePendingModules(finalInspection);
+        updateStatusSnapshot(wbName, manifest, finalInspection, {
+          hasPendingUpdate: remainingPending.length > 0,
+          pendingModules: remainingPending,
+          pendingReason: remainingPending.length > 0 ? 'outdated' : '',
+        });
 
         await notifyPostMutation({
           action: 'upgrade',
           wbName,
           updatedModules,
+          previousEntries,
+          nextEntries: _ksCwbClone(finalEntries),
           customEntryCount: finalInspection.customEntryCount,
         }, {
           skipConsoleSync: Boolean(reqOpts.skipConsoleSync),
@@ -5939,6 +6140,11 @@ function initCloudWorldbookMounter(options = {}) {
         }
         const msg = _ksCwbSafeText(err?.message || err);
         statusSnapshot.lastError = msg;
+        if (pendingModulesOnError.length > 0) {
+          statusSnapshot.hasPendingUpdate = true;
+          statusSnapshot.pendingModules = [...pendingModulesOnError];
+          statusSnapshot.pendingReason = 'outdated';
+        }
         return { ok: false, mode: 'cloud', reason: msg, updated: false, updatedModules: [], details: [] };
       }
     });
@@ -5953,6 +6159,9 @@ function initCloudWorldbookMounter(options = {}) {
       isCloudMode: cloud,
       mountedWorlds: _ksCwbClone(statusSnapshot.mountedWorlds),
       mountedWorldIds: [...statusSnapshot.mountedWorldIds],
+      hasPendingUpdate: Boolean(statusSnapshot.hasPendingUpdate),
+      pendingModules: [...statusSnapshot.pendingModules],
+      pendingReason: _ksCwbSafeText(statusSnapshot.pendingReason),
     };
   }
 
@@ -5969,7 +6178,7 @@ function initCloudWorldbookMounter(options = {}) {
         wbName: getDefaultWorldbookName(),
         version: _ksCwbSafeText(reg?.meta?.version, KS_CLOUD_WB_VERSION),
         activeWorldId,
-        core: { mounted: true, entryCount: 16, totalEntryCount: 16, sha256: '', shortHash: '', latestSha256: '', hasUpdate: false },
+        core: { mounted: true, unverifiedLegacy: false, entryCount: 16, totalEntryCount: 16, sha256: '', shortHash: '', latestSha256: '', hasUpdate: false },
         worlds: worldList.map((w) => ({
           id: w.id,
           worldId: w.id,
@@ -5984,12 +6193,16 @@ function initCloudWorldbookMounter(options = {}) {
           latestShortHash: '',
           hasUpdate: false,
           legacyDetected: false,
+          unverifiedLegacy: false,
         })),
         mountedWorlds: {},
         mountedWorldIds: worldList.map((w) => w.id),
         unmountedWorldIds: [],
         allMounted: true,
         customEntryCount: 0,
+        hasPendingUpdate: false,
+        pendingModules: [],
+        pendingReason: '',
       };
     }
 
@@ -6033,6 +6246,9 @@ function initCloudWorldbookMounter(options = {}) {
         unmountedWorldIds: [...inspection.unmountedWorldIds],
         allMounted: inspection.unmountedWorldIds.length === 0,
         customEntryCount: inspection.customEntryCount,
+        hasPendingUpdate: Boolean(statusSnapshot.hasPendingUpdate),
+        pendingModules: [...statusSnapshot.pendingModules],
+        pendingReason: _ksCwbSafeText(statusSnapshot.pendingReason),
       };
     } catch (err) {
       const msg = _ksCwbSafeText(err?.message || err);
@@ -6052,6 +6268,9 @@ function initCloudWorldbookMounter(options = {}) {
         unmountedWorldIds: [],
         allMounted: false,
         customEntryCount: statusSnapshot.customEntryCount,
+        hasPendingUpdate: Boolean(statusSnapshot.hasPendingUpdate),
+        pendingModules: [...statusSnapshot.pendingModules],
+        pendingReason: _ksCwbSafeText(statusSnapshot.pendingReason),
       };
     }
   }
@@ -6094,7 +6313,7 @@ function initCloudWorldbookMounter(options = {}) {
   return api;
 }
 
-  const KS_OPENING_VERSION = '0.4.3';
+  const KS_OPENING_VERSION = '0.4.4';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -8377,6 +8596,7 @@ function initCloudWorldbookMounter(options = {}) {
         扮演原著主角ID: '',
         关键事件承担者: '原著主角与玩家共同推进',
         已发生世界线变化: {},
+        无职前情洁净: false,
       },
       控制: {
         详细角色上限: 3,
@@ -9049,6 +9269,15 @@ function initCloudWorldbookMounter(options = {}) {
     return ids;
   }
 
+  function isCloudAutoUpdateEnabled() {
+    try {
+      if (typeof HOST?.__KS_CLOUD_SYNC__?.isAutoUpdateEnabled === 'function') {
+        return HOST.__KS_CLOUD_SYNC__.isAutoUpdateEnabled() !== false;
+      }
+    } catch {}
+    return true;
+  }
+
   function triggerOpeningWorldPrewarm(worldId, reason = 'opening-prewarm', force = false) {
     if (destroyed) return;
     const wb = getActiveCloudWb();
@@ -9057,8 +9286,9 @@ function initCloudWorldbookMounter(options = {}) {
     const dedupKey = `${resolveChatId()}::${wid}`;
     if (!force && lastPrewarmedWorldKey === dedupKey) return;
     lastPrewarmedWorldKey = dedupKey;
+    const syncOutdated = isCloudAutoUpdateEnabled();
     try {
-      Promise.resolve(wb.ensureWorldsMounted([wid], { reason, silent: true })).catch(() => {});
+      Promise.resolve(wb.ensureWorldsMounted([wid], { reason, silent: true, syncOutdated })).catch(() => {});
     } catch {}
   }
 
@@ -9085,6 +9315,9 @@ function initCloudWorldbookMounter(options = {}) {
     draft.chapterNum = nextChapterNum;
     draft.location = '';
     draft.startTime = '';
+    if (nextWorld.id !== 'mushoku-tensei') {
+      draft.mtCleanPrequel = false;
+    }
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
     if (draft.initialMoney === prevDefaultMoney) {
       draft.initialMoney = resolveWorldDefaultMoney(nextWorld);
@@ -9249,6 +9482,16 @@ function initCloudWorldbookMounter(options = {}) {
     return out;
   }
 
+  function isMtCleanPrequelEligible(worldId, chapterNum, isCanonPlay = false) {
+    return safeText(worldId).trim() === 'mushoku-tensei'
+      && clampInt(chapterNum, 1, 999, 1) >= 4
+      && !isCanonPlay;
+  }
+
+  function isMtCleanPrequelActive(d, worldId, chapterNum, isCanonPlay = false) {
+    return isMtCleanPrequelEligible(worldId, chapterNum, isCanonPlay) && Boolean(d?.mtCleanPrequel);
+  }
+
   function createDefaultDraft() {
     const defaultId = getRegistryMeta().defaultWorldId;
     const world = getWorldById(defaultId);
@@ -9272,6 +9515,7 @@ function initCloudWorldbookMounter(options = {}) {
       protagonistMode: '存在且不顶替',
       protagonistDispositions: defaultDispositions,
       worldlineTransitionStyle: '平滑交棒', // '平滑交棒' | '自由蝴蝶效应'
+      mtCleanPrequel: false,
       excludedNpcIds: [],
       playedProtagonistId: canonProtag ? canonProtag.id : '',
       keyEventBearer: '其他原作角色',
@@ -9443,6 +9687,7 @@ function initCloudWorldbookMounter(options = {}) {
       protagonistMode: legacyMode,
       protagonistDispositions,
       worldlineTransitionStyle,
+      mtCleanPrequel: Boolean(raw.mtCleanPrequel),
       excludedNpcIds,
       playedProtagonistId,
       keyEventBearer: safeText(raw.keyEventBearer || base.keyEventBearer).trim(),
@@ -9755,6 +10000,7 @@ function initCloudWorldbookMounter(options = {}) {
         chapterNum: saved.chapterNum,
         protagonistMode: saved.protagonistMode,
         playedProtagonistId: saved.playedProtagonistId,
+        mtCleanPrequel: Boolean(saved.mtCleanPrequel),
         crossWorldEnabled: saved.crossWorldEnabled,
         autoSendOpening: saved.autoSendOpening,
         detailLimit: saved.detailLimit,
@@ -10163,6 +10409,13 @@ function initCloudWorldbookMounter(options = {}) {
         ? '不强行补位，由世界既有势力与我的行动自然推演蝴蝶效应'
         : '其原有核心剧情位由我或未剔除的其余角色自然承接，保证主线推进顺畅';
       lines.push(`- 世界线剔除与交接：${excludedNames.join('、')}在本存档中不存在、不登场、不提及（${transitionStyle}：${styleNote}）。`);
+    }
+
+    const mtCleanPrequelActive = stat
+      ? Boolean(stat?.世界线?.无职前情洁净)
+      : isMtCleanPrequelActive(d, world.id, chapterNum, isCanonPlay);
+    if (mtCleanPrequelActive) {
+      lines.push('- 世界线背景：本世界线第 3 章末归乡夜，艾莉丝仅因实力落差留信前往剑之圣地苦修，与鲁迪乌斯并未发生亲密越界关系。');
     }
 
     lines.push(
@@ -10834,6 +11087,12 @@ function initCloudWorldbookMounter(options = {}) {
       worldlineChanges['剔除角色'] = `${excludedNames.join('、')}（本存档不存在，不登场、不提及）`;
       worldlineChanges['世界线衔接方式'] = transitionStyle;
     }
+    const mtCleanPrequel = isMtCleanPrequelActive(d, world.id, chapter.num, isCanonPlay);
+    if (mtCleanPrequel) {
+      worldlineChanges['原著前情洁净'] = '第3章末归乡夜艾莉丝仅因战力落差留信赴剑之圣地苦修，与鲁迪乌斯未发生亲密越界关系';
+    } else {
+      delete worldlineChanges['原著前情洁净'];
+    }
 
     const resolvedGoal = safeText(d.goal).trim()
       || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `在${resolvedLocationName}展开调查与历练`);
@@ -11081,6 +11340,7 @@ function initCloudWorldbookMounter(options = {}) {
         排除角色ID列表: excludedIdList,
         排除后主线交接策略: transitionStyle,
         已发生世界线变化: worldlineChanges,
+        无职前情洁净: mtCleanPrequel,
       },
       控制: {
         详细角色上限: clampInt(d.detailLimit, 1, 8, 3),
@@ -11596,17 +11856,21 @@ function initCloudWorldbookMounter(options = {}) {
       const existingStat = existingData && !existingData.__ksFallback ? existingData.stat_data : null;
       const nextStatData = buildStatData(draft, existingStat);
 
-      // v0.4.1 Hard Barrier: ensure primary world + all selected cross-world companions'
-      // cloud worldbook shards are mounted BEFORE locking Floor 0, syncing worldbooks,
+      // v0.4.1 Hard Barrier & v0.4.4 Outdated Shard Auto-Sync: ensure primary world + all selected cross-world
+      // companions' cloud worldbook shards are mounted AND up-to-date BEFORE locking Floor 0, syncing worldbooks,
       // backfilling loadouts, or auto-sending Floor 1 prompt.
       const cloudWb = getActiveCloudWb();
       if (cloudWb && typeof cloudWb.ensureWorldsMounted === 'function') {
         const requiredWorldIds = collectRequiredWorldIdsForDraft(draft, nextStatData);
         if (requiredWorldIds.length > 0) {
+          const syncOutdated = isCloudAutoUpdateEnabled();
           setStatusMessage('正在挂载云端世界书分片，请稍候…', false);
           let mountRes = null;
           try {
-            mountRes = await cloudWb.ensureWorldsMounted(requiredWorldIds, { reason: 'lock-opening-barrier' });
+            mountRes = await cloudWb.ensureWorldsMounted(requiredWorldIds, {
+              reason: 'lock-opening-barrier',
+              syncOutdated,
+            });
           } catch (mountErr) {
             mountRes = { ok: false, error: safeText(mountErr?.message || mountErr || '网络异常') };
           }
@@ -11622,6 +11886,27 @@ function initCloudWorldbookMounter(options = {}) {
               requiredWorldIds,
               mountResult: mountRes,
             };
+          }
+          if (syncOutdated && typeof cloudWb.checkAndSyncMountedWorldbooks === 'function') {
+            try {
+              const statusNow = typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : null;
+              const hasPendingUpdates = Boolean(
+                mountRes?.hasPendingUpdates
+                || (Array.isArray(mountRes?.outdatedWorlds) && mountRes.outdatedWorlds.length > 0)
+                || statusNow?.hasPendingUpdates
+                || statusNow?.core?.hasUpdate
+                || Object.values(statusNow?.worlds || {}).some(w => w && w.hasUpdate),
+              );
+              if (hasPendingUpdates) {
+                setStatusMessage('正在追平最新云端世界书分片，请稍候…', false);
+                await cloudWb.checkAndSyncMountedWorldbooks({
+                  interactive: false,
+                  reason: 'lock-opening-sync-outdated',
+                });
+              }
+            } catch (syncErr) {
+              console.warn('[KinderSurprise] Opening worldbook outdated sync warning:', syncErr);
+            }
           }
           setStatusMessage('正在初始化变量并锁定 0 楼开局…', false);
         }
@@ -11666,6 +11951,7 @@ function initCloudWorldbookMounter(options = {}) {
         playedProtagonistId: nextStatData.世界线.扮演原著主角ID,
         excludedCharIds: cloneJson(nextStatData.世界线.排除角色ID列表 || []),
         worldlineTransitionStyle: nextStatData.世界线.排除后主线交接策略 || '平滑交棒',
+        mtCleanPrequel: Boolean(nextStatData.世界线.无职前情洁净),
         crossWorldEnabled: nextStatData.控制.跨作品启用 !== false,
         autoSendOpening: draft.autoSendOpening !== false,
         detailLimit: nextStatData.控制.详细角色上限,
@@ -12617,6 +12903,51 @@ function initCloudWorldbookMounter(options = {}) {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-worldline-toggle-box {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+#ks-opening-root .ks-opening-worldline-toggle-box.is-checked {
+  border-color: rgba(56, 189, 248, 0.52);
+  background: rgba(14, 116, 144, 0.18);
+}
+#ks-opening-root .ks-opening-worldline-toggle-label {
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+}
+#ks-opening-root .ks-opening-worldline-toggle-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-worldline-toggle-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+  padding-left: 25px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  #ks-opening-root .ks-opening-worldline-toggle-box {
+    padding: 8px 10px;
+  }
+  #ks-opening-root .ks-opening-worldline-toggle-desc {
+    padding-left: 0;
+    font-size: 11.5px;
+  }
 }
 #ks-opening-root .ks-opening-npc-chip-grid {
   display: flex;
@@ -14734,6 +15065,9 @@ function initCloudWorldbookMounter(options = {}) {
       const styleLabel = normalizeTransitionStyle(stat?.世界线?.排除后主线交接策略);
       addCell('世界线剔除', `${exclNames.join('、')}（${styleLabel}）`);
     }
+    if (stat?.世界线?.无职前情洁净 === true) {
+      addCell('世界线前情', '原著前情洁净（无职·艾莉丝）');
+    }
     addCell('跨界结缘池', stat?.控制?.跨作品启用 !== false ? '已启用' : '休眠中（纯原著）');
     card.appendChild(grid);
 
@@ -16304,6 +16638,39 @@ function initCloudWorldbookMounter(options = {}) {
         handoverBox.appendChild(makeField('关键事件承担者', bearerInput));
       }
       protagSec.appendChild(handoverBox);
+    }
+
+    // Task 2C.1 (v0.4.4): Optional clean-prequel toggle for Mushoku Tensei Ch4+ (original character modes only)
+    if (isMtCleanPrequelEligible(world.id, chapter.num, isCanonPlay)) {
+      const cleanBox = el('div', 'ks-opening-worldline-toggle-box');
+      cleanBox.id = 'ks-mt-clean-prequel-box';
+      cleanBox.setAttribute('data-ks-worldline-toggle', 'mtCleanPrequel');
+
+      const cleanLabel = el('label', 'ks-opening-toggle-label ks-opening-worldline-toggle-label');
+      const cleanCheck = el('input');
+      cleanCheck.type = 'checkbox';
+      cleanCheck.id = 'ks-mt-clean-prequel-check';
+      cleanCheck.setAttribute('data-ks-field', 'mtCleanPrequel');
+      cleanCheck.checked = Boolean(draft.mtCleanPrequel);
+      const cleanTitle = el('span', 'ks-opening-worldline-toggle-title', '原著前情洁净（无职·艾莉丝）');
+      appendAll(cleanLabel, [cleanCheck, cleanTitle]);
+
+      const cleanDesc = el(
+        'div',
+        'ks-opening-worldline-toggle-desc',
+        '勾选后：第 3 章末艾莉丝仅因实力落差留信赴剑之圣地苦修，与鲁迪乌斯未发生亲密越界关系（默认关闭＝按原著）',
+      );
+
+      if (draft.mtCleanPrequel && cleanBox.classList) cleanBox.classList.add('is-checked');
+      onUi(cleanCheck, 'change', () => {
+        draft.mtCleanPrequel = Boolean(cleanCheck.checked);
+        if (cleanBox.classList) cleanBox.classList.toggle('is-checked', draft.mtCleanPrequel);
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+
+      appendAll(cleanBox, [cleanLabel, cleanDesc]);
+      protagSec.appendChild(cleanBox);
     }
 
     // Collapsed Accordion: 进阶：剔除指定配角
@@ -18255,6 +18622,7 @@ function initCloudWorldbookMounter(options = {}) {
     resolveDefaultChapterNum,
     resolveDefaultChapterObj,
     isCharAvailableAtChapter,
+    isMtCleanPrequelEligible,
     collectRequiredWorldIdsForDraft,
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,
