@@ -59,7 +59,7 @@ function readWbEntryById(uid) {
   };
 }
 
-function buildRealWorldbookShardMap(cardVersion = '0.4.4') {
+function buildRealWorldbookShardMap(cardVersion = '0.4.5') {
   const manifest = JSON.parse(fs.readFileSync(WB_MANIFEST_PATH, 'utf8'));
   const entries = manifest.entries.map(item => {
     const content = fs.readFileSync(path.join(SRC_DIR, item.contentFile), 'utf8');
@@ -244,8 +244,8 @@ async function waitForCondition(predicate, timeoutMs = 4000, stepMs = 15) {
 // Test 1: P0 Fake-Stamp & Stampless Victim Worldbook Self-Healing + Genuine Dirty Conflict
 // ============================================================================
 test('v0.4.4 场景①: 无印章老书 & 伪造 legacy:true 假印章受害世界书自愈（零误报、更新 uid=220、清 legacy 标记、100% 保留 uid:999001）+ 真实手改冲突置 hasPendingUpdate/dirty-conflict', async () => {
-  assert.equal(KS_CLOUD_WB_VERSION, '0.4.4');
-  const shardPack = buildRealWorldbookShardMap('0.4.4');
+  assert.equal(KS_CLOUD_WB_VERSION, '0.4.5');
+  const shardPack = buildRealWorldbookShardMap('0.4.5');
   const spLatestSha = shardPack.worldShards['silver-palace'].meta.sha256;
   const spLatestShort = shardPack.worldShards['silver-palace'].meta.shortHash;
   const coreLatestSha = shardPack.coreShard.meta.sha256;
@@ -280,7 +280,7 @@ test('v0.4.4 场景①: 无印章老书 & 伪造 legacy:true 假印章受害世�
     return all394;
   };
 
-  const makeFakeSync = (pack, { preSeedNewInIdb = true, version = '0.4.4' } = {}) => {
+  const makeFakeSync = (pack, { preSeedNewInIdb = true, version = '0.4.5' } = {}) => {
     const manifest = { schemaVersion: 1, version, worldbooks: pack.wbManifestSection };
     const idbCache = new Map();
     const resolveShard = key => (
@@ -470,7 +470,7 @@ test('v0.4.4 场景②: 老存档 MVU 外观与衣着三方比对无感热迁移
   const wb224Old = structuredClone(wb224New);
 
   const stat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: true, 当前世界ID: 'silver-palace', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.5', 身份锁定: true, 当前世界ID: 'silver-palace', 跨界嘉宾配置: { 启用: false, 嘉宾名单: [] } },
     世界: { 作品ID: 'silver-palace', 大版本: '白银之城', 小版本: '白银之城', 章节号: 2, 章节名: '第一章 · 焚尽灰姑娘', 地点: { id: 'SP-LOC-001', 显示名: '白银城-爵区-莫格街-数探事务所' }, 时间点: '菲莉亚娜3年 · 秋 20:00', 模式: '主线' },
     身份: { 姓名: '旅人', 身份模式: '自创角色', 性别与代词: '男', 所在地点: '白银城-爵区-莫格街-数探事务所' },
     持有: { 金钱: 1500, 多币种: { cross_beacon: 10 }, 装备: {}, 背包: {}, 素材: {}, 资产: {}, _收支账本: [] },
@@ -567,7 +567,7 @@ test('v0.4.4 场景②: 老存档 MVU 外观与衣着三方比对无感热迁移
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.4');
+    assert.equal(api.version, '0.4.5');
 
     const root = mes0.querySelector('.ks-status-root[data-ks-status="1"]');
     api.hydrateStatusBar(root);
@@ -633,12 +633,12 @@ test('v0.4.4 场景②: 老存档 MVU 外观与衣着三方比对无感热迁移
 test('v0.4.4 场景③: 《无职转生》原著前情洁净（无职·艾莉丝）全链路（开局开关条件/重置/落盘 + Zod 兼容 + 0004 + 0003/0503~0506 动态 EJS）', async () => {
   // 3A. 0004 & Zod schema contract
   const initVarMd = readWbTextById(4);
-  assert.ok(/卡版本\s*:\s*['"]?0\.4\.4['"]?/.test(initVarMd), '0004 卡版本必须为 0.4.4');
+  assert.ok(/卡版本\s*:\s*['"]?0\.4\.5['"]?/.test(initVarMd), '0004 卡版本必须为 0.4.5');
   assert.ok(/无职前情洁净\s*:\s*false/.test(initVarMd), '0004 世界线必须声明 无职前情洁净: false');
 
   const { Schema } = await loadZodSchemaInMock();
   const legacyParsed = Schema.parse({});
-  assert.equal(legacyParsed.元数据.卡版本, '0.4.4');
+  assert.equal(legacyParsed.元数据.卡版本, '0.4.5');
   assert.equal(legacyParsed.世界线.无职前情洁净, false, 'Zod 旧存档缺省 世界线.无职前情洁净 必须自动补 false');
   const enabledParsed = Schema.parse({ 世界线: { 无职前情洁净: true } });
   assert.equal(enabledParsed.世界线.无职前情洁净, true, 'Zod 显式 世界线.无职前情洁净: true 必须完整保留');
@@ -647,14 +647,14 @@ test('v0.4.4 场景③: 《无职转生》原著前情洁净（无职·艾莉丝
   const env = createMockHost({
     firstMes: FIRST_MES_HTML,
     userName: '异界剑客',
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.5', 身份锁定: false } } },
   });
   try {
     mountHtml(env.document.body, FIRST_MES_HTML);
     await runScriptInMockHost('src/scripts/01_ks_opening.js', env);
     await flushMicrotasks(8);
     const openingApi = env.HOST.__KS_OPENING__;
-    assert.equal(openingApi.version, '0.4.4');
+    assert.equal(openingApi.version, '0.4.5');
 
     // Silver Palace (default) -> switch MUST NOT be shown
     assert.equal(env.document.getElementById('ks-mt-clean-prequel-box'), null, '白银之城下严禁展示无职前情洁净开关');
@@ -996,7 +996,7 @@ test('v0.4.4 场景⑥: cloud-loader.template.js 边角守卫（缺失/空 versi
 // Test 7: [Wave 4 R2 #1296 OPEN-P1-1/S-P1-1 & OPEN-P2-1] Real 01_ks_opening.js lockOpening() x Real initCloudWorldbookMounter Cross-Module Integration
 // ============================================================================
 test('v0.4.4 场景⑦: [Wave 4 R2 真实跨模块联调] 真实 01_ks_opening.js lockOpening(无职Ch4) × 真实 initCloudWorldbookMounter 自动追平残留过期白银假章分片 + Ch4->Ch3 归零 mtCleanPrequel', async () => {
-  const shardPack = buildRealWorldbookShardMap('0.4.4');
+  const shardPack = buildRealWorldbookShardMap('0.4.5');
   const spLatestSha = shardPack.worldShards['silver-palace'].meta.sha256;
   const mtLatestSha = shardPack.worldShards['mushoku-tensei'].meta.sha256;
   const coreLatestSha = shardPack.coreShard.meta.sha256;
@@ -1043,7 +1043,7 @@ test('v0.4.4 场景⑦: [Wave 4 R2 真实跨模块联调] 真实 01_ks_opening.j
       ...outdatedSpEntries,
       structuredClone(customEntry),
     ],
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.5', 身份锁定: false } } },
     chatMetadata: { world_info: 'KinderSurprise', chat_id: 'v044-r2-opening-mounter-cross-module' },
   });
   env.stContext.characterId = 0;
@@ -1054,7 +1054,7 @@ test('v0.4.4 场景⑦: [Wave 4 R2 真实跨模块联调] 真实 01_ks_opening.j
   }];
 
   // Wire ONLY __KS_CLOUD_SYNC__ (do NOT mock __KS_CLOUD_WB__ — 01_ks_opening.js boots REAL initCloudWorldbookMounter!)
-  const manifest = { schemaVersion: 1, version: '0.4.4', worldbooks: shardPack.wbManifestSection };
+  const manifest = { schemaVersion: 1, version: '0.4.5', worldbooks: shardPack.wbManifestSection };
   const idbShardCache = new Map();
   const resolveShard = key => (
     key === 'core'
@@ -1063,13 +1063,13 @@ test('v0.4.4 场景⑦: [Wave 4 R2 真实跨模块联调] 真实 01_ks_opening.j
   );
   env.HOST.__KS_CLOUD_SYNC__ = {
     isAutoUpdateEnabled: () => true,
-    getManifest: async () => ({ manifest, source: '127.0.0.1', version: '0.4.4' }),
+    getManifest: async () => ({ manifest, source: '127.0.0.1', version: '0.4.5' }),
     readCachedManifest: async () => manifest,
     readCachedWorldbookShard: async key => (idbShardCache.has(key) ? structuredClone(idbShardCache.get(key)) : null),
     fetchWorldbookShard: async key => {
       const s = resolveShard(key);
       assert.ok(s, `未找到模拟分片：${key}`);
-      const rec = { ...s.meta, key, version: '0.4.4', source: '127.0.0.1', data: structuredClone(s.data) };
+      const rec = { ...s.meta, key, version: '0.4.5', source: '127.0.0.1', data: structuredClone(s.data) };
       idbShardCache.set(key, rec);
       return { rec, upd: true };
     },
@@ -1083,7 +1083,7 @@ test('v0.4.4 场景⑦: [Wave 4 R2 真实跨模块联调] 真实 01_ks_opening.j
     const openingApi = env.HOST.__KS_OPENING__;
     const realCloudWb = env.HOST.__KS_CLOUD_WB__;
     assert.ok(realCloudWb && realCloudWb.isCloudMode() === true, '01_ks_opening.js 必须真实挂载 initCloudWorldbookMounter 实例');
-    assert.equal(realCloudWb.version, '0.4.4');
+    assert.equal(realCloudWb.version, '0.4.5');
 
     // Switch to Mushoku Tensei Ch4 (self mode) so requiredWorldIds ONLY contains 'mushoku-tensei' (NOT 'silver-palace'!)
     env.document.querySelector('[data-ks-world-card="mushoku-tensei"]').click();

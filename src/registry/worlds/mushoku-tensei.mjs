@@ -904,8 +904,8 @@ export const MUSHOKU_TENSEI_WORLD = Object.freeze({
       defaultForm: '菲兹学长',
       forms: Object.freeze(['幼年', '菲兹学长', '婚后']),
       avatarUrl: portrait('02a-sylphiette-child.png'),
-      portraitUrl: portrait('02a-sylphiette-child.png'),
-      portraitWideUrl: '',
+      portraitUrl: portrait('hd-mt_sylphiette-v.webp'),
+      portraitWideUrl: mtPortraitWide('hd-mt_sylphiette-h.webp'),
       portraitKind: 'standing',
       avatarCrop: 'fullbody',
       formAppearanceOverrides: Object.freeze({
@@ -937,11 +937,12 @@ export const MUSHOKU_TENSEI_WORLD = Object.freeze({
         '婚后': portrait('02c-sylphiette-married.png'),
       }),
       formPortraits: Object.freeze({
-        '幼年': portrait('02a-sylphiette-child.png'),
+        '幼年': portrait('hd-mt_sylphiette-v.webp'),
         '菲兹学长': portrait('hd-mt_sylphiette_fitz-v.webp'),
         '婚后': portrait('hd-mt_sylphiette_married-v.webp'),
       }),
       formPortraitsWide: Object.freeze({
+        '幼年': mtPortraitWide('hd-mt_sylphiette-h.webp'),
         '菲兹学长': mtPortraitWide('hd-mt_sylphiette_fitz-h.webp'),
         '婚后': mtPortraitWide('hd-mt_sylphiette_married-h.webp'),
       }),

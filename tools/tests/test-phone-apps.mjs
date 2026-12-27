@@ -24,7 +24,7 @@ function makePhoneBaseStatData(overrides = {}) {
     元数据: {
       schema版本: 1,
       框架: 'kinder-surprise',
-      卡版本: '0.4.4',
+      卡版本: '0.4.5',
       身份锁定: true,
       最后更新: isEis ? '王国历-04-12 08:30' : '菲莉亚娜0年-01-01 09:00',
       跨界嘉宾配置: {},
@@ -217,7 +217,7 @@ test('04_ks_phone.js (Stage 2): 双世界品牌自适应（白银讯机/盎司 v
 
     const phone = envSp.HOST.__KS_PHONE__;
     assert.ok(phone, 'HOST.__KS_PHONE__ 必须暴露');
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     assert.equal(phone.getTerminalTitle(), '白银讯机', '白银之城终端名称必须自适应为「白银讯机」');
 
     phone.open();
@@ -542,7 +542,7 @@ test('04_ks_phone.js (Stage 1.5 Deliverable 3): 心愿定轨/共享保底/100%�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
 
     // 1. Multi-pool registry loaded (cross_character_up + cross_curio_mixed sharing pityGroup)
     const pools = phone.getGachaPools('silver-palace');
@@ -1057,7 +1057,7 @@ test('04_ks_phone.js (Stage 2.8 v0.2.4): 世界线剔除全模块过滤（通讯
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(6);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     assert.equal(typeof phone.getExcludedCharacterIds, 'function');
     assert.equal(typeof phone.getForumPosts, 'function');
     assert.equal(typeof phone.getMoments, 'function');
@@ -1186,7 +1186,7 @@ test('04_ks_phone.js (Stage 3 v0.3.0): 四世界全覆盖动态反向跨界抽�
       await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
       await flushMicrotasks(6);
       const phone = env.HOST.__KS_PHONE__;
-      assert.equal(phone.version, '0.4.4');
+      assert.equal(phone.version, '0.4.5');
       assert.equal(typeof phone.getActiveCrossWorldPools, 'function', 'HOST.__KS_PHONE__ 必须暴露 getActiveCrossWorldPools()');
 
       const title = phone.getTerminalTitle();
@@ -1931,7 +1931,7 @@ test('04_ks_phone.js (Stage v0.3.3 Shift-Left): 彻底移除风车桌面（0 DOM
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
 
     // Cold boot silently normalizes legacy 'windmill' -> 'free' without throwing and preserves 8-app order!
     assert.equal(phone.getState().desktopMode, 'free', '冷启动必须将历史 localStorage/chatMetadata 的 desktopMode:"windmill" 静默归一化为 "free"');
@@ -2220,7 +2220,7 @@ test('04_ks_phone.js (Stage v0.3.4 方案 B 纯标尺钱包 + V033R2-UI-01/02): 
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     phone.open();
 
     // A. Plan B Block 1 (本世界钱袋): no 「标准信用点（◈）：0」 card, 1-sec mental math 3,000 ◈ excluding beacons, 0-balance specials collapsed!
@@ -2883,7 +2883,7 @@ test('04_ks_phone.js (Stage v0.3.5 Shift-Left 永久回归): 方案 2 零情欲�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     phone.open();
     await flushMicrotasks(4);
 
@@ -3176,7 +3176,7 @@ test('04_ks_phone.js (Stage v0.3.6/v0.3.7 Shift-Left 永久回归): 通讯录/�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     phone.open();
 
     const spP = KS_MEDIA_URLS['silver-palace'].portraits;
@@ -3397,7 +3397,7 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     assert.equal(typeof phone.resolveDualDomainWidePortraitUrl, 'function');
     assert.equal(typeof phone.getPreferredLightboxVariant, 'function');
 
@@ -3456,8 +3456,8 @@ test('04_ks_phone.js (Stage v0.3.7 Shift-Left 永久回归): 双端横图防剧�
       },
     });
     await env.HOST.Mvu.replaceMvuData({ stat_data: mtCh1 }, { type: 'message', message_id: 0 });
-    assert.equal(phone.resolveDualDomainPortraitUrl('MT-CHAR-SYLPHY-001', '婚后'), mtP['02a-sylphiette-child.png'], '无职 Ch1 小手机必须强锁绿发幼年 02a');
-    assert.equal(phone.resolveDualDomainWidePortraitUrl('MT-CHAR-SYLPHY-001', '婚后'), '', '无职 Ch1 小手机幼年希露菲必须返回空横版（零白发泄漏）');
+    assert.equal(phone.resolveDualDomainPortraitUrl('MT-CHAR-SYLPHY-001', '婚后'), mtP['hd-mt_sylphiette-v.webp'], '无职 Ch1 小手机必须强锁绿发幼年高清竖图');
+    assert.equal(phone.resolveDualDomainWidePortraitUrl('MT-CHAR-SYLPHY-001', '婚后'), mtW['hd-mt_sylphiette-h.webp'], '无职 Ch1 小手机幼年希露菲只能显示幼年横图（零白发泄漏）');
     assert.equal(phone.resolveDualDomainWidePortraitUrl('MT-CHAR-RUDEUS-001', '幼年'), '', '单图男角色鲁迪乌斯必须返回空横版');
 
     // Open single-art standing character (Rudeus) in Phone fallback lightbox -> NO [data-ks-phone-lightbox-toggle="1"] bar!
@@ -3597,7 +3597,7 @@ test('04_ks_phone.js (Stage v0.3.9 永久回归 · #1004 组①⑤⑥): Console�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', env);
     await flushMicrotasks(8);
     const phone = env.HOST.__KS_PHONE__;
-    assert.equal(phone.version, '0.4.4');
+    assert.equal(phone.version, '0.4.5');
     phone.open();
     await flushMicrotasks(2);
 

@@ -6,6 +6,11 @@
 > **有效验收口径声明**：当前最新权威有效验收报告为 **`v0.4.4`**（**P0 云端世界书 `legacy` 假印章锁死根治与无感双热追平 + 老存档 MVU 三方衣着热迁移 + 四世界自由度总纲〔不锁出身×三轨边缘化〕+ 《无职转生》全 7 章深度重构、鲁迪 LN/Web 双口径底色与第 4 章艾莉丝「原著前情洁净」开关 + `v0.4.3` 残留 P2 全面收口**：云端轻卡 PNG 稳守 **`0.908 MiB` / `952,072 B < 1 MB`**〔相对 `v0.3.10` 累计 **`-95.13%`**，4 壳 `43,858 B < 44,000 B`〕，离线完整备份卡 `15.68 MiB` 自包含全量 `394` 条世界书）在用户原样零改动配置下经 **常驻多蜂 6 路对抗式专项验收团 R2 全票签字（均分 `9.67 / 10.00`，`0 P0 / 0 P1`）** 的 **[`docs/qa-report-v0.4.4.md`](docs/qa-report-v0.4.4.md)**，配套全卡 A/B/C 三分法体检总账见 **[`docs/full-audit-v0.3.4.md`](docs/full-audit-v0.3.4.md)**（先前有效原样归档见 [`docs/qa-report-v0.4.3.md`](docs/qa-report-v0.4.3.md) / [`v0.4.2`](docs/qa-report-v0.4.2.md) / [`v0.4.1`](docs/qa-report-v0.4.1.md) / [`v0.4.0`](docs/qa-report-v0.4.0.md) / [`v0.3.10`](docs/qa-report-v0.3.10.md) / [`v0.3.9`](docs/qa-report-v0.3.9.md) / [`v0.3.8`](docs/qa-report-v0.3.8.md) / [`v0.3.7`](docs/qa-report-v0.3.7.md) / [`v0.3.6`](docs/qa-report-v0.3.6.md) / [`v0.3.5`](docs/qa-report-v0.3.5.md) / [`v0.3.4`](docs/qa-report-v0.3.4.md) / [`v0.3.3`](docs/qa-report-v0.3.3.md) / [`v0.3.2`](docs/qa-report-v0.3.2.md) / [`v0.3.1`](docs/qa-report-v0.3.1.md) / [`v0.3.0`](docs/qa-report-v0.3.0.md) / [`v0.2.5`](docs/qa-report-v0.2.5.md) / [`v0.2.4`](docs/qa-report-v0.2.4.md) / `v0.2.3.md` / `v0.2.2.md` / `v0.2.1-pristine.md`，开局 UX 审计见 [`docs/opening-ux-audit-v0.2.4.md`](docs/opening-ux-audit-v0.2.4.md)；历史 `v0.2.1` Flash 报告 [`docs/qa-report-v0.2.1.md`](docs/qa-report-v0.2.1.md) 持续保持 **VOIDED / INVALIDATED**，严禁作为验收依据）。
 
 ## 当前阶段
+
+**`v0.4.5` 立绘热更新** 基于 `v0.4.4`（`426dfa4`），已合入四世界 39 名角色、85 对竖横图共 170 张精修立绘的双域名地址。替换 168 条，新增希露菲叶特幼年竖横图 2 条，原头像保留。云端轻卡免重导。
+
+### 上一版验收记录
+
 - **状态**：**`v0.4.4`（P0 云端世界书 `legacy` 假印章锁死根治与无感全自动双热追平、老存档 MVU 三方衣着热迁移、四世界自由度总纲不锁出身×三轨边缘化、《无职转生》全 7 章重构与第 4 章全女主直通/艾莉丝前情洁净开关、《白银之城》补全及 `v0.4.3` 残留 P2 全面收口）全部落地，常驻多蜂 6 路对抗式专项验收团 R2 全票 `SIGN-OFF`（均分 `9.67 / 10.00`，`0 P0 / 0 P1`）+ 独立 `@verifier` `100% PASS`** — 基于 `v0.4.3`（`f061515`）升级，云端轻卡 PNG 稳守 **`952,072 B`（`0.908 MiB < 1,000,000 B`，相对 `v0.3.10` 累计 `-95.13%`）**；`src/scripts/00_mvu_loader.js`、`src/regex/`（`12` 条）、`src/registry/media-urls.mjs` 与 `docs/qa-report-v0.2.1.md` 严格 **`0` 行改动**；官方 5 道离线门禁（`sync-wb` / `apply-outfit-calibration --check` `0` 漂移 / `validate` `8/8 High=0` / `publish-cloud --dry-run` / `11/11` 套件 **`170/170`** 单测）、远端 `ks.ghuaoi.cc.cd` + jsDelivr `@e497ecd1` **102/102** 实链核验与 `8123` R1+R2 实机复验（`11` 张精确 IHDR 截图 `v044-01`..`11`）全部通过（`driver-accepted` 仍待作者本人实机试用最终确认）。
 - **公开仓库**：[`Minecraft-ZB/kinder-surprise`](https://github.com/Minecraft-ZB/kinder-surprise)（主分支 `main` + 云端静态分支 `cloud-dist` @ `e497ecd1`）
 - **最新权威验收与体检文档**：
@@ -61,6 +66,6 @@
    - 全部实机测试隔离在 `st-test-env`（`port 8123`）无头 Chromium 多视口环境，**用户主力 SillyTavern 实例（`port 8000`）与实体手机真机的人工最终验收（`driver-accepted`）尚未由作者本人执行确认**。
 
 ## 下一步路线图
-1. **`v0.4.5` 2K 精修立绘批量云端热推就绪态 + 顺手收口 `v0.4.4` 残留 P2**：依托 `v0.4.4` 已彻底闭环的无感云端双热追平底座，批量上线四世界 2K 精修/校准立绘（含 `努` 妮可莱塔表世界伪装立绘配套）并同步补齐 `status-bar-shell.html` 4 行静态镜像与 `0349` 微润色。
+1. **后续小修** 继续跟进上列非阻断 P2 项。本次只更新立绘地址和引用。
 2. **以恒定 `< 1 MB` 云端轻卡底座接入第 5 部及以上新世界卡带**：后续扩展新世界不再突破 `1 MB` 体积预算，只需新增世界注册模块、分片世界书与 2K 双端图库并运行 `npm run build:both` + `npm run publish:cloud` 即可无缝上线。
 3. **`B1-13` 跨世界 D&D 综合战力评级与剩余 B2 / 精绘封面打磨**：推进跨作品 D&D 综合战力评级与装备联动重构（替换 `T0..T7` 固定档位），并对照 [`docs/full-audit-v0.3.4.md`](docs/full-audit-v0.3.4.md) 按用户拍板落地剩余 B2 取舍项与定制精绘封面替换（`src/card/cover.png`）。

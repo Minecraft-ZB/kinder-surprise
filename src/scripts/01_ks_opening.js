@@ -13,7 +13,7 @@
   /* __KS_INJECT_WB_CODEC__ */
   /* __KS_INJECT_CLOUD_WB__ */
 
-  const KS_OPENING_VERSION = '0.4.4';
+  const KS_OPENING_VERSION = '0.4.5';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;

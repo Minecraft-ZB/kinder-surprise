@@ -121,7 +121,7 @@ function renderSimpleEjsTemplate(template, ctx = {}) {
   return fn(...vals);
 }
 
-test('正则清单与双模式打包产物校验：精确 12 条局部正则、云端卡 17 条核心+印章与 5 世界书分片、离线卡 394 条世界书、v0.4.4 版本、单份水合与 KS_REGISTRY 单份去重', async () => {
+test('正则清单与双模式打包产物校验：精确 12 条局部正则、云端卡 17 条核心+印章与 5 世界书分片、离线卡 394 条世界书、v0.4.5 版本、单份水合与 KS_REGISTRY 单份去重', async () => {
   const { rules } = loadRegexManifestAndRules();
   assert.equal(rules.length, 12, 'src/regex/manifest.json 必须精确包含 12 条正则');
 
@@ -136,11 +136,11 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、�
   assert.equal(cardRegexes.length, 12, 'build.mjs 云端模式组装产出的角色卡必须精确包含 12 条正则');
   assert.equal(cloudStats.regexScripts, 12);
   assert.equal(cloudCard?.data?.name, 'KinderSurprise');
-  assert.equal(cloudCard?.data?.character_version, '0.4.4');
+  assert.equal(cloudCard?.data?.character_version, '0.4.5');
   assert.equal(cloudCard?.data?.extensions?.world, 'KinderSurprise');
 
   const cloudWbEntries = cloudCard?.data?.character_book?.entries || [];
-  assert.equal(cloudWbEntries.length, 17, `v0.4.4 云端轻卡内嵌世界书必须精确包含 17 条（16 核心 + 1 uid=16 印章），实际 ${cloudWbEntries.length}`);
+  assert.equal(cloudWbEntries.length, 17, `v0.4.5 云端轻卡内嵌世界书必须精确包含 17 条（16 核心 + 1 uid=16 印章），实际 ${cloudWbEntries.length}`);
   const cloudStamp = cloudWbEntries.find(e => Number(e.id) === 16);
   assert.ok(cloudStamp, '云端轻卡世界书必须包含 id=16 印章条目');
   assert.equal(cloudStamp.enabled, false, 'id=16 印章必须 enabled === false（0 Token）');
@@ -152,7 +152,7 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、�
   assert.equal(cloudScripts.length, 5, '云端卡组装产出必须包含 5 份助手脚本（1 MVU + 4 云端轻壳）');
   const cloudShells = cloudScripts.slice(1);
   const totalCloudShellBytes = cloudShells.reduce((acc, s) => acc + Buffer.byteLength(String(s.content || ''), 'utf8'), 0);
-  assert.ok(totalCloudShellBytes < 44 * 1024, `v0.4.4 云端卡 4 份 Loader 轻壳总大小必须 < 44 KB，实际 ${totalCloudShellBytes} B`);
+  assert.ok(totalCloudShellBytes < 44 * 1024, `v0.4.5 云端卡 4 份 Loader 轻壳总大小必须 < 44 KB，实际 ${totalCloudShellBytes} B`);
   for (const s of cloudShells) {
     const body = String(s.content || '');
     assert.ok(Buffer.byteLength(body, 'utf8') < 11 * 1024, `单份云端轻壳 ${s.name} 体积必须 < 11 KB`);
@@ -161,12 +161,12 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、�
     assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(body), false, `云端轻壳 ${s.name} 严禁包含 eval/new Function`);
   }
 
-  // Verify dist/cloud/v1/manifest.json (v0.4.4, 4 scripts + 5 registry + 5 worldbook shards = 394 union) & single hydrateCompactRegistry!
+  // Verify dist/cloud/v1/manifest.json (v0.4.5, 4 scripts + 5 registry + 5 worldbook shards = 394 union) & single hydrateCompactRegistry!
   const cloudDistDir = path.join(PROJECT_ROOT, 'dist', 'cloud', 'v1');
   const cloudManifestPath = path.join(cloudDistDir, 'manifest.json');
   assert.equal(fs.existsSync(cloudManifestPath), true, 'dist/cloud/v1/manifest.json 必须已生成');
   const cloudManifest = JSON.parse(fs.readFileSync(cloudManifestPath, 'utf8'));
-  assert.equal(cloudManifest.version, '0.4.4');
+  assert.equal(cloudManifest.version, '0.4.5');
   assert.equal(cloudManifest.worldbooks?.stampUid, 16);
   const wbCoreShard = cloudManifest.worldbooks?.core;
   const wbWorldShards = cloudManifest.worldbooks?.worlds || {};
@@ -183,12 +183,12 @@ test('正则清单与双模式打包产物校验：精确 12 条局部正则、�
     assert.equal(/\beval\s*\(|\bnew\s+Function\s*\(/.test(content), false, `云端脚本包 ${entry.file} 严禁使用 eval/new Function`);
     if (content.includes('hydrateCompactRegistry(')) hydratorUsers.push(k);
   }
-  assert.deepEqual(hydratorUsers, ['opening'], `v0.4.4 单份水合红线：仅 opening 云端脚本可调用 hydrateCompactRegistry，实际：${hydratorUsers.join(', ')}`);
+  assert.deepEqual(hydratorUsers, ['opening'], `v0.4.5 单份水合红线：仅 opening 云端脚本可调用 hydrateCompactRegistry，实际：${hydratorUsers.join(', ')}`);
 
   // 2. Offline mode: full 394 entries + single-copy KS_REGISTRY strictly in 01_ks_opening.js
   const { card: offlineCard, stats: offlineStats } = await assembleCardFromSrc(SRC_DIR, { mode: 'offline' });
   assert.equal(offlineStats.regexScripts, 12);
-  assert.equal(offlineCard?.data?.character_version, '0.4.4');
+  assert.equal(offlineCard?.data?.character_version, '0.4.5');
   assert.equal((offlineCard?.data?.character_book?.entries || []).length, 394, '离线卡世界书必须精确包含 394 条条目');
 
   const compiledScripts = Array.isArray(offlineCard?.data?.extensions?.tavern_helper?.scripts)
@@ -707,23 +707,28 @@ test('Stage 3 全仓静态安全门：0 High、0 原生 confirm/prompt、0 奇�
     assert.equal(/\bDEMO-(?:CHAR|LOC|C\d|MAP|BNT)/.test(cardSerialized), false, `组装产物卡 JSON(${mode}) 严禁残留 DEMO-* 标识`);
   }
 
-  // 4. Stage v0.3.9 Media URL registry: exact 1,290/1,290 valid primary URLs across all 4 worlds (691 portraits + 585 portraitsWide + 14 scenes, 0 orphans)
+  // 4. Stage v0.4.5 Media URL registry: exact 1,292/1,292 valid primary URLs across all 4 worlds (692 portraits + 586 portraitsWide + 14 scenes, 0 orphans)
   const mediaRes = validateStage2MediaUrls(mediaMod);
   assert.deepEqual(mediaRes.errors, [], `validateStage2MediaUrls 报错：${mediaRes.errors.join('; ')}`);
-  assert.equal(mediaRes.totalCount, 1290, 'v0.3.9 四世界媒体注册表必须精确包含 1,290 条有效图床链接（691 竖/官图 + 585 横版 + 14 场景）');
-  assert.equal(mediaRes.portraitCount, 691, 'v0.3.9 竖版/官图总数必须为 691');
-  assert.equal(mediaRes.widePortraitCount, 585, 'v0.3.9 横版 16:9 高清总数必须为 585');
+  assert.equal(mediaRes.totalCount, 1292, 'v0.4.5 四世界媒体注册表必须精确包含 1,292 条有效图床链接（692 竖/官图 + 586 横版 + 14 场景）');
+  assert.equal(mediaRes.portraitCount, 692, 'v0.4.5 竖版/官图总数必须为 692');
+  assert.equal(mediaRes.widePortraitCount, 586, 'v0.4.5 横版 16:9 高清总数必须为 586');
   assert.equal(mediaRes.sceneCount, 14, 'Stage 3 场景图总数必须为 14');
+
+  const child = registryMod.getCompiledRegistrySnapshot().characters['MT-CHAR-SYLPHY-001'];
+  const mt = mediaMod.KS_MEDIA_URLS['mushoku-tensei'];
+  assert.equal(child.formPortraits['幼年'], mt.portraits['hd-mt_sylphiette-v.webp']);
+  assert.equal(child.formPortraitsWide['幼年'], mt.portraitsWide['hd-mt_sylphiette-h.webp']);
+  assert.notEqual(child.formPortraitsWide['幼年'], child.formPortraitsWide['菲兹学长']);
+  assert.notEqual(child.formPortraitsWide['幼年'], child.formPortraitsWide['婚后']);
 
   for (const worldGroup of Object.values(mediaMod.KS_MEDIA_URLS)) {
     for (const [k, url] of Object.entries(worldGroup.portraits || {})) {
       assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法立绘主链：${url}`);
       assert.equal(k.startsWith('pilot-'), false, `v0.3.7 严禁残留旧试点键：${k}`);
-      assert.equal(k === 'hd-mt_sylphiette-v.webp', false, `v0.3.7 严禁残留未用孤儿键：${k}`);
     }
-    for (const [k, url] of Object.entries(worldGroup.portraitsWide || {})) {
+    for (const url of Object.values(worldGroup.portraitsWide || {})) {
       assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法横版立绘主链：${url}`);
-      assert.equal(k === 'hd-mt_sylphiette-h.webp', false, `v0.3.7 严禁残留未用孤儿键：${k}`);
     }
     for (const url of Object.values(worldGroup.scenes || {})) {
       assert.equal(PRIMARY_MEDIA_URL_RE.test(url), true, `非法场景主链：${url}`);
@@ -1027,12 +1032,12 @@ test('Stage v0.3.5/v0.3.9 世界书解冻治理永久护栏（方案 2 全 394 �
   }
 });
 
-test('Stage v0.3.6/v0.3.9 Gate H 永久回归: validateRegistryCharacterVisuals 与 validateMediaOrphans 零孤儿门禁（实时 1,290 媒体全引用 + 孤儿/死链/非法横图精准拦截）', () => {
+test('Stage v0.3.6/v0.4.5 Gate H 永久回归: validateRegistryCharacterVisuals 与 validateMediaOrphans 零孤儿门禁（实时 1,292 媒体全引用 + 孤儿/死链/非法横图精准拦截）', () => {
   const snapshot = registryMod.getCompiledRegistrySnapshot();
   const okRes = validateRegistryCharacterVisuals(snapshot);
   assert.deepEqual(okRes.errors, [], `真实 v0.3.9 快照应 0 错误通过 validateRegistryCharacterVisuals：${okRes.errors.join('; ')}`);
   assert.equal(okRes.checkedCharacters, 149, '应校验全部 149 名角色');
-  assert.equal(okRes.splitAvatarPortraitCount, 65, `v0.3.9 四世界头像/立绘分家角色应为 65，实际：${okRes.splitAvatarPortraitCount}`);
+  assert.equal(okRes.splitAvatarPortraitCount, 66, `v0.4.5 四世界头像/立绘分家角色应为 66，实际：${okRes.splitAvatarPortraitCount}`);
   assert.equal(okRes.wideCharacterCount, 107, `v0.3.9 四世界横版高清角色应为 107，实际：${okRes.wideCharacterCount}`);
 
   // Negative 1: Illegal portraitKind ('banner') must be rejected!
@@ -1055,16 +1060,16 @@ test('Stage v0.3.6/v0.3.9 Gate H 永久回归: validateRegistryCharacterVisuals 
     assert.ok(badUrlRes.errors.length >= 1, 'validateRegistryCharacterVisuals 必须拦截非白名单外链 URL');
   }
 
-  // 3. Zero-Orphan Gate (validateMediaOrphans): live v0.3.9 snapshot MUST have 0 orphans across all 1,290 keys!
+  // 3. Zero-Orphan Gate (validateMediaOrphans): live v0.4.5 snapshot MUST have 0 orphans across all 1,292 keys!
   const orphanOk = validateMediaOrphans(mediaMod, { registrySnapshot: snapshot });
-  assert.deepEqual(orphanOk.errors, [], `真实 v0.3.9 媒体表应 0 孤儿通过 validateMediaOrphans：${orphanOk.errors.join('; ')}`);
-  assert.equal(orphanOk.checkedKeys, 1290, 'validateMediaOrphans 必须全检 1,290 个媒体键');
-  assert.equal(orphanOk.orphanCount, 0, '真实 v0.3.9 媒体表孤儿数必须严格为 0');
+  assert.deepEqual(orphanOk.errors, [], `真实 v0.4.5 媒体表应 0 孤儿通过 validateMediaOrphans：${orphanOk.errors.join('; ')}`);
+  assert.equal(orphanOk.checkedKeys, 1292, 'validateMediaOrphans 必须全检 1,292 个媒体键');
+  assert.equal(orphanOk.orphanCount, 0, '真实 v0.4.5 媒体表孤儿数必须严格为 0');
 
   // Negative 3a: Injected unreferenced orphan key in portraits / portraitsWide / scenes MUST be caught!
   for (const [worldId, bucket, key] of [
     ['silver-palace', 'portraits', 'pilot-zombie-orphan.webp'],
-    ['mushoku-tensei', 'portraitsWide', 'hd-mt_sylphiette-h.webp'],
+    ['mushoku-tensei', 'portraitsWide', 'hd-mt_zombie-orphan-h.webp'],
     ['arknights-endfield', 'scenes', 'scene-zombie-orphan.png'],
   ]) {
     const fakeMedia = {
