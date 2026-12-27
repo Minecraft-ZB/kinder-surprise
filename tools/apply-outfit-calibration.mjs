@@ -48,6 +48,60 @@ const BRIEF_PUBLIC_FORM_BY_CHAR_ID = Object.freeze({
   'EIS-CHAR-NU-001': '妮可莱塔',
 });
 
+// 声明式防剧透净词覆写层（绝不修改只读校准源 JSON；导出供测试套复用）
+export const CALIBRATION_ANTI_SPOILER_OVERRIDES = Object.freeze({
+  'EIS-CHAR-MU-001': Object.freeze({
+    recommended: Object.freeze({
+      top: Object.freeze([
+        ['表世界校医态外披雪白硬挺翻领医师白大褂', '外披雪白硬挺翻领医师白大褂'],
+      ]),
+    }),
+    forms: Object.freeze({
+      缪: Object.freeze({
+        top: Object.freeze([
+          ['表世界校医态外披雪白硬挺翻领医师白大褂', '外披雪白硬挺翻领医师白大褂'],
+        ]),
+      }),
+    }),
+  }),
+  'EIS-CHAR-NU-001': Object.freeze({
+    forms: Object.freeze({
+      妮可莱塔: Object.freeze({
+        appearance: Object.freeze([
+          ['潜伏校园时则可盘起丸子头瞬间切换朴素学生感', '走访校园时则可盘起丸子头瞬间切换朴素学生感'],
+        ]),
+        accessory: Object.freeze([
+          ['潜伏专用平光圆框眼镜', '素雅平光圆框眼镜'],
+        ]),
+      }),
+    }),
+  }),
+});
+
+export function applyCalibrationAntiSpoilerBlock(charId, block, formName = null) {
+  if (!block || typeof block !== 'object') return block;
+  const spec = CALIBRATION_ANTI_SPOILER_OVERRIDES[charId];
+  const rules = formName ? spec?.forms?.[formName] : spec?.recommended;
+  if (!rules) return block;
+  const replaceAll = (text, pairs) => {
+    let out = String(text ?? '');
+    for (const [from, to] of pairs) {
+      out = out.replaceAll(from, to);
+    }
+    return out;
+  };
+  const next = { ...block };
+  if (Array.isArray(rules.appearance) && Array.isArray(block.appearance)) {
+    next.appearance = block.appearance.map((line) => replaceAll(line, rules.appearance));
+  }
+  for (const field of ['top', 'bottom', 'accessory']) {
+    if (Array.isArray(rules[field]) && typeof block[field] === 'string') {
+      next[field] = replaceAll(block[field], rules[field]);
+    }
+  }
+  return next;
+}
+
 const FORM_REF_BULLET_HEADER = '- 形态外观参考：';
 
 function stripTrailingPunct(text) {
@@ -583,14 +637,20 @@ export function runCalibrationSync({ checkOnly = false, inputPath = DEFAULT_CALI
     for (const r of arr) {
       const cid = r.charId;
       stats.totalRecords += 1;
-      const rec = toAppearanceRecord(r.recommended, `${cid}.recommended`);
+      const rec = toAppearanceRecord(
+        applyCalibrationAntiSpoilerBlock(cid, r.recommended),
+        `${cid}.recommended`,
+      );
       const formsMap = {};
       if (r.forms && typeof r.forms === 'object') {
         const fkeys = Object.keys(r.forms);
         if (fkeys.length > 0) {
           stats.multiFormChars += 1;
           for (const fk of fkeys) {
-            formsMap[fk] = toAppearanceRecord(r.forms[fk], `${cid}.forms.${fk}`);
+            formsMap[fk] = toAppearanceRecord(
+              applyCalibrationAntiSpoilerBlock(cid, r.forms[fk], fk),
+              `${cid}.forms.${fk}`,
+            );
             stats.totalForms += 1;
           }
         }

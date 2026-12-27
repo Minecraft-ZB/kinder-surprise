@@ -58,6 +58,11 @@ const SUITES = [
     label: 'v0.4.3 四世界 107 位女角色 3D 服饰三端对齐、15 人 31 形态联动、古科性别勘误与幂等校验',
     file: path.join(TESTS_DIR, 'test-v043-3d-outfit-calibration.mjs'),
   },
+  {
+    id: 'v044-freedom-and-legacy-wb',
+    label: 'v0.4.4 假印章/老书自愈、MVU 三方衣着热迁移、无职前情洁净全链路、四世界自由度与 Loader 边角守卫回归',
+    file: path.join(TESTS_DIR, 'test-v044-freedom-and-legacy-wb.mjs'),
+  },
 ];
 
 function parseTapMetrics(output) {
@@ -111,7 +116,7 @@ function main() {
   }
 
   console.log('====================================================================');
-  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.3）');
+  console.log('KinderSurprise 多世界离线自动化测试套件（v0.4.4）');
   console.log('====================================================================');
 
   const results = [];

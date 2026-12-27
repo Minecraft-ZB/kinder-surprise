@@ -6,7 +6,7 @@
   /* __KS_INJECT_MEDIA_HELPER__ */
   /* __KS_INJECT_ECONOMY_HELPER__ */
 
-  const KS_PHONE_VERSION = '0.4.3';
+  const KS_PHONE_VERSION = '0.4.4';
   const VERSION = KS_PHONE_VERSION;
   const HOLD_CONFIRM_MS = 650;
   const LONG_PRESS_MS = 500;
@@ -151,7 +151,7 @@
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.4.3',
+      version: '0.4.4',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -3475,6 +3475,22 @@
 
     const freeMode = isFreeModeActive(stat);
     const mvuRolesEarly = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
+    const DEAD_STATUS_RE = /死亡|已死|已故|阵亡|消亡|失联|封印|沉睡/;
+    const wlChangesRaw = stat?.世界线?.已发生世界线变化;
+    const wlChangesText = (() => {
+      if (!wlChangesRaw) return '';
+      if (typeof wlChangesRaw === 'string') return wlChangesRaw;
+      if (Array.isArray(wlChangesRaw)) return wlChangesRaw.map(v => safeText(v)).join(' ');
+      if (typeof wlChangesRaw === 'object') {
+        return Object.entries(wlChangesRaw).map(([k, v]) => `${safeText(k)} ${safeText(v)}`).join(' ');
+      }
+      return '';
+    })();
+    const paulSurvivedInWorldline = Boolean(
+      wlChangesText
+      && /保罗/.test(wlChangesText)
+      && /(?:生还|存活|救下|获救|活下来|未战死|免于战死)/.test(wlChangesText),
+    );
 
     // Source 1: KS_REGISTRY characters
     const regChars = getRegCharactersMap();
@@ -3525,7 +3541,25 @@
         : (info.faction || info.publicIdentityTag || '');
       entry.faction = sanitizeContactFactionLabel(rawRegFaction, entry, info, freeMode);
       entry.tier = safeText(info.tier || '').trim();
-      if (!freeMode && Number.isFinite(Number(info.deadFromChapter)) && Number(info.deadFromChapter) > 0 && chNum >= Number(info.deadFromChapter)) {
+      const mvuRecEarly = (mvuRolesEarly[cid] && typeof mvuRolesEarly[cid] === 'object') ? mvuRolesEarly[cid] : null;
+      const mvuLifeText = safeText(mvuRecEarly?.生死状态 || '').trim();
+      const mvuExplicitDead = Boolean(mvuLifeText && DEAD_STATUS_RE.test(mvuLifeText));
+      const mvuAliveOverride = Boolean(
+        mvuRecEarly
+        && !mvuExplicitDead
+        && (mvuLifeText === '存活' || mvuRecEarly.当前在场 === true),
+      );
+      const worldlineSurvivedOverride = Boolean(
+        cid === 'MT-CHAR-PAUL-001' && paulSurvivedInWorldline && !mvuExplicitDead,
+      );
+      if (
+        !freeMode
+        && Number.isFinite(Number(info.deadFromChapter))
+        && Number(info.deadFromChapter) > 0
+        && chNum >= Number(info.deadFromChapter)
+        && !mvuAliveOverride
+        && !worldlineSurvivedOverride
+      ) {
         entry.unavailable = true;
       }
       if (!freeMode && Number.isFinite(Number(info.firstVisibleChapter)) && Number(info.firstVisibleChapter) > chNum && !Object.prototype.hasOwnProperty.call(mvuRolesEarly, cid)) {
@@ -11953,6 +11987,10 @@
       if (e && e.key && e.key !== LS_SAFE_MODE_KEY) return;
       setSafeMode(readSafeMode(), { fromExternal: true });
     };
+    const onWorldbookShardsChanged = () => {
+      if (isDestroyed) return;
+      if (uiState.open) renderPhone();
+    };
 
     const onKeyDown = e => {
       if (!uiState.open) return;
@@ -12010,6 +12048,7 @@
     if (HOST && typeof HOST.addEventListener === 'function') {
       HOST.addEventListener('ks:state-updated', onStateUpdated);
       HOST.addEventListener('ks:form-changed', onStateUpdated);
+      HOST.addEventListener('ks:worldbook-shards-changed', onWorldbookShardsChanged);
       HOST.addEventListener('ks:opening-locked', onOpeningLocked);
       HOST.addEventListener('ks:opening-mounted', onOpeningMounted);
       HOST.addEventListener('ks:safe-mode-changed', onSafeModeExternal);
@@ -12021,6 +12060,7 @@
         try {
           HOST.removeEventListener('ks:state-updated', onStateUpdated);
           HOST.removeEventListener('ks:form-changed', onStateUpdated);
+          HOST.removeEventListener('ks:worldbook-shards-changed', onWorldbookShardsChanged);
           HOST.removeEventListener('ks:opening-locked', onOpeningLocked);
           HOST.removeEventListener('ks:opening-mounted', onOpeningMounted);
           HOST.removeEventListener('ks:safe-mode-changed', onSafeModeExternal);

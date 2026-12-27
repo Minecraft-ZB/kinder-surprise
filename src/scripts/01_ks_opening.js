@@ -13,7 +13,7 @@
   /* __KS_INJECT_WB_CODEC__ */
   /* __KS_INJECT_CLOUD_WB__ */
 
-  const KS_OPENING_VERSION = '0.4.3';
+  const KS_OPENING_VERSION = '0.4.4';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -2296,6 +2296,7 @@
         扮演原著主角ID: '',
         关键事件承担者: '原著主角与玩家共同推进',
         已发生世界线变化: {},
+        无职前情洁净: false,
       },
       控制: {
         详细角色上限: 3,
@@ -2968,6 +2969,15 @@
     return ids;
   }
 
+  function isCloudAutoUpdateEnabled() {
+    try {
+      if (typeof HOST?.__KS_CLOUD_SYNC__?.isAutoUpdateEnabled === 'function') {
+        return HOST.__KS_CLOUD_SYNC__.isAutoUpdateEnabled() !== false;
+      }
+    } catch {}
+    return true;
+  }
+
   function triggerOpeningWorldPrewarm(worldId, reason = 'opening-prewarm', force = false) {
     if (destroyed) return;
     const wb = getActiveCloudWb();
@@ -2976,8 +2986,9 @@
     const dedupKey = `${resolveChatId()}::${wid}`;
     if (!force && lastPrewarmedWorldKey === dedupKey) return;
     lastPrewarmedWorldKey = dedupKey;
+    const syncOutdated = isCloudAutoUpdateEnabled();
     try {
-      Promise.resolve(wb.ensureWorldsMounted([wid], { reason, silent: true })).catch(() => {});
+      Promise.resolve(wb.ensureWorldsMounted([wid], { reason, silent: true, syncOutdated })).catch(() => {});
     } catch {}
   }
 
@@ -3004,6 +3015,9 @@
     draft.chapterNum = nextChapterNum;
     draft.location = '';
     draft.startTime = '';
+    if (!isMtCleanPrequelEligible(nextWorld.id, nextChapterNum, draft.identityMode === 'canon')) {
+      draft.mtCleanPrequel = false;
+    }
     draft.playedProtagonistId = nextCanon ? nextCanon.id : '';
     if (draft.initialMoney === prevDefaultMoney) {
       draft.initialMoney = resolveWorldDefaultMoney(nextWorld);
@@ -3168,6 +3182,16 @@
     return out;
   }
 
+  function isMtCleanPrequelEligible(worldId, chapterNum, isCanonPlay = false) {
+    return safeText(worldId).trim() === 'mushoku-tensei'
+      && clampInt(chapterNum, 1, 999, 1) >= 4
+      && !isCanonPlay;
+  }
+
+  function isMtCleanPrequelActive(d, worldId, chapterNum, isCanonPlay = false) {
+    return isMtCleanPrequelEligible(worldId, chapterNum, isCanonPlay) && Boolean(d?.mtCleanPrequel);
+  }
+
   function createDefaultDraft() {
     const defaultId = getRegistryMeta().defaultWorldId;
     const world = getWorldById(defaultId);
@@ -3191,6 +3215,7 @@
       protagonistMode: '存在且不顶替',
       protagonistDispositions: defaultDispositions,
       worldlineTransitionStyle: '平滑交棒', // '平滑交棒' | '自由蝴蝶效应'
+      mtCleanPrequel: false,
       excludedNpcIds: [],
       playedProtagonistId: canonProtag ? canonProtag.id : '',
       keyEventBearer: '其他原作角色',
@@ -3362,6 +3387,7 @@
       protagonistMode: legacyMode,
       protagonistDispositions,
       worldlineTransitionStyle,
+      mtCleanPrequel: isMtCleanPrequelEligible(world.id, chapterNum, identityMode === 'canon') && Boolean(raw.mtCleanPrequel),
       excludedNpcIds,
       playedProtagonistId,
       keyEventBearer: safeText(raw.keyEventBearer || base.keyEventBearer).trim(),
@@ -3674,6 +3700,7 @@
         chapterNum: saved.chapterNum,
         protagonistMode: saved.protagonistMode,
         playedProtagonistId: saved.playedProtagonistId,
+        mtCleanPrequel: Boolean(saved.mtCleanPrequel),
         crossWorldEnabled: saved.crossWorldEnabled,
         autoSendOpening: saved.autoSendOpening,
         detailLimit: saved.detailLimit,
@@ -4082,6 +4109,13 @@
         ? '不强行补位，由世界既有势力与我的行动自然推演蝴蝶效应'
         : '其原有核心剧情位由我或未剔除的其余角色自然承接，保证主线推进顺畅';
       lines.push(`- 世界线剔除与交接：${excludedNames.join('、')}在本存档中不存在、不登场、不提及（${transitionStyle}：${styleNote}）。`);
+    }
+
+    const mtCleanPrequelActive = stat
+      ? Boolean(stat?.世界线?.无职前情洁净)
+      : isMtCleanPrequelActive(d, world.id, chapterNum, isCanonPlay);
+    if (mtCleanPrequelActive) {
+      lines.push('- 世界线背景：本世界线第 3 章末归乡夜，艾莉丝仅因实力落差留信前往剑之圣地苦修，与鲁迪乌斯并未发生亲密越界关系。');
     }
 
     lines.push(
@@ -4753,6 +4787,12 @@
       worldlineChanges['剔除角色'] = `${excludedNames.join('、')}（本存档不存在，不登场、不提及）`;
       worldlineChanges['世界线衔接方式'] = transitionStyle;
     }
+    const mtCleanPrequel = isMtCleanPrequelActive(d, world.id, chapter.num, isCanonPlay);
+    if (mtCleanPrequel) {
+      worldlineChanges['原著前情洁净'] = '第3章末归乡夜艾莉丝仅因战力落差留信赴剑之圣地苦修，与鲁迪乌斯未发生亲密越界关系';
+    } else {
+      delete worldlineChanges['原著前情洁净'];
+    }
 
     const resolvedGoal = safeText(d.goal).trim()
       || (isFreeMode ? '跨界自由探索并结识各方伙伴' : `在${resolvedLocationName}展开调查与历练`);
@@ -5000,6 +5040,7 @@
         排除角色ID列表: excludedIdList,
         排除后主线交接策略: transitionStyle,
         已发生世界线变化: worldlineChanges,
+        无职前情洁净: mtCleanPrequel,
       },
       控制: {
         详细角色上限: clampInt(d.detailLimit, 1, 8, 3),
@@ -5515,17 +5556,21 @@
       const existingStat = existingData && !existingData.__ksFallback ? existingData.stat_data : null;
       const nextStatData = buildStatData(draft, existingStat);
 
-      // v0.4.1 Hard Barrier: ensure primary world + all selected cross-world companions'
-      // cloud worldbook shards are mounted BEFORE locking Floor 0, syncing worldbooks,
+      // v0.4.1 Hard Barrier & v0.4.4 Outdated Shard Auto-Sync: ensure primary world + all selected cross-world
+      // companions' cloud worldbook shards are mounted AND up-to-date BEFORE locking Floor 0, syncing worldbooks,
       // backfilling loadouts, or auto-sending Floor 1 prompt.
       const cloudWb = getActiveCloudWb();
       if (cloudWb && typeof cloudWb.ensureWorldsMounted === 'function') {
         const requiredWorldIds = collectRequiredWorldIdsForDraft(draft, nextStatData);
         if (requiredWorldIds.length > 0) {
+          const syncOutdated = isCloudAutoUpdateEnabled();
           setStatusMessage('正在挂载云端世界书分片，请稍候…', false);
           let mountRes = null;
           try {
-            mountRes = await cloudWb.ensureWorldsMounted(requiredWorldIds, { reason: 'lock-opening-barrier' });
+            mountRes = await cloudWb.ensureWorldsMounted(requiredWorldIds, {
+              reason: 'lock-opening-barrier',
+              syncOutdated,
+            });
           } catch (mountErr) {
             mountRes = { ok: false, error: safeText(mountErr?.message || mountErr || '网络异常') };
           }
@@ -5541,6 +5586,34 @@
               requiredWorldIds,
               mountResult: mountRes,
             };
+          }
+          if (syncOutdated && typeof cloudWb.checkAndSyncMountedWorldbooks === 'function') {
+            try {
+              const statusNow = typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : null;
+              const isDirtyOnly = statusNow?.pendingReason === 'dirty-conflict';
+              const hasPendingUpdates = Boolean(
+                !isDirtyOnly && (
+                  mountRes?.hasPendingUpdate
+                  || mountRes?.hasPendingUpdates
+                  || (Array.isArray(mountRes?.outdatedWorlds) && mountRes.outdatedWorlds.length > 0)
+                  || statusNow?.hasPendingUpdate
+                  || statusNow?.hasPendingUpdates
+                  || (Array.isArray(statusNow?.pendingModules) && statusNow.pendingModules.length > 0)
+                  || Object.values(statusNow?.mountedWorlds || {}).some(w => w && w.hasUpdate)
+                  || statusNow?.core?.hasUpdate
+                  || Object.values(statusNow?.worlds || {}).some(w => w && w.hasUpdate)
+                ),
+              );
+              if (hasPendingUpdates) {
+                setStatusMessage('正在追平最新云端世界书分片，请稍候…', false);
+                await cloudWb.checkAndSyncMountedWorldbooks({
+                  interactive: false,
+                  reason: 'lock-opening-sync-outdated',
+                });
+              }
+            } catch (syncErr) {
+              console.warn('[KinderSurprise] Opening worldbook outdated sync warning:', syncErr);
+            }
           }
           setStatusMessage('正在初始化变量并锁定 0 楼开局…', false);
         }
@@ -5585,6 +5658,7 @@
         playedProtagonistId: nextStatData.世界线.扮演原著主角ID,
         excludedCharIds: cloneJson(nextStatData.世界线.排除角色ID列表 || []),
         worldlineTransitionStyle: nextStatData.世界线.排除后主线交接策略 || '平滑交棒',
+        mtCleanPrequel: Boolean(nextStatData.世界线.无职前情洁净),
         crossWorldEnabled: nextStatData.控制.跨作品启用 !== false,
         autoSendOpening: draft.autoSendOpening !== false,
         detailLimit: nextStatData.控制.详细角色上限,
@@ -6536,6 +6610,51 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+#ks-opening-root .ks-opening-worldline-toggle-box {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--ks-theme) 28%, rgba(148, 163, 184, 0.24));
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+#ks-opening-root .ks-opening-worldline-toggle-box.is-checked {
+  border-color: var(--ks-theme);
+  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.90));
+}
+#ks-opening-root .ks-opening-worldline-toggle-label {
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+}
+#ks-opening-root .ks-opening-worldline-toggle-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .ks-opening-worldline-toggle-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+  padding-left: 25px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  #ks-opening-root .ks-opening-worldline-toggle-box {
+    padding: 8px 10px;
+  }
+  #ks-opening-root .ks-opening-worldline-toggle-desc {
+    padding-left: 0;
+    font-size: 11.5px;
+  }
 }
 #ks-opening-root .ks-opening-npc-chip-grid {
   display: flex;
@@ -8005,6 +8124,7 @@
   #ks-opening-root .ks-opening-money-block,
   #ks-opening-root .ks-opening-gacha-card { padding: 8px 9px; }
   #ks-opening-root .ks-opening-footer { padding: 7px 9px; }
+  #ks-opening-root .ks-opening-worldline-toggle-label { gap: 6px; font-size: 12px; letter-spacing: -0.02em; }
   #ks-opening-root .ks-opening-header-top { flex-wrap: wrap; row-gap: 5px; column-gap: 6px; }
   #ks-opening-root .ks-opening-title-group { flex: 1 0 100%; min-width: 0; overflow: visible; }
   #ks-opening-root .ks-opening-ver-tag { display: none; }
@@ -8652,6 +8772,9 @@
       });
       const styleLabel = normalizeTransitionStyle(stat?.世界线?.排除后主线交接策略);
       addCell('世界线剔除', `${exclNames.join('、')}（${styleLabel}）`);
+    }
+    if (stat?.世界线?.无职前情洁净 === true) {
+      addCell('世界线前情', '原著前情洁净（无职·艾莉丝）');
     }
     addCell('跨界结缘池', stat?.控制?.跨作品启用 !== false ? '已启用' : '休眠中（纯原著）');
     card.appendChild(grid);
@@ -9338,6 +9461,9 @@
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
       draft.chapterNum = clampInt(chapterSelect.value, 1, 999, resolveDefaultChapterNum(world));
+      if (!isMtCleanPrequelEligible(world.id, draft.chapterNum, draft.identityMode === 'canon')) {
+        draft.mtCleanPrequel = false;
+      }
       syncCompanionsForChapter(world.id, draft.chapterNum, isFreeMode);
       if (draft.identityMode === 'canon' && playedProtag) {
         applyTwinSelectionRules(world, playedProtag);
@@ -9726,6 +9852,7 @@
         summary: safeText(draft.summary),
       };
       draft.identityMode = 'canon';
+      draft.mtCleanPrequel = false;
       const chosen = canonProtags.find(p => p.id === draft.playedProtagonistId) || canonProtags[0] || null;
       if (chosen) {
         draft.playedProtagonistId = chosen.id;
@@ -10223,6 +10350,39 @@
         handoverBox.appendChild(makeField('关键事件承担者', bearerInput));
       }
       protagSec.appendChild(handoverBox);
+    }
+
+    // Task 2C.1 (v0.4.4): Optional clean-prequel toggle for Mushoku Tensei Ch4+ (original character modes only)
+    if (isMtCleanPrequelEligible(world.id, chapter.num, isCanonPlay)) {
+      const cleanBox = el('div', 'ks-opening-worldline-toggle-box');
+      cleanBox.id = 'ks-mt-clean-prequel-box';
+      cleanBox.setAttribute('data-ks-worldline-toggle', 'mtCleanPrequel');
+
+      const cleanLabel = el('label', 'ks-opening-toggle-label ks-opening-worldline-toggle-label');
+      const cleanCheck = el('input');
+      cleanCheck.type = 'checkbox';
+      cleanCheck.id = 'ks-mt-clean-prequel-check';
+      cleanCheck.setAttribute('data-ks-field', 'mtCleanPrequel');
+      cleanCheck.checked = Boolean(draft.mtCleanPrequel);
+      const cleanTitle = el('span', 'ks-opening-worldline-toggle-title', '原著前情洁净（无职·艾莉丝）');
+      appendAll(cleanLabel, [cleanCheck, cleanTitle]);
+
+      const cleanDesc = el(
+        'div',
+        'ks-opening-worldline-toggle-desc',
+        '勾选后：第 3 章末艾莉丝仅因实力落差留信赴剑之圣地苦修，与鲁迪乌斯未发生亲密越界关系（默认关闭＝按原著）',
+      );
+
+      if (draft.mtCleanPrequel && cleanBox.classList) cleanBox.classList.add('is-checked');
+      onUi(cleanCheck, 'change', () => {
+        draft.mtCleanPrequel = Boolean(cleanCheck.checked);
+        if (cleanBox.classList) cleanBox.classList.toggle('is-checked', draft.mtCleanPrequel);
+        persistDraft();
+        updateLivePreviewPanel();
+      });
+
+      appendAll(cleanBox, [cleanLabel, cleanDesc]);
+      protagSec.appendChild(cleanBox);
     }
 
     // Collapsed Accordion: 进阶：剔除指定配角
@@ -12174,6 +12334,7 @@
     resolveDefaultChapterNum,
     resolveDefaultChapterObj,
     isCharAvailableAtChapter,
+    isMtCleanPrequelEligible,
     collectRequiredWorldIdsForDraft,
     resolveAvatarUrlSafe,
     resolveAvatarCropSafe,

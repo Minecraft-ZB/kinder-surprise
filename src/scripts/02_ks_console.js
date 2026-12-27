@@ -19,7 +19,7 @@
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.4.3';
+  const KS_CONSOLE_VERSION = '0.4.4';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -146,7 +146,7 @@
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.4.3',
+        version: '0.4.4',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -949,6 +949,32 @@
       dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
       return { ok: true, data: env };
     });
+  }
+
+  function isDeadFromChapterExempt(charId, state) {
+    if (!charId || !state || typeof state !== 'object') return false;
+    const rec = state.角色状态 && typeof state.角色状态 === 'object' ? state.角色状态[charId] : null;
+    if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+      const life = safeText(rec.生死状态 || '').trim();
+      const isDead = /死亡|已故|阵亡|殒命|逝世/.test(life);
+      if (isDead) return false;
+      if (life === '存活' || rec.当前在场 === true) {
+        return true;
+      }
+    }
+    if (charId === 'MT-CHAR-PAUL-001') {
+      const wlChanges = state.世界线?.已发生世界线变化 || state.世界线?.世界线变化 || null;
+      if (wlChanges && typeof wlChanges === 'object') {
+        const entries = Object.entries(wlChanges);
+        for (let i = 0; i < entries.length; i += 1) {
+          const combined = `${safeText(entries[i][0])} ${safeText(entries[i][1])}`;
+          if (/保罗/.test(combined) && /(?:生还|存活|救下|获救|改写.*阵亡|免于阵亡)/.test(combined)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   function isMainlineSpoilerGuarded(state) {
@@ -2654,6 +2680,359 @@
     return null;
   }
 
+  // =========================================================================
+  // Stage v0.4.4 Task 0.3 — Old Save MVU Appearance/Outfit 3-Way Diff Migration
+  // =========================================================================
+  const KNOWN_RETIRED_OUTFIT_LEGACY_SIGNATURES = Object.freeze({
+    'SP-CHAR-MUNIN-001': Object.freeze({
+      上装: Object.freeze([
+        '高立领炭黑银饰披肩外套，翻出亮紫罗兰内衬，左肩饰银雕徽板与蓝色排穗肩章，内搭白色竖褶衬衫与紫色翻领马甲',
+        '炭黑高立领亮紫内衬银饰披肩外套、白竖褶衬衫与紫色马甲',
+      ]),
+      下装: Object.freeze([
+        '维多利亚侦探制式修身深色下装与外勤长靴',
+      ]),
+      饰品: Object.freeze([
+        '头戴炭黑宽檐侦探礼帽（绕银灰丝带与黄铜半圆扣，左侧探出深蓝紫羽毛簇）；左耳垂细长蓝绿色圈形耳坠与银珠链；颈悬黑绳双片尖喙银吊坠；双手戴白色短手套，左腕扣着一枚银色蒸汽机械护腕仪表装置',
+        '炭黑宽檐紫羽侦探礼帽、银雕肩章、白短手套与左腕银色蒸汽机械护腕仪表',
+      ]),
+    }),
+    'EF-CHAR-JUE-001': Object.freeze({
+      下装: Object.freeze([
+        '修身特勤长裤与防滑战靴',
+        '深色修身特勤长裤与战靴',
+      ]),
+    }),
+    'EF-CHAR-ZHUANG-001': Object.freeze({
+      下装: Object.freeze([
+        '玄黑暗纹修身长裙与高跟短靴',
+        '墨色暗纹长裙',
+      ]),
+    }),
+    'EIS-CHAR-MU-001': Object.freeze({
+      上装: Object.freeze([
+        '表世界校医态外披雪白硬挺翻领医师白大褂，内搭深褐金绣修身低领连身裙，领间挂专业医疗听诊器',
+      ]),
+    }),
+    'EIS-CHAR-NU-001': Object.freeze({
+      外貌: Object.freeze([
+        '深栗棕色长发梳理得一丝不苟，化着得体成熟的贵族秘书妆容，深褐双眸含着温婉客气的职业笑意；仪态端方从容，举手投足保留前侯爵千金的优雅教养，潜伏校园时则可盘起丸子头瞬间切换朴素学生感',
+        '仪态端方从容，举手投足保留前侯爵千金的优雅教养，潜伏校园时则可盘起丸子头瞬间切换朴素学生感',
+      ]),
+      饰品: Object.freeze([
+        '潜伏专用平光圆框眼镜、袖口暗藏通讯便条与精致商会胸针',
+      ]),
+    }),
+  });
+
+  function normalizeOutfitCompareText(val) {
+    const cleaned = cleanProfileDisplayText(val);
+    if (isOutfitBlankValue(cleaned)) return '';
+    return cleaned
+      .replace(/[。；;，,、.\s]+$/g, '')
+      .replace(/[。；;]+/g, '；')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isKnownRetiredOutfitValue(charId, field, normalizedCurVal) {
+    if (!normalizedCurVal) return false;
+    const byChar = KNOWN_RETIRED_OUTFIT_LEGACY_SIGNATURES[charId];
+    const list = byChar?.[field];
+    if (!Array.isArray(list) || !list.length) return false;
+    return list.some(sig => normalizeOutfitCompareText(sig) === normalizedCurVal);
+  }
+
+  function extractStructuredFormRefMap(rawContent) {
+    const out = {};
+    const text = safeText(rawContent).replace(/\r\n?/g, '\n');
+    if (!text || !text.includes('形态外观参考')) return out;
+    const lines = text.split('\n');
+    let inBlock = false;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (/^[-*•]?\s*形态外观参考\s*[：:]\s*$/.test(line)) {
+        inBlock = true;
+        continue;
+      }
+      if (!inBlock) continue;
+      if (!line) break;
+      if (!/^[-*•]\s*/.test(line)) break;
+      const body = line.replace(/^[-*•]\s*/, '').trim();
+      const headMatch = body.match(/^([^：:]{1,30})[：:]\s*(.+)$/);
+      if (!headMatch) continue;
+      const formName = headMatch[1].trim();
+      const rest = headMatch[2].trim();
+      if (!/(?:外貌|上装|下装|饰品|其他)\s*[：:]/.test(rest)) continue;
+      const slots = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
+      const labelRe = /(?:^|[；;]\s*)(外貌|上装|下装|饰品|其他)\s*[：:]/g;
+      const hits = [];
+      let m;
+      while ((m = labelRe.exec(rest)) !== null) {
+        hits.push({ key: m[1], start: m.index, valStart: labelRe.lastIndex });
+      }
+      for (let j = 0; j < hits.length; j += 1) {
+        const endIdx = j + 1 < hits.length ? hits[j + 1].start : rest.length;
+        slots[hits[j].key] = rest.slice(hits[j].valStart, endIdx).replace(/[；;。\s]+$/g, '').trim();
+      }
+      out[formName] = slots;
+    }
+    return out;
+  }
+
+  function lookupStructuredFormRef(refMap, activeForm) {
+    if (!refMap || typeof refMap !== 'object') return null;
+    const target = safeText(activeForm).trim();
+    if (!target) return null;
+    if (refMap[target]) return refMap[target];
+    const targetNorm = normalizeFormLookupKey(target);
+    for (const [k, v] of Object.entries(refMap)) {
+      if (normalizeFormLookupKey(k) === targetNorm) return v;
+    }
+    return null;
+  }
+
+  function buildProfilesMapFromEntries(entries, includeRegistryMeta = true) {
+    const map = new Map();
+    const briefMap = new Map();
+    const formRefMap = new Map();
+    if (!Array.isArray(entries) || !entries.length) return { map, briefMap, formRefMap };
+    const parser = resolveCharParser();
+    const pairMap = normalizePairingResult(parser.buildPairing(entries));
+    pairMap.forEach((pair, cid) => {
+      if (!isSafeKey(cid)) return;
+      const regChar = includeRegistryMeta ? (REG.characters?.[cid] || null) : null;
+      map.set(cid, mergeCharacterProfile(cid, pair, regChar));
+      if (!includeRegistryMeta) {
+        if (pair?.detailEntry && pair?.briefEntry) {
+          briefMap.set(cid, mergeCharacterProfile(cid, { briefEntry: pair.briefEntry, hasBrief: true }, null));
+        }
+        const mergedRefs = {
+          ...extractStructuredFormRefMap(pair?.briefEntry?.content || ''),
+          ...extractStructuredFormRefMap(pair?.detailEntry?.content || ''),
+        };
+        if (Object.keys(mergedRefs).length > 0) {
+          formRefMap.set(cid, mergedRefs);
+        }
+      }
+    });
+    return { map, briefMap, formRefMap };
+  }
+
+  let outfitReconcileInFlight = null;
+  let lastOutfitReconcileDetailRef = null;
+  let lastOutfitReconcileUpgradeId = '';
+  let lastOutfitReconcileAt = 0;
+
+  async function reconcileMvuOutfitsAfterWorldbookUpgrade(detail = {}) {
+    if (destroyed) {
+      return { ok: false, skipped: true, reason: 'destroyed', migrated: false, updatedRoles: [], updatedPlayer: false };
+    }
+    const opts = detail && typeof detail === 'object' ? detail : {};
+    const upgradeId = safeText(opts.upgradeId || opts.syncId || '').trim();
+    const now = Date.now();
+    if (
+      (opts !== null && Object.keys(opts).length > 0 && opts === lastOutfitReconcileDetailRef && (now - lastOutfitReconcileAt) < 2000)
+      || (upgradeId && upgradeId === lastOutfitReconcileUpgradeId && (now - lastOutfitReconcileAt) < 2000)
+    ) {
+      return { ok: true, skipped: true, deduped: true, migrated: false, updatedRoles: [], updatedPlayer: false };
+    }
+
+    if (outfitReconcileInFlight) {
+      try { await outfitReconcileInFlight; } catch {}
+      if (destroyed) {
+        return { ok: false, skipped: true, reason: 'destroyed', migrated: false, updatedRoles: [], updatedPlayer: false };
+      }
+    }
+
+    const run = (async () => {
+      const rawEnv = readMvuEnvelope();
+      if (!rawEnv || rawEnv.__ksFallback === true || !rawEnv.stat_data || typeof rawEnv.stat_data !== 'object') {
+        return { ok: true, skipped: true, reason: 'no-stat-data', migrated: false, updatedRoles: [], updatedPlayer: false };
+      }
+      if (isAwaitingMvuVariableUpdate()) {
+        return { ok: true, skipped: true, reason: 'awaiting-mvu-update', migrated: false, updatedRoles: [], updatedPlayer: false };
+      }
+
+      const crossSessionOnly = opts.crossSessionOnly === true;
+      const hasPrevEntries = Array.isArray(opts.previousEntries) && opts.previousEntries.length > 0;
+      const hasNextEntries = Array.isArray(opts.nextEntries) && opts.nextEntries.length > 0;
+
+      if (!hasNextEntries && (parsedCharactersById.size === 0 || opts.forceRefresh === true)) {
+        await refreshParsedCharacters(Boolean(opts.forceRefresh));
+        if (destroyed) {
+          return { ok: false, skipped: true, reason: 'destroyed', migrated: false, updatedRoles: [], updatedPlayer: false };
+        }
+      }
+
+      const { map: oldProfilesById, briefMap: oldBriefProfilesById, formRefMap: oldFormRefById } = hasPrevEntries
+        ? buildProfilesMapFromEntries(opts.previousEntries, false)
+        : { map: new Map(), briefMap: new Map(), formRefMap: new Map() };
+      const { map: nextProfilesFromDetail } = hasNextEntries
+        ? buildProfilesMapFromEntries(opts.nextEntries, true)
+        : { map: new Map() };
+
+      const getNewProfile = cid => nextProfilesFromDetail.get(cid) || parsedCharactersById.get(cid) || null;
+      const getProtagonistReg = cid => {
+        if (REG.characters?.[cid]) return REG.characters[cid];
+        if (Array.isArray(REG.protagonists)) {
+          return REG.protagonists.find(p => p && (p.charId === cid || p.id === cid)) || null;
+        }
+        return null;
+      };
+
+      const computeThreeWayDiff = (charId, curAppRaw, activeForm, { allowBlankFill = true } = {}) => {
+        const regChar = getProtagonistReg(charId);
+        const newProfile = getNewProfile(charId);
+        let newBase = resolveRoleAppearanceForDisplay(
+          charId,
+          null,
+          newProfile,
+          regChar,
+          activeForm,
+          { ignoreRuntimeOverride: true, ignoreRecordAppearance: true },
+        );
+        if ((!newBase || !newBase.hasAny) && regChar?.appearance && typeof regChar.appearance === 'object') {
+          const fallbackApp = sanitizeOutfitFieldsObject(regChar.appearance);
+          const hasAny = OUTFIT_FIELD_KEYS.some(k => Boolean(fallbackApp[k]));
+          if (hasAny) {
+            newBase = { ...fallbackApp, hasAny: true };
+          }
+        }
+        if (!newBase || !newBase.hasAny) return null;
+
+        const oldProfile = oldProfilesById.get(charId) || null;
+        const oldBriefProfile = oldBriefProfilesById.get(charId) || null;
+        const oldFormRefSlots = lookupStructuredFormRef(oldFormRefById.get(charId) || null, activeForm);
+        const oldBasePrimary = oldProfile
+          ? resolveRoleAppearanceForDisplay(charId, null, oldProfile, null, activeForm, { ignoreRuntimeOverride: true, ignoreRecordAppearance: true })
+          : null;
+        const oldBaseBrief = oldBriefProfile
+          ? resolveRoleAppearanceForDisplay(charId, null, oldBriefProfile, null, activeForm, { ignoreRuntimeOverride: true, ignoreRecordAppearance: true })
+          : null;
+
+        const curObj = (curAppRaw && typeof curAppRaw === 'object' && !Array.isArray(curAppRaw)) ? curAppRaw : {};
+        const nextObj = {
+          外貌: safeText(curObj.外貌).trim(),
+          上装: safeText(curObj.上装).trim(),
+          下装: safeText(curObj.下装).trim(),
+          饰品: safeText(curObj.饰品).trim(),
+          其他: safeText(curObj.其他).trim(),
+        };
+        const changedFields = [];
+
+        OUTFIT_FIELD_KEYS.forEach(field => {
+          const curRaw = nextObj[field];
+          const curNorm = normalizeOutfitCompareText(curRaw);
+          const newVal = safeText(newBase[field]).trim();
+          const newNorm = normalizeOutfitCompareText(newVal);
+          if (curNorm === newNorm) return;
+
+          const oldPrimaryNorm = oldBasePrimary ? normalizeOutfitCompareText(oldBasePrimary[field]) : '';
+          const oldBriefNorm = oldBaseBrief ? normalizeOutfitCompareText(oldBaseBrief[field]) : '';
+          const oldFormRefNorm = oldFormRefSlots ? normalizeOutfitCompareText(oldFormRefSlots[field]) : '';
+          const matchesOldCanon = Boolean(
+            (oldPrimaryNorm && curNorm === oldPrimaryNorm)
+            || (oldBriefNorm && curNorm === oldBriefNorm)
+            || (oldFormRefNorm && curNorm === oldFormRefNorm),
+          );
+          const matchesRetiredLegacy = isKnownRetiredOutfitValue(charId, field, curNorm);
+          const isBlankReplaceable = Boolean(!curNorm && newNorm && allowBlankFill);
+
+          if (matchesOldCanon || matchesRetiredLegacy || isBlankReplaceable) {
+            nextObj[field] = newVal;
+            changedFields.push(field);
+          }
+        });
+
+        return changedFields.length ? { nextObj, changedFields } : null;
+      };
+
+      const updatedRoles = [];
+      let updatedPlayer = false;
+
+      const res = await commitMvuChanges(stat => {
+        let mutated = false;
+        const roleMap = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
+        Object.entries(roleMap).forEach(([charId, rec]) => {
+          if (!isSafeKey(charId) || !rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+          if (hasNonEmptyOutfitOverride(rec.衣着覆写)) return;
+
+          const curApp = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object' && !Array.isArray(rec.外观与衣着))
+            ? rec.外观与衣着
+            : null;
+          const hasAnyExistingSlot = Boolean(curApp && OUTFIT_FIELD_KEYS.some(k => Boolean(normalizeOutfitCompareText(curApp[k]))));
+          if (crossSessionOnly && !hasPrevEntries && !hasAnyExistingSlot) return;
+
+          const regChar = getProtagonistReg(charId);
+          const newProfile = getNewProfile(charId);
+          const oldProfile = oldProfilesById.get(charId) || null;
+          const activeForm = safeText(rec.当前形态 || newProfile?.defaultForm || oldProfile?.defaultForm || regChar?.defaultForm || '').trim();
+          const allowBlankFill = !crossSessionOnly || hasPrevEntries || hasAnyExistingSlot;
+
+          const diff = computeThreeWayDiff(charId, curApp, activeForm, { allowBlankFill });
+          if (diff) {
+            rec.外观与衣着 = diff.nextObj;
+            updatedRoles.push({ charId, fields: diff.changedFields });
+            mutated = true;
+          }
+        });
+
+        // Protagonist mode: also reconcile stat.身份.外观与衣着 when playing a canon protagonist
+        const wl = stat.世界线 && typeof stat.世界线 === 'object' ? stat.世界线 : null;
+        const proCharId = (wl?.是否是原著主角 === true && isSafeKey(wl?.扮演原著主角ID))
+          ? safeText(wl.扮演原著主角ID).trim()
+          : '';
+        if (proCharId && stat.身份 && typeof stat.身份 === 'object') {
+          const proApp = (stat.身份.外观与衣着 && typeof stat.身份.外观与衣着 === 'object' && !Array.isArray(stat.身份.外观与衣着))
+            ? stat.身份.外观与衣着
+            : null;
+          const hasAnyProSlot = Boolean(proApp && OUTFIT_FIELD_KEYS.some(k => Boolean(normalizeOutfitCompareText(proApp[k]))));
+          if (!crossSessionOnly || hasPrevEntries || hasAnyProSlot) {
+            const proRec = roleMap[proCharId] || null;
+            const proReg = getProtagonistReg(proCharId);
+            const proNewProfile = getNewProfile(proCharId);
+            const proOldProfile = oldProfilesById.get(proCharId) || null;
+            const proForm = safeText(proRec?.当前形态 || proNewProfile?.defaultForm || proOldProfile?.defaultForm || proReg?.defaultForm || '').trim();
+            const proDiff = computeThreeWayDiff(proCharId, proApp, proForm, {
+              allowBlankFill: !crossSessionOnly || hasPrevEntries || hasAnyProSlot,
+            });
+            if (proDiff) {
+              stat.身份.外观与衣着 = proDiff.nextObj;
+              updatedPlayer = true;
+              mutated = true;
+            }
+          }
+        }
+
+        return mutated;
+      }, { source: 'worldbook-outfit-reconcile' });
+
+      lastOutfitReconcileDetailRef = opts;
+      if (upgradeId) lastOutfitReconcileUpgradeId = upgradeId;
+      lastOutfitReconcileAt = Date.now();
+
+      const migrated = Boolean(res?.ok && (updatedRoles.length > 0 || updatedPlayer));
+      if (migrated && !destroyed) {
+        refreshStatusBars(res?.data?.stat_data || null);
+      }
+      return {
+        ok: true,
+        migrated,
+        updatedRoles,
+        updatedPlayer,
+        statData: res?.data?.stat_data || null,
+      };
+    })();
+
+    outfitReconcileInFlight = run;
+    try {
+      return await run;
+    } finally {
+      if (outfitReconcileInFlight === run) outfitReconcileInFlight = null;
+    }
+  }
+
   function applyProfileToRoleRecord(charId, record, profile, activeWorkId = '', state = null) {
     if (!record || typeof record !== 'object' || !profile) return false;
     let mutated = false;
@@ -3089,7 +3468,9 @@
         regChar?.deadFromChapter ?? regChar?.deadAtChapter ?? profile?.deadFromChapter ?? profile?.deadAtChapter,
       );
       if (!isFree && !isSummonedOrInState && override !== 'on' && override !== 'brief' && !isPinned) {
-        if ((charFirstVis > 0 && charFirstVis > activeChapter) || (charDeadFrom > 0 && activeChapter >= charDeadFrom)) {
+        const blockedByFirstVis = charFirstVis > 0 && charFirstVis > activeChapter;
+        const blockedByDeadFrom = charDeadFrom > 0 && activeChapter >= charDeadFrom && !isDeadFromChapterExempt(charId, state);
+        if (blockedByFirstVis || blockedByDeadFrom) {
           if (pair.hasDetail) desiredByUid.set(getEntryUid(pair.detailEntry, -1), false);
           if (pair.hasBrief) desiredByUid.set(getEntryUid(pair.briefEntry, -1), false);
           return;
@@ -8793,7 +9174,7 @@
       if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return;
       const activeCh = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
       const deadCh = parsePositiveChapterNum(regChar.deadFromChapter);
-      if (isMainlineSpoilerGuarded(state) && deadCh > 0 && activeCh >= deadCh) {
+      if (isMainlineSpoilerGuarded(state) && deadCh > 0 && activeCh >= deadCh && !isDeadFromChapterExempt(regChar.id, state)) {
         return;
       }
       const firstVisCh = parsePositiveChapterNum(regChar.firstVisibleChapter);
@@ -12015,8 +12396,9 @@
     // Roles section
     hydrateRoleSection(root, state, roles, { fromOverride: isOverrideLike });
 
-    // Phone unread badge & Quick Options count (hide 0 badge cleanly!)
+    // Phone unread badge, Worldbook pending-update badge & Quick Options count (hide 0 badge cleanly!)
     syncPhoneUnreadBadges(phoneUnreadCount);
+    syncWorldbookPendingBadges(root);
     const optCount = getLatestQuickOptions().length;
     queryAll(root, '[data-field="actionOptionsCount"]').forEach(badge => {
       badge.textContent = String(optCount);
@@ -12798,8 +13180,24 @@
       return { ok: false, mode: 'cloud', updated: false, message: msg, rawError: rawErr };
     } finally {
       cloudCheckInFlight = false;
+      if (!destroyed) {
+        readCloudWorldbookStatusAsync().then(st => {
+          if (destroyed || !st) return;
+          updateWbPendingStateFromResult(null, st);
+          syncWorldbookPendingBadges();
+        }).catch(() => {});
+      }
     }
   }
+
+  let wbPendingUpdateState = {
+    hasPending: false,
+    reason: '',
+    pendingModules: [],
+    dirtyCount: 0,
+  };
+  let startupCloudWbSyncPromise = null;
+  let startupCloudWbSyncDone = false;
 
   function normalizeCloudWorldbookStatus(rawStatus) {
     const raw = rawStatus && typeof rawStatus === 'object' ? rawStatus : {};
@@ -12827,13 +13225,16 @@
       const entryCount = Number(info.entryCount ?? mInfo?.entryCount ?? info.count ?? 0) || 0;
       const rawHash = safeText(info.shortHash || mInfo?.shortHash || info.sha256 || mInfo?.sha256 || '').trim();
       const shortHash = rawHash.length > 8 ? rawHash.slice(0, 8) : rawHash;
+      const unverifiedLegacy = Boolean(info.unverifiedLegacy || info.legacyDetected || mInfo?.legacy === true);
+      const hasUpdate = Boolean(info.hasUpdate || info.outdated || unverifiedLegacy);
       return {
         worldId: w.id,
         name: w.name,
         mounted,
         entryCount,
         shortHash,
-        hasUpdate: Boolean(info.hasUpdate || info.outdated),
+        unverifiedLegacy,
+        hasUpdate,
       };
     });
     const customEntryCount = Math.max(
@@ -12842,6 +13243,23 @@
     );
     const mountedCount = rows.filter(r => r.mounted).length;
     const unmountedRows = rows.filter(r => !r.mounted);
+    const coreInfo = raw.core && typeof raw.core === 'object' ? raw.core : null;
+    const coreHasUpdate = Boolean(coreInfo && (coreInfo.hasUpdate || coreInfo.unverifiedLegacy));
+    const outdatedMountedRows = rows.filter(r => r.mounted && r.hasUpdate);
+    const derivedPendingModules = [];
+    if (coreHasUpdate) derivedPendingModules.push('wb:core');
+    outdatedMountedRows.forEach(r => derivedPendingModules.push(`wb:${r.worldId}`));
+    const explicitPendingModules = Array.isArray(raw.pendingModules)
+      ? raw.pendingModules.map(m => safeText(m).trim()).filter(Boolean)
+      : [];
+    const pendingModules = explicitPendingModules.length ? explicitPendingModules : derivedPendingModules;
+    const hasPendingUpdate = Boolean(
+      raw.hasPendingUpdate === true
+      || coreHasUpdate
+      || outdatedMountedRows.length > 0
+      || pendingModules.length > 0,
+    );
+    const pendingReason = safeText(raw.pendingReason || '').trim() || (hasPendingUpdate ? 'outdated' : '');
     return {
       isCloudMode: Boolean(raw.isCloudMode ?? HOST.__KS_CLOUD_WB__?.isCloudMode?.()),
       rows,
@@ -12850,8 +13268,209 @@
       unmountedRows,
       allMounted: rows.length > 0 && unmountedRows.length === 0,
       customEntryCount,
+      coreHasUpdate,
+      hasPendingUpdate,
+      pendingModules,
+      pendingReason,
       raw,
     };
+  }
+
+  function updateWbPendingStateFromResult(syncRes = null, wbStatus = null) {
+    const st = wbStatus || readCloudWorldbookStatusSync();
+    if (syncRes && typeof syncRes === 'object') {
+      const dirtyCount = Array.isArray(syncRes.dirtyEntries) ? syncRes.dirtyEntries.length : 0;
+      if (syncRes.needsConfirm === true || (dirtyCount > 0 && syncRes.updated !== true)) {
+        const mods = Array.isArray(syncRes.pendingModules) && syncRes.pendingModules.length
+          ? syncRes.pendingModules.map(m => safeText(m).trim()).filter(Boolean)
+          : (st?.pendingModules || wbPendingUpdateState.pendingModules || []);
+        wbPendingUpdateState = {
+          hasPending: true,
+          reason: 'dirty-conflict',
+          pendingModules: mods,
+          dirtyCount: dirtyCount || 1,
+        };
+        return wbPendingUpdateState;
+      }
+      if (syncRes.ok === false) {
+        if (st?.hasPendingUpdate || syncRes.hasPendingUpdate === true || syncRes.outdated === true) {
+          wbPendingUpdateState = {
+            hasPending: true,
+            reason: st?.pendingReason || (isCloudNetworkError(syncRes.error || syncRes.reason) ? 'offline' : 'outdated'),
+            pendingModules: st?.pendingModules || wbPendingUpdateState.pendingModules || [],
+            dirtyCount: wbPendingUpdateState.dirtyCount,
+          };
+        }
+        return wbPendingUpdateState;
+      }
+      if (st && st.hasPendingUpdate) {
+        wbPendingUpdateState = {
+          hasPending: true,
+          reason: st.pendingReason || 'outdated',
+          pendingModules: st.pendingModules || [],
+          dirtyCount: 0,
+        };
+      } else {
+        wbPendingUpdateState = { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
+      }
+      return wbPendingUpdateState;
+    }
+
+    if (st) {
+      if (st.hasPendingUpdate) {
+        wbPendingUpdateState = {
+          hasPending: true,
+          reason: st.pendingReason || wbPendingUpdateState.reason || 'outdated',
+          pendingModules: st.pendingModules || [],
+          dirtyCount: st.pendingReason === 'dirty-conflict' ? Math.max(1, wbPendingUpdateState.dirtyCount) : 0,
+        };
+      } else if (st.raw?.hasPendingUpdate === false || wbPendingUpdateState.reason !== 'dirty-conflict') {
+        wbPendingUpdateState = { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
+      }
+    }
+    return wbPendingUpdateState;
+  }
+
+  function resolveEffectiveWbPendingState(wbStatusOverride = null) {
+    const st = wbStatusOverride || readCloudWorldbookStatusSync();
+    if (!st || !st.isCloudMode) {
+      if (!wbPendingUpdateState.hasPending) {
+        return { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
+      }
+      return { ...wbPendingUpdateState };
+    }
+    if (st.hasPendingUpdate) {
+      return {
+        hasPending: true,
+        reason: st.pendingReason || wbPendingUpdateState.reason || 'outdated',
+        pendingModules: st.pendingModules?.length ? st.pendingModules : wbPendingUpdateState.pendingModules,
+        dirtyCount: (st.pendingReason === 'dirty-conflict' || wbPendingUpdateState.reason === 'dirty-conflict')
+          ? Math.max(1, wbPendingUpdateState.dirtyCount)
+          : 0,
+      };
+    }
+    if (wbPendingUpdateState.hasPending && st.raw?.hasPendingUpdate !== false) {
+      return { ...wbPendingUpdateState };
+    }
+    return { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
+  }
+
+  function syncWorldbookPendingBadges(targetRoot = null, wbStatusOverride = null) {
+    const scope = targetRoot || DOC;
+    if (!scope) return false;
+    const effective = resolveEffectiveWbPendingState(wbStatusOverride);
+    const isPending = Boolean(effective.hasPending);
+    const pendingTitle = effective.reason === 'dirty-conflict'
+      ? '检测到云端新版世界书待同步（含手动编辑冲突，点击打开世界书控制台查看或更新）'
+      : '检测到云端新版世界书待同步（点击打开世界书控制台/剧情台查看或更新）';
+    const btns = Array.from(new Set(queryAll(
+      scope,
+      '[data-ks-status-action="open-worldbook"], [data-ks-action="open-worldbook"], .ks-status-wb-btn, .custom-ks-status-wb-btn',
+    )));
+    btns.forEach(btn => {
+      if (!btn) return;
+      if (!readDataAttr(btn, 'data-ks-base-title', 'ksBaseTitle')) {
+        writeDataAttr(btn, 'data-ks-base-title', 'ksBaseTitle', safeText(btn.title || '打开世界书控制台'));
+      }
+      let dot = queryOne(btn, '[data-field="wbPendingDot"], .ks-wb-pending-dot, .custom-ks-wb-pending-dot');
+      if (isPending) {
+        if (!dot && DOC) {
+          dot = el('span', {
+            className: 'ks-wb-pending-dot',
+            dataset: { field: 'wbPendingDot' },
+            attrs: { 'aria-hidden': 'true' },
+          });
+          btn.appendChild(dot);
+        }
+        if (dot) dot.hidden = false;
+        writeDataAttr(btn, 'data-ks-pending-update', 'ksPendingUpdate', '1');
+        btn.classList?.add?.('has-pending-update');
+        btn.title = pendingTitle;
+        btn.setAttribute?.('aria-label', pendingTitle);
+      } else {
+        if (dot) dot.hidden = true;
+        if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-ks-pending-update');
+        else writeDataAttr(btn, 'data-ks-pending-update', 'ksPendingUpdate', '0');
+        btn.classList?.remove?.('has-pending-update');
+        const baseTitle = readDataAttr(btn, 'data-ks-base-title', 'ksBaseTitle') || '打开世界书控制台';
+        btn.title = baseTitle;
+        btn.setAttribute?.('aria-label', baseTitle);
+      }
+    });
+    return isPending;
+  }
+
+  function triggerStartupCloudWorldbookSync() {
+    if (destroyed) return Promise.resolve({ ok: true, skipped: true, reason: 'destroyed' });
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (!cloudWb || typeof cloudWb.checkAndSyncMountedWorldbooks !== 'function') {
+      return Promise.resolve({ ok: true, skipped: true, reason: 'no-cloud-wb' });
+    }
+    if (typeof cloudWb.isCloudMode === 'function' && !cloudWb.isCloudMode()) {
+      return Promise.resolve({ ok: true, skipped: true, reason: 'offline-mode' });
+    }
+    const preStatus = readCloudWorldbookStatusSync();
+    if (preStatus) {
+      updateWbPendingStateFromResult(null, preStatus);
+      syncWorldbookPendingBadges(null, preStatus);
+    }
+    const syncApi = HOST.__KS_CLOUD_SYNC__;
+    if (syncApi && typeof syncApi.isAutoUpdateEnabled === 'function') {
+      try {
+        if (syncApi.isAutoUpdateEnabled() === false) {
+          startupCloudWbSyncDone = true;
+          readCloudWorldbookStatusAsync().then(st => {
+            if (destroyed || !st) return;
+            updateWbPendingStateFromResult(null, st);
+            syncWorldbookPendingBadges(null, st);
+          }).catch(() => {});
+          return Promise.resolve({ ok: true, skipped: true, reason: 'auto-update-disabled' });
+        }
+      } catch {}
+    }
+    if (startupCloudWbSyncPromise) return startupCloudWbSyncPromise;
+    startupCloudWbSyncDone = true;
+    startupCloudWbSyncPromise = (async () => {
+      try {
+        const res = await Promise.resolve(cloudWb.checkAndSyncMountedWorldbooks({
+          interactive: false,
+          reason: 'console-init',
+        }));
+        if (destroyed) return res;
+        const postStatus = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
+        if (destroyed) return res;
+        updateWbPendingStateFromResult(res, postStatus);
+        if (res && res.updated === true) {
+          invalidateWorldbookCache();
+          await refreshParsedCharacters(true);
+          if (destroyed) return res;
+          await reconcileMvuOutfitsAfterWorldbookUpgrade({
+            previousEntries: res.previousEntries,
+            nextEntries: res.nextEntries,
+            updatedModules: res.updatedModules,
+            upgradeId: res.upgradeId || res.syncId || '',
+            reason: 'console-init',
+          }).catch(() => {});
+          if (destroyed) return res;
+          refreshStatusBars();
+        }
+        syncWorldbookPendingBadges(null, postStatus);
+        return res;
+      } catch (err) {
+        const errText = safeText(err?.message || err);
+        if (!destroyed) {
+          const fallbackSt = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
+          if (!destroyed) {
+            updateWbPendingStateFromResult({ ok: false, error: errText }, fallbackSt);
+            syncWorldbookPendingBadges(null, fallbackSt);
+          }
+        }
+        return { ok: false, error: errText };
+      } finally {
+        startupCloudWbSyncPromise = null;
+      }
+    })();
+    return startupCloudWbSyncPromise;
   }
 
   function readCloudWorldbookStatusSync() {
@@ -13335,53 +13954,125 @@
 
         clearNode(body);
 
-        // Module 4 §1: Top 1-line cloud worldbook unmounted banner with one-click mount-all shortcut
+        // Module 4 §1 + Stage v0.4.4 Task 0.2: Pending-update/conflict sync banner & unmounted worlds banner
         const cloudWb = HOST.__KS_CLOUD_WB__;
-        const wbCloudBannerHost = el('div', { hidden: true, dataset: { ksWbCloudBannerHost: '1' } });
+        const wbCloudBannerHost = el('div', {
+          className: 'ks-wb-banner-stack',
+          hidden: true,
+          dataset: { ksWbCloudBannerHost: '1' },
+        });
         body.appendChild(wbCloudBannerHost);
         const renderWbCloudBanner = wbStatus => {
           clearNode(wbCloudBannerHost);
-          if (!wbStatus || !wbStatus.isCloudMode || !wbStatus.unmountedRows.length) {
+          const pendingState = resolveEffectiveWbPendingState(wbStatus);
+          const showPendingBanner = Boolean(pendingState.hasPending);
+          const showUnmountedBanner = Boolean(wbStatus && wbStatus.isCloudMode && wbStatus.unmountedRows.length);
+          if (!showPendingBanner && !showUnmountedBanner) {
             wbCloudBannerHost.hidden = true;
             return;
           }
-          const unmountedNames = wbStatus.unmountedRows.map(r => r.name).join('、');
-          const wbMountAllBtn = el('button', {
-            type: 'button',
-            className: 'ks-btn ks-btn-sm ks-btn-primary ks-wb-cloud-banner-btn',
-            text: '一键挂载全部世界',
-            dataset: { ksWbAction: 'mount-all-worlds' },
-          });
-          wbMountAllBtn.addEventListener('click', withButtonLock(wbMountAllBtn, async () => {
-            const res = typeof cloudWb.mountAllWorlds === 'function'
-              ? await cloudWb.mountAllWorlds({ reason: 'wb-console-mount-all' })
-              : await cloudWb.ensureWorldsMounted(getWorldList().map(w => w.id), { reason: 'wb-console-mount-all' });
-            if (destroyed) return;
-            if (res && res.ok === false) {
-              const rawErr = safeText(res.reason || res.error || '一键挂载全部世界失败').trim();
-              showToast('warning', isCloudNetworkError(rawErr) ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr);
-            } else {
-              showToast('success', '已挂载全部世界云端世界书分片');
-              openWorldbookConsole({ preserveScrollTop: Number(body?.scrollTop) || 0 });
-            }
-          }));
-          wbCloudBannerHost.appendChild(el('div', {
-            className: 'ks-banner ks-banner-info ks-wb-cloud-banner',
-            dataset: { ksWbCloudBanner: '1' },
-          }, [
-            el('span', { className: 'ks-wb-cloud-banner-text', text: `云端按需模式：另有 ${wbStatus.unmountedRows.length} 个世界未挂载（${unmountedNames}），切世界或跨界抽卡时自动挂载。` }),
-            wbMountAllBtn,
-          ]));
+          if (showPendingBanner) {
+            const syncNowBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-btn-primary ks-wb-cloud-banner-btn',
+              text: '立即同步云端世界书',
+              dataset: { ksWbAction: 'sync-cloud-worldbook' },
+            });
+            syncNowBtn.addEventListener('click', withButtonLock(syncNowBtn, async () => {
+              const keepScrollTop = Number(body?.scrollTop) || 0;
+              let res = null;
+              if (cloudWb && typeof cloudWb.checkAndSyncMountedWorldbooks === 'function') {
+                res = await Promise.resolve(cloudWb.checkAndSyncMountedWorldbooks({
+                  interactive: true,
+                  force: true,
+                  reason: 'wb-console-manual-sync',
+                }));
+              } else {
+                res = await checkCloudUpdates({ forceReload: true });
+              }
+              if (destroyed) return;
+              const postSt = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
+              if (destroyed) return;
+              updateWbPendingStateFromResult(res, postSt);
+              if (res && res.updated === true) {
+                invalidateWorldbookCache();
+                await refreshParsedCharacters(true);
+                if (destroyed) return;
+                await reconcileMvuOutfitsAfterWorldbookUpgrade({
+                  previousEntries: res.previousEntries,
+                  nextEntries: res.nextEntries,
+                  updatedModules: res.updatedModules,
+                  upgradeId: res.upgradeId || res.syncId || '',
+                  reason: 'wb-console-manual-sync',
+                }).catch(() => {});
+                if (destroyed) return;
+                refreshStatusBars();
+                showToast('success', '云端世界书已同步至最新版本');
+              } else if (res && res.needsConfirm === true) {
+                showToast('warning', '存在手动编辑冲突，已保留本地词条；确认后可覆盖官方词条（自建词条不受影响）');
+              } else if (res && res.ok === false) {
+                const rawErr = safeText(res.reason || res.error || '同步云端世界书失败').trim();
+                showToast('warning', isCloudNetworkError(rawErr) ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr);
+              } else {
+                showToast('info', '本地云端世界书已是最新版本');
+              }
+              syncWorldbookPendingBadges(null, postSt);
+              openWorldbookConsole({ preserveScrollTop: keepScrollTop });
+            }));
+            const pendingText = pendingState.reason === 'dirty-conflict'
+              ? '检测到云端新版世界书待同步（官方词条存在手动编辑冲突，已跳过静默覆盖；自建词条完整保留）。'
+              : '检测到云端新版世界书待同步，立即同步可刷新最新剧情规则与角色外观衣着（自建词条完整保留）。';
+            wbCloudBannerHost.appendChild(el('div', {
+              className: 'ks-banner ks-banner-warn ks-wb-cloud-banner',
+              dataset: { ksWbPendingBanner: '1', ksPendingReason: pendingState.reason || 'outdated' },
+            }, [
+              el('span', { className: 'ks-wb-cloud-banner-text', text: pendingText }),
+              syncNowBtn,
+            ]));
+          }
+          if (showUnmountedBanner) {
+            const unmountedNames = wbStatus.unmountedRows.map(r => r.name).join('、');
+            const wbMountAllBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-btn-primary ks-wb-cloud-banner-btn',
+              text: '一键挂载全部世界',
+              dataset: { ksWbAction: 'mount-all-worlds' },
+            });
+            wbMountAllBtn.addEventListener('click', withButtonLock(wbMountAllBtn, async () => {
+              const res = typeof cloudWb.mountAllWorlds === 'function'
+                ? await cloudWb.mountAllWorlds({ reason: 'wb-console-mount-all' })
+                : await cloudWb.ensureWorldsMounted(getWorldList().map(w => w.id), { reason: 'wb-console-mount-all' });
+              if (destroyed) return;
+              if (res && res.ok === false) {
+                const rawErr = safeText(res.reason || res.error || '一键挂载全部世界失败').trim();
+                showToast('warning', isCloudNetworkError(rawErr) ? CLOUD_OFFLINE_FRIENDLY_MSG : rawErr);
+              } else {
+                showToast('success', '已挂载全部世界云端世界书分片');
+                openWorldbookConsole({ preserveScrollTop: Number(body?.scrollTop) || 0 });
+              }
+            }));
+            wbCloudBannerHost.appendChild(el('div', {
+              className: 'ks-banner ks-banner-info ks-wb-cloud-banner',
+              dataset: { ksWbCloudBanner: '1' },
+            }, [
+              el('span', { className: 'ks-wb-cloud-banner-text', text: `云端按需模式：另有 ${wbStatus.unmountedRows.length} 个世界未挂载（${unmountedNames}），切世界或跨界抽卡时自动挂载。` }),
+              wbMountAllBtn,
+            ]));
+          }
           wbCloudBannerHost.hidden = false;
         };
         if (cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode()) {
           const syncWbSt = readCloudWorldbookStatusSync();
-          if (syncWbSt) renderWbCloudBanner(syncWbSt);
+          renderWbCloudBanner(syncWbSt);
           readCloudWorldbookStatusAsync().then(detailed => {
             if (!destroyed && detailed && (wbCloudBannerHost.isConnected || wbCloudBannerHost.parentNode !== null)) {
+              updateWbPendingStateFromResult(null, detailed);
+              syncWorldbookPendingBadges(null, detailed);
               renderWbCloudBanner(detailed);
             }
           }).catch(() => {});
+        } else if (wbPendingUpdateState.hasPending) {
+          renderWbCloudBanner(null);
         }
 
         // Top toolbar: limit slider + sync now
@@ -14366,9 +15057,14 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
 .ks-banner-warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);color:#fde68a}
 .ks-banner-info{background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.38);color:#bae6fd}
 .ks-banner-muted{background:rgba(30,41,59,.52);border:1px dashed rgba(148,163,184,.26);color:#94a3b8}
+.ks-wb-banner-stack,.custom-ks-wb-banner-stack{display:flex;flex-direction:column;gap:8px}
 .ks-wb-cloud-banner,.custom-ks-wb-cloud-banner{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px}
 .ks-wb-cloud-banner-text,.custom-ks-wb-cloud-banner-text{flex:1 1 auto;min-width:0;line-height:1.45}
 .ks-wb-cloud-banner-btn,.custom-ks-wb-cloud-banner-btn{flex:0 0 auto;flex-shrink:0;white-space:nowrap}
+.ks-status-wb-btn,.custom-ks-status-wb-btn{position:relative}
+.ks-status-wb-btn[data-ks-pending-update="1"],.custom-ks-status-wb-btn[data-ks-pending-update="1"]{border-color:rgba(251,191,36,.72);color:#fef08a}
+.ks-wb-pending-dot,.custom-ks-wb-pending-dot{display:inline-block;width:7px;height:7px;border-radius:999px;background:#f59e0b;box-shadow:0 0 6px rgba(245,158,11,.85);flex:0 0 auto;pointer-events:none}
+.ks-wb-pending-dot[hidden],.custom-ks-wb-pending-dot[hidden]{display:none!important}
 @media (max-width:560px){.ks-wb-cloud-banner,.custom-ks-wb-cloud-banner{flex-wrap:wrap;gap:8px}}
 .ks-mode-list{display:flex;flex-direction:column;gap:8px}
 .ks-mode-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(30,41,59,.5);border:1px solid rgba(148,163,184,.16)}
@@ -15351,25 +16047,58 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
       });
     }
 
-    // Stage v0.4.1 Cloud Worldbook Shards Changed listener (tracked in disposers, zero leaks on destroy!)
+    // Stage v0.4.1 / v0.4.4 Cloud Worldbook Shards Changed listener (tracked in disposers, zero leaks on destroy!)
     let wbShardRefreshTimer = 0;
+    let pendingShardChangeDetail = null;
     const clearWbShardRefreshTimer = () => {
       if (wbShardRefreshTimer) {
         clearTrackedTimeout(wbShardRefreshTimer);
         wbShardRefreshTimer = 0;
       }
+      pendingShardChangeDetail = null;
     };
     addDisposer(clearWbShardRefreshTimer);
-    const onWorldbookShardsChanged = () => {
+    const onWorldbookShardsChanged = ev => {
       if (destroyed) return;
+      const incomingDetail = (ev && typeof ev === 'object' && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+      const prevPending = pendingShardChangeDetail || {};
+      const mergedDetail = {
+        ...prevPending,
+        ...incomingDetail,
+        previousEntries: (Array.isArray(incomingDetail.previousEntries) && incomingDetail.previousEntries.length)
+          ? incomingDetail.previousEntries
+          : prevPending.previousEntries,
+        nextEntries: (Array.isArray(incomingDetail.nextEntries) && incomingDetail.nextEntries.length)
+          ? incomingDetail.nextEntries
+          : prevPending.nextEntries,
+        updatedModules: (Array.isArray(incomingDetail.updatedModules) && incomingDetail.updatedModules.length)
+          ? incomingDetail.updatedModules
+          : prevPending.updatedModules,
+      };
       invalidateWorldbookCache();
       clearWbShardRefreshTimer();
+      pendingShardChangeDetail = mergedDetail;
       wbShardRefreshTimer = scheduleTimeout(() => {
+        const activeDetail = pendingShardChangeDetail || {};
         wbShardRefreshTimer = 0;
+        pendingShardChangeDetail = null;
         if (destroyed) return;
-        refreshParsedCharacters(true).then(() => {
+        refreshParsedCharacters(true).then(async () => {
           if (destroyed) return;
+          if (
+            (Array.isArray(activeDetail.previousEntries) && activeDetail.previousEntries.length > 0)
+            || (Array.isArray(activeDetail.nextEntries) && activeDetail.nextEntries.length > 0)
+            || (Array.isArray(activeDetail.updatedModules) && activeDetail.updatedModules.length > 0)
+          ) {
+            await reconcileMvuOutfitsAfterWorldbookUpgrade(activeDetail).catch(() => {});
+          }
+          if (destroyed) return;
+          const postSt = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
+          if (!destroyed && postSt) {
+            updateWbPendingStateFromResult(null, postSt);
+          }
           refreshStatusBars();
+          syncWorldbookPendingBadges(null, postSt);
           const curOverlay = DOC && (DOC.getElementById ? DOC.getElementById(OVERLAY_ID) : queryOne(DOC, `#${OVERLAY_ID}`));
           if (curOverlay && (curOverlay.isConnected || curOverlay.parentNode !== null)) {
             const savedTop = captureOverlayScrollTop();
@@ -15517,7 +16246,12 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           if (destroyed || epoch !== chatEpoch) return;
           const bf = await backfillCharacterLoadouts(false);
           if (destroyed || epoch !== chatEpoch) return;
-          const chatStat = bf?.statData || currentState();
+          const migrated = await reconcileMvuOutfitsAfterWorldbookUpgrade({
+            crossSessionOnly: true,
+            reason: 'chat-changed-cross-session',
+          }).catch(() => null);
+          if (destroyed || epoch !== chatEpoch) return;
+          const chatStat = migrated?.statData || bf?.statData || currentState();
           if (chatStat) {
             lastCommittedStatData = cloneJson(chatStat);
             preTurnStatSnapshot = cloneJson(chatStat);
@@ -15647,6 +16381,13 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     activeLightboxController = null;
     activeOverlayKind = '';
     lastCloudSyncFeedback = { text: '', isWarn: false, rawError: '', at: 0 };
+    wbPendingUpdateState = { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
+    startupCloudWbSyncPromise = null;
+    startupCloudWbSyncDone = false;
+    outfitReconcileInFlight = null;
+    lastOutfitReconcileDetailRef = null;
+    lastOutfitReconcileUpgradeId = '';
+    lastOutfitReconcileAt = 0;
     clearAllTrackedTimers();
     while (disposers.length) {
       const fn = disposers.pop();
@@ -15720,6 +16461,9 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
           if (destroyed) return;
           refreshStatusBars();
           syncWorldbook(false).catch(() => {});
+          if (!startupCloudWbSyncDone) {
+            triggerStartupCloudWorldbookSync();
+          }
         }).catch(() => {});
       };
       onRegistryReady.__ksRegistryListenerOwner = 'ks-console';
@@ -15776,12 +16520,14 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     toggleEpilogueMode,
     switchWorldCartridge,
     setScatteredLocation,
-    // Micro-Edits & In-Place Inventory Controls (Stage 1.5 / Stage v0.4.2 Option A Outfit Edit)
+    // Micro-Edits & In-Place Inventory Controls (Stage 1.5 / Stage v0.4.2 Option A Outfit Edit / Stage v0.4.4 3-Way Outfit Migration)
     microEditWorldField,
     microEditPlayerMoney,
     microEditCharacterMetric,
     microEditCharacterOutfit,
     resetCharacterOutfitOverride,
+    reconcileMvuOutfitsAfterWorldbookUpgrade,
+    syncWorldbookPendingBadges,
     openOutfitMicroEditModal,
     ensureOptionAOutfitDomOnRoot,
     sanitizePlayerFacingProfileText: cleanProfileDisplayText,
@@ -15909,7 +16655,11 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     await preloadVisualBlobs();
     await refreshParsedCharacters(false);
     const bf = await backfillCharacterLoadouts(false);
-    const bootStat = bf?.statData || currentState();
+    const bootMigrated = await reconcileMvuOutfitsAfterWorldbookUpgrade({
+      crossSessionOnly: true,
+      reason: 'boot-cross-session',
+    }).catch(() => null);
+    const bootStat = bootMigrated?.statData || bf?.statData || currentState();
     if (bootStat) {
       lastCommittedStatData = cloneJson(bootStat);
       preTurnStatSnapshot = cloneJson(bootStat);
@@ -15918,6 +16668,7 @@ select.ks-input,select.ks-select{appearance:none;-webkit-appearance:none;padding
     refreshStatusBars();
     sanitizeWhisperSpeakers();
     detectRawStatusPlaceholder();
+    triggerStartupCloudWorldbookSync();
   }
 
   await boot();

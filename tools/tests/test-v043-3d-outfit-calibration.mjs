@@ -21,6 +21,10 @@ import {
   serializeCompactRegistry,
   hydrateCompactRegistry,
 } from '../../src/scripts/shared/registry-hydrator.js';
+import {
+  CALIBRATION_ANTI_SPOILER_OVERRIDES,
+  applyCalibrationAntiSpoilerBlock,
+} from '../apply-outfit-calibration.mjs';
 
 const SRC_DIR = path.join(PROJECT_ROOT, 'src');
 const WB_MANIFEST_PATH = path.join(SRC_DIR, 'worldbook', 'manifest.json');
@@ -124,7 +128,7 @@ function assertCleanPlayerText(label, text) {
 test('v0.4.3 断言①: 全量 107/107 女角色三端原子同步（_详.md <-> _略.md <-> 注册表 characters/protagonists + 紧凑水合无损，0 导演括号/0 。；/0 失衡括号）', () => {
   assert.equal(CALIBRATED_107_FEMALE_IDS.length, 107);
   const reg = getCompiledRegistrySnapshot();
-  assert.equal(reg.meta.version, '0.4.3', 'KS_REGISTRY.meta.version 必须升级至 0.4.3');
+  assert.equal(reg.meta.version, '0.4.4', 'KS_REGISTRY.meta.version 必须升级至 0.4.4');
 
   // Verify compact serialization -> hydration preserves all appearance & formAppearanceOverrides losslessly!
   const compact = serializeCompactRegistry(reg);
@@ -299,7 +303,7 @@ test('v0.4.3 断言②: 15/15 多形态角色（31/31 套形态）formAppearance
   });
 
   const stat = {
-    元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: true, 嘉宾名单: ['SP-CHAR-CINDERELLA-001', 'EIS-CHAR-BETA-001'] } },
+    元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: true, 当前世界ID: 'mushoku-tensei', 跨界嘉宾配置: { 启用: true, 嘉宾名单: ['SP-CHAR-CINDERELLA-001', 'EIS-CHAR-BETA-001'] } },
     世界: { 作品ID: 'mushoku-tensei', 大版本: '无职转生', 小版本: '无职转生', 章节号: 5, 章节名: '第五章 · 家族新篇', 地点: { id: 'MT-LOC-001', 显示名: '拉诺亚魔法大学-宅邸' }, 时间点: '甲龙历 422 年 · 10:00', 模式: '自由模式' },
     身份: { 姓名: '旅人', 身份模式: '自创角色', 性别与代词: '男', 所在地点: '拉诺亚魔法大学-宅邸' },
     持有: { 金钱: 1500, 多币种: { cross_beacon: 10 }, 装备: {}, 背包: {}, 素材: {}, 资产: {}, _收支账本: [] },
@@ -336,8 +340,8 @@ test('v0.4.3 断言②: 15/15 多形态角色（31/31 套形态）formAppearance
 
     const consoleApi = env.HOST.__KS_CONSOLE__;
     const phoneApi = env.HOST.__KS_PHONE__;
-    assert.equal(consoleApi.version, '0.4.3');
-    assert.equal(phoneApi.version, '0.4.3');
+    assert.equal(consoleApi.version, '0.4.4');
+    assert.equal(phoneApi.version, '0.4.4');
 
     const root = mes0.querySelector('.ks-status-root[data-ks-status="1"]');
     consoleApi.hydrateStatusBar(root);
@@ -444,6 +448,22 @@ test('v0.4.3 断言③: 重点实锤角色点检（诀/庄方宜详略零打架�
       }
     }
   }
+
+  // 7. v0.4.4 Task 4.2: Declarative anti-spoiler override helper (Mu & Nu) matches live registry & worldbooks!
+  assert.ok(CALIBRATION_ANTI_SPOILER_OVERRIDES['EIS-CHAR-MU-001']);
+  assert.ok(CALIBRATION_ANTI_SPOILER_OVERRIDES['EIS-CHAR-NU-001']);
+  const muSanitized = applyCalibrationAntiSpoilerBlock('EIS-CHAR-MU-001', {
+    top: '表世界校医态外披雪白硬挺翻领医师白大褂',
+  });
+  assert.equal(muSanitized.top, '外披雪白硬挺翻领医师白大褂');
+  const nuSanitized = applyCalibrationAntiSpoilerBlock('EIS-CHAR-NU-001', {
+    appearance: ['潜伏校园时则可盘起丸子头瞬间切换朴素学生感'],
+    accessory: '潜伏专用平光圆框眼镜',
+  }, '妮可莱塔');
+  assert.equal(nuSanitized.appearance[0].includes('潜伏'), false);
+  assert.equal(nuSanitized.accessory, '素雅平光圆框眼镜');
+  assert.equal(String(reg.characters['EIS-CHAR-MU-001']?.appearance?.上装 || '').includes('表世界校医态'), false);
+  assert.equal(String(reg.characters['EIS-CHAR-NU-001']?.formAppearanceOverrides?.['妮可莱塔']?.饰品 || '').includes('潜伏'), false);
 });
 
 // ============================================================================

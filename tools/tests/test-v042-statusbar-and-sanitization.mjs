@@ -51,7 +51,7 @@ function makeBaseStat(worldId = 'silver-palace', chapterNum = 2, mode = '主线'
   return {
     元数据: {
       schema版本: 1,
-      卡版本: '0.4.3',
+      卡版本: '0.4.4',
       身份锁定: true,
       当前世界ID: worldId,
       跨界嘉宾配置: { 启用: false, 嘉宾名单: [] },
@@ -253,7 +253,7 @@ test('v0.4.2 断言①: 方案 A「外貌与衣着」去重复/2×2 网格/空�
     await runScriptInMockHost('src/scripts/02_ks_console.js', env);
     await flushMicrotasks(10);
     const api = env.HOST.__KS_CONSOLE__;
-    assert.equal(api.version, '0.4.3');
+    assert.equal(api.version, '0.4.4');
 
     // Mirror CSS verified in #ks-console-style
     const consoleCss = env.document.getElementById('ks-console-style')?.textContent || '';
@@ -333,7 +333,7 @@ test('v0.4.2 断言②: ✎ 外貌衣着微编辑纯 DOM 弹窗保存（Zod 衣�
   // 2A. Zod v0.4.2 schema backward-compat + persistence for 衣着覆写
   const { Schema } = await loadZodSchemaInMock();
   const parsedLegacyRole = Schema.parse({
-    元数据: { 卡版本: '0.4.3' },
+    元数据: { 卡版本: '0.4.4' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -347,7 +347,7 @@ test('v0.4.2 断言②: ✎ 外貌衣着微编辑纯 DOM 弹窗保存（Zod 衣�
     'Zod v0.4.2 必须为旧档角色无损 prefault 5 键空 衣着覆写',
   );
   const parsedCustom = Schema.parse({
-    元数据: { 卡版本: '0.4.3' },
+    元数据: { 卡版本: '0.4.4' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -612,14 +612,14 @@ test('v0.4.2 断言④: SP-C01 浮行之宫时间线隔离（主线序章仅 5 �
   const envC01 = createMockHost({
     firstMes: FIRST_MES_HTML,
     userName: '三年前飞艇宾客',
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: false } } },
   });
   try {
     mountHtml(envC01.document.body, FIRST_MES_HTML);
     await runScriptInMockHost('src/scripts/01_ks_opening.js', envC01);
     await flushMicrotasks(8);
     const openingApi = envC01.HOST.__KS_OPENING__;
-    assert.equal(openingApi.version, '0.4.3');
+    assert.equal(openingApi.version, '0.4.4');
 
     // Default SP-C02 (Chapter 2) MUST have Cinderella present & selectable!
     assert.equal(openingApi.getState().draft.chapterNum, 2);
@@ -667,7 +667,7 @@ test('v0.4.2 断言④: SP-C01 浮行之宫时间线隔离（主线序章仅 5 �
   const envC02 = createMockHost({
     firstMes: FIRST_MES_HTML,
     userName: '莫格街搭档',
-    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.3', 身份锁定: false } } },
+    initialMvuData: { stat_data: { 元数据: { schema版本: 1, 卡版本: '0.4.4', 身份锁定: false } } },
   });
   try {
     mountHtml(envC02.document.body, FIRST_MES_HTML);
@@ -1023,7 +1023,7 @@ test('v0.4.2 断言⑥: [Wave 3 热更防僵尸回归] v0.4.1 -> v0.4.2 免重�
 
     const api = env.HOST.__KS_CONSOLE__;
     assert.equal(oldConsoleDestroyCalled, true, '热加载 v0.4.2 必须先清理旧版 v0.4.1 控制台实例');
-    assert.equal(api.version, '0.4.3');
+    assert.equal(api.version, '0.4.4');
 
     const rootAfter = mesText.querySelector('.ks-status-root[data-ks-status="1"]');
     assert.ok(rootAfter, '热更新后 Floor 0 状态栏根节点必须继续存在');
@@ -1103,7 +1103,7 @@ test('v0.4.2 断言⑦: [Wave 4 R2 S-P1-1/S-P2-1] 部分衣着覆写切形态逐
   // 7A. Zod [S-P2-1] null / non-object / null-subfield coalescing on 外观与衣着 & 衣着覆写
   const { Schema } = await loadZodSchemaInMock();
   const parsedNullObj = Schema.parse({
-    元数据: { 卡版本: '0.4.3' },
+    元数据: { 卡版本: '0.4.4' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -1125,7 +1125,7 @@ test('v0.4.2 断言⑦: [Wave 4 R2 S-P1-1/S-P2-1] 部分衣着覆写切形态逐
   );
 
   const parsedNullFields = Schema.parse({
-    元数据: { 卡版本: '0.4.3' },
+    元数据: { 卡版本: '0.4.4' },
     角色状态: {
       'SP-CHAR-MUNIN-001': {
         显示名: '雾宁',
@@ -1325,7 +1325,7 @@ test('v0.4.2 断言⑧: [Wave 4 R2] 10,000 未闭合括号 ReDoS <50ms、章节�
     await runScriptInMockHost('src/scripts/04_ks_phone.js', envPhone);
     await flushMicrotasks(8);
     const phoneApi = envPhone.HOST.__KS_PHONE__;
-    assert.equal(phoneApi.version, '0.4.3');
+    assert.equal(phoneApi.version, '0.4.4');
     const contacts = phoneApi.getContacts();
     const muninContact = contacts.find(c => c.id === 'SP-CHAR-MUNIN-001');
     assert.ok(muninContact, '通讯录必须包含雾宁联系人');
