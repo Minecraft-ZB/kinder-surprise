@@ -4210,7 +4210,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.18';
+const KS_CLOUD_WB_VERSION = '0.5.19';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -10844,7 +10844,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.18';
+  const KS_OPENING_VERSION = '0.5.19';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -19669,7 +19669,6 @@ const KSSkills = (() => {
     if (!mountNode || !DOC) return false;
     activeMount = mountNode;
     clearUiDisposers();
-    clearNode(mountNode);
     hideFallbackNotice();
 
     const meta = getRegistryMeta();
@@ -19819,7 +19818,12 @@ const KSSkills = (() => {
     }
 
     root.appendChild(card);
-    mountNode.appendChild(root);
+    // 变量回执也会刷新首楼。先离线组装，再一次换入，避免首楼短暂清空。
+    if (mountNode.replaceChildren) mountNode.replaceChildren(root);
+    else {
+      clearNode(mountNode);
+      mountNode.appendChild(root);
+    }
     activeRoot = root;
     return true;
   }

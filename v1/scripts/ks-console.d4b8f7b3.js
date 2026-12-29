@@ -7226,7 +7226,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.18';
+  const KS_CONSOLE_VERSION = '0.5.19';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7353,7 +7353,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.18',
+        version: '0.5.19',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -9902,6 +9902,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const pairMap = normalizePairingResult(pairingRaw);
     lastPairingIndex = pairMap;
 
+    const previousProfiles = Array.from(parsedCharactersById);
     parsedCharactersById.clear();
     const allIds = new Set([
       ...Object.keys(REG.characters || {}),
@@ -9912,6 +9913,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const profile = mergeCharacterProfile(charId, pairMap.get(charId) || null, REG.characters?.[charId] || null);
       parsedCharactersById.set(charId, profile);
     });
+    if (isStatDifferent(previousProfiles, Array.from(parsedCharactersById))) statusContentRevision++;
     return parsedCharactersById;
   }
 
@@ -12132,6 +12134,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   function saveCustomVisualConfig() {
+    statusContentRevision++;
     storageSet(VISUAL_CONFIG_KEY, customVisualConfig);
     storageSet(VISUAL_LOCAL_INDEX_KEY, customVisualLocalIndex);
   }
@@ -12266,6 +12269,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         resolve();
       }
     });
+    if (count) statusContentRevision++;
     return count;
   }
 
@@ -13849,6 +13853,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // =========================================================================
   const selectedRoleByRoot = new WeakMap();
   const roleContextByRoot = new WeakMap();
+  const statusRenders = new WeakMap();
+  let statusContentRevision = 0;
   const backdropStateByRoot = new WeakMap();
   let lastClickedRoleId = '';
   let phoneUnreadCount = 0;
@@ -15591,6 +15597,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function setStatusRootTab(root, tabName, options = {}) {
     const tab = normalizeTabName(tabName);
+    const rendered = statusRenders.get(root);
+    if (rendered) rendered.tab = tab;
     if(!options.skipBackdrop&&activeStatusDetail&&(root!==activeStatusDetail.root||tab!=='inventory'))closeOverlay();
     closeVariantPopover(root);
     writeDataAttr(root, 'data-tab', 'tab', tab);
@@ -18723,6 +18731,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const activeRole = roles.find(r=>r.id===preferredRoleId && (r.presence||view.chosen===r.id))
       || roles.find(r=>r.presence) || roles[0];
     selectedRoleByRoot.set(root, activeRole.id);
+    const rendered = statusRenders.get(root);
+    if (rendered) {
+      rendered.role = activeRole.id;
+      rendered.previous = previousRoleScores(root, activeRole.id);
+    }
     renderBattleHub(root,state,roles);
     writeDataAttr(root, 'data-ks-selected-role', 'ksSelectedRole', activeRole.id);
     if (isLatestRoot && !lastClickedRoleId) {
@@ -19899,20 +19912,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     inv.insertBefore(find('bagView')||slot('bagView'),inv.firstChild);
   }
 
-  function hydrateStatusBar(root, overrideState = null) {
-    if (!root || destroyed) return false;
-    ensureStyles();
-    const sanitized = sanitizeLegacyHotReloadedRoot(root);
-    root = sanitized.root;
-    ensureStatusSections(root);
-    refreshLegacyShellStyleForRoot(root);
-    ensureOptionAOutfitDomOnRoot(root);
-    bindStatusRootInteractions(root);
+  function previousRoleScores(root, id) {
+    const rec = id && previousRoleRecord(root, id);
+    return rec ? JSON.stringify([rec.好感度, rec.信任度, rec.情欲度, rec.情欲值]) : '';
+  }
 
-    const floorIdx = getStatusRootFloorIndex(root);
-    const readOnly = isHistoricalFloor(root);
+  function syncStatusAccess(root, readOnly) {
     writeDataAttr(root, 'data-ks-readonly', 'ksReadonly', readOnly ? 'true' : 'false');
     queryAll(root, '[data-field="readonlyBadge"]').forEach(badge => {
+      const fold = queryOne(root, '[data-ks-fold]');
+      if (fold && badge.parentNode !== fold) {
+        badge.textContent = '只读';
+        badge.title = '历史记录 · 只读';
+        fold.appendChild(badge);
+      }
       badge.hidden = !readOnly;
     });
     queryAll(root, '[data-ks-micro-edit], [data-micro-edit]').forEach(btn => {
@@ -19920,6 +19933,41 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       btn.setAttribute?.('tabindex',readOnly?'-1':'0');
       btn.setAttribute?.('aria-disabled', readOnly ? 'true' : 'false');
     });
+    if (!readOnly) return;
+    restoredView.delete(root);
+    for (const btn of queryAll(root, '[data-ks-form-target], [data-ks-asset-action], [data-ks-action="settle-assets"], [data-ks-status-action="settle-assets"], [data-ks-battle-edit], .ks-hub-check input, .custom-ks-hub-check input, .ks-hub-select, .custom-ks-hub-select')) {
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+    }
+    const inventory = queryOne(root, '[data-ks-tab="inventory"]');
+    if (inventory) {
+      inventory.setAttribute('data-ks-ready','0');
+      inventory.setAttribute('aria-label','持有');
+      inventory.title = '';
+    }
+  }
+
+  function syncStatusOptions(root, floorIdx, readOnly) {
+    const count = readOnly ? parseQuickOptions(liveContext()?.chat?.[floorIdx]?.mes || '').length : getLatestQuickOptions().length;
+    const button = queryOne(root,'[data-ks-status-action="open-options-drawer"]');
+    if (button) {
+      const ready = !readOnly && count > 0 ? '1' : '0';
+      if (button.disabled !== readOnly) button.disabled = readOnly;
+      if (button.getAttribute('data-ks-ready') !== ready) button.setAttribute('data-ks-ready', ready);
+    }
+    for (const badge of queryAll(root, '[data-field="actionOptionsCount"]')) {
+      if (badge.textContent !== String(count)) badge.textContent = String(count);
+      if (badge.hidden) badge.hidden = false;
+    }
+  }
+
+  function hydrateStatusBar(root, overrideState = null, reuse = false) {
+    if (!root || destroyed) return false;
+    ensureStyles();
+    const sanitized = sanitizeLegacyHotReloadedRoot(root);
+    root = sanitized.root;
+    const floorIdx = getStatusRootFloorIndex(root);
+    const readOnly = isHistoricalFloor(root);
 
     const pendingMatch = (
       pendingLatestFloorStat
@@ -19949,13 +19997,6 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const pendingFloorState = !persistedFloorState && pendingMatch ? pendingMatch.statData : null;
     // 未保存变量的历史楼不能借用最新楼的身份、资产或待发技能。
     const missingRecord = readOnly && !persistedFloorState && !pendingFloorState;
-    writeDataAttr(root,'data-ks-no-record','ksNoRecord',missingRecord?'1':'0');
-    let note=queryOne(root,'[data-ks-no-record-note]');
-    if(missingRecord && !note){
-      note=el('div',{attrs:{'data-ks-no-record-note':'1'},text:'历史记录 · 本楼未保存状态'});
-      root.appendChild(note);
-    }
-    if(note)note.hidden=!missingRecord;
     const state = missingRecord ? {} : overrideState
       || persistedFloorState
       || pendingFloorState
@@ -19964,6 +20005,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if(activeStatusDetail?.root===root&&(activeStatusDetail.visibility!==detailScope(root,state)||!activeStatusDetail.valid()))closeOverlay();
     // Stage 2.8: Keep pre-lock Floor-0 placeholder status bar hidden while Opening Lobby is unlocked
     if (floorIdx <= 0 && isOpeningPreLockActive(state)) {
+      statusRenders.delete(root);
       root.hidden = true;
       if (root.style) root.style.display = 'none';
       writeDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden', '1');
@@ -19975,6 +20017,46 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       try { root.removeAttribute?.('data-ks-prelock-hidden'); } catch {}
       if (root.dataset) delete root.dataset.ksPrelockHidden;
     }
+
+    // 楼层变量允许原地写入。保留上次实际展示的值，不能只比较对象引用。
+    const msg = liveContext()?.chat?.[floorIdx];
+    let stamp;
+    try {
+      // MVU 回执带有持久快照没有的 $internal。它和写盘时间都不参与任何展示。
+      const display = {...state, $internal:undefined, 元数据:{...state.元数据, 最后更新:undefined}};
+      stamp = JSON.stringify([chatEpoch, resolveChatId(), floorIdx, msg?.swipe_id ?? 0, msg?.send_date,
+        statusContentRevision, getSafeMode(), missingRecord, display]);
+    } catch { /* 不可序列化时按正常路径刷新。 */ }
+    const cached = reuse && statusRenders.get(root);
+    const role = getSelectedRoleForRoot(root);
+    if (cached && stamp && cached.stamp === stamp
+      && cached.tab === root.getAttribute('data-tab') && cached.role === role
+      && cached.previous === previousRoleScores(root, role)
+      && (readOnly || !cached.readOnly) && root.getAttribute('data-ks-hydrated') === '1') {
+      // 消息可能被宿主等值替换。保留控件，只更新其所属消息的引用。
+      const context = roleContextByRoot.get(root);
+      if (context) context.message = msg;
+      if (readOnly !== cached.readOnly) {
+        syncStatusAccess(root, readOnly);
+        cached.readOnly = readOnly;
+      }
+      syncStatusOptions(root, floorIdx, readOnly);
+      syncWorldbookPendingBadges(root);
+      return true;
+    }
+    statusRenders.delete(root);
+    ensureStatusSections(root);
+    refreshLegacyShellStyleForRoot(root);
+    ensureOptionAOutfitDomOnRoot(root);
+    bindStatusRootInteractions(root);
+    syncStatusAccess(root, readOnly);
+    writeDataAttr(root,'data-ks-no-record','ksNoRecord',missingRecord?'1':'0');
+    let note=queryOne(root,'[data-ks-no-record-note]');
+    if(missingRecord && !note){
+      note=el('div',{attrs:{'data-ks-no-record-note':'1'},text:'历史记录 · 本楼未保存状态'});
+      root.appendChild(note);
+    }
+    if(note)note.hidden=!missingRecord;
 
     // Mark hydrated upfront so synchronous DOM writes inside hydrateStatusBar never self-trigger statusDomObserver!
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
@@ -20163,16 +20245,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     // 未读与冲突角标按需显示。常驻选项保留零计数。
     syncPhoneUnreadBadges(phoneUnreadCount);
     syncWorldbookPendingBadges(root);
-    const optCount = readOnly?parseQuickOptions(liveContext()?.chat?.[floorIdx]?.mes||'').length:getLatestQuickOptions().length;
-    const optionButton=queryOne(root,'[data-ks-status-action="open-options-drawer"]');
-    if(optionButton){
-      optionButton.disabled=readOnly;
-      optionButton.setAttribute('data-ks-ready', !readOnly && optCount > 0 ? '1' : '0');
-    }
-    queryAll(root, '[data-field="actionOptionsCount"]').forEach(badge => {
-      badge.textContent = String(optCount);
-      badge.hidden = false;
-    });
+    syncStatusOptions(root, floorIdx, readOnly);
+    const selected = getSelectedRoleForRoot(root);
+    statusRenders.set(root, {stamp, readOnly, tab:root.getAttribute('data-tab'),
+      role:selected, previous:previousRoleScores(root, selected)});
 
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
     root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
@@ -20247,10 +20323,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // 结缘只影响末楼的钱包、物品与新角色。历史楼保留各自的快照与滚动位置。
   function refreshGachaStatus(withCharacters) {
     if (!DOC || destroyed) return 0;
+    return withChatLayout(() => refreshGachaFields(withCharacters));
+  }
+
+  function refreshGachaFields(withCharacters) {
     const root = queryAll(DOC, STATUS_ROOT_SELECTOR).at(-1);
     if (!root || isHistoricalFloor(root)) return 0;
     const state = currentState();
     if (!roleContextByRoot.has(root)) return Number(hydrateStatusBar(root, state));
+    statusRenders.delete(root);
     const roles = collectMergedRoles(state);
     roleContextByRoot.set(root, {state, roles, fromOverride:true});
     renderRootPlayerInventory(root, state, false);
@@ -20260,7 +20341,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function refreshStatusBars(overrideState = null) {
     if (!DOC || destroyed) return 0;
-    moveHubRoots();
+    return withChatLayout(viewport => refreshDockedBars(viewport, overrideState));
+  }
+
+  function refreshDockedBars(viewport, overrideState) {
+    moveHubRoots(viewport);
     if(activeStatusDetail&&!activeStatusDetail.valid())closeOverlay();
     isolateDirectedProse();
     sanitizeWhisperSpeakers(DOC, overrideState);
@@ -20278,7 +20363,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const wasPrelockHidden = readDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden') === '1';
       if (isLatest || alreadyHydrated || wasPrelockHidden || !statusLazyObserver) {
         const passOverride = isLatest && !isHistoricalFloor(root) ? overrideState : null;
-        if (hydrateStatusBar(root, passOverride)) hydratedCount += 1;
+        if (hydrateStatusBar(root, passOverride, true)) hydratedCount += 1;
       } else {
         try { statusLazyObserver.observe(root); } catch { hydrateStatusBar(root, null); }
       }
@@ -20352,7 +20437,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         statusLazyObserver = trackObserver(new IO(entries => {
           entries.forEach(entry => {
             if (entry.isIntersecting && entry.target) {
-              hydrateStatusBar(entry.target, null);
+              withChatLayout(() => hydrateStatusBar(entry.target, null, true));
               try { statusLazyObserver?.unobserve?.(entry.target); } catch {}
             }
           });
@@ -20366,8 +20451,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (typeof RO === 'function') {
       const chatArea=queryOne(DOC,'#chat');
       if(chatArea) {
-        const fit=trackObserver(new RO(()=>{if(!destroyed)fitHubToChat(chatArea);}));
+        const fit=trackObserver(new RO(()=>{if(!destroyed)withChatLayout(sc=>fitHubToChat(chatArea,sc));}));
         fit.observe(chatArea);
+        const viewport=chatScroller(chatArea);
+        if (viewport!==chatArea) fit.observe(viewport);
       }
       let roDebounceTimer = 0;
       const pendingRoRoots = new Set();
@@ -20424,8 +20511,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!DOC) return safeCount;
     const label = safeCount > 99 ? '99+' : String(safeCount);
     queryAll(DOC, '[data-field="phoneUnreadBadge"]').forEach(badge => {
-      badge.textContent = label;
-      badge.hidden = safeCount <= 0;
+      if (badge.textContent !== label) badge.textContent = label;
+      if (badge.hidden !== (safeCount <= 0)) badge.hidden = safeCount <= 0;
     });
     return safeCount;
   }
@@ -23100,10 +23187,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 .mes[mesid]:has(> [data-ks-docked="1"]){flex-wrap:wrap}
 .mes[mesid]:has(> [data-ks-docked="1"]) > .mes_block{flex:1 1 0%;min-width:0;width:auto}
 .mes[mesid] > [data-ks-docked="1"]{flex:0 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0 0}
+[data-ks-status="1"],.ks-status-root,.custom-ks-status-root{overflow-anchor:none}
+/* 宿主把翻页箭头绝对定位在楼底。撤走末楼间距时，它们也会向上移动 48px。 */
+.mes[mesid]:has(> [data-ks-docked="1"]) > :is(.swipe_left,.swipeRightBlock){overflow-anchor:none}
+[data-ks-status="1"] [data-ks-fold] [data-field="readonlyBadge"]{font:11px/1.1 system-ui;padding:0;margin:0;border:0;white-space:nowrap;color:#c6d9e7;background:none}
 @media(max-width:720px){
 .mes[mesid]:is(.last_mes,.swipes_visible):has(> .swipeRightBlock,> .swipe_left) > [data-ks-docked="1"]{--ks-nav-gutter:36px}
 }
 .mes:has(> [data-ks-docked="1"]) .mes_text [data-ks-status]{display:none!important}
+.mes[mesid].last_mes .mes_text [data-ks-status="1"]:not([data-ks-docked]){display:none!important}
 [data-ks-status][data-ks-no-record="1"]{min-height:0!important;height:auto!important;padding:8px 12px}
 [data-ks-status][data-ks-v][data-ks-no-record="1"][data-ks-readonly="true"]>:not([data-ks-no-record-note]){display:none!important}
 
@@ -23125,8 +23217,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 :is(.ks-mini-scroll,.custom-ks-mini-scroll) :is(.ks-g-empty,.custom-ks-g-empty){display:block;padding:9px}
 @media(min-width:721px){
 .mes[mesid]:is(.last_mes,.swipes_visible) > [data-ks-status="1"][data-ks-docked="1"]{margin-bottom:48px}
-.mes.last_mes > [data-ks-docked="1"][data-ui-visible="true"]{max-height:var(--ks-chat-room,660px)}
-.mes.last_mes [data-ks-docked="1"] [data-ks-stage-body]{min-height:0}
+.mes[mesid] > [data-ks-docked="1"][data-ui-visible="true"]{max-height:var(--ks-chat-room,660px)}
+.mes[mesid] > [data-ks-docked="1"][data-ui-visible="true"] [data-ks-stage-body]{min-height:0!important}
 }
 :is(.ks-hub-prep,.custom-ks-hub-prep){display:grid;gap:8px;padding:8px 12px 12px;border-radius:10px;background:#292f33}
 :is(.ks-hub-prep,.custom-ks-hub-prep)>:first-child button{min-height:36px;padding:4px 12px}
@@ -25830,7 +25922,7 @@ function reactionDialog(ticket,q) {
       if(e.key==='Tab'){
         e.preventDefault();
         const bs=queryAll(card,'button'),i=bs.indexOf(DOC.activeElement);
-        bs[(i+(e.shiftKey?-1:1)+bs.length)%bs.length]?.focus?.();
+        bs[(i+(e.shiftKey?-1:1)+bs.length)%bs.length]?.focus?.({preventScroll:true});
       }
     }
     choosingReaction=finish;
@@ -25871,10 +25963,39 @@ async function renderUserRound(floor) {
     if(current())showToast('warning',error.message);
   }finally{if(sendingRound===tx)sendingRound=null;}
 }
+// 从消息往外找实际滚动层。部分宿主把 #chat 放在滚动容器内，或在里面再包一层。
+function chatScroller(chat) {
+  if (!chat) return null;
+  let viewport;
+  for (let n=queryOne(chat,'.mes[mesid]')?.parentElement || chat; n; n=n.parentElement) {
+    if (!n.clientHeight) continue;
+    const overflow=HOST.getComputedStyle?.(n)?.overflowY || n.style?.overflowY;
+    if (!/^(auto|scroll|overlay)$/.test(overflow)) continue;
+    if (n.scrollHeight>n.clientHeight) return n;
+    viewport ??= n;
+  }
+  return viewport || chat;
+}
+
+// 只包同步排版。离开底部的读者保留原位置，不排队补滚，也不接管宿主的流式跟底。
+function withChatLayout(render) {
+  const sc=chatScroller(queryOne(DOC,'#chat'));
+  if (!sc?.clientHeight) return render(sc);
+  const height=sc.scrollHeight, top=sc.scrollTop, gap=Math.max(0,height-sc.clientHeight-top);
+  const result=render(sc);
+  if (gap<=80 && sc.isConnected!==false) {
+    // 原生酒馆以 <5px 判定贴底。刚上翻几行时只修复倒退，绝不跟随新增内容。
+    const growth=sc.scrollHeight-height;
+    const target=top+(gap<5 ? growth : Math.min(0,growth));
+    if (sc.scrollTop<target) sc.scrollTop=target;
+  }
+  return result;
+}
+
 // 同一聊天容器共用高度基准，换楼或键盘引起的 resize 不会丢失键盘弹出前的空间。
 let mobileRoom = null;
-function fitHubToChat(chat) {
-  const height = chat?.clientHeight;
+function fitHubToChat(chat, viewport) {
+  const height = viewport?.clientHeight;
   if (!height) return;
   const width = HOST.innerWidth;
   const mobile = width <= 720;
@@ -25896,7 +26017,7 @@ function fitHubToChat(chat) {
     if (mobile) {
       if (r.style.getPropertyValue('--ks-mobile-room') !== room) r.style.setProperty('--ks-mobile-room', room);
     } else {
-      r.style.removeProperty?.('--ks-mobile-room');
+      if (r.style.getPropertyValue('--ks-mobile-room')) r.style.removeProperty?.('--ks-mobile-room');
     }
     if (r.style.getPropertyValue('--ks-chat-room') !== room) r.style.setProperty('--ks-chat-room', room);
   }
@@ -25919,8 +26040,9 @@ function pruneStreamDuplicates(mutations){
     }
   }
 }
-function moveHubRoots() {
+function moveHubRoots(viewport) {
   for(const root of queryAll(DOC,STATUS_ROOT_SELECTOR)){
+    if(root.getAttribute('data-ks-docked')==='1' && root.parentNode?.matches?.('.mes[mesid]'))continue;
     const mes=root.closest?.('.mes[mesid]');
     if(!mes || (!root.closest?.('.mes_text') && root.getAttribute('data-ks-docked')!=='1'))continue;
     const existing=dockedHub(mes);
@@ -25931,7 +26053,7 @@ function moveHubRoots() {
     root.setAttribute('data-ks-docked','1');
     mes.appendChild(root);
   }
-  fitHubToChat(queryOne(DOC,'#chat'));
+  fitHubToChat(queryOne(DOC,'#chat'),viewport);
 }
 function skillSummary(x) {
   const labels=(x.blocks||[]).map(b=>{
@@ -25963,23 +26085,29 @@ function battleView(root){
 function renderBattleHub(root,state,roles) {
   const me='玩家',T=KSTactics,t=T.get(state),reg=getLiveRegistry();
   const readOnly=isHistoricalFloor(root),epoch=chatEpoch;
-  const branch=T.branch(liveContext()),msg=liveContext()?.chat?.at(-1);
+  const floor=getStatusRootFloorIndex(root),context=roleContextByRoot.get(root),chat=T.chatKey(liveContext());
+  context.message=liveContext()?.chat?.[floor];
+  const swipe=context.message?.swipe_id ?? 0;
   const visibility=detailScope(root,state);
-  const same=s=>!destroyed && epoch===chatEpoch && branch===T.branch(liveContext()) && msg===liveContext()?.chat?.at(-1)
+  const same=s=>!destroyed && epoch===chatEpoch && chat===T.chatKey(liveContext()) && root.isConnected!==false
+    && context.message===liveContext()?.chat?.[floor] && swipe===(context.message?.swipe_id ?? 0)
     && !isHistoricalFloor(root) && (!s || visibility===detailScope(root,s)&&T.get(s).revision===t.revision);
   const disabled=readOnly||!!t.pending;
   const view=battleView(root);
   const row=(...xs)=>el('div',{className:'ks-hub-row'},xs.filter(Boolean));
   const label=(text,klass='ks-hub-muted')=>el('span',{text,className:klass});
-  const button=(text,fn,hot=false,off=false)=>el('button',{type:'button',className:'ks-hub-btn'+(hot?' ks-hub-active':''),text,disabled:off,on:{click:fn}});
+  const button=(text,fn,hot=false,off=false,edit=true)=>el('button',{type:'button',className:'ks-hub-btn'+(hot?' ks-hub-active':''),text,disabled:off,
+    attrs:edit?{'data-ks-battle-edit':'1'}:{},on:{click:fn}});
   const update=async fn=>{
     if(disabled || !same())return;
+    const branch=T.branch(liveContext()),last=liveContext()?.chat?.at(-1);
+    const current=s=>same(s)&&branch===T.branch(liveContext())&&last===liveContext()?.chat?.at(-1);
     const res=await commitMvuChanges(s=>{
       const next=T.get(s);
-      if(!same(s)||next.pending||sendingRound?.running || fn(next,s)===false)return false;
+      if(!current(s)||next.pending||sendingRound?.running || fn(next,s)===false)return false;
       next.revision++;(s.能力??={}).战术=next;
     },{source:'hub'});
-    if(!same())return;
+    if(!current())return;
     if(!res.ok)showToast('warning','战况已变化，请重新选择');
     if(activeStatusDetail?.root===root)closeOverlay();
     refreshStatusBars(res.data?.stat_data);
@@ -26033,7 +26161,7 @@ function renderBattleHub(root,state,roles) {
     const bar=el('section',{className:'ks-hub-prep'},[
       row(label('技能与战前准备','ks-hub-gold'),readiness&&label(readiness,'ks-hub-gold'),
         t.ready&&!t.pending&&button('取消',()=>update(a=>{delete a.ready;})),
-        button('日志',()=>HOST.__KS_PHONE__?.open?.('journal')),
+        button('日志',()=>HOST.__KS_PHONE__?.open?.('journal'),false,false,false),
         t.encounter&&button('脱战',()=>update((a,s)=>T.endFight(s,a)),false,disabled))
     ]);
     if(!t.pending){
@@ -26085,7 +26213,9 @@ function renderBattleHub(root,state,roles) {
     if(!player||disabled||!same())return;
     if(activeStatusDetail)closeOverlay();
     const original=KSSkills.version(state,t,reg,id,skill.id);
+    const branch=T.branch(liveContext()),last=liveContext()?.chat?.at(-1);
     KSSkills.open(skill,{currency:skillCurrency,level:T.actorLevel(state,t,id,reg),choices:KSSkills.choices(state,t,id,sk),layout:KSSkills.layout(t,skill.id),onSave:(value,coords)=>update((a,s)=>{
+      if(branch!==T.branch(liveContext())||last!==liveContext()?.chat?.at(-1))return false;
       if(!player&&!T.kit.visible(s,id))return false;
       if(original!==KSSkills.version(s,a,getLiveRegistry(),id,skill.id))return false;
       if(!sk.some(y=>y.id===skill.id)||!T.sameSkill(value,skill))T.saveSkill(a,{...value,owner:id});
@@ -26101,7 +26231,8 @@ function renderBattleHub(root,state,roles) {
       prepareSelected(x),selected,disabled||(!selected&&!!T.limit(t,id,x).reason));
   }
   function details(x,group,use){
-    openStatusDetail(root,'skill',x.id,x.name,[group,x.intent,x.tags,readOnly?'只读':''].filter(Boolean).join(' · '),body=>{
+    const history=isHistoricalFloor(root);
+    openStatusDetail(root,'skill',x.id,x.name,[group,x.intent,x.tags,history?'只读':''].filter(Boolean).join(' · '),body=>{
       const box=el('div',{className:'ks-skill-detail',dataset:{ksSkillDetail:x.id}});
       body.appendChild(box);
       box.appendChild(qualityBadge(state,KSKit.assess(x)));
@@ -26119,8 +26250,8 @@ function renderBattleHub(root,state,roles) {
       box.appendChild(facts);
       box.appendChild(el('p',{text:KSGraph.narrate(x.blocks||[])||skillSummary(x)}));
       box.appendChild(KSSkills.mini(x,()=>KSSkills.open(x,{currency:skillCurrency,layout:KSSkills.layout(t,x.id)}),null,true));
-      const action=controls(x,group);
-      const buttons=row(action,player&&button('在图形工坊中编辑',()=>editSkill(x),false,disabled));
+      const action=!history&&controls(x,group);
+      const buttons=row(action,!history&&player&&button('在图形工坊中编辑',()=>editSkill(x),false,disabled));
       const zoom=queryOne(box,'[data-ks-graph-expand]');
       if(zoom){
         const wrap=zoom.parentNode;
@@ -27182,7 +27313,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     };
     addDisposer(clearResizeRailTimer);
     onTarget(HOST, 'resize', () => {
-      fitHubToChat(queryOne(DOC, '#chat'));
+      withChatLayout(sc=>fitHubToChat(queryOne(DOC, '#chat'),sc));
       if (HOST.innerWidth > 720 || !queryOne(DOC, '#ks-micro-edit-popover')?.contains(DOC.activeElement)) closeMicroEditPopover();
       clearResizeRailTimer();
       resizeRailTimer = scheduleTimeout(() => {

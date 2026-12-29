@@ -9697,7 +9697,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.5.18';
+  const KS_PHONE_VERSION = '0.5.19';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -9841,7 +9841,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.5.18',
+      version: '0.5.19',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -21214,9 +21214,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const previousGachaDialog=body.querySelector('[data-ks-gacha-dialog]')?.dataset.ksGachaDialog;
     body.replaceChildren(bodyNode);
     const gachaDialog=body.querySelector('[data-ks-gacha-dialog]');
-    if(rateFocus)gachaDialog?.querySelector('[data-ks-rate-input="'+rateFocus+'"]')?.focus?.();
-    if(sliderFocus)gachaDialog?.querySelector('[data-ks-rate-slider="'+sliderFocus+'"]')?.focus?.();
-    if(gachaDialog&&previousGachaDialog!==gachaDialog.dataset.ksGachaDialog)gachaDialog.querySelector('button')?.focus?.();
+    if(rateFocus)gachaDialog?.querySelector('[data-ks-rate-input="'+rateFocus+'"]')?.focus?.({preventScroll:true});
+    if(sliderFocus)gachaDialog?.querySelector('[data-ks-rate-slider="'+sliderFocus+'"]')?.focus?.({preventScroll:true});
+    if(gachaDialog&&previousGachaDialog!==gachaDialog.dataset.ksGachaDialog)gachaDialog.querySelector('button')?.focus?.({preventScroll:true});
     foot.replaceChildren(...renderCoreNavigation(stat));
     overlay.querySelector?.('.ks-p-transfer-modal')?.remove?.();
     if(uiState.transferDraft || uiState.transferReview)floatWindow.device.appendChild(renderTransferSheet(stat));
