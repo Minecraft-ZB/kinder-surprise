@@ -2319,7 +2319,7 @@ const KSBeacons = (() => {
     return gained;
   }
   // 只在写入成功后确认。包含跳过的旧档基线和先前楼层记录，回档时不依赖当前余额判重。
-  function remember(ctx,stat,before) {
+  function remember(ctx,stat,before,bridge,deferSave = false) {
     const data=meta(ctx);
     const fresh=delta(stat,before).filter(r=>!archive(ctx).includes(r.key));
     if(!data || typeof data!=='object')return fresh;
@@ -2330,7 +2330,7 @@ const KSBeacons = (() => {
     }
     if(seen.size===size)return [];
     data.ksBeaconKeys=[...seen];
-    try {ctx.saveMetadataDebounced?.();} catch {}
+    try {if(!deferSave && !bridge?.scheduleChatSave?.())ctx.saveMetadataDebounced?.();} catch {}
     return fresh;
   }
   function delta(s,prior) {
@@ -4886,7 +4886,7 @@ function renderCombatPanel(stat,cache=null) {
   // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-const KS_MVU_BRIDGE_VERSION = '1.2.1';
+const KS_MVU_BRIDGE_VERSION = '1.3.0';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -5234,7 +5234,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
   let nativeGet = null;
   let nativeReplace = null;
   let pendingTimer = null;
-  let pendingMetadataDirty = false;
+  let pendingSave = null;
   let installed = true;
 
   function clearPendingTimer() {
@@ -5262,65 +5262,39 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     };
   }
 
-  function scheduleNonBlockingSave(context, scope) {
-    if (!context || typeof context !== 'object') return;
-    if (scope === 'chat') {
-      pendingMetadataDirty = true;
-      if (typeof context.saveMetadataDebounced === 'function') {
-        try {
-          context.saveMetadataDebounced();
-        } catch {
-          // 忽略防抖元数据保存异常
-        }
-      }
-    }
+  // SillyTavern 的 saveMetadata 也会整聊落盘。手机、楼层变量及聊天元数据共用一个待保存项。
+  function scheduleNonBlockingSave(context) {
+    if (!installed || !context) return false;
+    const id = _ksBridgeChatIdentity(context);
+    if (pendingSave && pendingSave.chat === context.chat && pendingSave.id === id) return true;
+    clearPendingTimer();
+    const ticket = pendingSave = { id, chat:context.chat };
     if (typeof context.saveChatDebounced === 'function') {
+      // 原生防抖由宿主负责。只在同一任务内合并重复请求。
       try {
         context.saveChatDebounced();
-        return;
-      } catch {
-        // 回退延迟保存
-      }
+        Promise.resolve().then(() => { if (pendingSave === ticket) pendingSave = null; });
+        return true;
+      } catch { /* 使用本地队列 */ }
     }
-    if (typeof context.saveChat === 'function') {
-      clearPendingTimer();
-      pendingTimer = setTimeout(() => {
-        pendingTimer = null;
-        const live = _ksBridgeLiveContext(host, getContextFn) || context;
-        try {
-          if (pendingMetadataDirty && typeof live?.saveMetadata === 'function') {
-            pendingMetadataDirty = false;
-            Promise.resolve(live.saveMetadata()).catch(() => {});
-          }
-          Promise.resolve(live?.saveChat?.()).catch(() => {});
-        } catch {
-          // 后台异步保存失败不中断交互
-        }
-      }, debounceMs);
-      if (pendingTimer && typeof pendingTimer.unref === 'function') {
-        pendingTimer.unref();
-      }
-    }
+    pendingTimer = setTimeout(() => {
+      if (pendingSave !== ticket) return;
+      flushChatSaveImpl(ticket).catch(() => {});
+    }, debounceMs);
+    pendingTimer?.unref?.();
+    return true;
   }
 
-  async function flushChatSaveImpl() {
+  async function flushChatSaveImpl(ticket = null) {
     clearPendingTimer();
+    pendingSave = null;
     const context = _ksBridgeLiveContext(host, getContextFn);
-    if (!context || typeof context !== 'object') return false;
-    let saved = false;
-    if (pendingMetadataDirty && typeof context.saveMetadata === 'function') {
-      pendingMetadataDirty = false;
-      await context.saveMetadata();
-      saved = true;
+    if (!context || !installed || (ticket && (ticket.chat !== context.chat || ticket.id !== _ksBridgeChatIdentity(context)))) return false;
+    for (const name of ['saveChat','saveChatDebounced','saveMetadata','saveMetadataDebounced']) {
+      if (typeof context[name] !== 'function') continue;
+      return (await context[name]()) !== false;
     }
-    if (typeof context.saveChat === 'function') {
-      await context.saveChat();
-      saved = true;
-    } else if (typeof context.saveChatDebounced === 'function') {
-      context.saveChatDebounced();
-      saved = true;
-    }
-    return saved;
+    return false;
   }
 
   function detachMvu() {
@@ -5419,8 +5393,9 @@ function installKsMvuHostBridge(hostRef, options = {}) {
 
     if (request?.flush === true) {
       await flushChatSaveImpl();
-    } else if (context) {
-      scheduleNonBlockingSave(context, target.scope);
+    } else if (context && !request.deferSave) {
+      // 明确由操作末尾统一保存时，不能再请求一次宿主防抖保存。
+      scheduleNonBlockingSave(context);
     }
     target.assertCurrent();
     return true;
@@ -5489,6 +5464,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     _attachMvu: attachMvu,
     getMvuDataSafe: getMvuDataImpl,
     replaceMvuDataSafe: replaceMvuDataImpl,
+    scheduleChatSave: () => scheduleNonBlockingSave(_ksBridgeLiveContext(host, getContextFn)),
     flushChatSave: flushChatSaveImpl,
     enqueueMutation(fn) {
       return enqueueKsMvuMutation(fn, host);
@@ -5504,8 +5480,8 @@ function installKsMvuHostBridge(hostRef, options = {}) {
       return false;
     },
     uninstall() {
-      clearPendingTimer();
-      pendingMetadataDirty = false;
+      if (pendingTimer !== null) flushChatSaveImpl(pendingSave).catch(() => {});
+      pendingSave = null;
       detachMvu();
       installed = false;
       bridge._refCount = 0;
@@ -7518,7 +7494,7 @@ function parseCharacterFormatV1(rawContent, entryMeta = {}) {
   };
 }
 
-function buildCharacterPairingIndex(entries) {
+function buildCharacterPairingIndex(entries, parse = parseCharacterFormatV1) {
   const list = Array.isArray(entries)
     ? entries
     : (entries && typeof entries === 'object' ? Object.values(entries) : []);
@@ -7527,7 +7503,7 @@ function buildCharacterPairingIndex(entries) {
 
   for (const entry of list) {
     if (!entry || typeof entry !== 'object') continue;
-    const parsed = parseCharacterFormatV1(entry.content, entry);
+    const parsed = parse(entry.content, entry);
     if (!parsed.isCharacterEntry) continue;
     const charId = parsed.meta.id;
     if (!charId) continue;
@@ -9697,7 +9673,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.5.19';
+  const KS_PHONE_VERSION = '0.5.20';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -9841,7 +9817,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.5.19',
+      version: '0.5.20',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -12062,7 +12038,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!Array.isArray(stat.持有._收支账本)) stat.持有._收支账本 = [];
   }
 
+  // 一次同步绘制共享同一份只读快照。点击、到账和异步回执仍重新读取当前楼层。
+  let drawing = null;
   function getLiveStatData() {
+    if (drawing) return drawing.stat;
     const isUsableStat = obj => obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).length > 0;
     try {
       const cb = consoleBridge();
@@ -12118,13 +12097,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
     const ownerEpoch = chatEpoch;
     inFlightActions.add(actionKey);
-    if (uiState.open) renderPhone();
+    scheduleRenderPhone();
     try {
       return await fn();
     } finally {
       if (ownerEpoch === chatEpoch) {
         inFlightActions.delete(actionKey);
-        if (uiState.open && !isDestroyed) renderPhone();
+        scheduleRenderPhone();
       }
     }
   }
@@ -12145,18 +12124,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (typeof mutator !== 'function') return { ok: false, error: '无效的状态修改器' };
     const source = options.source || 'phone';
     const expectedEpoch = options.chatEpoch !== undefined ? options.chatEpoch : chatEpoch;
+    const fresh = () => !isDestroyed && expectedEpoch === chatEpoch && (!options.isCurrent || options.isCurrent());
+    const stale = { ok: false, stale: true, error: '当前会话或分支已切换，已取消过期写入' };
 
-    return enqueuePhoneMvu(async () => {
-      if (isDestroyed || expectedEpoch !== chatEpoch) {
-        return { ok: false, stale: true, error: '当前会话已切换，已取消过期写入' };
-      }
+    const result = await enqueuePhoneMvu(async () => {
+      // 前一笔共享写入可能仍在等待宿主，同一聊天内 Swipe 不会改变 chatEpoch。
+      if (!fresh()) return stale;
 
       // Path 1: Console commitMvuChanges if present
       const cb = consoleBridge();
       if (cb && typeof cb.commitMvuChanges === 'function') {
         try {
-          let cancelled = false;
+          let cancelled = false, outdated = false;
           const res = await cb.commitMvuChanges(draft => {
+            if (!fresh()) { outdated = true; return false; }
             const target = draft && typeof draft === 'object' && draft.stat_data && typeof draft.stat_data === 'object'
               ? draft.stat_data
               : draft;
@@ -12166,16 +12147,18 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             }
             ensureHoldingShape(target);
             const r = mutator(target);
+            if (!fresh()) { outdated = true; return false; }
             if (r === false) {
               cancelled = true;
               return false;
             }
             return true;
-          }, { source, refreshStatus: options.refreshStatus !== false, cancelOnFalse: true });
+          }, { source, refreshStatus: options.refreshStatus !== false, cancelOnFalse: true, deferSave:true });
+          if (outdated) return stale;
           if (cancelled || res?.ok === false || res?.changed === false) {
             return { ok: false, cancelled: true, result: res };
           }
-          if (source !== 'phone-gacha-pull') dispatchHostEvent('ks:state-updated', { source });
+          // 由执行提交的控制台发布状态回执。
           return { ok: true, result: res };
         } catch (err) {
           return { ok: false, error: err?.message || String(err) };
@@ -12203,13 +12186,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           const r = mutator(nextEnv.stat_data);
           if (r === false) return { ok: false, cancelled: true };
           KSBeacons.markLoot(nextEnv.stat_data,envelope?.stat_data,liveContext(),source);
-          if (isDestroyed || expectedEpoch !== chatEpoch) {
-            return { ok: false, stale: true, error: '当前会话已切换，已取消过期写入' };
-          }
-          await writer(nextEnv, { type: 'message', message_id: 'latest', flush: Boolean(options.flush) });
+          if (!fresh()) return stale;
+          await writer(nextEnv, { type: 'message', message_id: 'latest', deferSave:true });
           fallbackStatCache = nextEnv.stat_data;
-          if (options.refreshStatus !== false) try { cb?.refreshStatusBars?.(); } catch {}
-          dispatchHostEvent('ks:state-updated', { source });
+          // 状态栏自身已经订阅事件，不能再手动触发一遍全楼刷新。
+          dispatchHostEvent('ks:state-updated', { source, stat_data:nextEnv.stat_data });
           return { ok: true, stat: nextEnv.stat_data };
         } catch (err) {
           return { ok: false, error: err?.message || String(err) };
@@ -12218,9 +12199,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
       // Path 3: Direct context / local fallback (for offline or minimal headless harnesses)
       const stat = getLiveStatData();
-      ensureHoldingShape(stat);
-      const r = mutator(stat);
+      const draft = options.isCurrent ? deepClone(stat) : stat;
+      ensureHoldingShape(draft);
+      const r = mutator(draft);
       if (r === false) return { ok: false, cancelled: true };
+      if (!fresh()) return stale;
+      if (draft !== stat) Object.assign(stat,draft);
       try {
         const ctx = liveContext();
         const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
@@ -12228,12 +12212,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           if (!meta.variables || typeof meta.variables !== 'object') meta.variables = {};
           meta.variables.stat_data = stat;
         }
-        ctx?.saveChatDebounced?.();
       } catch {}
-      if (options.refreshStatus !== false) try { cb?.refreshStatusBars?.(); } catch {}
-      dispatchHostEvent('ks:state-updated', { source });
+      dispatchHostEvent('ks:state-updated', { source, stat_data:stat });
       return { ok: true, stat };
     });
+    // 仅手机自身提交的独立操作在这里确认。转账等需要先补写手机记录，由调用处统一保存。
+    if (!result.ok || options.deferSave) return result;
+    const saved = await flushPhoneChange(expectedEpoch);
+    return saved.ok ? result : saved;
   }
 
   function getWalletBalance(ownerId = TX_PLAYER, currencyIdOrName = 'primary', statOverride = null) {
@@ -12801,6 +12787,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   let phoneState = null;
   let loadedPhoneChat = '';
+  let savedPhoneJson = null;
+  let savedPhoneSnapshot = null;
   const phoneChatKey = ctx => ctx?.getCurrentChatId?.() || KSTactics.chatKey(ctx);
 
   // 酒馆先清掉楼层，再加载新聊天，最后才广播 CHAT_CHANGED。加载中不展示也不接受旧抽卡操作。
@@ -12821,6 +12809,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     loadedPhoneChat = phoneChatKey(ctx);
     const meta = ctx?.chatMetadata ?? ctx?.chat_metadata ?? null;
     let raw = meta && typeof meta === 'object' ? meta[CHAT_META_KEY] : null;
+    savedPhoneJson = savedPhoneSnapshot = null;
+    if (raw && typeof raw === 'object') raw = deepClone(raw);
     if (!raw || typeof raw !== 'object') {
       try {
         const fbKey = getChatFallbackKey();
@@ -12834,23 +12824,26 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (raw && typeof raw === 'object') {
       phoneState = {
         ...base,
-        ...deepClone(raw),
-        chats: raw.chats && typeof raw.chats === 'object' ? deepClone(raw.chats) : {},
-        groups: raw.groups && typeof raw.groups === 'object' ? deepClone(raw.groups) : {},
-        contacts: raw.contacts && typeof raw.contacts === 'object' ? deepClone(raw.contacts) : {},
-        transfers: raw.transfers && typeof raw.transfers === 'object' ? deepClone(raw.transfers) : {},
+        ...raw,
+        chats: raw.chats && typeof raw.chats === 'object' ? raw.chats : {},
+        groups: raw.groups && typeof raw.groups === 'object' ? raw.groups : {},
+        contacts: raw.contacts && typeof raw.contacts === 'object' ? raw.contacts : {},
+        transfers: raw.transfers && typeof raw.transfers === 'object' ? raw.transfers : {},
         forum: {
-          posts: Array.isArray(raw.forum?.posts) ? deepClone(raw.forum.posts) : [],
-          moments: Array.isArray(raw.forum?.moments) ? deepClone(raw.forum.moments) : [],
+          ...raw.forum,
+          posts: Array.isArray(raw.forum?.posts) ? raw.forum.posts : [],
+          moments: Array.isArray(raw.forum?.moments) ? raw.forum.moments : [],
           seededWorldIds: Array.isArray(raw.forum?.seededWorldIds) ? [...raw.forum.seededWorldIds] : [],
           importedSeedIds: Array.isArray(raw.forum?.importedSeedIds) ? [...raw.forum.importedSeedIds] : [],
         },
         bounties: {
-          items: raw.bounties?.items && typeof raw.bounties.items === 'object' ? deepClone(raw.bounties.items) : {},
+          ...raw.bounties,
+          items: raw.bounties?.items && typeof raw.bounties.items === 'object' ? raw.bounties.items : {},
           seededWorldIds: Array.isArray(raw.bounties?.seededWorldIds) ? [...raw.bounties.seededWorldIds] : [],
           processedDoneIds: Array.isArray(raw.bounties?.processedDoneIds) ? [...raw.bounties.processedDoneIds] : [],
         },
         gacha: {
+          ...raw.gacha,
           femaleOnly:raw.gacha?.femaleOnly===true,
           arsenalType:safeText(raw.gacha?.arsenalType || ''),
           blockedGearIds:Array.isArray(raw.gacha?.blockedGearIds)?raw.gacha.blockedGearIds.filter(x=>typeof x==='string'):[],
@@ -12858,19 +12851,19 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           sharedPityEnabled: raw.gacha?.sharedPityEnabled !== false,
           pity: Math.max(0, Math.trunc(Number(raw.gacha?.pity) || 0)),
           srPity: Math.max(0, Math.trunc(Number(raw.gacha?.srPity) || 0)),
-          pityByGroup: raw.gacha?.pityByGroup && typeof raw.gacha.pityByGroup === 'object' ? deepClone(raw.gacha.pityByGroup) : {},
-          pityByPool: raw.gacha?.pityByPool && typeof raw.gacha.pityByPool === 'object' ? deepClone(raw.gacha.pityByPool) : {},
-          wishTargets: raw.gacha?.wishTargets && typeof raw.gacha.wishTargets === 'object' ? deepClone(raw.gacha.wishTargets) : {},
+          pityByGroup: raw.gacha?.pityByGroup && typeof raw.gacha.pityByGroup === 'object' ? raw.gacha.pityByGroup : {},
+          pityByPool: raw.gacha?.pityByPool && typeof raw.gacha.pityByPool === 'object' ? raw.gacha.pityByPool : {},
+          wishTargets: raw.gacha?.wishTargets && typeof raw.gacha.wishTargets === 'object' ? raw.gacha.wishTargets : {},
           totalPulls: Math.max(0, Math.trunc(Number(raw.gacha?.totalPulls) || 0)),
-          history: Array.isArray(raw.gacha?.history) ? deepClone(raw.gacha.history) : [],
+          history: Array.isArray(raw.gacha?.history) ? raw.gacha.history : [],
           deployedCharIds: Array.isArray(raw.gacha?.deployedCharIds) ? [...raw.gacha.deployedCharIds] : [],
         },
         gachaRates: {
           ...loadPersistedGachaRates(),
-          ...(raw.gachaRates && typeof raw.gachaRates === 'object' ? deepClone(raw.gachaRates) : {}),
+          ...(raw.gachaRates && typeof raw.gachaRates === 'object' ? raw.gachaRates : {}),
         },
-        proactive: normalizeProactiveState(raw.proactive),
-        pendingStorySync: Array.isArray(raw.pendingStorySync) ? deepClone(raw.pendingStorySync) : [],
+        proactive: {...raw.proactive,...normalizeProactiveState(raw.proactive)},
+        pendingStorySync: Array.isArray(raw.pendingStorySync) ? raw.pendingStorySync : [],
         reconciledMsgHashes: Array.isArray(raw.reconciledMsgHashes) ? [...raw.reconciledMsgHashes] : [],
       };
     } else {
@@ -12887,19 +12880,45 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   function savePhoneState({savingChat = false} = {}) {
     if (!phoneState) return;
     const ctx = liveContext();
+    if (loadedPhoneChat !== phoneChatKey(ctx)) return;
     const meta = ctx?.chatMetadata ?? ctx?.chat_metadata ?? null;
-    const snapshot = deepClone(phoneState);
+    const json = JSON.stringify(phoneState);
+    if (json === savedPhoneJson && meta?.[CHAT_META_KEY] === savedPhoneSnapshot) return;
+    savedPhoneJson = json;
     if (meta && typeof meta === 'object') {
-      meta[CHAT_META_KEY] = snapshot;
+      // 宿主需要独立快照，本地备份直接复用同一次序列化。
+      meta[CHAT_META_KEY] = savedPhoneSnapshot = JSON.parse(json);
       if (!savingChat) {
-        try { ctx?.saveMetadataDebounced?.(); } catch {}
-        try { ctx?.saveChatDebounced?.(); } catch {}
+        try {
+          if (!mvuBridge?.scheduleChatSave?.()) {
+            if (ctx.saveMetadataDebounced) ctx.saveMetadataDebounced();
+            else if (ctx.saveChatDebounced) ctx.saveChatDebounced();
+            else Promise.resolve(ctx.saveChat?.()).catch(() => {});
+          }
+        } catch {}
       }
     }
     const fbKey = getChatFallbackKey();
-    if (fbKey) {
-      writeStorage(fbKey, JSON.stringify(snapshot));
-    }
+    if (fbKey) writeStorage(fbKey, json);
+  }
+
+  // 钱包凭证和剧情同步一并提交。动作结束前发起保存，避免用户立即换档时丢掉原聊天的修改。
+  async function flushPhoneChange(epoch) {
+    const active = () => !isDestroyed && epoch === chatEpoch && loadedPhoneChat === phoneChatKey(liveContext());
+    const stale = {ok:false, stale:true, error:'聊天已切换，请回原聊天核对保存结果。'};
+    if (!active()) return stale;
+    savePhoneState({savingChat:true});
+    let saved = false;
+    try {
+      const ctx = liveContext();
+      if (mvuBridge?.flushChatSave) saved = await mvuBridge.flushChatSave() !== false;
+      else if (ctx?.saveChat) saved = await ctx.saveChat() !== false;
+    } catch { /* 保留当前修改和本地备份，提示手动保存，不要再次扣款。 */ }
+    if (!active()) return stale;
+    if (saved) return {ok:true};
+    const error = '修改已写入当前聊天，保存未确认，请手动保存，勿重复操作。';
+    showToast(error,true);
+    return {ok:false,pendingSave:true,error};
   }
 
   function recoverPendingEscrowsFromMvu() {
@@ -13169,16 +13188,23 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return {chNum,maskedDisplayName,canonDisplay,isSpoilerMasked};
   }
 
-  function getMergedContacts(statOverride = null) {
+  // 朋友圈首条动态只消费作者身份。四路姓名、遮罩、可见性和排序与通讯录共用，
+  // 不为未展开的头像、立绘变体、衣着及简介做全员格式化，也不缓存半份档案。
+  function getMergedContacts(statOverride = null, onlyId = '', authorOnly = false) {
     let contactTactics;
     if (!phoneState) loadPhoneState();
     const stat = statOverride || getLiveStatData();
+    if (drawing?.stat === stat && drawing.contacts) {
+      return onlyId ? drawing.contacts.filter(c => c.id === onlyId) : drawing.contacts;
+    }
     const excludedSet = getExcludedIdSet(stat);
     const absentCanonSet = getReplacedAbsentCanonIdSet(stat);
     const map = new Map();
 
     const ensureEntry = id => {
       const key = safeText(id).trim();
+      // 看一条私信或核对收款人时，只合并该角色的四路资料，沿用下方完整的世界线与可见性检查。
+      if (onlyId && key !== onlyId) return null;
       if (!key || key === TX_PLAYER || key.startsWith('$') || excludedSet.has(key) || absentCanonSet.has(key)) return null;
       if (!map.has(key)) {
         map.set(key, {
@@ -13255,6 +13281,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         maskedDisplayName || canonDisplay || entry.name,
       ).trim();
       entry.spoilerMasked = isSpoilerMasked;
+      entry.affection = Number(info.initialAffection ?? 0) || 0;
+      if (authorOnly) return;
       const rawCodename = (!freeMode && info.publicCodename !== undefined)
         ? safeText(info.publicCodename).trim()
         : sanitizePlayerFacingText(info.codename || info.代号 || '');
@@ -13296,7 +13324,6 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         entry.unavailable = true;
         entry.notYetIntroduced = true;
       }
-      entry.affection = Number(info.initialAffection ?? 0) || 0;
       entry.affectionStage = affectionStageFor(entry.affection).name;
       entry.trust = Number(info.initialTrust ?? 0) || 0;
       entry.trustStage = trustStageFor(entry.trust).name;
@@ -13372,6 +13399,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (!entry.spoilerMasked) {
           entry.name = safeText(p.displayName || p.name || p.meta?.displayName || p.title?.replace(/^#\s*/, '') || entry.name).trim();
         }
+        if (authorOnly) return;
         if (freeMode || (!entry.spoilerMasked && (!regInfo || regInfo.publicCodename === undefined))) {
           const parsedCode = sanitizePlayerFacingText(p.codename || bi.代号 || entry.codename);
           entry.codename = parsedCode === entry.name ? '' : parsedCode;
@@ -13433,6 +13461,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const entry = ensureEntry(cid);
       if (!entry || !c) return;
       if (c.name && !entry.spoilerMasked) entry.name = safeText(c.name).trim();
+      if (authorOnly) return;
       if (c.codename && !entry.spoilerMasked) entry.codename = safeText(c.codename).trim();
       if (c.faction && !entry.spoilerMasked) entry.faction = safeText(c.faction).trim();
       if (c.customAvatar) entry.customAvatar = sanitizeImageUrl(c.customAvatar);
@@ -13456,15 +13485,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           entry.name = mvuName;
         }
       }
+      if (Number.isFinite(Number(rec.好感度))) entry.affection = clamp(Number(rec.好感度), -100, 100);
+      entry.present = rec.当前在场 === true;
+      if (authorOnly) return;
       if (rec.代号 && !entry.spoilerMasked) entry.codename = safeText(rec.代号).trim();
       if (rec.阵营 && !entry.spoilerMasked) entry.faction = safeText(rec.阵营).trim();
       if (rec.身份标签 && !entry.spoilerMasked) entry.identity = safeText(rec.身份标签).trim();
       if (rec._战斗力 || rec.战力基准) entry.tier = KSScale.label(KSTactics.actorLevel(stat,contactTactics ??= KSTactics.get(stat),cid,getRegistry()));
-      if (Number.isFinite(Number(rec.好感度))) entry.affection = clamp(Number(rec.好感度), -100, 100);
       entry.affectionStage = safeText(rec._关系阶段 || affectionStageFor(entry.affection).name).trim();
       if (Number.isFinite(Number(rec.信任度))) entry.trust = clamp(Math.round(Number(rec.信任度)), 0, 100);
       entry.trustStage = safeText(rec._信任阶段 || trustStageFor(entry.trust).name).trim();
-      entry.present = rec.当前在场 === true;
       entry.unavailable = Boolean(entry.unavailable || /死亡|已死|已故|阵亡|消亡|失联|封印|沉睡/.test(safeText(rec.生死状态)));
       if (rec.当前形态) entry.currentForm = safeText(rec.当前形态).trim();
       const mergedRawForms = [
@@ -13534,17 +13564,30 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       entry.monogram = entry.name.slice(0, 1);
     });
 
-    return [...map.values()].filter(c=>KSKit.visible(stat,c.id)).sort((a, b) => {
+    const visible = [...map.values()].filter(c=>KSKit.visible(stat,c.id)).sort((a, b) => {
       if (a.present !== b.present) return a.present ? -1 : 1;
       if (a.inMvu !== b.inMvu) return a.inMvu ? -1 : 1;
       return b.affection - a.affection;
     });
+    // 单聊按需查人，通讯录仍列出全部联系人。绝不能把单人结果当成整张通讯录缓存。
+    if (!authorOnly && drawing?.stat === stat) {
+      if (onlyId) {
+        drawing.byId ??= new Map();
+        drawing.byId.set(onlyId, visible[0] || null);
+      } else {
+        drawing.contacts = visible;
+        drawing.byId = new Map(visible.map(c => [c.id,c]));
+      }
+    }
+    return visible;
   }
 
   function findContact(roleId, stat = null) {
     const id = safeText(roleId).trim();
     if (!id) return null;
-    return getMergedContacts(stat).find(c => c.id === id) || null;
+    const state = stat || getLiveStatData();
+    if (drawing?.stat === state && (drawing.contacts || drawing.byId?.has(id))) return drawing.byId.get(id) || null;
+    return getMergedContacts(state,id)[0] || null;
   }
 
   // =========================================================================
@@ -13727,7 +13770,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         unread: 0,
         lastActive: Date.now(),
       };
-      savePhoneState();
+      // 仅打开联系人不触发整聊保存。第一条草稿、消息或转账仍携带本会话。
+      savePhoneState({savingChat:true});
     }
     return phoneState.chats[id];
   }
@@ -13984,17 +14028,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   async function pushPhoneSyncToStory(summaryText, kindLabel = '通讯终端') {
     if (!phoneState) loadPhoneState();
+    const epoch = chatEpoch;
     const clean = safeText(summaryText).trim();
     if (!clean) return { ok: false, error: '同步内容为空' };
     const syncId = uid('sync');
     const item = { id: syncId, kindLabel, text: clean, createdAt: getGameTimeLabel(), synced: true };
-    phoneState.pendingStorySync.push(item);
-    phoneState.pendingStorySync = phoneState.pendingStorySync.slice(-24);
-    savePhoneState();
-
     // Push into MVU 剧情状态.待处理事件 (Zod-valid Record<string, string | boolean>)
     const eventKey = `终端同步::${syncId}`;
-    await commitPhoneStatChanges(stat => {
+    const commit = await commitPhoneStatChanges(stat => {
       if (!stat.剧情状态 || typeof stat.剧情状态 !== 'object') {
         stat.剧情状态 = { 长期目标: '', 当前事件: '', 当前节点: '', 待处理事件: {}, 已完成角色事件: {}, 剧情触发器: {} };
       }
@@ -14008,7 +14049,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         syncKeys.slice(0, syncKeys.length - 6).forEach(oldKey => { delete stat.剧情状态.待处理事件[oldKey]; });
       }
       return true;
-    }, { source: 'phone-story-sync', refreshStatus: true });
+    }, { source: 'phone-story-sync', refreshStatus: true, deferSave:true, chatEpoch:epoch, isCurrent:capturePhoneBranch(getLiveStatData()) });
+    if (commit.stale) return commit;
+    if (!commit.ok || isDestroyed || epoch !== chatEpoch) return {ok:false,error:commit.error || '未能同步剧情，请核对原聊天。'};
+    phoneState.pendingStorySync.push(item);
+    phoneState.pendingStorySync = phoneState.pendingStorySync.slice(-24);
+    const saved = await flushPhoneChange(epoch);
+    if (!saved.ok) return saved;
 
     return { ok: true, id: syncId, eventKey, text: clean };
   }
@@ -14066,7 +14113,35 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return [source.length,a>>>0,b>>>0].join(':');
   }
   const phoneStoryBranch=()=>JSON.stringify([chatEpoch,phoneSourceBranch(getCurrentLastFloor()),getLiveStatData()?.剧情状态?.当前节点]);
+  // 暂存的操作直接比对全楼层原值。字符串不可变，无需每次回执都拼接并逐字哈希整聊。
+  // 主动来信的持久化来源签名仍沿用 phoneSourceBranch，旧聊天的记录无需迁移。
+  function capturePhoneBranch(stat, {settling = false} = {}) {
+    const ctx=liveContext(), key=phoneChatKey(ctx), epoch=chatEpoch;
+    const world=stat?.世界?.作品ID, node=stat?.剧情状态?.当前节点 ?? '';
+    const floors=(ctx?.chat || []).map(m=>[m?.is_user,m?.swipe_id,m?.mes]);
+    return () => {
+      if (isDestroyed || epoch!==chatEpoch) return false;
+      const live=liveContext(), chat=live?.chat || [];
+      if (key!==phoneChatKey(live) || floors.length!==chat.length) return false;
+      const current=getLiveStatData();
+      return world===current?.世界?.作品ID && (settling || node===(current?.剧情状态?.当前节点 ?? '')) &&
+        floors.every(([user,swipe,text],i)=>user===chat[i]?.is_user && swipe===chat[i]?.swipe_id && text===chat[i]?.mes);
+    };
+  }
+
+  function yieldPhoneUi() {
+    if (HOST.scheduler?.yield) return HOST.scheduler.yield();
+    return new Promise(resolve=>HOST.setTimeout(resolve,0));
+  }
+
   async function checkStoryProactive(){
+    // 回合回执还要结算状态栏。主动来信在下一任务读取落定的变量，先核对发起回合。
+    if (HOST.scheduler?.yield || HOST.MessageChannel) {
+      // 结算会更换消息对象、推进节点。只要正文、分支和所属世界相同就继续判定。
+      const current=capturePhoneBranch(getLiveStatData(),{settling:true});
+      await yieldPhoneUi();
+      if (!current()) return;
+    }
     if(isDestroyed||proactiveAutoRunning?.epoch===chatEpoch||phoneMode()==='offline'||!phoneSettings.proactiveGlobalEnabled)return;
     const last=liveContext()?.chat?.at(-1);
     if(!last||last.is_user||!safeText(last.mes).trim())return;
@@ -14079,7 +14154,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     finally{if(proactiveAutoRunning===job)proactiveAutoRunning=null;}
   }
   async function sendMessage(chatKeyOrRoleId, text, options = {}) {
-    const epoch = chatEpoch,storyBranch=phoneStoryBranch();
+    const epoch = chatEpoch;
     const stat = getLiveStatData();
     const resolved = resolveThread(chatKeyOrRoleId, stat);
     if (!resolved) return { ok: false, error: '未找到目标会话' };
@@ -14103,18 +14178,26 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     resolved.thread.draft = '';
     resolved.thread.lastActive = Date.now();
     uiState.shouldScrollThreadToBottom = true;
-    savePhoneState();
-    if (uiState.open) renderPhone();
+    // 等待外部回信时保留玩家消息的防抖保存。即时回信会由下方明确保存合并这次请求。
+    savePhoneState({savingChat:options.triggerReply === false});
+    if (options.triggerReply === false) scheduleRenderPhone();
 
     let replyMsg = null;
     let settledTransfer = null;
+    let savedBySync = false;
     if (options.triggerReply !== false) {
+      const current=capturePhoneBranch(stat);
       const job={controller:new HOST.AbortController()};
       uiState.dmSendingByChat[resolved.chatKey]=job;
       delete uiState.dmIncomplete[resolved.chatKey];
-      uiState.shouldScrollThreadToBottom = true;
+      // 新消息与输入中气泡一起上屏，确保同步禁用重复发送。
       if (uiState.open) renderPhone();
       try {
+        // 让输入气泡和禁用态先上屏。校验分支后才发起请求，写变量与保存凭证之间不让帧。
+        if (uiState.open && (HOST.scheduler?.yield || HOST.MessageChannel)) {
+          await yieldPhoneUi();
+          if (!current()) return {ok:false,stale:true,error:'会话已切换，已取消过期请求'};
+        }
         const targetId = resolved.isGroup ? (resolved.thread.memberIds?.[0] || '') : resolved.id;
         const contact = findContact(targetId, stat) || { id: targetId, name: resolved.thread.title };
         const historySnippet = resolved.thread.messages.slice(-6).map(m => `${m.senderName}: ${m.text}`).join('\n');
@@ -14129,7 +14212,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           userText: clean,
           job,
         });
-        if (isDestroyed || epoch !== chatEpoch || storyBranch!==phoneStoryBranch()) {
+        if (!current()) {
           return { ok: false, stale: true, error: '会话已切换，已丢弃过期回复' };
         }
         if(!llmRes.ok){
@@ -14166,25 +14249,31 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             resolved.thread.unread = (Number(resolved.thread.unread) || 0) + 1;
           }
           uiState.shouldScrollThreadToBottom = true;
-          savePhoneState();
+          savePhoneState({savingChat:true});
           emitUnreadIfChanged();
           // Auto-settle pending escrow transfer when NPC reply includes [已确认收款]
-          if(llmRes.completionVerified!==false)settledTransfer = await autoSettleEscrowFromReply(resolved.chatKey,replyMsg.text,pending);
-          if (isDestroyed || epoch !== chatEpoch || storyBranch!==phoneStoryBranch()) {
-            return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
+          if(pending.length && llmRes.completionVerified!==false){
+            settledTransfer = await autoSettleEscrowFromReply(resolved.chatKey,replyMsg.text,pending);
+            if (!current()) return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
           }
           // AI-06 fix: autoSyncToStory defaults to syncing normal UI DM turns unless explicitly opted out
           if (phoneSettings.autoSyncToStory && options.syncToStory !== false) {
-            await pushPhoneSyncToStory(`${playerName}向${contact.name}发消息“${clean}”，对方回复“${llmRes.text}”`, '终端对话');
+            const sync = await pushPhoneSyncToStory(`${playerName}向${contact.name}发消息“${clean}”，对方回复“${llmRes.text}”`, '终端对话');
+            if (!sync.ok) return sync;
+            savedBySync = true;
           }
         }
       } finally {
         if (epoch === chatEpoch) {
           delete uiState.dmSendingByChat[resolved.chatKey];
           uiState.shouldScrollThreadToBottom = true;
-          if (uiState.open && !isDestroyed) renderPhone();
+          scheduleRenderPhone();
         }
       }
+    }
+    if (!savedBySync) {
+      const saved = await flushPhoneChange(epoch);
+      if (!saved.ok) return saved;
     }
     return { ok: true, chatKey: resolved.chatKey, userMessage: userMsg, replyMessage: replyMsg, settledTransfer };
   }
@@ -14455,6 +14544,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // Legacy API names remain callable; confirmation is an ordinary click.
   function clearTransferHoldTimers() {}
 
+  // 核对单仅在创建它的分支有效。快照不进入手机存档或对外返回的单据。
+  const transferReviewBranches = new WeakMap();
+
   function openTransferReview({ chatKey = '', threadId = '', toId = '', recipientId: rawRecipientId = '', currencyId = 'primary', amount = 0, note = '' } = {}) {
     if (!phoneState) loadPhoneState();
     const stat = getLiveStatData();
@@ -14468,7 +14560,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!resolved) return { ok: false, error: '未找到目标会话' };
     const recipientId = resolved.isGroup ? safeText(effectiveTo || resolved.thread.memberIds?.[0] || '').trim() : resolved.id;
     if (!recipientId || recipientId === TX_PLAYER) return { ok: false, error: '请选择有效的收款角色' };
-    const contact = getGiftTargetContacts(stat).find(c=>c.id===recipientId);
+    const contact = getGiftTargetContacts(stat,recipientId).find(c=>c.id===recipientId);
     if(!contact || (resolved.isGroup && !resolved.thread.memberIds?.includes(recipientId)))return {ok:false,error:'收款角色当前不可用'};
     const cur = resolveCurrency(currencyId, stat);
     const snapshotBalance = getWalletBalance(TX_PLAYER, cur.id, stat);
@@ -14491,6 +14583,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       startedAt: 0,
       error: '',
     };
+    transferReviewBranches.set(uiState.transferReview, capturePhoneBranch(stat));
     if (uiState.open) renderPhone();
     return { ok: true, review: { ...uiState.transferReview } };
   }
@@ -14504,9 +14597,17 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const rev = uiState.transferReview;
     if (!rev) return { ok: false, error: '当前没有待核对的转账单' };
     if (rev.submitting) return {ok:false,busy:true};
-    if(rev.contextKey!==`${resolveChatId()}::${getActiveWorkId()}`){
-      uiState.transferReview=null;uiState.transferDraft=null;
-      if(uiState.open)renderPhone();
+    const current=transferReviewBranches.get(rev);
+    if (uiState.open && (HOST.scheduler?.yield || HOST.MessageChannel)) {
+      rev.submitting=true;
+      try { await yieldPhoneUi(); }
+      finally { rev.submitting=false; }
+    }
+    if(rev!==uiState.transferReview || !current?.() || rev.contextKey!==`${resolveChatId()}::${getActiveWorkId()}`){
+      if (!isDestroyed && rev===uiState.transferReview) {
+        uiState.transferReview=null;uiState.transferDraft=null;
+        if(uiState.open)renderPhone();
+      }
       return {ok:false,stale:true,error:'世界或聊天已切换，请重新核对转账'};
     }
     const epoch=chatEpoch;
@@ -14537,11 +14638,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
     rev.submitting=false;
     if(epoch!==chatEpoch || isDestroyed)return res;
-    if (res.ok) {
+    if (res.ok || res.pendingSave) {
       uiState.transferDraft = null;
       uiState.transferReview = null;
       uiState.showTransferDrawer = false;
-      showToast(`✅ 已转出托管 ${rev.amount} ${rev.currencyName}`);
+      if (res.ok) showToast(`✅ 已转出托管 ${rev.amount} ${rev.currencyName}`);
       if (uiState.open) renderPhone();
     } else {
       rev.progress = 0;
@@ -14577,7 +14678,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (!recipientId || recipientId === TX_PLAYER) {
         return { ok: false, error: '请选择有效的收款角色' };
       }
-      const contact = getGiftTargetContacts(stat).find(c=>c.id===recipientId);
+      const contact = getGiftTargetContacts(stat,recipientId).find(c=>c.id===recipientId);
       if(!contact || (resolved.isGroup && !resolved.thread.memberIds?.includes(recipientId)))return {ok:false,error:'收款角色当前不可用'};
       const toName = safeText(contact?.name || recipientId).trim();
       const cur = resolveCurrency(currencyId, stat);
@@ -14616,8 +14717,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         };
         appendLedger(s.持有, `向 ${toName} 转出托管 -${amt.toLocaleString('en-US')} ${cur.name}${cleanNote ? `（${cleanNote}）` : ''}`, s);
         return true;
-      }, { source: 'phone-transfer-send', refreshStatus: true, chatEpoch: epoch });
+      }, { source: 'phone-transfer-send', refreshStatus: true, chatEpoch: epoch, deferSave:true, isCurrent:capturePhoneBranch(stat) });
 
+      if (commitRes.stale) return commitRes;
       if (!commitRes.ok || isDestroyed || epoch !== chatEpoch) {
         return { ok: false, error: failReason || commitRes.error || '托管扣款失败' };
       }
@@ -14652,8 +14754,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       };
       resolved.thread.messages.push(msg);
       resolved.thread.lastActive = Date.now();
-      savePhoneState();
-      if (uiState.open) renderPhone();
+      const saved = await flushPhoneChange(epoch);
+      if (!saved.ok) return {...saved,txId};
+      scheduleRenderPhone();
 
       return {
         ok: true,
@@ -14710,7 +14813,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         delete holds[txId];
         if (Object.keys(holds).length === 0) delete s.持有._终端托管;
         return true;
-      }, { source: `phone-transfer-${action}`, refreshStatus: true, chatEpoch: epoch });
+      }, { source: `phone-transfer-${action}`, refreshStatus: true, chatEpoch: epoch, deferSave:true });
 
       if (!commitRes.ok || isDestroyed || epoch !== chatEpoch) {
         return { ok: false, error: failReason || commitRes.error || '转账结算失败' };
@@ -14737,7 +14840,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           time: nowTime,
         });
       }
-      savePhoneState();
+      const saved = await flushPhoneChange(epoch);
+      if (!saved.ok) return {...saved,txId};
       showToast(action === 'refund' ? `已退还 ${tx.amount.toLocaleString('en-US')} ${cur.name}` : `${tx.toName} 已确认收款`);
       if (uiState.open) renderPhone();
       return { ok: true, txId, status: tx.status, transfer: { ...tx }, balance: getWalletBalance(TX_PLAYER, cur.id) };
@@ -14857,8 +14961,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (!existingIds.has(p.id)) phoneState.forum.posts.push(p);
     });
     if (!phoneState.forum.moments.length) {
-      const contacts = getMergedContacts(stat);
-      const first = contacts[0];
+      const [first] = getMergedContacts(stat, '', true);
       const activeLoc = safeText(stat?.世界?.地点?.显示名 || getActiveWorld(stat)?.defaultLocation?.name || '当前据点');
       phoneState.forum.moments.push({
         id: `mom_init_${wId}`,
@@ -15226,17 +15329,18 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           .map(([id,value])=>[id,value-(prior[id]||0)]));
         appendLedger(s.持有, `委托达成「${item.title}」奖励入账：${reward.label}`, s);
         return true;
-      }, { source: 'phone-bounty-claim', refreshStatus: true, chatEpoch: epoch });
+      }, { source: 'phone-bounty-claim', refreshStatus: true, chatEpoch: epoch, deferSave:true });
 
       if (!commitRes.ok || isDestroyed || epoch !== chatEpoch || branch!==KSBeacons.location(liveContext()).branch) {
         return { ok: false, error: commitRes.error || '委托奖励入账失败' };
       }
 
-      KSBeacons.remember(liveContext(),{信标记录:[receipt]});
+      KSBeacons.remember(liveContext(),{信标记录:[receipt]},null,mvuBridge,true);
       item.status = 'claimed';
       item.completedAt = item.completedAt || getGameTimeLabel(stat);
       item.claimedAt = getGameTimeLabel(stat);
-      savePhoneState();
+      const saved = await flushPhoneChange(epoch);
+      if (!saved.ok) return saved;
       showToast('委托完成 · 获得跨界信标 +'+receipt.amount+'，其余奖励已入账');
       if (uiState.open) renderPhone();
       return {
@@ -15544,7 +15648,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       delete phoneState.gacha.wishTargets[wKey];
       delete phoneState.gacha.wishTargets[pool.id];
       savePhoneState();
-      if (uiState.open) renderPhone();
+      scheduleRenderPhone();
       const odds = computeNextPullOdds(pool.id);
       return { ok: true, poolId: pool.id, wishTargetId: '', wishDirectRate: odds.wishDirectRate, odds };
     }
@@ -15555,7 +15659,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     phoneState.gacha.wishTargets[wKey] = resolvedId;
     savePhoneState();
     showToast(`🎯 已定轨「${matched.displayName || matched.name}」`);
-    if (uiState.open) renderPhone();
+    scheduleRenderPhone();
     const odds = computeNextPullOdds(pool.id);
     return { ok: true, poolId: pool.id, wishTargetId: resolvedId, wishDirectRate: odds.wishDirectRate, odds };
   }
@@ -15957,12 +16061,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
               contactStage:'尚未抵达', instantStatus:{}, locationOverride:p.originWorldName,
               goalOverride:'等待选择抵达方式', attitudeReason:'已结缘，尚未抵达',
             },s);
+            // 已挂载的角色装备随本次扣券落盘。缺分片或仍在解析时由过场后的补挂流程接手。
+            const cb = consoleBridge();
+            const profile = cb?.getParsedCharacter?.(p.charId);
+            if (profile) cb.applyProfileToRoleRecord?.(p.charId, roles[p.charId], profile, pool.workId, s);
           }
           if(p.kind!=='character')creditGachaItem(s,pool,p);
           pulls.push(p);
         }
         return true;
-      },{source:'phone-gacha-pull',refreshStatus:false,chatEpoch:epoch});
+      },{source:'phone-gacha-pull',refreshStatus:false,chatEpoch:epoch,deferSave:true});
       if (!result.ok || isDestroyed || epoch!==chatEpoch || branch!==KSTactics.branch(liveContext())) {
         return {ok:false,error:failReason || result.error || '结缘未完成，请核对当前楼层'};
       }
@@ -16180,7 +16288,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           s.剧情状态.待处理事件[`跨界伏笔::${rawCharId}`] = `来自「${originWorldName}」的「${mergedInfo.name}」已在旅途前方留下跨界踪迹，可在合适场景自然触发初遇。`;
         }
         return true;
-      }, { source: 'phone-gacha-deploy', refreshStatus: true, chatEpoch: epoch });
+      }, { source: 'phone-gacha-deploy', refreshStatus: true, chatEpoch: epoch, deferSave:true });
 
       if (!commitRes.ok || isDestroyed || epoch !== chatEpoch || branch!==KSTactics.branch(liveContext())) {
         return { ok: false, error: commitRes.error || '角色状态写入失败' };
@@ -16241,10 +16349,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       } catch {}
 
       if (!current()) return { ok:false, stale:true, error:'会话已切换，已取消过期同步' };
-      await pushPhoneSyncToStory(
+      const sync = await pushPhoneSyncToStory(
         `通过跨界结缘以「${modeCfg.label}」方式引入来自「${originWorldName}」的「${mergedInfo.name}」（${rawCharId}）`,
         '跨界结缘',
       );
+      if (!sync.ok) return sync;
       showToast(`✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`);
       if (uiState.open) renderPhone();
 
@@ -16593,6 +16702,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (isDestroyed || epoch !== chatEpoch) {
         return { ok: false, stale: true, error: '会话已切换' };
       }
+      if (commitRes.pendingSave) return commitRes;
       if (commitRes.ok && settledItems.length > 0) {
         showToast(`已结算 ${settledItems.length} 项资产到期收益`);
         if (uiState.open) renderPhone();
@@ -16680,13 +16790,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return `${trimmed || text.slice(0, maxLen - 1)}…`;
   }
 
-  function getGiftTargetContacts(statOverride = null) {
+  function getGiftTargetContacts(statOverride = null, onlyId = '') {
     const stat = statOverride || getLiveStatData();
     const activeW = getActiveWorkId(stat);
     const mvuRoles = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
     const excludedSet = getExcludedIdSet(stat);
     const absentCanonSet = getReplacedAbsentCanonIdSet(stat);
-    return getMergedContacts(stat).filter(c => {
+    return getMergedContacts(stat,onlyId).filter(c => {
       if (!c || !c.id) return false;
       if (excludedSet.has(c.id) || absentCanonSet.has(c.id)) return false;
       if (c.unavailable) return false;
@@ -18835,8 +18945,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         dataset: { ksMsgId: m.id, ksMsgType: m.type || 'text' },
       });
       if (!isSys) {
+        const sender = !isUser && findContact(m.sender,stat);
         const metaRow = h('div', { className: 'ks-p-row', style: { gap: '4px' } }, [
-          !isUser && findContact(m.sender,stat)?phoneContactAvatar(findContact(m.sender,stat),stat,true):null,
+          sender ? phoneContactAvatar(sender,stat,true) : null,
           h('span', { className: 'ks-p-muted', text: `${m.senderName} · ${formatShortClock(m.time)}` }),
           canRemember
             ? h('button', {
@@ -19242,7 +19353,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
                     if (cb && typeof cb.switchCharacterForm === 'function') {
                       await cb.switchCharacterForm(c.id, formName);
                     } else {
-                      await commitPhoneStatChanges(s => {
+                      const changed = await commitPhoneStatChanges(s => {
                         if (!s.角色状态) s.角色状态 = {};
                         if (!s.角色状态[c.id]) s.角色状态[c.id] = buildZodCharacterRecord(c, { present: c.present }, s);
                         s.角色状态[c.id].当前形态 = formName;
@@ -19250,6 +19361,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
                         s.角色状态[c.id].多形态支持 = true;
                         return true;
                       }, { source: 'phone-form-switch', refreshStatus: true });
+                      if (!changed.ok) return;
                     }
                     showToast(`已切换 ${c.name} 形态为「${formName}」`);
                     renderPhone();
@@ -19930,7 +20042,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         const name=it.displayName||it.name;
         const suffix=!arsenal && list.some(x=>x!==it && (x.displayName||x.name)===name)
           ? ' · '+(it.defaultForm||it.gender||'另一形态') : '';
-        return h('button',{
+        const label=h('span',{text:name+suffix+(blocked?' · 已屏蔽':'')});
+        const choice=h('button',{
           className:'ks-p-wish-choice'+(wish===it?' is-active':'')+(blocked?' is-blocked':''),
           dataset:filter?{ksBlockTarget:id}:{ksWishTarget:id},
           'aria-pressed':String(filter?!!blocked:wish===it),disabled:settling,
@@ -19939,12 +20052,19 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             if(!filter){setWishTarget(pool.id,id);openSheet('pull');return;}
             const ids=new Set(g[field] || []);
             ids.has(id)?ids.delete(id):ids.add(id);
-            g[field]=[...ids];savePhoneState();renderPhone();
+            g[field]=[...ids];savePhoneState();
+            // 先就地反馈，连点只在下一帧统一重算海报和概率。
+            const off=arsenal?ids.has(id):!!isGachaBlocked(it);
+            label.textContent=name+suffix+(off?' · 已屏蔽':'');
+            choice.classList.toggle('is-blocked',off);
+            choice.setAttribute('aria-pressed',String(off));
+            scheduleRenderPhone();
           }
         },[avatar(it),h('span',{},[
-          h('span',{text:name+suffix+(blocked?' · 已屏蔽':'')}),
+          label,
           arsenal?h('small',{className:'ks-p-muted'},[h('span',{text:it.originWorldName+' · '}),h('span',{className:'ks-p-wish-price',text:price(it)})]):null,
         ])]);
+        return choice;
       });
       if(uiState.gachaTab==='filter') {
         const all=pool.unfilteredItems;
@@ -20291,16 +20411,17 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   function openTransferComposer(chatKey='') {
     const stat=getLiveStatData();
     const resolved=chatKey?resolveThread(chatKey,stat):null;
-    const allowed=getGiftTargetContacts(stat);
+    const allowed=getGiftTargetContacts(stat,resolved&&!resolved.isGroup?resolved.id:'');
     const contacts=resolved?(resolved.isGroup?allowed.filter(c=>resolved.thread.memberIds.includes(c.id)):allowed.filter(c=>c.id===resolved.id)):allowed;
     if(!contacts.length){showToast('当前没有可转账的联系人',true);return {ok:false};}
     uiState.transferReview=null;
     uiState.transferDraft={chatKey:resolved?.chatKey||'',toId:contacts[0].id,currencyId:'primary',amount:'',note:''};
-    if(uiState.open)renderPhone();
+    // 当前同步绘制沿用刚核对的收款人，下次绘制和确认时重新核对。
+    if(uiState.open)renderPhone(contacts);
     return {ok:true};
   }
 
-  function renderTransferSheet(stat) {
+  function renderTransferSheet(stat, preparedContacts) {
     const rev=uiState.transferReview;
     const draft=uiState.transferDraft;
     const close=()=>{if(uiState.transferReview?.submitting)return;uiState.transferDraft=null;uiState.transferReview=null;renderPhone();};
@@ -20321,7 +20442,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       ]));
     }else if(draft){
       const resolved=draft.chatKey?resolveThread(draft.chatKey,stat):null;
-      const contacts=getGiftTargetContacts(stat).filter(c=>!resolved || (resolved.isGroup?resolved.thread.memberIds.includes(c.id):resolved.id===c.id));
+      const contacts=preparedContacts || getGiftTargetContacts(stat,resolved&&!resolved.isGroup?resolved.id:'')
+        .filter(c=>!resolved || (resolved.isGroup?resolved.thread.memberIds.includes(c.id):resolved.id===c.id));
       if(!contacts.some(c=>c.id===draft.toId))draft.toId=contacts[0]?.id||'';
       const recipient=contacts.find(c=>c.id===draft.toId);
       const currencies=econListAllCurrencies(stat).filter(c=>!c.isStandardCredit && (c.id==='primary'||getWalletBalance(TX_PLAYER,c.id,stat)>0));
@@ -21108,7 +21230,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       device.style.transform='translate3d('+xy.x+'px,'+xy.y+'px,0)';
     }
     const fit=()=>{device.dataset.ksWindowMode=isWidePhone()?'wide':'narrow';if((HOST.innerWidth||440)<760){device.style.transform='none';return;}move(prefs.x,prefs.y);};
-    const resize=()=>{fit();if(uiState.open)renderPhone();};
+    const resize=()=>scheduleRenderPhone();
     const backdrop=on=>{
       prefs.shade=!!on;
       if(on && !shade.parentNode) DOC.body.insertBefore(shade,overlay);
@@ -21146,7 +21268,34 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }};
   }
 
-  function renderPhone() {
+  // 连续状态回执、锁变化、重绘请求共享一帧。需要同步拿到按钮、焦点或过场的路径
+  // 仍可直接 renderPhone，此时会一并消费排队的刷新，避免下一帧又重建一次。
+  let renderFrame = null;
+  function cancelPhoneRender() {
+    if (renderFrame !== null) HOST.cancelAnimationFrame?.(renderFrame);
+    renderFrame = null;
+  }
+  function scheduleRenderPhone() {
+    if (isDestroyed || !uiState.open || renderFrame !== null) return;
+    if (!HOST.requestAnimationFrame) return renderPhone();
+    renderFrame = HOST.requestAnimationFrame(() => {
+      renderFrame = null;
+      if (!isDestroyed && uiState.open) renderPhone();
+    });
+  }
+
+  function renderPhone(transferContacts = null) {
+    cancelPhoneRender();
+    const previous = drawing;
+    try {
+      drawing = {stat:getLiveStatData()};
+      renderPhoneBody(transferContacts);
+    } finally {
+      drawing = previous;
+    }
+  }
+
+  function renderPhoneBody(transferContacts) {
     if (!DOC || !DOC.body) return;
     if (gachaScene) {
       if (gachaScene.current() && uiState.lastGachaPulls === gachaScene.pulls && uiState.open && uiState.activeApp==='gacha') return;
@@ -21219,7 +21368,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if(gachaDialog&&previousGachaDialog!==gachaDialog.dataset.ksGachaDialog)gachaDialog.querySelector('button')?.focus?.({preventScroll:true});
     foot.replaceChildren(...renderCoreNavigation(stat));
     overlay.querySelector?.('.ks-p-transfer-modal')?.remove?.();
-    if(uiState.transferDraft || uiState.transferReview)floatWindow.device.appendChild(renderTransferSheet(stat));
+    if(uiState.transferDraft || uiState.transferReview)floatWindow.device.appendChild(renderTransferSheet(stat, transferContacts));
     renderToastOnly();
 
     if (uiState.portraitLightbox && (uiState.portraitLightbox.url || uiState.portraitLightbox.wideUrl || uiState.portraitLightbox.verticalUrl || uiState.portraitLightbox.charId)) {
@@ -21432,10 +21581,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight || 0;
         } catch {}
       };
-      doScroll();
-      if (typeof HOST.requestAnimationFrame === 'function') {
-        HOST.requestAnimationFrame(doScroll);
-      }
+      if (typeof HOST.requestAnimationFrame === 'function') HOST.requestAnimationFrame(doScroll);
+      else doScroll();
     }
   }
 
@@ -21443,12 +21590,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function isOpeningPreLockActive(statOverride = null) {
     if (!DOC) return false;
-    const stat = statOverride || getLiveStatData();
-    if (stat?.元数据?.身份锁定 === true) return false;
     if (openingLockedByEvent) return false;
     const openingEl = DOC.getElementById?.('ks-opening-root');
     if (!openingEl) return false;
     if (openingEl.isConnected === false) return false;
+    const stat = statOverride || getLiveStatData();
+    if (stat?.元数据?.身份锁定 === true) return false;
     if (openingEl.hidden === true) return false;
     if (openingEl.classList?.contains?.('is-locked')) return false;
     if (openingEl.dataset?.ksLocked === 'true' || openingEl.getAttribute?.('data-ks-locked') === 'true') return false;
@@ -21489,36 +21636,84 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return hidden;
   }
 
+  function frameObserverUpdate(update) {
+    let pending = null;
+    disposers.push(() => {
+      if (pending !== null) HOST.cancelAnimationFrame?.(pending);
+      pending = null;
+    });
+    return () => {
+      if (isDestroyed || pending !== null) return;
+      if (!HOST.requestAnimationFrame) return update();
+      pending = HOST.requestAnimationFrame(() => {
+        pending = null;
+        if (!isDestroyed) update();
+      });
+    };
+  }
+
   // 快捷栏存在且可见时沿用酒馆的按钮，避免第二个悬浮入口挡住右翻页。
   let refreshTerminalShortcut=null;
   function watchTerminalShortcut(){
     const form=DOC?.getElementById?.('send_form'),fab=DOC?.getElementById?.(FAB_ID);
     if(!form||!fab)return;
-    let shortcut=null;
-    const resize=HOST.ResizeObserver?new HOST.ResizeObserver(()=>refresh()):null;
+    let shortcut=null, visible=false, observedRect=null;
+    const schedule=frameObserverUpdate(refresh);
+    const resize=HOST.ResizeObserver?new HOST.ResizeObserver(entries=>{
+      for(const entry of entries){
+        if(entry.target!==shortcut)continue;
+        observedRect=entry.borderBoxSize?.[0]||entry.contentRect;
+        schedule();
+      }
+    }):null;
+    const afterPaint=frameObserverUpdate(()=>{if(shortcut && !observedRect)schedule();});
+    function applyFlag(){
+      const flag=visible && HOST.innerWidth<768 && !phoneSettings.alwaysShowEntry?'1':'0';
+      if(fab.getAttribute('data-ks-shortcut-visible')!==flag)fab.setAttribute('data-ks-shortcut-visible',flag);
+    }
     function refresh(){
       if(isDestroyed)return;
       const button=Array.from(form.querySelectorAll('#qr--bar .qr--button')).find(n=>
         n.parentElement?.id?.startsWith('script_container_')&&n.textContent.trim()===BUTTON_LABEL);
-      if(button!==shortcut){
+      // 首挂时 CSS 刚写完，同步量按钮会迫使酒馆把整页排版。先订阅浏览器给出的尺寸。
+      const changed=button!==shortcut;
+      if(changed)observedRect=null;
+      const rect=observedRect || (!changed || !resize ? button?.getBoundingClientRect() : null);
+      visible=!!((rect?.inlineSize??rect?.width) && (rect.blockSize??rect.height) && !button.disabled &&
+        (button.checkVisibility?.({visibilityProperty:true,opacityProperty:true})??true));
+      const unread=visible && fab.querySelector('.ks-p-fab-badge')?.textContent || null;
+      if(changed){
         shortcut?.removeAttribute('data-ks-terminal-unread');
-        resize?.disconnect();shortcut=button;
-        if(shortcut)resize?.observe(shortcut);
+        if(shortcut)resize?.unobserve(shortcut);
+        shortcut=button;
+        if(shortcut && resize){
+          resize.observe(shortcut);
+          // 兼容不主动发出首条尺寸通知的宿主。至少等一轮绘制完成再回退测量。
+          afterPaint();
+        }
       }
-      const rect=shortcut?.getBoundingClientRect();
-      const visible=!!(rect?.width && rect.height && !shortcut.disabled &&
-        (shortcut.checkVisibility?.({visibilityProperty:true,opacityProperty:true})??true));
-      const flag=visible && HOST.innerWidth<768 && !phoneSettings.alwaysShowEntry?'1':'0';
-      if(fab.getAttribute('data-ks-shortcut-visible')!==flag)fab.setAttribute('data-ks-shortcut-visible',flag);
-      const unread=visible && fab.querySelector('.ks-p-fab-badge')?.textContent;
-      if(unread)shortcut.setAttribute('data-ks-terminal-unread',unread);
-      else shortcut?.removeAttribute('data-ks-terminal-unread');
+      applyFlag();
+      if(shortcut && shortcut.getAttribute('data-ks-terminal-unread')!==unread){
+        if(unread)shortcut.setAttribute('data-ks-terminal-unread',unread);
+        else shortcut.removeAttribute('data-ks-terminal-unread');
+      }
     }
-    const change=HOST.MutationObserver?new HOST.MutationObserver(refresh):null;
+    function affectsBar(record){
+      const n=record.target?.nodeType===3 ? record.target.parentElement : record.target;
+      if(n?.closest?.('#qr--bar'))return true;
+      if(record.type==='attributes')return n===form || !!n?.contains?.(shortcut);
+      return [record.addedNodes,record.removedNodes].some(nodes=>Array.from(nodes||[]).some(node=>
+        node.id==='qr--bar'||node.querySelector?.('#qr--bar')));
+    }
+    const change=HOST.MutationObserver?new HOST.MutationObserver(records=>{
+      if(!records?.length)refresh();
+      else if(records.some(affectsBar))schedule();
+    }):null;
     change?.observe(form,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden','style','disabled']});
-    HOST.addEventListener?.('resize',refresh);
-    disposers.push(()=>HOST.removeEventListener?.('resize',refresh));
-    refreshTerminalShortcut=refresh;
+    const onResize=()=>{applyFlag();schedule();};
+    HOST.addEventListener?.('resize',onResize);
+    disposers.push(()=>HOST.removeEventListener?.('resize',onResize));
+    refreshTerminalShortcut=schedule;
     refresh();
     disposers.push(()=>{
       change?.disconnect();resize?.disconnect();refreshTerminalShortcut=null;
@@ -21532,10 +21727,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!fab) return;
     const unread = getUnreadCount();
     const oldBadge = fab.querySelector?.('.ks-p-fab-badge');
-    if (oldBadge) removeEl(oldBadge);
-    if (unread > 0) {
-      fab.appendChild(h('span', { className: 'ks-p-fab-badge', text: String(unread > 99 ? '99+' : unread) }));
-    }
+    const text = unread > 0 ? String(unread > 99 ? '99+' : unread) : '';
+    if ((oldBadge?.textContent || '') === text) return;
+    if (!text) removeEl(oldBadge);
+    else if (oldBadge) oldBadge.textContent = text;
+    else fab.appendChild(h('span', { className: 'ks-p-fab-badge', text }));
     refreshTerminalShortcut?.();
   }
 
@@ -21584,6 +21780,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   function closePhone() {
+    cancelPhoneRender();
     if (gachaScene) endGachaScene(false);
     floatWindow?.dispose();
     uiState.open = false;
@@ -21855,7 +22052,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       syncActiveContextReset();
       syncFabOpeningVisibility();
       emitUnreadIfChanged(true);
-      if (uiState.open) renderPhone();
+      scheduleRenderPhone();
     };
     const onOpeningMounted = () => {
       if (getLiveStatData()?.元数据?.身份锁定 !== true) {
@@ -21868,7 +22065,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       syncActiveContextReset();
       syncFabOpeningVisibility();
       emitUnreadIfChanged();
-      if (uiState.open) renderPhone();
+      scheduleRenderPhone();
     };
     if (typeof onEvt === 'function' && events) {
       const boundNames = new Set();
@@ -21892,19 +22089,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         emitUnreadIfChanged(true);
         syncFabOpeningVisibility();
         scheduleBootTimer(() => syncFabOpeningVisibility(), 120);
+        // 换档完成时同步撤掉旧过场与禁用态，不把旧档操作留到下一帧。
         if (uiState.open) renderPhone();
       });
       bind(events.MESSAGE_RECEIVED, () => {
         uiState.lastGachaPulls=[];
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       bind(events.GENERATION_ENDED, () => {
         Promise.resolve().then(checkStoryProactive).catch(()=>showToast('主动来信未完成，请检查当前连接。',true));
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       bind(events.MESSAGE_SWIPED, () => {
         uiState.lastGachaPulls=[];
@@ -21913,7 +22111,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         pruneStaleProactiveMessages();
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       bind(events.MESSAGE_DELETED || 'message_deleted', () => {
         uiState.lastGachaPulls=[];
@@ -21921,25 +22119,25 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         pruneStaleProactiveMessages();
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       bind(events.MESSAGE_EDITED || 'message_edited', () => {
         tacticsDraft=null;
         pruneStaleProactiveMessages();
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       bind(events.MESSAGE_UPDATED || ctxEvents?.MESSAGE_UPDATED || 'message_updated', () => {
         reconcileStoryTags();
         syncFabOpeningVisibility();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       });
       const onMvuVars = () => {
         syncActiveContextReset();
         syncFabOpeningVisibility();
         emitUnreadIfChanged();
-        if (uiState.open) renderPhone();
+        scheduleRenderPhone();
       };
       [
         mvuEvents?.VARIABLE_INITIALIZED,
@@ -22078,14 +22276,23 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const MO = HOST.MutationObserver || globalThis.MutationObserver;
       const obsTarget = DOC?.getElementById?.('chat') || DOC?.body;
       if (typeof MO === 'function' && obsTarget) {
+        const scheduleFab = frameObserverUpdate(() => syncFabOpeningVisibility());
+        const affectsOpening = record => {
+          const target = record.target;
+          if (target?.id === 'ks-opening-root') return true;
+          if (record.type !== 'childList' || target?.closest?.('[data-ks-hydrated="1"]')) return false;
+          if (target?.closest?.('#ks-opening-root')) return true;
+          return [record.addedNodes,record.removedNodes].some(nodes => Array.from(nodes || []).some(n =>
+            n.nodeType === 1 && (n.id === 'ks-opening-root' || n.querySelector?.('#ks-opening-root'))));
+        };
         const observer = new MO(mutations => {
           if (isDestroyed) return;
-          if (Array.isArray(mutations) && mutations.every(m => m?.target?.id === FAB_ID)) return;
+          // 清空聊天时同步锁住旧抽卡面板。普通流式文字和状态栏的变化无需检查开局入口。
           if (uiState.open && uiState.activeApp === 'gacha' && obsTarget.id === 'chat'
               && mutations.some(m => m.target === obsTarget && m.type === 'childList')) {
             syncGachaChatVisibility(DOC.getElementById(OVERLAY_ID), !obsTarget.children.length);
           }
-          syncFabOpeningVisibility();
+          if (mutations.some(affectsOpening)) scheduleFab();
         });
         observer.observe(obsTarget, {
           childList: true,
@@ -22100,11 +22307,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const bindUnload = target => {
       if (!target || typeof target.addEventListener !== 'function') return;
       target.addEventListener('pagehide', destroy);
-      target.addEventListener('unload', destroy);
       disposers.push(() => {
         try {
           target.removeEventListener('pagehide', destroy);
-          target.removeEventListener('unload', destroy);
         } catch {}
       });
     };
@@ -22116,6 +22321,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   let phonePublicApi = null;
 
   function destroy() {
+    cancelPhoneRender();
     floatWindow?.dispose();
     if (isDestroyed) return;
     isDestroyed = true;

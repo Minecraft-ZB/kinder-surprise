@@ -57,7 +57,7 @@ const KSScale = (() => {
   return {level,clamp,caption,label,role,migrate,equipment,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.5.19';
+const KS_SCHEMA_VERSION = '0.5.20';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -600,7 +600,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.5.19'),
+      卡版本: z.string().prefault('0.5.20'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),

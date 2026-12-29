@@ -2319,7 +2319,7 @@ const KSBeacons = (() => {
     return gained;
   }
   // 只在写入成功后确认。包含跳过的旧档基线和先前楼层记录，回档时不依赖当前余额判重。
-  function remember(ctx,stat,before) {
+  function remember(ctx,stat,before,bridge,deferSave = false) {
     const data=meta(ctx);
     const fresh=delta(stat,before).filter(r=>!archive(ctx).includes(r.key));
     if(!data || typeof data!=='object')return fresh;
@@ -2330,7 +2330,7 @@ const KSBeacons = (() => {
     }
     if(seen.size===size)return [];
     data.ksBeaconKeys=[...seen];
-    try {ctx.saveMetadataDebounced?.();} catch {}
+    try {if(!deferSave && !bridge?.scheduleChatSave?.())ctx.saveMetadataDebounced?.();} catch {}
     return fresh;
   }
   function delta(s,prior) {
@@ -2407,7 +2407,7 @@ const KSBeacons = (() => {
   // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-const KS_MVU_BRIDGE_VERSION = '1.2.1';
+const KS_MVU_BRIDGE_VERSION = '1.3.0';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -2755,7 +2755,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
   let nativeGet = null;
   let nativeReplace = null;
   let pendingTimer = null;
-  let pendingMetadataDirty = false;
+  let pendingSave = null;
   let installed = true;
 
   function clearPendingTimer() {
@@ -2783,65 +2783,39 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     };
   }
 
-  function scheduleNonBlockingSave(context, scope) {
-    if (!context || typeof context !== 'object') return;
-    if (scope === 'chat') {
-      pendingMetadataDirty = true;
-      if (typeof context.saveMetadataDebounced === 'function') {
-        try {
-          context.saveMetadataDebounced();
-        } catch {
-          // 忽略防抖元数据保存异常
-        }
-      }
-    }
+  // SillyTavern 的 saveMetadata 也会整聊落盘。手机、楼层变量及聊天元数据共用一个待保存项。
+  function scheduleNonBlockingSave(context) {
+    if (!installed || !context) return false;
+    const id = _ksBridgeChatIdentity(context);
+    if (pendingSave && pendingSave.chat === context.chat && pendingSave.id === id) return true;
+    clearPendingTimer();
+    const ticket = pendingSave = { id, chat:context.chat };
     if (typeof context.saveChatDebounced === 'function') {
+      // 原生防抖由宿主负责。只在同一任务内合并重复请求。
       try {
         context.saveChatDebounced();
-        return;
-      } catch {
-        // 回退延迟保存
-      }
+        Promise.resolve().then(() => { if (pendingSave === ticket) pendingSave = null; });
+        return true;
+      } catch { /* 使用本地队列 */ }
     }
-    if (typeof context.saveChat === 'function') {
-      clearPendingTimer();
-      pendingTimer = setTimeout(() => {
-        pendingTimer = null;
-        const live = _ksBridgeLiveContext(host, getContextFn) || context;
-        try {
-          if (pendingMetadataDirty && typeof live?.saveMetadata === 'function') {
-            pendingMetadataDirty = false;
-            Promise.resolve(live.saveMetadata()).catch(() => {});
-          }
-          Promise.resolve(live?.saveChat?.()).catch(() => {});
-        } catch {
-          // 后台异步保存失败不中断交互
-        }
-      }, debounceMs);
-      if (pendingTimer && typeof pendingTimer.unref === 'function') {
-        pendingTimer.unref();
-      }
-    }
+    pendingTimer = setTimeout(() => {
+      if (pendingSave !== ticket) return;
+      flushChatSaveImpl(ticket).catch(() => {});
+    }, debounceMs);
+    pendingTimer?.unref?.();
+    return true;
   }
 
-  async function flushChatSaveImpl() {
+  async function flushChatSaveImpl(ticket = null) {
     clearPendingTimer();
+    pendingSave = null;
     const context = _ksBridgeLiveContext(host, getContextFn);
-    if (!context || typeof context !== 'object') return false;
-    let saved = false;
-    if (pendingMetadataDirty && typeof context.saveMetadata === 'function') {
-      pendingMetadataDirty = false;
-      await context.saveMetadata();
-      saved = true;
+    if (!context || !installed || (ticket && (ticket.chat !== context.chat || ticket.id !== _ksBridgeChatIdentity(context)))) return false;
+    for (const name of ['saveChat','saveChatDebounced','saveMetadata','saveMetadataDebounced']) {
+      if (typeof context[name] !== 'function') continue;
+      return (await context[name]()) !== false;
     }
-    if (typeof context.saveChat === 'function') {
-      await context.saveChat();
-      saved = true;
-    } else if (typeof context.saveChatDebounced === 'function') {
-      context.saveChatDebounced();
-      saved = true;
-    }
-    return saved;
+    return false;
   }
 
   function detachMvu() {
@@ -2940,8 +2914,9 @@ function installKsMvuHostBridge(hostRef, options = {}) {
 
     if (request?.flush === true) {
       await flushChatSaveImpl();
-    } else if (context) {
-      scheduleNonBlockingSave(context, target.scope);
+    } else if (context && !request.deferSave) {
+      // 明确由操作末尾统一保存时，不能再请求一次宿主防抖保存。
+      scheduleNonBlockingSave(context);
     }
     target.assertCurrent();
     return true;
@@ -3010,6 +2985,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     _attachMvu: attachMvu,
     getMvuDataSafe: getMvuDataImpl,
     replaceMvuDataSafe: replaceMvuDataImpl,
+    scheduleChatSave: () => scheduleNonBlockingSave(_ksBridgeLiveContext(host, getContextFn)),
     flushChatSave: flushChatSaveImpl,
     enqueueMutation(fn) {
       return enqueueKsMvuMutation(fn, host);
@@ -3025,8 +3001,8 @@ function installKsMvuHostBridge(hostRef, options = {}) {
       return false;
     },
     uninstall() {
-      clearPendingTimer();
-      pendingMetadataDirty = false;
+      if (pendingTimer !== null) flushChatSaveImpl(pendingSave).catch(() => {});
+      pendingSave = null;
       detachMvu();
       installed = false;
       bridge._refCount = 0;
@@ -5039,7 +5015,7 @@ function parseCharacterFormatV1(rawContent, entryMeta = {}) {
   };
 }
 
-function buildCharacterPairingIndex(entries) {
+function buildCharacterPairingIndex(entries, parse = parseCharacterFormatV1) {
   const list = Array.isArray(entries)
     ? entries
     : (entries && typeof entries === 'object' ? Object.values(entries) : []);
@@ -5048,7 +5024,7 @@ function buildCharacterPairingIndex(entries) {
 
   for (const entry of list) {
     if (!entry || typeof entry !== 'object') continue;
-    const parsed = parseCharacterFormatV1(entry.content, entry);
+    const parsed = parse(entry.content, entry);
     if (!parsed.isCharacterEntry) continue;
     const charId = parsed.meta.id;
     if (!charId) continue;
@@ -7226,7 +7202,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.19';
+  const KS_CONSOLE_VERSION = '0.5.20';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7353,7 +7329,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.19',
+        version: '0.5.20',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -8140,8 +8116,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       ?resolveConsoleMaskedDisplayName(id,null,s):resolveCharacterPublicDisplayName(id,s);
     return name===id?'':name;
   }
-  function publishBeacons(stat,prior) {
-    const gains=KSBeacons.remember(liveContext(),stat,prior);
+  function publishBeacons(stat,prior,deferSave = false) {
+    const gains=KSBeacons.remember(liveContext(),stat,prior,mvuBridge,deferSave);
     if(!gains.length||!DOC?.body)return;
     removeNode(beaconNotice);
     const text=gains.length===1?gains[0].label:'达成 '+gains.length+' 项里程碑';
@@ -8154,6 +8130,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     beaconNotice=node;
     DOC.body.appendChild(node);
     scheduleTimeout(()=>{removeNode(node);if(beaconNotice===node)beaconNotice=null;},3200);
+  }
+  function commitUserChanges(mutator, opts) {
+    return commitMvuChanges(mutator,{...opts,saveNow:true});
   }
   async function commitMvuChanges(mutator, opts = {}) {
     const queuedEpoch=chatEpoch, branchKey=KSTactics.branch(liveContext());
@@ -8169,11 +8148,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (changed === false) return { ok: false, skipped: true, data: env };
       KSBeacons.settle(env.stat_data,original?.stat_data,liveContext(),beaconName);
       KSBeacons.markLoot(env.stat_data,original?.stat_data,liveContext(),opts.source);
+      if (original && !original.__ksFallback && !isStatDifferent(env,original)) return {ok:true, unchanged:true, data:env};
       env.stat_data.元数据 = env.stat_data.元数据 && typeof env.stat_data.元数据 === 'object'
         ? env.stat_data.元数据
         : {};
       env.stat_data.元数据.最后更新 = stampNowIso();
       const writeOpts = { type: 'message', message_id: 'latest', ...opts };
+      const saveNow = opts.saveNow && typeof mvuBridge?.flushChatSave === 'function';
+      if (saveNow) writeOpts.deferSave = true;
       if (typeof mvuBridge?.replaceMvuDataSafe === 'function') {
         await mvuBridge.replaceMvuDataSafe(env, writeOpts);
       } else if (typeof replaceMvuDataSafe === 'function') {
@@ -8183,7 +8165,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
       if(!fresh())return {ok:false,skipped:true,reason:'branch'};
       if(KSBeacons.delta(env.stat_data,original?.stat_data).length||['micro-edit-affection','micro-edit-trust'].includes(opts.source)){
-        publishBeacons(env.stat_data,original?.stat_data);
+        publishBeacons(env.stat_data,original?.stat_data,writeOpts.deferSave);
+      }
+      if (saveNow) {
+        const saved = await mvuBridge.flushChatSave();
+        if (!saved || !fresh()) return {ok:false,skipped:true,reason:'save'};
       }
       lastCommittedStatData = cloneJson(env.stat_data);
       dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
@@ -9890,31 +9876,91 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     };
   }
 
-  async function refreshParsedCharacters(force = false) {
+  // 只保存当前一本书的解析输入。正文用精确字符串比较，同字数修改也不能漏。
+  let parsedBook = null;
+  let parsingBook = null;
+  const clockMs = () => HOST.performance?.now?.() ?? Date.now();
+  const canYield = Boolean(HOST.scheduler?.yield || HOST.MessageChannel);
+  const yieldUi = () => HOST.scheduler?.yield?.() ?? new Promise(resolve => HOST.setTimeout(resolve, 0));
+  function parserFields(e) {
+    return JSON.stringify([e.uid,e.id,e.name,e.comment,e.keys,e.key,e.strategy?.keys,e.secondary_keys,e.keysecondary]);
+  }
+
+  // 内容没改时复用解析结果，但详略版开关等宿主字段必须随当前条目更新。
+  function rebindCharacterEntries(entries,records) {
+    for (const [i,record] of records.entries()) {
+      const parsed=record.parsed;
+      const id=parsed?.meta?.id;
+      const pair=lastPairingIndex.get(id);
+      if (!pair || !parsed.isCharacterEntry) continue;
+      const key=parsed.archiveKind==='brief' ? 'briefEntry' : 'detailEntry';
+      pair[key]=entries[i];
+      pair.primaryEntry=pair.detailEntry || pair.briefEntry;
+      const profile=parsedCharactersById.get(id);
+      if (profile) profile[key]=entries[i];
+    }
+  }
+
+  async function refreshParsedCharacters(force = false, source = null) {
     const epoch = chatEpoch;
-    const wbName = await boundWorldbookName();
+    const wbName = source?.name ?? await boundWorldbookName();
     if (destroyed || epoch !== chatEpoch) return parsedCharactersById;
-    const entries = await readWorldbookCached(wbName, Boolean(force));
+    const entries = source?.entries ?? await readWorldbookCached(wbName, Boolean(force));
     if (destroyed || epoch !== chatEpoch) return parsedCharactersById;
     lastWorldbookEntries = entries;
-    const parser = resolveCharParser();
-    const pairingRaw = parser.buildPairing(entries);
-    const pairMap = normalizePairingResult(pairingRaw);
-    lastPairingIndex = pairMap;
-
-    const previousProfiles = Array.from(parsedCharactersById);
-    parsedCharactersById.clear();
-    const allIds = new Set([
-      ...Object.keys(REG.characters || {}),
-      ...Array.from(pairMap.keys()),
-    ]);
-    allIds.forEach(charId => {
-      if (!isSafeKey(charId)) return;
-      const profile = mergeCharacterProfile(charId, pairMap.get(charId) || null, REG.characters?.[charId] || null);
-      parsedCharactersById.set(charId, profile);
-    });
-    if (isStatDifferent(previousProfiles, Array.from(parsedCharactersById))) statusContentRevision++;
-    return parsedCharactersById;
+    const registry = getLiveRegistry();
+    if (parsingBook?.entries === entries && parsingBook.registry === registry && parsingBook.epoch === epoch)
+      return parsingBook.task;
+    const prior = parsedBook?.name === wbName ? parsedBook : null;
+    if (!force && prior?.entries === entries && prior.registry === registry) return parsedCharactersById;
+    const job = parsingBook = {entries,registry,epoch};
+    const current = () => !destroyed && epoch === chatEpoch && job === parsingBook && registry === getLiveRegistry();
+    job.task = (async () => {
+      const parser = resolveCharParser();
+      const records = [];
+      let unchanged = prior?.registry === registry && prior.records.length === entries.length;
+      let start = clockMs();
+      for (const [i,entry] of entries.entries()) {
+        const old = prior?.records[i];
+        const fields = parserFields(entry);
+        if (old && old.fields === fields && old.content === entry.content) records.push(old);
+        else {
+          unchanged = false;
+          records.push({fields,content:entry.content,parsed:parser.parse(entry.content,entry)});
+        }
+        if (canYield && clockMs()-start >= 9) {
+          await yieldUi();
+          if (!current()) return parsedCharactersById;
+          start = clockMs();
+        }
+      }
+      if (!unchanged) {
+        let index = 0;
+        const pairs = normalizePairingResult(parser.buildPairing(entries, () => records[index++].parsed));
+        const profiles = new Map();
+        for (const id of new Set([...Object.keys(registry.characters || {}), ...pairs.keys()])) {
+          if (isSafeKey(id)) profiles.set(id, mergeCharacterProfile(id, pairs.get(id), registry.characters?.[id]));
+          if (canYield && clockMs()-start >= 9) {
+            await yieldUi();
+            if (!current()) return parsedCharactersById;
+            start=clockMs();
+          }
+        }
+        // 到齐后一次换入，不能让渲染或切档看到半本书。
+        if (!current()) return parsedCharactersById;
+        lastPairingIndex = pairs;
+        parsedCharactersById.clear();
+        profiles.forEach((p,id) => parsedCharactersById.set(id,p));
+        statusContentRevision++;
+      }
+      if (current()) {
+        if (unchanged) rebindCharacterEntries(entries,records);
+        parsedBook = {name:wbName,entries,registry,records};
+      }
+      return parsedCharactersById;
+    })();
+    try { return await job.task; }
+    finally { if (job === parsingBook) parsingBook = null; }
   }
 
   function getParsedCharacters() {
@@ -10048,15 +10094,27 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return null;
   }
 
-  function buildProfilesMapFromEntries(entries, includeRegistryMeta = true) {
+  async function buildProfilesMapFromEntries(entries, includeRegistryMeta, epoch) {
     const map = new Map();
     const briefMap = new Map();
     const formRefMap = new Map();
     if (!Array.isArray(entries) || !entries.length) return { map, briefMap, formRefMap };
     const parser = resolveCharParser();
-    const pairMap = normalizePairingResult(parser.buildPairing(entries));
-    pairMap.forEach((pair, cid) => {
-      if (!isSafeKey(cid)) return;
+    // 热更迁移还需要分别读旧书与新书。两份解析沿用相同的让帧策略。
+    let start=clockMs();
+    const parsed=new Map();
+    for (const entry of entries) {
+      if (!entry || typeof entry!=='object') continue;
+      parsed.set(entry,parser.parse(entry.content,entry));
+      if (canYield && clockMs()-start>=9) {
+        await yieldUi();
+        if (destroyed || epoch!==chatEpoch) return {map,briefMap,formRefMap};
+        start=clockMs();
+      }
+    }
+    const pairMap = normalizePairingResult(parser.buildPairing(entries,(_,entry)=>parsed.get(entry)));
+    for (const [cid,pair] of pairMap) {
+      if (!isSafeKey(cid)) continue;
       const regChar = includeRegistryMeta ? (REG.characters?.[cid] || null) : null;
       map.set(cid, mergeCharacterProfile(cid, pair, regChar));
       if (!includeRegistryMeta) {
@@ -10071,7 +10129,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           formRefMap.set(cid, mergedRefs);
         }
       }
-    });
+      if (canYield && clockMs()-start>=9) {
+        await yieldUi();
+        if (destroyed || epoch!==chatEpoch) break;
+        start=clockMs();
+      }
+    }
     return { map, briefMap, formRefMap };
   }
 
@@ -10081,6 +10144,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   let lastOutfitReconcileAt = 0;
 
   async function reconcileMvuOutfitsAfterWorldbookUpgrade(detail = {}) {
+    const epoch=chatEpoch;
     if (destroyed) {
       return { ok: false, skipped: true, reason: 'destroyed', migrated: false, updatedRoles: [], updatedPlayer: false };
     }
@@ -10122,12 +10186,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
 
       const { map: oldProfilesById, briefMap: oldBriefProfilesById, formRefMap: oldFormRefById } = hasPrevEntries
-        ? buildProfilesMapFromEntries(opts.previousEntries, false)
+        ? await buildProfilesMapFromEntries(opts.previousEntries, false, epoch)
         : { map: new Map(), briefMap: new Map(), formRefMap: new Map() };
       const { map: nextProfilesFromDetail } = hasNextEntries
-        ? buildProfilesMapFromEntries(opts.nextEntries, true)
+        ? await buildProfilesMapFromEntries(opts.nextEntries, true, epoch)
         : { map: new Map() };
 
+      if (destroyed || epoch!==chatEpoch) return {ok:false,skipped:true,reason:'chat-changed'};
       const getNewProfile = cid => nextProfilesFromDetail.get(cid) || parsedCharactersById.get(cid) || null;
       const getProtagonistReg = cid => {
         if (REG.characters?.[cid]) return REG.characters[cid];
@@ -10475,7 +10540,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   let backfillInFlight = false;
-  async function backfillCharacterLoadouts(forceRefreshProfiles = false, { gacha = false, isCurrent = () => true } = {}) {
+  async function backfillCharacterLoadouts(forceRefreshProfiles = false, { gacha = false, refresh = true, isCurrent = () => true } = {}) {
     if (backfillInFlight) return { ok: false, skipped: true, updatedRoles: [], committed: false, statData: null };
     if (isAwaitingMvuVariableUpdate()) {
       return { ok: true, skipped: true, reason: 'awaiting-mvu-update', updatedRoles: [], committed: false, statData: null };
@@ -10505,7 +10570,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }, { source: gacha ? 'phone-gacha-backfill' : 'auto-loadout-backfill' });
       const committed = Boolean(res?.ok && !res?.skipped);
       const nextStat = res?.data?.stat_data || null;
-      if (committed && nextStat && !gacha) {
+      if (refresh && committed && nextStat && !gacha) {
         refreshStatusBars(nextStat);
       }
       return { ok: true, updatedRoles, committed, statData: nextStat };
@@ -10624,7 +10689,29 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return `idx_${idx}`;
   }
 
-  async function syncWorldbook(forceOrOpts = false) {
+  // 在本次读书前合并请求。落盘过程中收到新状态时，排到当前写入之后重新核对。
+  let pendingSync = null;
+  function syncWorldbook(forceOrOpts = false) {
+    const force = Boolean(typeof forceOrOpts === 'object' ? forceOrOpts?.force : forceOrOpts);
+    const epoch = chatEpoch, chat = resolveChatId();
+    const previous = pendingSync?.epoch === epoch && pendingSync.chat === chat ? pendingSync : null;
+    if (previous && !previous.started) {
+      previous.force ||= force;
+      return previous.task;
+    }
+    const job = pendingSync = {epoch, chat, force, started:false};
+    job.task = (async () => {
+      if (previous) await previous.task.catch(() => {});
+      if (canYield) await yieldUi();
+      else await Promise.resolve();
+      if (destroyed || epoch !== chatEpoch || chat !== resolveChatId()) return {ok:false,aborted:true};
+      job.started = true;
+      return applyWorldbookSwitches(job.force);
+    })().finally(() => { if (pendingSync === job) pendingSync = null; });
+    return job.task;
+  }
+
+  async function applyWorldbookSwitches(forceOrOpts) {
     const epoch = chatEpoch, chat = resolveChatId();
     const current = () => !destroyed && epoch === chatEpoch && chat === resolveChatId();
     const force = (forceOrOpts && typeof forceOrOpts === 'object')
@@ -10639,8 +10726,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!current()) return { ok: false, aborted: true };
     if (!entries.length) return { ok: false, skipped: true, reason: '世界书为空' };
 
-    await refreshParsedCharacters(false);
-    if (!current()) return { ok: false, aborted: true };
+    await refreshParsedCharacters(false, {name:wbName,entries});
+    if (!current() || lastWorldbookEntries !== entries) return { ok: false, aborted: true };
     const state = savedWorldbookState() || currentState();
     const control = state.控制 || {};
     const limit = Math.round(clampNumber(control.详细角色上限, 1, 8, 3));
@@ -10678,11 +10765,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const desiredByUid = new Map();
     const pairedCandidates = [];
     const nextSticky = { ...(ctrl.stickyQueue || {}) };
+    const turn = resolveLatestAiFloorIndex();
 
     // Decrement sticky queue on sync when not present
     Object.keys(nextSticky).forEach(k => {
       const rem = Number(nextSticky[k]?.remainingTurns || 0);
-      if (rem <= 0) delete nextSticky[k];
+      if (rem <= 0 && nextSticky[k]?.turn !== turn) delete nextSticky[k];
     });
 
     lastPairingIndex.forEach((pair, charId) => {
@@ -10802,12 +10890,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           ...(Array.isArray(profile?.aliases) ? profile.aliases : []),
         ].filter(isSafeSpotlightKeyword);
         const mentioned = Boolean(recentText && spotlightTerms.some(term => recentText.includes(term)));
-        const stickyRem = Number(nextSticky[charId]?.remainingTurns || 0);
-        if (present) {
-          nextSticky[charId] = { remainingTurns: ctrl.stickyTurns, updatedAt: Date.now() };
-        } else if (stickyRem > 0) {
-          nextSticky[charId] = { remainingTurns: stickyRem - 1, updatedAt: Date.now() };
-          if (nextSticky[charId].remainingTurns <= 0) delete nextSticky[charId];
+        const row = nextSticky[charId];
+        const stickyRem = Number((row?.turn === turn ? row.start : row?.remainingTurns) || 0);
+        if (present && (row?.turn !== turn || row?.remainingTurns !== ctrl.stickyTurns)) {
+          nextSticky[charId] = { remainingTurns: ctrl.stickyTurns, start:ctrl.stickyTurns, turn, updatedAt: Date.now() };
+        } else if (!present && stickyRem > 0 && row?.turn !== turn) {
+          nextSticky[charId] = { remainingTurns: stickyRem - 1, start:stickyRem, turn, updatedAt: Date.now() };
         }
         pairedCandidates.push({
           charId,
@@ -10877,7 +10965,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
     });
 
-    saveWbCtrlState({ ...ctrl, stickyQueue: nextSticky });
+    if (isStatDifferent(ctrl.stickyQueue, nextSticky)) saveWbCtrlState({ ...ctrl, stickyQueue: nextSticky });
 
     let changedCount = 0;
     const updatedEntries = entries.map((entry, idx) => {
@@ -10902,6 +10990,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             const uid = getEntryUid(entry, idx);
             if (!desiredByUid.has(uid)) return entry;
             const targetEnabled = Boolean(desiredByUid.get(uid));
+            if (targetEnabled === isWorldbookEntryEnabled(entry)) return entry;
             const nextEntry = { ...entry, enabled: targetEnabled };
             if (typeof nextEntry.disable === 'boolean') nextEntry.disable = !targetEnabled;
             return nextEntry;
@@ -10914,6 +11003,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       invalidateWorldbookCache();
       worldbookReadCache = { name: wbName, entries: updatedEntries, at: Date.now() };
       lastWorldbookEntries = updatedEntries;
+      if (parsedBook?.entries === entries) {
+        rebindCharacterEntries(updatedEntries,parsedBook.records);
+        parsedBook.entries=updatedEntries;
+      }
     }
 
     return { ok: true, worldbookName: wbName, changedCount, detailSlotsUsed, limit };
@@ -10956,7 +11049,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       affectedCharIds.push(charId);
     });
 
-    await commitMvuChanges(stat => {
+    await commitUserChanges(stat => {
       stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
       stat.控制.世界书条目覆盖 = stat.控制.世界书条目覆盖 && typeof stat.控制.世界书条目覆盖 === 'object'
         ? stat.控制.世界书条目覆盖
@@ -11308,7 +11401,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const fromLabel = `${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle || '当前')}`;
     const toLabel = `${targetWorld.name} · ${formatChapterDisplay(targetNum, resolvedTitle)}`;
 
-    const jump=await commitMvuChanges(stat => {
+    const jump=await commitUserChanges(stat => {
       if(!current())return false;
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
       const prior=cloneJson(stat);
@@ -11387,7 +11480,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         return { ok: false, reason };
       }
     }
-    const undo=await commitMvuChanges(stat => {
+    const undo=await commitUserChanges(stat => {
       if(!current())return false;
       stat.世界 = cloneJson(backup.worldSnapshot);
       restoreAges(stat,backup.ageSnapshot);
@@ -11416,7 +11509,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   async function toggleFreeMode(nextVal) {
     let applied = false;
-    await commitMvuChanges(stat => {
+    await commitUserChanges(stat => {
       stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
       applied = typeof nextVal === 'boolean' ? nextVal : !Boolean(stat.控制.自由模式);
@@ -11440,7 +11533,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   async function toggleFreeExploreMode(nextVal) {
     let applied = false;
-    await commitMvuChanges(stat => {
+    await commitUserChanges(stat => {
       stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
       applied = typeof nextVal === 'boolean' ? nextVal : !Boolean(stat.控制.自由探索模式);
@@ -11460,7 +11553,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   async function toggleEpilogueMode(nextVal) {
     let applied = false;
-    await commitMvuChanges(stat => {
+    await commitUserChanges(stat => {
       stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
       applied = typeof nextVal === 'boolean' ? nextVal : !Boolean(stat.控制.后日谈模式);
@@ -11488,7 +11581,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const key = safeText(charIdOrName).trim();
     if (!isSafeKey(key)) return { ok: false, reason: '线索键名无效' };
     const cleanSite = safeText(siteText).trim();
-    await commitMvuChanges(stat => {
+    await commitUserChanges(stat => {
       stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
       stat.控制.散落地点 = stat.控制.散落地点 && typeof stat.控制.散落地点 === 'object' ? stat.控制.散落地点 : {};
       if (!cleanSite) delete stat.控制.散落地点[key];
@@ -11580,7 +11673,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
     );
 
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       stat.角色状态 = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
       if (!stat.角色状态[charId]) {
         stat.角色状态[charId] = {
@@ -11663,7 +11756,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     let savedOverride = null;
     let savedAppearance = null;
 
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       const rec = stat.角色状态?.[charId];
       if (!rec || typeof rec !== 'object') return false;
       found = true;
@@ -11726,7 +11819,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     let found = false;
     let restoredAppearance = null;
 
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       const rec = stat.角色状态?.[charId];
       if (!rec || typeof rec !== 'object') return false;
       found = true;
@@ -11762,7 +11855,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const clean = safeText(nextValue).trim();
     if (field === 'location') {
       if (!clean || clean.length > 140) return { ok: false, reason: '地点名称不能为空且需在 140 字以内' };
-      const res = await commitMvuChanges(stat => {
+      const res = await commitUserChanges(stat => {
         stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
         stat.世界.地点 = stat.世界.地点 && typeof stat.世界.地点 === 'object' ? stat.世界.地点 : { id: '', 显示名: '' };
         stat.世界.地点.显示名 = clean;
@@ -11778,7 +11871,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const econ = resolveEconomyHelper();
       const current=plotTransaction();
       let transition=null;
-      const res = await commitMvuChanges(stat => {
+      const res = await commitUserChanges(stat => {
         if(!current())return false;
         stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
         const prevTime = safeText(stat.世界.时间点 || '').trim();
@@ -11832,7 +11925,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
     if (field === 'goal') {
       if (!clean || clean.length > 200) return { ok: false, reason: '目标不能为空且需在 200 字以内' };
-      const res = await commitMvuChanges(stat => {
+      const res = await commitUserChanges(stat => {
         stat.身份 = stat.身份 && typeof stat.身份 === 'object' ? stat.身份 : {};
         stat.身份.当前目标 = clean;
         stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
@@ -11854,7 +11947,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const safeVal = isStandardCredit
       ? econ.normalizeDecimalCredit(clampNumber(num, 0, 999999999, 0))
       : Math.round(clampNumber(num, 0, 999999999, 0));
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
       if (isStandardCredit) {
         stat.持有.标准信用点 = safeVal;
@@ -11882,7 +11975,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         };
       }
       let found = false;
-      const res = await commitMvuChanges(stat => {
+      const res = await commitUserChanges(stat => {
         const rec = stat.角色状态?.[charId];
         if (!rec || typeof rec !== 'object') return false;
         found = true;
@@ -11904,7 +11997,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     let stageName = '';
     let found = false;
 
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       const rec = stat.角色状态?.[charId];
       if (!rec || typeof rec !== 'object') return false;
       found = true;
@@ -12848,6 +12941,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
     if (DOC && !destroyed) {
       queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+        if (deferHistory(root)) return;
         syncSafeModeDomForRoot(root);
         syncStatusRootBackdrop(root);
       });
@@ -12875,6 +12969,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const roots = queryAll(DOC, STATUS_ROOT_SELECTOR);
     roots.forEach(root => {
       const bState = backdropStateByRoot.get(root);
+      if (root !== sourceRoot && deferHistory(root)) return;
       if (root === sourceRoot || !charId || bState?.targetRoleId === charId || bState?.variantTarget?.charId === charId) {
         syncStatusRootBackdrop(root);
       }
@@ -13799,10 +13894,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // =========================================================================
   let regexToastDismissed = false;
 
-  function detectRawStatusPlaceholder({ showToastBanner = true } = {}) {
+  function detectRawStatusPlaceholder({ showToastBanner = true, changed = null } = {}) {
     if (!DOC || !DOC.body) return false;
-    const targets = queryAll(DOC, '.mes_text');
-    const nodes = targets.length ? targets : [DOC.body];
+    const targets = changed ? Array.from(changed,mes=>queryOne(mes,'.mes_text')).filter(Boolean) : queryAll(DOC, '.mes_text');
+    const nodes = targets.length || changed ? targets : [DOC.body];
     for (const node of nodes) {
       const txt = safeText(node.textContent);
       if (txt.includes('<StatusPlaceHolderImpl/>') || txt.includes('<StatusPlaceHolderImpl />')) {
@@ -14130,9 +14225,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return 1280;
   }
 
+  const statusSizes = new WeakMap();
+  const portraitOwners = new WeakMap();
   function resolveStageMode(root = null, stageEl = null, hasWideUrl = false) {
-    const width = measureStageWidth(root, stageEl);
     const viewportWidth = measureViewportWidth();
+    const width = statusSizes.get(root)?.width || measureStageWidth(root, stageEl);
     // Real ST desktop chat column (#sheld = 50vw) yields rootW=519px@1280x800, 599px@1440x900, 839px@1920x1080;
     // mobile 390x844 yields vw=390 / rootW=267px. Split mobile viewport (<720px) & min desktop container (<480px)!
     if ((viewportWidth > 0 && viewportWidth <= STAGE_MOBILE_VIEWPORT_BREAKPOINT) || width < STAGE_WIDE_MIN_CONTAINER) {
@@ -14163,7 +14260,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     // Standing 2:3 art naturally covers vertical card from head top (50% 6%) unless container itself is unusually wide;
     // square headshots & wide splashes stay feathered-contain so they never blow up into headshots!
     if (kind === 'standing') {
-      const rect = typeof stageEl?.getBoundingClientRect === 'function' ? stageEl.getBoundingClientRect() : null;
+      // 切页刚展开时由尺寸通知提供立绘可用区域，避免在写入 hidden 后强制同步排版。
+      const rect = portraitOwners.has(stageEl) ? statusSizes.get(stageEl) : stageEl?.getBoundingClientRect?.();
       const stageW = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 0;
       const stageH = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 0;
       if (stageW > 0 && stageH > 0 && (stageW / stageH) > 1.35) {
@@ -14558,7 +14656,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return 'wardrobe';
   }
 
+  const openVariants = new Set();
   function closeVariantPopover(root) {
+    openVariants.delete(root);
     if (!root) return;
     const popover = queryOne(root, '[data-field="variantPopover"]');
     if (popover) popover.hidden = true;
@@ -14771,12 +14871,17 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (observedResizeRoots && observedResizeRoots.has(root)) return;
     try {
       statusResizeObserver.observe(root);
+      const stage = queryOne(root,'[data-field="portraitStage"]');
+      if (stage && HOST.ResizeObserver && HOST.ResizeObserverEntry) {
+        portraitOwners.set(stage,root);
+        statusResizeObserver.observe(stage);
+      }
       if (observedResizeRoots) observedResizeRoots.add(root);
     } catch {}
   }
 
   function syncStatusRootOnResize(root) {
-    if (!root || destroyed) return;
+    if (!root || destroyed || root.isConnected === false || deferHistory(root, dirtySizes)) return;
     if (normalizeTabName(readDataAttr(root, 'data-tab', 'tab')) === 'roles') {
       ensureActiveRailPillVisible(root);
       measureRoster(root);
@@ -15116,7 +15221,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     // - width >= 720px && !target.wideUrl -> 'layout-a' (v0.3.6 feathered-contain + blurred ambient edge)
     // - width < 720px -> 'mobile-hero' (ALWAYS forces 2:3 vertical portraitUrl, NEVER wide CG!)
     const hasWide = Boolean(target.wideUrl);
-    const { stageMode, width: stageWidth } = resolveStageMode(root, stage, hasWide);
+    const viewport = measureViewportWidth();
+    // 手机模式与容器宽度无关。首次精确测量交给已有的 ResizeObserver。
+    const { stageMode, width: stageWidth } = portraitOwners.has(stage) && viewport > 0 && viewport <= STAGE_MOBILE_VIEWPORT_BREAKPOINT
+      ? { stageMode: 'mobile-hero', width: statusSizes.get(root)?.width || viewport }
+      : resolveStageMode(root, stage, hasWide);
     const useWide = stageMode === 'cinema-wide' && hasWide;
     const effectiveUrl = useWide ? target.wideUrl : target.url;
     const effectiveIsDualDomain = useWide ? Boolean(target.wideIsDualDomain) : Boolean(target.isDualDomain);
@@ -15595,10 +15704,88 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return false;
   }
 
+  // 首次切页，中文长段落的字体匹配和换行集中在浏览器排版阶段。
+  // 保留 DOM，先画头像和基本资料或背包工具条，再逐帧排下方区块。
+  const laidOutPanes = new WeakSet();
+  const pendingLayouts = new Map();
+  function finishPaneLayout(root) {
+    const work = pendingLayouts.get(root);
+    if (!work) return;
+    pendingLayouts.delete(root);
+    for (const event of ['keydown','wheel','touchmove']) root.removeEventListener(event, work.finish);
+    for (const node of work.nodes) node.removeAttribute('data-ks-layout-pending');
+  }
+  addDisposer(() => pendingLayouts.forEach((_, root) => finishPaneLayout(root)));
+
+  function stagePaneLayout(root, tab) {
+    if (!HOST.requestAnimationFrame || !HOST.CSS?.supports?.('content-visibility','hidden')) return;
+    if (tab !== 'roles' && tab !== 'inventory') return;
+    const content = queryOne(root, tab === 'roles' ? '[data-field="roleContent"]' : '[data-field="inventoryContent"]');
+    if (!content || laidOutPanes.has(content)) return;
+    const work = tab === 'roles'
+      ? Array.from(content.children).filter(section => !section.hidden && section.tagName === 'SECTION'
+        && queryOne(section, '[data-field="roleBattle"],[data-field="roleExtensions"],[data-field="roleAppearance"],[data-field="roleAbilities"],[data-field="roleRelationships"]'))
+      : queryAll(content, '[data-field="inventoryItems"],[data-field="playerWealth"]');
+    if (!work.length) return;
+    // 只有分帧期间需要响应快捷翻页，不阻塞正常触摸滚动。
+    const job = {nodes:work, finish:() => finishPaneLayout(root)};
+    pendingLayouts.set(root, job);
+    for (const event of ['keydown','wheel','touchmove']) root.addEventListener(event, job.finish, {passive:true});
+    for (const node of work) node.setAttribute('data-ks-layout-pending', '1');
+    // 首帧保留概览区域。后续写入只在帧回调里做，避免布局读取挤在同一任务里。
+    const next = first => {
+      const id = HOST.requestAnimationFrame(() => {
+        activeRafs.delete(id);
+        if (pendingLayouts.get(root) !== job) return;
+        if (!root.isConnected || root.getAttribute('data-tab') !== tab) return finishPaneLayout(root);
+        if (!first) work.shift().removeAttribute('data-ks-layout-pending');
+        if (work.length) next(false);
+        else {
+          finishPaneLayout(root);
+          laidOutPanes.add(content);
+        }
+      });
+      activeRafs.add(id);
+    };
+    next(true);
+  }
+
+  // 新楼先填概览。切到后台页时可以同步接管该页，先到的路径消费一次。
+  const pendingPanels = new WeakMap();
+  function preparePanel(root, tab) {
+    const job = pendingPanels.get(root);
+    if (!job?.panels.has(tab)) return;
+    const {panels, owner, chat} = job;
+    if (destroyed || owner.epoch !== chatEpoch || chat !== resolveChatId() ||
+        statusRenders.get(root) !== owner || root.isConnected === false) {
+      pendingPanels.delete(root);
+      if (statusRenders.get(root) === owner) statusRenders.delete(root);
+      return;
+    }
+    const idx = getStatusRootFloorIndex(root);
+    const message = liveContext()?.chat?.[idx];
+    if (idx !== owner.floorIdx || message !== owner.message || message?.swipe_id !== owner.swipe ||
+        message?.mes !== owner.text || readFloorStatData(idx) !== owner.state || isHistoricalFloor(root) !== owner.readOnly) {
+      pendingPanels.delete(root);
+      hydrateStatusBar(root);
+      return;
+    }
+    // 战前准备和角色资料共用战斗面板，抢先点持有时也要立即可用。
+    if (tab === 'inventory' && panels.has('roles')) preparePanel(root, 'roles');
+    if (pendingPanels.get(root) !== job) return;
+    const render = panels.get(tab);
+    panels.delete(tab);
+    if (!panels.size) pendingPanels.delete(root);
+    render();
+  }
+
   function setStatusRootTab(root, tabName, options = {}) {
     const tab = normalizeTabName(tabName);
     const rendered = statusRenders.get(root);
     if (rendered) rendered.tab = tab;
+    preparePanel(root, tab);
+    finishPaneLayout(root);
+    if (options.fromTab) stagePaneLayout(root, tab);
     if(!options.skipBackdrop&&activeStatusDetail&&(root!==activeStatusDetail.root||tab!=='inventory'))closeOverlay();
     closeVariantPopover(root);
     writeDataAttr(root, 'data-tab', 'tab', tab);
@@ -15622,9 +15809,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
     if (tab === 'roles') {
       measureRoster(root);
-      ensureActiveRailPillVisible(root);
+      // 等面板可见后的首轮排版再测头像轨，避免在切换 hidden 后立即读宽度。
       scheduleTimeout(() => {
-        if (!destroyed) ensureActiveRailPillVisible(root);
+        if (root.isConnected!==false && root.getAttribute('data-tab')==='roles') ensureActiveRailPillVisible(root);
       }, 16);
     }
   }
@@ -16396,7 +16583,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!isSafeKey(key)) return { ok: false, reason: '无效资产键名' };
     let appliedStatus = '';
     let found = false;
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       const holding = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : null;
       const assetsMap = holding?.资产 && typeof holding.资产 === 'object'
         ? holding.资产
@@ -16431,7 +16618,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     let preview = null;
     let ledgerLine = '';
     let failReason = '';
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
       stat.持有.多币种 = stat.持有.多币种 && typeof stat.持有.多币种 === 'object' ? stat.持有.多币种 : {};
       const worldCfg = getWorldEntry(stat.世界?.作品ID);
@@ -16514,7 +16701,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     let failReason = '';
     let primaryName = '';
 
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
       const worldCfg = getWorldEntry(stat.世界?.作品ID);
       const primaryMeta = resolveCurrencyDisplayMeta('primary', worldCfg);
@@ -16621,7 +16808,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
     let failReason = '';
     let resultInfo = null;
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       if(guard && !guard(stat)){failReason='物品或楼层已变化，请重新选择';return false;}
       const excluded = new Set(getExcludedCharacterIds(stat));
       if (excluded.has(roleId)) {
@@ -17318,7 +17505,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const key = safeText(itemKey).trim();
     if (!isSafeKey(key)) return { ok: false, reason: '物品键名无效' };
     let resultInfo = null;
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       if(opts.guard && !opts.guard(stat))return false;
       const found = locateItemInOwner(stat, key, opts);
       if (!found) return false;
@@ -17344,7 +17531,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const key = safeText(itemKey).trim();
     if (!isSafeKey(key)) return { ok: false, reason: '物品键名无效' };
     let resultInfo = null;
-    const res = await commitMvuChanges(stat => {
+    const res = await commitUserChanges(stat => {
       if(opts.guard && !opts.guard(stat))return false;
       const found = locateItemInOwner(stat, key, opts);
       if (!found) return false;
@@ -17527,7 +17714,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         busy=true;
         let message;
         try{
-          const saved=await commitMvuChanges(s=>{
+          const saved=await commitUserChanges(s=>{
             if(!wrap.isConnected||!valid(s))return false;
             message=KSRewards.claim(s,getLiveRegistry(),liveContext(),{key,owner,bucket,version,action,...extra});
             return !!message;
@@ -17639,7 +17826,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const edit=()=>KSSkills.open(skill,{...pack,saveText:'保存积木',
       choices:KSSkills.choices(state,t,id,KSTactics.library(state,t,id,getLiveRegistry())),
       onSave:async(value,coords)=>{
-        const result=await commitMvuChanges(s=>{
+        const result=await commitUserChanges(s=>{
           if(!guard(s)||!player||KSKit.reserved(s,id,bucket,row.key))return false;
           const held=ensureObjectHeldItem(s.持有[bucket],row.key);
           held.积木=value.blocks;held.性质=value.tags||'';held.构型布局=coords;
@@ -17693,7 +17880,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         action('reward',info.类型==='共鸣礼匣'?'打开共鸣礼匣':'学习秘典',()=>openResonance(row.key,{bucket,owner:id,guard}));
       }else if(info.类型==='一次性卷轴'){
         if(player)action('ready-scroll','备好卷轴',async()=>{
-          const res=await commitMvuChanges(s=>{
+          const res=await commitUserChanges(s=>{
             if(!guard(s))return false;
             const next=KSTactics.get(s);
             next.ready={skill:'',target:next.ready?.target||next.encounter?.foes?.[0]||'对方',intent:skill.intent||'攻击',items:[JSON.stringify([id,bucket,row.key])]};
@@ -18619,9 +18806,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   function measureRoster(root){
+    if (!battleView(root).expanded) {
+      if (root.style.getPropertyValue?.('--ks-roster-height')) root.style.removeProperty?.('--ks-roster-height');
+      return;
+    }
     const rail=queryOne(root,'[data-field="relationRail"]');
     const height=rail?.parentNode?.getBoundingClientRect?.().height;
-    if(height&&battleView(root).expanded){
+    if(height){
       root.style.setProperty?.('--ks-roster-height',Math.round(height)+'px');
     }else root.style.removeProperty?.('--ks-roster-height');
   }
@@ -18813,7 +19004,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           rail.scrollLeft = prevScrollLeft;
         }
       } else {
-        const prevScrollLeft = rail.scrollLeft || 0;
+        const prevScrollLeft = existingBtns.length && root.getAttribute('data-tab') === 'roles' ? rail.scrollLeft : 0;
         clearNode(rail);
         rail.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
         roles.forEach(role => {
@@ -18886,7 +19077,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         });
       };
       syncRoster();
-      measureRoster(root);
+      if (root.getAttribute('data-tab')==='roles') measureRoster(root);
       if(more){
         bindOnce(more,'click',ev=>more.__ksToggleRoster?.(ev));
         more.__ksToggleRoster=ev=>{
@@ -18898,7 +19089,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         };
       }
       // P2-UX-29-03 / V030-UI-03: Gently scroll active rail pill into view ONLY if genuinely clipped outside visible rail viewport
-      ensureActiveRailPillVisible(root, activeRole.id);
+      if (root.getAttribute('data-tab')==='roles') ensureActiveRailPillVisible(root, activeRole.id);
     }
 
     const vis = resolveCharacterVisual(activeRole.id, activeRole.profile, activeRole.currentForm, state);
@@ -19166,7 +19357,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const skills=spoilerMasked?[]:KSTactics.library(state,KSTactics.get(state),activeRole.id,REG);
       for(const skill of skills){
         const preview=el('details',{className:'ks-role-skill'},[el('summary',{},[el('span',{text:skill.name}),qualityBadge(state,KSKit.assess(skill))])]);
-        preview.appendChild(KSSkills.mini(skill));box.appendChild(preview);
+        const showSkill = () => {
+          if (!preview.open) return;
+          preview.removeEventListener('toggle',showSkill);
+          preview.appendChild(KSSkills.mini(skill));
+        };
+        preview.addEventListener('toggle',showSkill);
+        box.appendChild(preview);
       }
       const entries = Object.entries(activeRole.abilities || {});
       if (!entries.length) {
@@ -19492,10 +19689,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         ev.stopPropagation?.();
         const targetTab = readDataAttr(btn, 'data-ks-tab', 'ksTab') || readDataAttr(btn, 'data-tab', 'tab');
         if (targetTab) {
-          setStatusRootTab(root, targetTab);
-          rememberStatusView(root);
           const sc=queryOne(root,'.ks-status-scroll, .custom-ks-status-scroll');
           if(sc)sc.scrollTop=0;
+          setStatusRootTab(root, targetTab, {fromTab:true});
+          rememberStatusView(root);
         }
       });
     });
@@ -19683,6 +19880,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         const rendered = renderVariantPopoverBody(root);
         if (rendered) {
           popover.hidden = false;
+          openVariants.add(root);
           queryAll(root, '[data-field="variantTrigger"], [data-field="mobileVariantTrigger"]').forEach(t => {
             t.setAttribute?.('aria-expanded', 'true');
           });
@@ -19961,6 +20159,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
   }
 
+  function statusStamp(state, floorIdx, msg, missingRecord) {
+    try {
+      // 回执的 $internal 和写盘时间都不参与任何展示。
+      const display = {...state, $internal:undefined, 元数据:{...state?.元数据, 最后更新:undefined}};
+      return JSON.stringify([chatEpoch, resolveChatId(), floorIdx, msg?.swipe_id ?? 0, msg?.send_date,
+        statusContentRevision, getSafeMode(), missingRecord, display]);
+    } catch { return null; }
+  }
+
   function hydrateStatusBar(root, overrideState = null, reuse = false) {
     if (!root || destroyed) return false;
     ensureStyles();
@@ -20005,6 +20212,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if(activeStatusDetail?.root===root&&(activeStatusDetail.visibility!==detailScope(root,state)||!activeStatusDetail.valid()))closeOverlay();
     // Stage 2.8: Keep pre-lock Floor-0 placeholder status bar hidden while Opening Lobby is unlocked
     if (floorIdx <= 0 && isOpeningPreLockActive(state)) {
+      pendingPanels.delete(root);
       statusRenders.delete(root);
       root.hidden = true;
       if (root.style) root.style.display = 'none';
@@ -20020,13 +20228,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
     // 楼层变量允许原地写入。保留上次实际展示的值，不能只比较对象引用。
     const msg = liveContext()?.chat?.[floorIdx];
-    let stamp;
-    try {
-      // MVU 回执带有持久快照没有的 $internal。它和写盘时间都不参与任何展示。
-      const display = {...state, $internal:undefined, 元数据:{...state.元数据, 最后更新:undefined}};
-      stamp = JSON.stringify([chatEpoch, resolveChatId(), floorIdx, msg?.swipe_id ?? 0, msg?.send_date,
-        statusContentRevision, getSafeMode(), missingRecord, display]);
-    } catch { /* 不可序列化时按正常路径刷新。 */ }
+    const stamp = statusStamp(state,floorIdx,msg,missingRecord);
     const cached = reuse && statusRenders.get(root);
     const role = getSelectedRoleForRoot(root);
     if (cached && stamp && cached.stamp === stamp
@@ -20036,6 +20238,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       // 消息可能被宿主等值替换。保留控件，只更新其所属消息的引用。
       const context = roleContextByRoot.get(root);
       if (context) context.message = msg;
+      Object.assign(cached,{message:msg, text:msg?.mes, state:rawPersistedFloorState});
       if (readOnly !== cached.readOnly) {
         syncStatusAccess(root, readOnly);
         cached.readOnly = readOnly;
@@ -20045,6 +20248,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return true;
     }
     statusRenders.delete(root);
+    pendingPanels.delete(root);
+    const firstMount = root.getAttribute('data-ks-hydrated') !== '1' && !sanitized.replaced;
     ensureStatusSections(root);
     refreshLegacyShellStyleForRoot(root);
     ensureOptionAOutfitDomOnRoot(root);
@@ -20200,8 +20405,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       box.setAttribute?.('aria-label', tip);
     });
 
-    // Inventory tab buckets (interactive search/filter + in-place equip/star + read-only guard!)
-    renderRootPlayerInventory(root, state, readOnly);
+    const splitPanels = canYield && firstMount && !readOnly && curTab === 'overview';
+    if (!splitPanels) renderRootPlayerInventory(root, state, readOnly);
 
     // Plot tab lists
     queryAll(root, '[data-field="storyTriggers"]').forEach(box => {
@@ -20239,16 +20444,31 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
     });
 
-    // Roles section
-    hydrateRoleSection(root, state, roles, { fromOverride: isOverrideLike });
+    const renderRoles = () => hydrateRoleSection(root, state, roles, { fromOverride: isOverrideLike });
+    if (!splitPanels) renderRoles();
 
     // 未读与冲突角标按需显示。常驻选项保留零计数。
-    syncPhoneUnreadBadges(phoneUnreadCount);
+    syncPhoneUnreadBadges(phoneUnreadCount, root);
     syncWorldbookPendingBadges(root);
     syncStatusOptions(root, floorIdx, readOnly);
     const selected = getSelectedRoleForRoot(root);
-    statusRenders.set(root, {stamp, readOnly, tab:root.getAttribute('data-tab'),
+    statusRenders.set(root, {stamp, readOnly, floorIdx, state:rawPersistedFloorState, message:msg, text:msg?.mes,
+      revision:statusContentRevision, epoch:chatEpoch, swipe:msg?.swipe_id, tab:root.getAttribute('data-tab'),
       role:selected, previous:previousRoleScores(root, selected)});
+    if (splitPanels) {
+      const panels = new Map([
+        ['roles', renderRoles],
+        ['inventory', () => renderRootPlayerInventory(root, state, readOnly)],
+      ]);
+      const job = {panels, owner:statusRenders.get(root), chat:resolveChatId()};
+      pendingPanels.set(root, job);
+      const next = () => {
+        if (pendingPanels.get(root) !== job) return;
+        preparePanel(root, panels.keys().next().value);
+        if (pendingPanels.get(root) === job) scheduleTimeout(next, 0);
+      };
+      scheduleTimeout(next, 0);
+    }
 
     writeDataAttr(root, 'data-ks-hydrated', 'ksHydrated', '1');
     root.__ksConsoleInstanceId = CONSOLE_INSTANCE_ID;
@@ -20296,9 +20516,21 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   // 某些预设会把导演附注和战报一同输出。酒馆去掉 HTML 标签后，
   // 只在本卡已裁定的 AI 楼折叠附注。不改原始消息、预设、正则或聊天变量。
-  function isolateDirectedProse() {
+  const proseScans = new WeakMap();
+  const dirtyProse = new Set();
+  const dirtyHistory = new WeakSet();
+  let dockedRoots = null;
+  let proseInitialized = false;
+  const dirtySizes = new WeakSet();
+  function deferHistory(root, queue = dirtyHistory) {
+    if (!statusLazyObserver || !statusRenders.get(root)?.readOnly || visibleBars.has(root)) return false;
+    queue.add(root);
+    return true;
+  }
+
+  function isolateDirectedProse(messages) {
     const chat=liveContext()?.chat || [];
-    for (const msg of queryAll(DOC,'.mes[mesid]')) {
+    for (const msg of messages) {
       const floor=Number(msg.getAttribute('mesid')), item=chat[floor];
       if (!item || item.is_user || item.is_system || !item.mes?.includes('</story_scene>')) continue;
       const receipt=readFloorStatData(floor)?.能力?.战术?.log;
@@ -20307,10 +20539,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (!studied && !staged && !(Array.isArray(receipt) && receipt.some(r=>r?.floor===floor))) continue;
       const host=msg.querySelector?.('.mes_text');
       if (!host) continue;
+      const previous=proseScans.get(msg);
+      if (previous?.host===host && previous.text===item.mes && previous.epoch===chatEpoch) continue;
       const blocks=Array.from(host.children).filter(n=>/^(P|OL|UL|HR|BLOCKQUOTE|H[1-6])$/.test(n.tagName)
         && !n.className && !n.querySelector?.('button,input,textarea,select,iframe'));
       const range=KSTactics.sceneRange(item.mes,blocks.map(n=>n.textContent));
       if (!range) continue;
+      proseScans.set(msg,{host,text:item.mes,epoch:chatEpoch});
       blocks.forEach((n,i)=>{
         if ((i<range.first || i>range.last) && !n.hidden) {
           n.setAttribute('data-ks-scene-note','1');
@@ -20330,7 +20565,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const root = queryAll(DOC, STATUS_ROOT_SELECTOR).at(-1);
     if (!root || isHistoricalFloor(root)) return 0;
     const state = currentState();
-    if (!roleContextByRoot.has(root)) return Number(hydrateStatusBar(root, state));
+    if (!roleContextByRoot.has(root) || pendingPanels.has(root)) return Number(hydrateStatusBar(root, state));
     statusRenders.delete(root);
     const roles = collectMergedRoles(state);
     roleContextByRoot.set(root, {state, roles, fromOverride:true});
@@ -20339,36 +20574,92 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return 1;
   }
 
-  function refreshStatusBars(overrideState = null) {
+  function refreshStatusBars(overrideState = null, verifyVisible = false) {
     if (!DOC || destroyed) return 0;
-    return withChatLayout(viewport => refreshDockedBars(viewport, overrideState));
+    return withChatLayout(viewport => refreshDockedBars(viewport, overrideState, verifyVisible));
   }
 
-  function refreshDockedBars(viewport, overrideState) {
-    moveHubRoots(viewport);
-    if(activeStatusDetail&&!activeStatusDetail.valid())closeOverlay();
-    isolateDirectedProse();
-    sanitizeWhisperSpeakers(DOC, overrideState);
-    const roots = queryAll(DOC, STATUS_ROOT_SELECTOR);
-    if (!roots.length) {
-      detectRawStatusPlaceholder();
-      return 0;
-    }
-    const latestIdx = roots.length - 1;
-    let hydratedCount = 0;
+  function stableHistory(root, cached, verify = false) {
+    if (!cached?.readOnly || cached.epoch !== chatEpoch || cached.revision !== statusContentRevision || dirtyHistory.has(root)) return false;
+    const idx=getStatusRootFloorIndex(root);
+    const message=liveContext()?.chat?.[idx];
+    if (cached.floorIdx!==idx || cached.message!==message || cached.swipe!==message?.swipe_id ||
+        cached.text!==message?.mes || cached.state!==readFloorStatData(idx)) return false;
+    // 明确要求重读或重新入屏时，核实没有发楼层事件的原地修改。常规回执只检查引用。
+    return !verify || (cached.stamp && cached.stamp===statusStamp(cached.state,idx,message,!cached.state));
+  }
 
-    roots.forEach((root, idx) => {
-      const isLatest = idx === latestIdx;
-      const alreadyHydrated = readDataAttr(root, 'data-ks-hydrated', 'ksHydrated') === '1';
-      const wasPrelockHidden = readDataAttr(root, 'data-ks-prelock-hidden', 'ksPrelockHidden') === '1';
-      if (isLatest || alreadyHydrated || wasPrelockHidden || !statusLazyObserver) {
-        const passOverride = isLatest && !isHistoricalFloor(root) ? overrideState : null;
-        if (hydrateStatusBar(root, passOverride, true)) hydratedCount += 1;
-      } else {
-        try { statusLazyObserver.observe(root); } catch { hydrateStatusBar(root, null); }
+  function refreshDockedBars(viewport, overrideState, verifyVisible) {
+    // 宿主可在 MutationObserver 送达前同步触发楼层事件。先收取变更，避免漏挂新壳。
+    const records = statusDomObserver?.takeRecords?.();
+    if (records?.length) recordChatChanges(records);
+    const structural = !dockedRoots || !statusDomObserver || dockedRoots.at(-1)?.isConnected === false;
+    if (structural) {
+      moveHubRoots(viewport);
+      dockedRoots = queryAll(DOC, STATUS_ROOT_SELECTOR);
+    }
+    if(activeStatusDetail&&!activeStatusDetail.valid())closeOverlay();
+    const roots = dockedRoots;
+    const latest = roots.at(-1);
+    let hydratedCount = 0;
+    if (latest && hydrateStatusBar(latest, isHistoricalFloor(latest) ? null : overrideState, true)) hydratedCount++;
+    const history = structural || !statusLazyObserver ? roots : visibleBars;
+    for (const root of history) {
+      if (root === latest || root.isConnected === false) continue;
+      const cached = statusRenders.get(root);
+      if (statusLazyObserver && !observedHistory.has(root)) {
+        observedHistory.add(root);
+        try { statusLazyObserver.observe(root); } catch { observedHistory.delete(root); }
       }
-    });
+      if (!cached && observedHistory.has(root) && root.dataset?.ksPrelockHidden !== '1') continue;
+      if (stableHistory(root,cached,verifyVisible && (!statusLazyObserver || visibleBars.has(root))) || deferHistory(root)) continue;
+      if (dirtyHistory.delete(root)) statusRenders.delete(root);
+      if (hydrateStatusBar(root, null, true)) hydratedCount++;
+    }
+    if (!proseInitialized || !statusDomObserver) {
+      proseInitialized = true;
+      for (const mes of queryAll(DOC,'.mes[mesid]')) dirtyProse.add(mes);
+      sanitizeWhisperSpeakers(DOC,overrideState);
+    } else {
+      for (const mes of dirtyProse) if (mes.isConnected!==false) sanitizeWhisperSpeakers(mes,overrideState);
+    }
+    const current=latest?.closest?.('.mes[mesid]');
+    if (current) dirtyProse.add(current);
+    isolateDirectedProse(dirtyProse);
+    detectRawStatusPlaceholder({changed:dirtyProse});
+    dirtyProse.clear();
     return hydratedCount;
+  }
+
+  const observedHistory = new WeakSet();
+  const visibleBars = new Set();
+  function recordChatChanges(records) {
+    const outside = records.filter(r => !isNodeInsideHydratedStatusRoot(r.target));
+    if (!outside.length) return false;
+    pruneStreamDuplicates(outside);
+    let structure = false;
+    for (const r of outside) {
+      const mes = (r.target?.parentElement && r.target.nodeType === 3 ? r.target.parentElement : r.target)?.closest?.('.mes[mesid]');
+      if (mes) {
+        dirtyProse.add(mes);
+        proseScans.delete(mes);
+      }
+      if (r.type === 'attributes') structure = true;
+      for (const n of [...(r.addedNodes || []), ...(r.removedNodes || [])]) {
+        if (n.nodeType!==1) continue;
+        if (n.matches?.('.mes[mesid]')) dirtyProse.add(n);
+        if (n.matches?.('.mes[mesid], '+STATUS_ROOT_SELECTOR) || n.querySelector?.('.mes[mesid], '+STATUS_ROOT_SELECTOR)) {
+          structure = true;
+          for (const m of queryAll(n,'.mes[mesid]')) dirtyProse.add(m);
+        }
+      }
+    }
+    if (structure) {
+      dockedRoots = null;
+      for (const root of visibleBars) if (!root.isConnected) visibleBars.delete(root);
+      for (const mes of dirtyProse) if (mes.isConnected===false) dirtyProse.delete(mes);
+    }
+    return structure || doesMutationNeedStatusRefresh(outside);
   }
 
   function isNodeInsideHydratedStatusRoot(node) {
@@ -20429,6 +20720,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return false;
   }
 
+  let fitQueued = false;
+  function queueChatFit() {
+    if (destroyed || fitQueued) return;
+    fitQueued = true;
+    scheduleTimeout(() => {
+      fitQueued = false;
+      withChatLayout(sc => fitHubToChat(queryOne(DOC,'#chat'),sc));
+    },0);
+  }
+
   function installStatusObservers() {
     if (!DOC) return;
     const IO = HOST.IntersectionObserver || globalThis.IntersectionObserver;
@@ -20436,9 +20737,17 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       try {
         statusLazyObserver = trackObserver(new IO(entries => {
           entries.forEach(entry => {
-            if (entry.isIntersecting && entry.target) {
-              withChatLayout(() => hydrateStatusBar(entry.target, null, true));
-              try { statusLazyObserver?.unobserve?.(entry.target); } catch {}
+            const root = entry.target;
+            if (!root || destroyed) return;
+            if (entry.isIntersecting && root.isConnected !== false) {
+              visibleBars.add(root);
+              if (!stableHistory(root,statusRenders.get(root),true)) {
+                if (dirtyHistory.delete(root)) statusRenders.delete(root);
+                withChatLayout(() => hydrateStatusBar(root, null, true));
+              }
+              if (dirtySizes.delete(root)) syncStatusRootOnResize(root);
+            } else {
+              visibleBars.delete(root);
             }
           });
         }, { rootMargin: '240px 0px' }));
@@ -20451,10 +20760,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (typeof RO === 'function') {
       const chatArea=queryOne(DOC,'#chat');
       if(chatArea) {
-        const fit=trackObserver(new RO(()=>{if(!destroyed)withChatLayout(sc=>fitHubToChat(chatArea,sc));}));
+        const fit=trackObserver(new RO(queueChatFit));
         fit.observe(chatArea);
-        const viewport=chatScroller(chatArea);
-        if (viewport!==chatArea) fit.observe(viewport);
+        // 首次尺寸通知时 CSS 已应用，再读取滚动层，不在插入样式后强制同步排版。
+        scheduleTimeout(() => {
+          const viewport=chatScroller(chatArea);
+          if (viewport && viewport!==chatArea) fit.observe(viewport);
+        },0);
       }
       let roDebounceTimer = 0;
       const pendingRoRoots = new Set();
@@ -20462,7 +20774,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         statusResizeObserver = trackObserver(new RO(entries => {
           if (destroyed) return;
           for (const entry of entries || []) {
-            if (entry?.target) pendingRoRoots.add(entry.target);
+            const root = entry?.target;
+            if (!root) continue;
+            const box = entry.borderBoxSize?.[0];
+            const prior = statusSizes.get(root);
+            if (box?.inlineSize) {
+              const width = box.inlineSize, height = box.blockSize;
+              if (prior?.width === width && prior.height === height) continue;
+              statusSizes.set(root,{width,height});
+            }
+            pendingRoRoots.add(portraitOwners.get(root) || root);
           }
           if (roDebounceTimer) return;
           roDebounceTimer = scheduleTimeout(() => {
@@ -20487,30 +20808,27 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const targetNode = queryOne(DOC, '#chat') || DOC.body;
       try {
         statusDomObserver = trackObserver(new MO(mutations => {
-          pruneStreamDuplicates(mutations);
-          // Stage 2.9 P0 Fix: Sever 90ms self-trigger loop — ignore mutations inside already-hydrated status roots!
-          if (!doesMutationNeedStatusRefresh(mutations)) return;
+          if (!recordChatChanges(mutations)) return;
           if (debounceTimer) return;
           debounceTimer = scheduleTimeout(() => {
             debounceTimer = 0;
             refreshStatusBars();
-            sanitizeWhisperSpeakers();
-            detectRawStatusPlaceholder();
           }, 90);
         }));
-        statusDomObserver.observe(targetNode, { childList: true, subtree: true });
+        statusDomObserver.observe(targetNode, { childList:true, subtree:true, characterData:true,
+          attributes:true, attributeFilter:['mesid','is_user','is_system'] });
       } catch {
         statusDomObserver = null;
       }
     }
   }
 
-  function syncPhoneUnreadBadges(count) {
+  function syncPhoneUnreadBadges(count, scope = DOC) {
     const safeCount = Math.max(0, Math.round(Number(count) || 0));
     phoneUnreadCount = safeCount;
     if (!DOC) return safeCount;
     const label = safeCount > 99 ? '99+' : String(safeCount);
-    queryAll(DOC, '[data-field="phoneUnreadBadge"]').forEach(badge => {
+    queryAll(scope, '[data-field="phoneUnreadBadge"]').forEach(badge => {
       if (badge.textContent !== label) badge.textContent = label;
       if (badge.hidden !== (safeCount <= 0)) badge.hidden = safeCount <= 0;
     });
@@ -22256,7 +22574,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             input: () => { limitValText.textContent = limitSlider.value; },
             change: async () => {
               const nextLimit = Math.round(clampNumber(limitSlider.value, 1, 8, 3));
-              await commitMvuChanges(stat => {
+              await commitUserChanges(stat => {
                 stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
                 stat.控制.详细角色上限 = nextLimit;
                 return true;
@@ -22401,7 +22719,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
               : (pair.briefEntry && isWorldbookEntryEnabled(pair.briefEntry) ? '略版启用' : '已停用');
 
             const setCharMode = async nextMode => {
-              await commitMvuChanges(stat => {
+              await commitUserChanges(stat => {
                 stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
                 stat.控制.世界书条目覆盖 = stat.控制.世界书条目覆盖 || {};
                 if (nextMode === 'auto') delete stat.控制.世界书条目覆盖[charId];
@@ -22416,7 +22734,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             };
 
             const togglePin = async () => {
-              await commitMvuChanges(stat => {
+              await commitUserChanges(stat => {
                 stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
                 stat.控制.手动固定详细角色 = stat.控制.手动固定详细角色 || {};
                 if (isPinned) delete stat.控制.手动固定详细角色[charId];
@@ -23178,6 +23496,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const style = DOC.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+[data-ks-status]:not([data-ks-hydrated="1"]) [data-ks-mounting]{content-visibility:hidden;contain-intrinsic-block-size:auto var(--ks-chat-room,660px)}
+[data-ks-status] [data-ks-layout-pending]{content-visibility:hidden;contain-intrinsic-block-size:auto 200px}
 /* 狭窄正文列中的提示需要均衡换行，避免把「选项」拆成两半。 */
 .mes_text [data-ks-qopt] :is(.ks-qopt-label,.custom-ks-qopt-label){text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere;color:#d9e0df;font-weight:500;font-size:12px}
 .mes_text [data-ks-qopt] :is(.ks-qopt-pill,.custom-ks-qopt-pill){border-radius:8px;background:#202528;border-color:#3b4547;box-shadow:none;gap:8px;padding:4px 8px}
@@ -23188,6 +23508,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 .mes[mesid]:has(> [data-ks-docked="1"]) > .mes_block{flex:1 1 0%;min-width:0;width:auto}
 .mes[mesid] > [data-ks-docked="1"]{flex:0 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0 0}
 [data-ks-status="1"],.ks-status-root,.custom-ks-status-root{overflow-anchor:none}
+/* 已停靠的历史栏离开屏幕后保留原布局尺寸，滚近时由浏览器恢复排版。 */
+.mes[mesid] > [data-ks-docked="1"]:not([data-collapsed="true"]){content-visibility:auto;contain-intrinsic-block-size:auto var(--ks-chat-room,660px)}
 /* 宿主把翻页箭头绝对定位在楼底。撤走末楼间距时，它们也会向上移动 48px。 */
 .mes[mesid]:has(> [data-ks-docked="1"]) > :is(.swipe_left,.swipeRightBlock){overflow-anchor:none}
 [data-ks-status="1"] [data-ks-fold] [data-field="readonlyBadge"]{font:11px/1.1 system-ui;padding:0;margin:0;border:0;white-space:nowrap;color:#c6d9e7;background:none}
@@ -26423,7 +26745,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         msg.mes=clean;
         if (Array.isArray(msg.swipes)) msg.swipes[msg.swipe_id??0]=clean;
         try {ctx.updateMessageBlock?.(floor,msg);} catch {}
-        ctx.saveChatDebounced?.();
+        if (!mvuBridge?.scheduleChatSave?.()) ctx.saveChatDebounced?.();
       }
     }
     const held=msg.extra?.ksProposal;
@@ -26614,8 +26936,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       if (refreshStat) {
         if (incomingVars?.stat_data) {
           rememberPendingLatestFloorStat(aiFloorId, incomingVars.stat_data);
-          lastCommittedStatData = cloneJson(incomingVars.stat_data);
-          preTurnStatSnapshot = cloneJson(incomingVars.stat_data);
+          lastCommittedStatData = preTurnStatSnapshot = cloneJson(incomingVars.stat_data);
         }
         refreshStatusBars(refreshStat);
       }
@@ -26673,15 +26994,13 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       settledMessageIds.add(dedupKey);
     }
     if (settledStat && shouldFinalizeFloor) {
-      lastCommittedStatData = cloneJson(settledStat);
-      preTurnStatSnapshot = cloneJson(settledStat);
+      lastCommittedStatData = preTurnStatSnapshot = cloneJson(settledStat);
       if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
     }
     const bf = await backfillCharacterLoadouts(false);
     const finalStat = bf?.statData || settledStat || null;
     if (finalStat && shouldFinalizeFloor) {
-      lastCommittedStatData = cloneJson(finalStat);
-      preTurnStatSnapshot = cloneJson(finalStat);
+      lastCommittedStatData = preTurnStatSnapshot = cloneJson(finalStat);
     }
     refreshStatusBars(finalStat);
     await syncWorldbook(false);
@@ -26831,8 +27150,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         const bf = await backfillCharacterLoadouts(false);
         const initStat = bf?.statData || vars?.stat_data || null;
         if (initStat) {
-          lastCommittedStatData = cloneJson(initStat);
-          preTurnStatSnapshot = cloneJson(initStat);
+          lastCommittedStatData = preTurnStatSnapshot = cloneJson(initStat);
         }
         refreshStatusBars(initStat);
       });
@@ -26916,8 +27234,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
             }
             if (finalStat) {
               if (!runMirror || !incomingCopy || !isStatDifferent(finalStat, incomingCopy)) {
-                lastCommittedStatData = cloneJson(finalStat);
-                preTurnStatSnapshot = cloneJson(finalStat);
+                lastCommittedStatData = preTurnStatSnapshot = cloneJson(finalStat);
                 if (targetFloorId >= 0) preTurnFloorId = targetFloorId;
               }
               refreshStatusBars(finalStat);
@@ -27044,15 +27361,11 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
             syncSettled = true;
             if (dedupKey) settledMessageIds.add(dedupKey);
             pendingMirrorSettlement = { incomingStat: cloneJson(incomingStat), report: syncReport, assetReport: syncAssetReport, floorId: aiFloorId, beaconTurn };
-            lastCommittedStatData = cloneJson(incomingStat);
-            preTurnStatSnapshot = cloneJson(incomingStat);
+            lastCommittedStatData = preTurnStatSnapshot = cloneJson(incomingStat);
             if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
           } else if (genuinelyAdvancedNoop) {
             syncNoopAdvanced = true;
             if (dedupKey) settledMessageIds.add(dedupKey);
-            lastCommittedStatData = cloneJson(incomingStat);
-            preTurnStatSnapshot = cloneJson(incomingStat);
-            if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
           }
         }
 
@@ -27073,8 +27386,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           if(pendingBeaconReply)pendingBeaconReply.keys=new Set(KSBeacons.delta(incomingStat,pendingBeaconReply.before).map(r=>r.key));
           // Normal story turn (time/node/innerThought updated, no receipts) OR manual 「重新处理变量」 re-run:
           // Refresh UI immediately & re-verify persisted floor in macrotask WITHOUT re-running receipt accounting!
-          lastCommittedStatData = cloneJson(incomingStat);
-          preTurnStatSnapshot = cloneJson(incomingStat);
+          lastCommittedStatData = preTurnStatSnapshot = cloneJson(incomingStat);
           if (aiFloorId >= 0) preTurnFloorId = aiFloorId;
           schedulePostMvuAuthoritativeSync({
             aiFloorId,
@@ -27191,11 +27503,11 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     if (DOC) {
       onTarget(DOC, 'keydown', ev => {
         if (ev?.key !== 'Escape') return;
-        queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => closeVariantPopover(root));
+        openVariants.forEach(closeVariantPopover);
       });
       onTarget(DOC, 'click', ev => {
         const tgt = ev?.target;
-        queryAll(DOC, STATUS_ROOT_SELECTOR).forEach(root => {
+        openVariants.forEach(root => {
           const popover = queryOne(root, '[data-field="variantPopover"]');
           if (!popover || popover.hidden) return;
           const insidePopover = tgt && findAncestor(tgt, n => n === popover || readDataAttr(n, 'data-ks-status-action', 'ksStatusAction') === 'toggle-variant-menu');
@@ -27289,17 +27601,29 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     if (DOC && DOC !== HOST.document) onTarget(DOC, 'ks:opening-locked', onOpeningLocked);
 
     // State updated from Opening or Phone (auto-backfill unbackfilled Character Format v1 roles!)
+    let pendingPhoneRefresh = null;
+    function showUpdatedStat(incomingStat) {
+      refreshStatusBars(incomingStat);
+      if (!backfillInFlight && hasUnbackfilledRoles(incomingStat || currentState())) {
+        backfillCharacterLoadouts(false).catch(() => {});
+      }
+    }
     onTarget(HOST, 'ks:state-updated', ev => {
       const detail = ev?.detail || {};
-      if (detail.source === 'phone-gacha-pull' || detail.source === 'phone-gacha-backfill') return;
-      const incomingStat = detail.stat_data || null;
-      refreshStatusBars(incomingStat);
-      if (detail.source !== 'auto-loadout-backfill' && !backfillInFlight) {
-        const candidateStat = incomingStat || currentState();
-        if (hasUnbackfilledRoles(candidateStat)) {
-          backfillCharacterLoadouts(false).catch(() => {});
-        }
+      if (detail.source === 'auto-loadout-backfill' || detail.source === 'phone-gacha-pull' || detail.source === 'phone-gacha-backfill') return;
+      // 手机的变量已提交。让该动作先完成整聊保存，再单独刷新状态栏。
+      if (canYield && (detail.source === 'phone-story-sync' || detail.source === 'phone-transfer-send')) {
+        if (pendingPhoneRefresh?.epoch === chatEpoch) return;
+        const job = pendingPhoneRefresh = {epoch:chatEpoch, chat:resolveChatId()};
+        scheduleTimeout(() => {
+          if (pendingPhoneRefresh !== job) return;
+          pendingPhoneRefresh = null;
+          if (job.epoch === chatEpoch && job.chat === resolveChatId()) showUpdatedStat(currentState());
+        }, 0);
+        return;
       }
+      pendingPhoneRefresh = null;
+      showUpdatedStat(detail.stat_data || null);
     });
 
     // Resize listener (close micro-edit popover + V030-UI-03 debounced active role rail visibility)
@@ -27313,7 +27637,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     };
     addDisposer(clearResizeRailTimer);
     onTarget(HOST, 'resize', () => {
-      withChatLayout(sc=>fitHubToChat(queryOne(DOC, '#chat'),sc));
+      queueChatFit();
       if (HOST.innerWidth > 720 || !queryOne(DOC, '#ks-micro-edit-popover')?.contains(DOC.activeElement)) closeMicroEditPopover();
       clearResizeRailTimer();
       resizeRailTimer = scheduleTimeout(() => {
@@ -27327,10 +27651,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
 
     // Page teardown listeners (#715 A#1: bind BOTH iframe window AND HOST so card switches tear down cleanly!)
     onTarget(HOST, 'pagehide', destroy);
-    onTarget(HOST, 'unload', destroy);
     if (typeof window !== 'undefined' && window && window !== HOST) {
       onTarget(window, 'pagehide', destroy);
-      onTarget(window, 'unload', destroy);
     }
 
     // MVU lifecycle events (async-safe for remote ESM 00_mvu_loader.js!)
@@ -27360,15 +27682,22 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         }
       };
       addDisposer(clearRenderDebounceTimer);
-      const onRender = () => {
+      const onRender = floor => {
         if (destroyed) return;
+        dockedRoots = null;
+        if (Number.isInteger(floor)) {
+          const mes = queryOne(DOC,'.mes[mesid="'+floor+'"]');
+          if (mes) {
+            dirtyProse.add(mes); proseScans.delete(mes);
+            const root = dockedHub(mes);
+            if (root) dirtyHistory.add(root);
+          }
+        }
         clearRenderDebounceTimer();
         renderDebounceTimer = scheduleTimeout(() => {
           renderDebounceTimer = 0;
           if (destroyed) return;
           refreshStatusBars();
-          sanitizeWhisperSpeakers();
-          detectRawStatusPlaceholder();
         }, 40);
       };
       const onPreGenAlign = async (_type, _options, dryRun) => {
@@ -27391,6 +27720,10 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           cancelRoundChoice();
           KSSkills.dismiss();
           chatEpoch += 1;
+          dockedRoots = null;
+          proseInitialized = false;
+          dirtyProse.clear();
+          openVariants.forEach(closeVariantPopover);
           endCloudVisit();
           clearWbShardRefreshTimer();
           const epoch = chatEpoch;
@@ -27420,7 +27753,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           syncTransPromptInjection();
           await refreshParsedCharacters(true);
           if (destroyed || epoch !== chatEpoch) return;
-          const bf = await backfillCharacterLoadouts(false);
+          const bf = await backfillCharacterLoadouts(false,{refresh:false});
+          if (canYield) await yieldUi();
           if (destroyed || epoch !== chatEpoch) return;
           const migrated = await reconcileMvuOutfitsAfterWorldbookUpgrade({
             crossSessionOnly: true,
@@ -27429,9 +27763,10 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           if (destroyed || epoch !== chatEpoch) return;
           const chatStat = migrated?.statData || bf?.statData || currentState();
           if (chatStat) {
-            lastCommittedStatData = cloneJson(chatStat);
-            preTurnStatSnapshot = cloneJson(chatStat);
+            lastCommittedStatData = preTurnStatSnapshot = cloneJson(chatStat);
           }
+          if (canYield) await yieldUi();
+          if (destroyed || epoch !== chatEpoch) return;
           refreshStatusBars(chatStat);
           if (!triggerStartupCloudWorldbookSync()) await syncWorldbook(false);
         });
@@ -27550,7 +27885,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
               markFloorSettledOnNoop: false,
             });
             if (destroyed || scheduledEpoch !== chatEpoch) return;
-            if (res?.skipped || !res?.settledSomething) {
+            // 完整结算及已结算回执都已刷新；只有缺回执的兜底路径需要补做。
+            if (res?.skipped && res.reason !== 'already-settled' && !mvuUpdatedFloorKeys.has((resolveChatId() || '__ephemeral__') + '::' + aiFloorId)) {
               if (!isAwaitingMvuVariableUpdate(aiFloorId)) {
                 await backfillCharacterLoadouts(false);
               }
@@ -27601,6 +27937,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     });
     activeObservers.clear();
     statusDomObserver = null;
+    dockedRoots = null;
+    dirtyProse.clear(); visibleBars.clear(); openVariants.clear();
     statusLazyObserver = null;
     statusResizeObserver = null;
     const urlApi = HOST.URL || URL;
@@ -27704,6 +28042,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     refreshParsedCharacters,
     getParsedCharacters,
     getParsedCharacter,
+    applyProfileToRoleRecord,
     backfillCharacterLoadouts,
     switchCharacterForm,
     collectMergedRawForms,
@@ -27833,7 +28172,12 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     getCloudSyncSummary: summarizeCloudSyncStatus,
     closeOverlay,
     // Status Bar & Lifecycle
-    refreshStatusBars,
+    // 外部可在宿主派发事件前整体替换楼层。公开刷新显式重新发现壳。
+    refreshStatusBars(state) {
+      // 手动调用要求同步发现新挂载的节点。普通事件只按观察记录维护节点列表。
+      dockedRoots = null;
+      return refreshStatusBars(state,true);
+    },
     refreshGachaStatus,
     hydrateStatusBar,
     syncStatusRootBackdrop,
@@ -27853,6 +28197,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
   HOST.__KS_CONSOLE__ = publicApi;
 
   async function boot() {
+    const epoch = chatEpoch;
     subscribeRegistryReadyIfNeeded();
     loadSafeModePreference();
     loadCustomVisualConfig();
@@ -27864,24 +28209,41 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     scheduleSkillCapture();
     await preloadVisualBlobs();
     await refreshParsedCharacters(false);
-    const bf = await backfillCharacterLoadouts(false);
+    if (canYield) await yieldUi();
+    if (destroyed || epoch !== chatEpoch) return;
+    const bf = await backfillCharacterLoadouts(false, {refresh:false});
+    if (canYield) await yieldUi();
+    if (destroyed || epoch !== chatEpoch) return;
     const bootMigrated = await reconcileMvuOutfitsAfterWorldbookUpgrade({
       crossSessionOnly: true,
       reason: 'boot-cross-session',
     }).catch(() => null);
+    if (destroyed || epoch !== chatEpoch) return;
     const bootStat = bootMigrated?.statData || bf?.statData || currentState();
     if (bootStat) {
-      lastCommittedStatData = cloneJson(bootStat);
-      preTurnStatSnapshot = cloneJson(bootStat);
+      lastCommittedStatData = preTurnStatSnapshot = cloneJson(bootStat);
     }
     syncTransPromptInjection();
+    if (canYield) await yieldUi();
+    if (destroyed || epoch !== chatEpoch) return;
     refreshStatusBars();
-    sanitizeWhisperSpeakers();
-    detectRawStatusPlaceholder();
-    triggerStartupCloudWorldbookSync();
+    if (canYield) await yieldUi();
+    if (!destroyed && epoch === chatEpoch) triggerStartupCloudWorldbookSync();
   }
 
-  await boot();
+  // 首挂时默认模板尚无楼层数据。保留标题和导航，将空白资料区的首次排版
+  // 合到内容填入后的帧。即使切档或初始化异常，也必须恢复原模板。
+  let placeholder = canYield && queryOne(DOC, '.last_mes [data-ks-docked="1"]:not([data-ks-hydrated="1"]) [data-ks-stage-body]');
+  function releasePlaceholder() {
+    if (placeholder) placeholder.removeAttribute('data-ks-mounting');
+    placeholder = null;
+  }
+  if (placeholder) {
+    placeholder.setAttribute('data-ks-mounting','1');
+    addDisposer(releasePlaceholder);
+  }
+  try { await boot(); }
+  finally { releasePlaceholder(); }
 })().catch(error => {
   console.error('[KinderSurprise] Console bootstrap failed', error);
 });

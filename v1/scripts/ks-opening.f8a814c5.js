@@ -810,7 +810,7 @@ const KS_REGISTRY = (typeof HOST !== 'undefined' && HOST && HOST.__KS_CLOUD_REGI
   // KinderSurprise 统一非阻塞 MVU Host Bridge（D-04 根治模块）
 // 兼容 Node >=22 ESM 直接导入与构建期 export 剥离注入（无 Node 专属依赖）。
 
-const KS_MVU_BRIDGE_VERSION = '1.2.1';
+const KS_MVU_BRIDGE_VERSION = '1.3.0';
 
 function _ksBridgeResolveHost(hostRef) {
   if (hostRef && typeof hostRef === 'object') return hostRef;
@@ -1158,7 +1158,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
   let nativeGet = null;
   let nativeReplace = null;
   let pendingTimer = null;
-  let pendingMetadataDirty = false;
+  let pendingSave = null;
   let installed = true;
 
   function clearPendingTimer() {
@@ -1186,65 +1186,39 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     };
   }
 
-  function scheduleNonBlockingSave(context, scope) {
-    if (!context || typeof context !== 'object') return;
-    if (scope === 'chat') {
-      pendingMetadataDirty = true;
-      if (typeof context.saveMetadataDebounced === 'function') {
-        try {
-          context.saveMetadataDebounced();
-        } catch {
-          // 忽略防抖元数据保存异常
-        }
-      }
-    }
+  // SillyTavern 的 saveMetadata 也会整聊落盘。手机、楼层变量及聊天元数据共用一个待保存项。
+  function scheduleNonBlockingSave(context) {
+    if (!installed || !context) return false;
+    const id = _ksBridgeChatIdentity(context);
+    if (pendingSave && pendingSave.chat === context.chat && pendingSave.id === id) return true;
+    clearPendingTimer();
+    const ticket = pendingSave = { id, chat:context.chat };
     if (typeof context.saveChatDebounced === 'function') {
+      // 原生防抖由宿主负责。只在同一任务内合并重复请求。
       try {
         context.saveChatDebounced();
-        return;
-      } catch {
-        // 回退延迟保存
-      }
+        Promise.resolve().then(() => { if (pendingSave === ticket) pendingSave = null; });
+        return true;
+      } catch { /* 使用本地队列 */ }
     }
-    if (typeof context.saveChat === 'function') {
-      clearPendingTimer();
-      pendingTimer = setTimeout(() => {
-        pendingTimer = null;
-        const live = _ksBridgeLiveContext(host, getContextFn) || context;
-        try {
-          if (pendingMetadataDirty && typeof live?.saveMetadata === 'function') {
-            pendingMetadataDirty = false;
-            Promise.resolve(live.saveMetadata()).catch(() => {});
-          }
-          Promise.resolve(live?.saveChat?.()).catch(() => {});
-        } catch {
-          // 后台异步保存失败不中断交互
-        }
-      }, debounceMs);
-      if (pendingTimer && typeof pendingTimer.unref === 'function') {
-        pendingTimer.unref();
-      }
-    }
+    pendingTimer = setTimeout(() => {
+      if (pendingSave !== ticket) return;
+      flushChatSaveImpl(ticket).catch(() => {});
+    }, debounceMs);
+    pendingTimer?.unref?.();
+    return true;
   }
 
-  async function flushChatSaveImpl() {
+  async function flushChatSaveImpl(ticket = null) {
     clearPendingTimer();
+    pendingSave = null;
     const context = _ksBridgeLiveContext(host, getContextFn);
-    if (!context || typeof context !== 'object') return false;
-    let saved = false;
-    if (pendingMetadataDirty && typeof context.saveMetadata === 'function') {
-      pendingMetadataDirty = false;
-      await context.saveMetadata();
-      saved = true;
+    if (!context || !installed || (ticket && (ticket.chat !== context.chat || ticket.id !== _ksBridgeChatIdentity(context)))) return false;
+    for (const name of ['saveChat','saveChatDebounced','saveMetadata','saveMetadataDebounced']) {
+      if (typeof context[name] !== 'function') continue;
+      return (await context[name]()) !== false;
     }
-    if (typeof context.saveChat === 'function') {
-      await context.saveChat();
-      saved = true;
-    } else if (typeof context.saveChatDebounced === 'function') {
-      context.saveChatDebounced();
-      saved = true;
-    }
-    return saved;
+    return false;
   }
 
   function detachMvu() {
@@ -1343,8 +1317,9 @@ function installKsMvuHostBridge(hostRef, options = {}) {
 
     if (request?.flush === true) {
       await flushChatSaveImpl();
-    } else if (context) {
-      scheduleNonBlockingSave(context, target.scope);
+    } else if (context && !request.deferSave) {
+      // 明确由操作末尾统一保存时，不能再请求一次宿主防抖保存。
+      scheduleNonBlockingSave(context);
     }
     target.assertCurrent();
     return true;
@@ -1413,6 +1388,7 @@ function installKsMvuHostBridge(hostRef, options = {}) {
     _attachMvu: attachMvu,
     getMvuDataSafe: getMvuDataImpl,
     replaceMvuDataSafe: replaceMvuDataImpl,
+    scheduleChatSave: () => scheduleNonBlockingSave(_ksBridgeLiveContext(host, getContextFn)),
     flushChatSave: flushChatSaveImpl,
     enqueueMutation(fn) {
       return enqueueKsMvuMutation(fn, host);
@@ -1428,8 +1404,8 @@ function installKsMvuHostBridge(hostRef, options = {}) {
       return false;
     },
     uninstall() {
-      clearPendingTimer();
-      pendingMetadataDirty = false;
+      if (pendingTimer !== null) flushChatSaveImpl(pendingSave).catch(() => {});
+      pendingSave = null;
       detachMvu();
       installed = false;
       bridge._refCount = 0;
@@ -4210,7 +4186,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.19';
+const KS_CLOUD_WB_VERSION = '0.5.20';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -8693,7 +8669,7 @@ const KSBeacons = (() => {
     return gained;
   }
   // 只在写入成功后确认。包含跳过的旧档基线和先前楼层记录，回档时不依赖当前余额判重。
-  function remember(ctx,stat,before) {
+  function remember(ctx,stat,before,bridge,deferSave = false) {
     const data=meta(ctx);
     const fresh=delta(stat,before).filter(r=>!archive(ctx).includes(r.key));
     if(!data || typeof data!=='object')return fresh;
@@ -8704,7 +8680,7 @@ const KSBeacons = (() => {
     }
     if(seen.size===size)return [];
     data.ksBeaconKeys=[...seen];
-    try {ctx.saveMetadataDebounced?.();} catch {}
+    try {if(!deferSave && !bridge?.scheduleChatSave?.())ctx.saveMetadataDebounced?.();} catch {}
     return fresh;
   }
   function delta(s,prior) {
@@ -10844,7 +10820,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.19';
+  const KS_OPENING_VERSION = '0.5.20';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
@@ -16596,7 +16572,7 @@ const KSSkills = (() => {
       if (meta && typeof meta === 'object') {
         meta[CHAT_META_CONFIG_KEY] = cloneJson(configSnapshot);
         try {
-          ctx?.saveMetadataDebounced?.();
+          if (!bridge.flushChatSave) ctx?.saveMetadataDebounced?.();
         } catch {}
       }
       const savedLast = writeStorageJson(STORAGE_LAST_CONFIG_KEY, {
@@ -23474,11 +23450,9 @@ const KSSkills = (() => {
   function installLifecycleWatchers() {
     if (typeof window !== 'undefined') {
       onGlobal(window, 'pagehide', destroy);
-      onGlobal(window, 'unload', destroy);
     }
     if (HOST && HOST !== (typeof window !== 'undefined' ? window : null)) {
       onGlobal(HOST, 'pagehide', destroy);
-      onGlobal(HOST, 'unload', destroy);
     }
 
     const ctxEvents = liveContext()?.event_types;
@@ -23528,13 +23502,19 @@ const KSSkills = (() => {
     const observeRoot = DOC?.getElementById?.('chat') || DOC?.body;
     if (typeof MutObs === 'function' && observeRoot && typeof observeRoot.appendChild === 'function') {
       try {
-        const observer = new MutObs(() => {
-          if (destroyed) return;
-          if (activeRoot && activeRoot.isConnected) return;
-          const node = findMountNode();
-          if (node) {
-            mount(node);
-          }
+        let pending = false;
+        const observer = new MutObs(records => {
+          if (destroyed || pending || activeRoot?.isConnected) return;
+          const selector = '#' + MOUNT_ID + ', [data-ks-opening="1"]';
+          if (records?.length && !records.some(r => Array.from(r.addedNodes || []).some(n =>
+            n.nodeType === 1 && (n.matches?.(selector) || n.querySelector?.(selector))))) return;
+          pending = true;
+          scheduleTimer(() => {
+            pending = false;
+            if (destroyed || activeRoot?.isConnected) return;
+            const node = findMountNode();
+            if (node) mount(node);
+          }, 0);
         });
         observer.observe(observeRoot, { childList: true, subtree: true });
         addDisposer(() => {
