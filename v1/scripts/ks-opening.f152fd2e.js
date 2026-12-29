@@ -4210,7 +4210,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.16';
+const KS_CLOUD_WB_VERSION = '0.5.17';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -4561,18 +4561,24 @@ function _ksCwbCaptureCardIdentity(H, wbApi, expectedWorldbookName) {
   const scriptsList = Array.isArray(thExt?.scripts) ? thExt.scripts : [];
   const hasKsScript = scriptsList.some((s) => /KS_Opening|KS_Console|KS_Phone/i.test(_ksCwbSafeText(s?.name)));
   const hasIdentity = Boolean(chid !== null || name || avatar || bookName || hasKsScript);
-  const info = { chid, name, avatar, bookName, tags, hasKsScript, hasIdentity };
+  const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+  const chatId = _ksCwbSafeText(meta?.chat_id ?? meta?.chatId ?? meta?.file_name ?? meta?.fileName
+    ?? ctx?.chatId ?? ctx?.chat_id).trim();
+  const info = { chid, name, avatar, bookName, tags, hasKsScript, hasIdentity, chatId };
   info.isKinderSurprise = _ksCwbIsKinderSurpriseCard(info, expectedWorldbookName);
   return info;
 }
 
 function _ksCwbIsSameCardLock(before, after) {
   if (!before || !after) return false;
+  if (typeof before.isCurrent === 'function' && !before.isCurrent()) return false;
+  if (before.chatId && before.chatId !== after.chatId) return false;
   if (after.hasIdentity && !after.isKinderSurprise) return false;
   if (before.hasIdentity && !after.hasIdentity) return false;
   if (before.chid !== null && after.chid !== null && before.chid !== after.chid) return false;
   if (before.name && after.name && before.name !== after.name) return false;
   if (before.avatar && after.avatar && before.avatar !== after.avatar) return false;
+  if (before.bookName && after.bookName && before.bookName !== after.bookName) return false;
   return true;
 }
 
@@ -4693,6 +4699,7 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
     card.appendChild(actions);
     overlay.appendChild(card);
     doc.body.appendChild(overlay);
+    deferBtn.focus?.({ preventScroll: true });
   });
 }
 
@@ -4835,6 +4842,11 @@ function initCloudWorldbookMounter(options = {}) {
     return run;
   }
 
+  // 在排队前锁定归属。切回同一张卡的同一聊天也须通过控制台的 chatEpoch 校验。
+  function captureLock(wbApi, isCurrent) {
+    return { ..._ksCwbCaptureCardIdentity(H, wbApi, getDefaultWorldbookName()), isCurrent };
+  }
+
   function assertCardLock(lockBefore, wbApi) {
     if (destroyed) {
       const err = new Error('云端世界书挂载器已卸载');
@@ -4865,7 +4877,6 @@ function initCloudWorldbookMounter(options = {}) {
     const provided = extractValidManifest(providedManifest);
     if (provided) {
       const version = _ksCwbSafeText(provided.version, KS_CLOUD_WB_VERSION).trim();
-      cachedManifestMem = { manifest: provided, source: 'provided', version, at: Date.now() };
       return { manifest: provided, source: 'provided', version, fromCache: false };
     }
 
@@ -4947,7 +4958,7 @@ function initCloudWorldbookMounter(options = {}) {
         if (typeof sync.readCachedWorldbookShard === 'function') {
           const cached = await sync.readCachedWorldbookShard(shardKey);
           if (cached?.data && Array.isArray(cached.data.entries)) {
-            const sha256 = _ksCwbSafeText(cached.sha256 || shardMeta.sha256).trim().toLowerCase();
+            const sha256 = _ksCwbSafeText(cached.sha256).trim().toLowerCase();
             return {
               rec: cached,
               data: cached.data,
@@ -4965,7 +4976,7 @@ function initCloudWorldbookMounter(options = {}) {
     if (typeof sync.readCachedWorldbookShard === 'function') {
       const cached = await sync.readCachedWorldbookShard(shardKey);
       if (cached?.data && Array.isArray(cached.data.entries)) {
-        const sha256 = _ksCwbSafeText(cached.sha256 || shardMeta.sha256).trim().toLowerCase();
+        const sha256 = _ksCwbSafeText(cached.sha256).trim().toLowerCase();
         return {
           rec: cached,
           data: cached.data,
@@ -5048,12 +5059,16 @@ function initCloudWorldbookMounter(options = {}) {
       const meta = worldsMap[wid] || {};
       const uids = Array.isArray(meta.uids) ? meta.uids.map(Number).filter(Number.isFinite) : [];
       const presentCount = uids.filter((u) => presentUids.has(u)).length;
-      const allPresent = uids.length > 0 && presentCount === uids.length;
       const stampInfo = _ksCwbIsPlainObject(stamp?.mountedWorlds?.[wid]) ? stamp.mountedWorlds[wid] : null;
-      const legacyDetected = allPresent && !stampInfo;
       const stampLegacy = Boolean(stampInfo?.legacy === true || stampTopLegacy);
       const latestSha = _ksCwbSafeText(meta.sha256).trim().toLowerCase();
       const installedSha = _ksCwbSafeText(stampInfo?.sha256).trim().toLowerCase();
+      // 新清单新增 UID 不代表旧书缺页。原版本齐全时等玩家确认更新。
+      const oldCount = Number(stampInfo?.entryCount);
+      const intactOlderShard = !stampLegacy && installedSha && latestSha && installedSha !== latestSha
+        && oldCount > 0 && presentCount === oldCount && oldCount < uids.length;
+      const allPresent = (uids.length > 0 && presentCount === uids.length) || Boolean(intactOlderShard);
+      const legacyDetected = allPresent && !stampInfo;
       const unverifiedLegacy = Boolean(allPresent && (legacyDetected || stampLegacy || !installedSha));
       const shortHash = _ksCwbSafeText(
         unverifiedLegacy
@@ -5075,7 +5090,7 @@ function initCloudWorldbookMounter(options = {}) {
         stampLegacy,
         unverifiedLegacy,
         entryCount: presentCount,
-        totalEntryCount: Number(meta.entryCount) || uids.length,
+        totalEntryCount: intactOlderShard ? oldCount : (Number(meta.entryCount) || uids.length),
         sha256: unverifiedLegacy ? '' : installedSha,
         shortHash,
         latestSha256: latestSha,
@@ -5098,6 +5113,8 @@ function initCloudWorldbookMounter(options = {}) {
         }
       } else {
         unmountedWorldIds.push(wid);
+        // 其它分片可能也有缺页，不能因为修复当前世界丢掉其旧版基线。
+        if (presentCount && stampInfo) effectiveMountedStampMap[wid] = { ...stampInfo };
       }
     }
 
@@ -5211,6 +5228,25 @@ function initCloudWorldbookMounter(options = {}) {
     }
   }
 
+  function isStampEntry(item, stampUid) {
+    return _ksCwbEntryUid(item) === stampUid
+      || (_ksCwbSafeText(item?.name ?? item?.comment).trim() === codec.stampComment && Boolean(codec.parseStamp(item)));
+  }
+
+  async function readSavedWorldbook(wbApi, wbName, lockBefore, expected) {
+    assertCardLock(lockBefore, wbApi);
+    const saved = _ksCwbEntryList(await wbApi.getWorldbook(wbName));
+    assertCardLock(lockBefore, wbApi);
+    const savedUids = new Set(saved.map(_ksCwbEntryUid));
+    const stamp = saved.find(item => _ksCwbEntryUid(item) === codec.stampUid);
+    const expectedStamp = expected?.find(item => _ksCwbEntryUid(item) === codec.stampUid);
+    if (!stamp || !expectedStamp || _ksCwbEntryEnabled(stamp) || stamp.content !== expectedStamp.content
+        || expected.some(item => !savedUids.has(_ksCwbEntryUid(item)))) {
+      throw new Error('酒馆回读的世界书条目或印章与写入不一致');
+    }
+    return saved;
+  }
+
   async function writeWorldbookAtomic(wbApi, wbName, lockBefore, transformEntries) {
     assertCardLock(lockBefore, wbApi);
     let resultEntries = null;
@@ -5222,7 +5258,7 @@ function initCloudWorldbookMounter(options = {}) {
         resultEntries = next;
         return next;
       });
-      return resultEntries;
+      return readSavedWorldbook(wbApi, wbName, lockBefore, resultEntries);
     }
 
     const liveEntries = _ksCwbEntryList(await wbApi.getWorldbook?.(wbName));
@@ -5235,45 +5271,51 @@ function initCloudWorldbookMounter(options = {}) {
     } else {
       throw new Error('酒馆助手缺少 updateWorldbookWith / replaceWorldbook 接口');
     }
-    return resultEntries;
+    return readSavedWorldbook(wbApi, wbName, lockBefore, resultEntries);
+  }
+
+  // 状态探测和写入使用同一绑定解析。名单可能滞后，优先直接读书。
+  async function readPrimaryWorldbook(wbApi, lockBefore) {
+    assertCardLock(lockBefore, wbApi);
+    let bound;
+    try {
+      bound = await wbApi.getCharWorldbookNames?.('current');
+    } catch (err) {
+      // 兼容未提供当前卡绑定查询的宿主，沿用控制台读取的卡内世界书名。
+      if (!lockBefore.bookName) throw err;
+    }
+    const primary = _ksCwbSafeText(bound?.primary).trim();
+    const wbName = primary || lockBefore.bookName || getDefaultWorldbookName();
+    const additional = Array.isArray(bound?.additional) ? [...bound.additional] : [];
+    let entries = [];
+    let readError;
+    try {
+      entries = _ksCwbEntryList(await wbApi.getWorldbook(wbName));
+    } catch (err) {
+      readError = err;
+    }
+    const names = entries.length ? null : await wbApi.getWorldbookNames?.();
+    assertCardLock(lockBefore, wbApi);
+    const missing = Array.isArray(names) && !names.includes(wbName);
+    // 暂时读取失败不能被当成“书不存在”而覆盖原书。
+    if (readError && !missing) throw readError;
+    return { wbName, additional, entries, missing, needsBinding: Boolean(bound && !primary) };
   }
 
   async function ensurePrimaryWorldbook(wbApi, manifest, lockBefore) {
-    assertCardLock(lockBefore, wbApi);
-    let primary = '';
-    let additional = [];
-    try {
-      const bound = await wbApi.getCharWorldbookNames?.('current');
-      primary = _ksCwbSafeText(bound?.primary).trim();
-      if (Array.isArray(bound?.additional)) additional = [...bound.additional];
-    } catch {
-      primary = '';
-    }
-
-    let existingNames = null;
-    try {
-      const rawNames = await wbApi.getWorldbookNames?.();
-      if (Array.isArray(rawNames)) existingNames = rawNames;
-    } catch {
-      existingNames = null;
-    }
-
-    const needsCreate = !primary || (existingNames !== null && !existingNames.includes(primary));
-    if (!needsCreate && typeof wbApi.getWorldbook === 'function') {
-      try {
-        const raw = await wbApi.getWorldbook(primary);
-        assertCardLock(lockBefore, wbApi);
-        if (raw !== null && raw !== undefined) {
-          return { wbName: primary, entries: _ksCwbEntryList(raw), autoCreated: false };
-        }
-      } catch (err) {
-        if (err?.code === _ksCwbCardSwitchedCode) throw err;
-        // Fall through to auto-create
-      }
+    const { wbName: targetName, additional, entries, missing, needsBinding } = await readPrimaryWorldbook(wbApi, lockBefore);
+    const rebind = async () => {
+      assertCardLock(lockBefore, wbApi);
+      if (!wbApi.rebindCharWorldbooks) throw new Error('酒馆助手无法绑定主世界书');
+      await wbApi.rebindCharWorldbooks('current', { primary: targetName, additional });
+      assertCardLock(lockBefore, wbApi);
+    };
+    if (!missing) {
+      if (needsBinding) await rebind();
+      return { wbName: targetName, entries, autoCreated: false };
     }
 
     // Auto-create primary worldbook from core shard + uid=16 stamp and rebind current card
-    const targetName = primary || getDefaultWorldbookName();
     const coreShard = await loadShard('core', manifest.worldbooks.core, manifest.version, { preferCacheOnError: true });
     assertCardLock(lockBefore, wbApi);
 
@@ -5293,12 +5335,11 @@ function initCloudWorldbookMounter(options = {}) {
       throw new Error('酒馆助手缺少 createOrReplaceWorldbook 接口，无法自动初始化主世界书');
     }
 
+    const saved = await readSavedWorldbook(wbApi, targetName, lockBefore, initialEntries);
+    if (needsBinding) await rebind();
     assertCardLock(lockBefore, wbApi);
-    if (typeof wbApi.rebindCharWorldbooks === 'function') {
-      await wbApi.rebindCharWorldbooks('current', { primary: targetName, additional });
-    }
     mirrorStampMetadata(stampPayload, targetName);
-    return { wbName: targetName, entries: initialEntries, autoCreated: true };
+    return { wbName: targetName, entries: saved, autoCreated: true };
   }
 
   function mergeShardsIntoEntries(liveEntries, {
@@ -5319,13 +5360,17 @@ function initCloudWorldbookMounter(options = {}) {
 
     for (const pkg of shardPackages) {
       const { uids, entries, preserveEnabled, isInitialNonActiveWorld } = pkg;
+      const supplied = new Set(entries.map(_ksCwbEntryUid));
       for (const u of uids) {
         const num = Number(u);
+        if (pkg.fillMissingOnly && existingByUid.has(num)) continue;
+        if (!supplied.has(num)) throw new Error('云端或缓存中的世界书分片条目不完整');
         if (Number.isFinite(num)) replaceUids.add(num);
       }
       for (const rawEntry of entries) {
+        const uid = _ksCwbEntryUid(rawEntry);
+        if (pkg.fillMissingOnly && existingByUid.has(uid)) continue;
         const cloned = _ksCwbClone(rawEntry);
-        const uid = _ksCwbEntryUid(cloned);
         if (preserveEnabled && existingByUid.has(uid)) {
           cloned.enabled = _ksCwbEntryEnabled(existingByUid.get(uid));
         } else if (isInitialNonActiveWorld && pkg.worldId && pkg.worldId !== activeWorldId) {
@@ -5345,7 +5390,7 @@ function initCloudWorldbookMounter(options = {}) {
 
     for (const item of liveEntries) {
       const uid = _ksCwbEntryUid(item);
-      if (uid === stampUid) continue;
+      if (isStampEntry(item, stampUid)) continue;
       if (Number.isFinite(uid) && replaceUids.has(uid)) {
         if (replacementByUid.has(uid) && !emittedUids.has(uid)) {
           nextEntries.push(replacementByUid.get(uid));
@@ -5378,10 +5423,7 @@ function initCloudWorldbookMounter(options = {}) {
 
   async function notifyPostMutation(detail, { skipConsoleSync = false, lockBefore = null } = {}) {
     const wbApi = getWbApi();
-    if (lockBefore) {
-      const nowLock = _ksCwbCaptureCardIdentity(H, wbApi, getDefaultWorldbookName());
-      if (!_ksCwbIsSameCardLock(lockBefore, nowLock)) return;
-    }
+    if (lockBefore) assertCardLock(lockBefore, wbApi);
 
     const consoleApi = H?.__KS_CONSOLE__;
     try {
@@ -5397,6 +5439,7 @@ function initCloudWorldbookMounter(options = {}) {
       } catch {
         // ignore
       }
+      if (lockBefore) assertCardLock(lockBefore, wbApi);
       try {
         if (typeof consoleApi?.syncWorldbook === 'function') {
           await consoleApi.syncWorldbook(true);
@@ -5404,6 +5447,7 @@ function initCloudWorldbookMounter(options = {}) {
       } catch {
         // ignore
       }
+      if (lockBefore) assertCardLock(lockBefore, wbApi);
       try {
         if (typeof consoleApi?.reconcileMvuOutfitsAfterWorldbookUpgrade === 'function') {
           await consoleApi.reconcileMvuOutfitsAfterWorldbookUpgrade(detail);
@@ -5413,6 +5457,7 @@ function initCloudWorldbookMounter(options = {}) {
       }
     }
 
+    if (lockBefore) assertCardLock(lockBefore, wbApi);
     try {
       const EventCtor = H?.CustomEvent || globalThis?.CustomEvent;
       if (typeof H?.dispatchEvent === 'function' && typeof EventCtor === 'function') {
@@ -5491,16 +5536,20 @@ function initCloudWorldbookMounter(options = {}) {
       .map((w) => _ksCwbSafeText(w).trim())
       .filter(Boolean);
     const targetIds = [...new Set(list)];
+    const repairOnly = reqOpts.reason === 'startup-auto-mount';
+    const wbApi = getWbApi();
+    const lockBefore = captureLock(wbApi, reqOpts.isCurrent);
 
     return enqueueMutation(async () => {
-      const wbApi = getWbApi();
-      const lockBefore = _ksCwbCaptureCardIdentity(H, wbApi, getDefaultWorldbookName());
       if (lockBefore.hasIdentity && !lockBefore.isKinderSurprise) {
         return { ok: false, aborted: true, reason: 'card-switched', mountedNow: [], alreadyMounted: [], failed: [] };
       }
 
       try {
-        const { manifest, version, source } = await loadManifest({ force: Boolean(reqOpts.force) });
+        assertCardLock(lockBefore, wbApi);
+        const { manifest, version, source } = await loadManifest({
+          force: Boolean(reqOpts.force), providedManifest: reqOpts.manifest,
+        });
         assertCardLock(lockBefore, wbApi);
 
         const primaryRes = await ensurePrimaryWorldbook(wbApi, manifest, lockBefore);
@@ -5511,7 +5560,7 @@ function initCloudWorldbookMounter(options = {}) {
         const autoUpdateOn = typeof sync?.isAutoUpdateEnabled === 'function'
           ? sync.isAutoUpdateEnabled() !== false
           : true;
-        const shouldSyncOutdated = reqOpts.syncOutdated !== false && (autoUpdateOn || reqOpts.syncOutdated === true);
+        const shouldSyncOutdated = !repairOnly && reqOpts.syncOutdated !== false && (autoUpdateOn || reqOpts.syncOutdated === true);
 
         const alreadyMounted = [];
         const toMount = [];
@@ -5581,7 +5630,7 @@ function initCloudWorldbookMounter(options = {}) {
             pendingModules: remainingMods.length > 0 ? remainingMods : dirtyConflictModules,
             pendingReason: dirtyConflictModules.length > 0 ? 'dirty-conflict' : (remainingMods.length > 0 ? 'outdated' : ''),
           });
-          await ensureCoreBaselineCached(manifest, version);
+          if (!repairOnly) await ensureCoreBaselineCached(manifest, version);
           return {
             ok: failed.length === 0,
             mode: 'cloud',
@@ -5611,9 +5660,10 @@ function initCloudWorldbookMounter(options = {}) {
               { preferCacheOnError: needCoreHeal },
             );
             assertCardLock(lockBefore, wbApi);
-            nextCoreSha = coreLoaded.sha256;
+            if (!repairOnly || !inspection.core.entryCount) nextCoreSha = coreLoaded.sha256;
             shardPackages.push({
               kind: 'core',
+              fillMissingOnly: repairOnly,
               worldId: null,
               uids: manifest.worldbooks.core.uids || [],
               entries: coreLoaded.data.entries,
@@ -5643,18 +5693,19 @@ function initCloudWorldbookMounter(options = {}) {
             assertCardLock(lockBefore, wbApi);
             shardPackages.push({
               kind: 'world',
+              fillMissingOnly: repairOnly,
               worldId: wid,
               uids: wMeta.uids || [],
               entries: loaded.data.entries,
               preserveEnabled: wasMounted,
               isInitialNonActiveWorld: !wasMounted && wid !== activeWorldId,
             });
-            nextMountedMap[wid] = {
-              sha256: loaded.sha256,
-              shortHash: loaded.shortHash,
-              entryCount: loaded.data.entries.length,
-              version,
-            };
+            const partial = repairOnly && inspection.worlds[wid]?.entryCount > 0;
+            // 补缺页不代表旧正文也已升级。保留原哈希，或明确标注为待核验旧书。
+            const entryCount = loaded.data.entries.length;
+            nextMountedMap[wid] = partial
+              ? (nextMountedMap[wid] || { sha256: '', shortHash: 'legacy', entryCount, legacy: true })
+              : { sha256: loaded.sha256, shortHash: loaded.shortHash, entryCount, version };
             mountedNow.push(wid);
             updatedModules.push(`worldbook:${wid}`);
           } catch (err) {
@@ -5668,6 +5719,7 @@ function initCloudWorldbookMounter(options = {}) {
           }
         }
 
+        assertCardLock(lockBefore, wbApi);
         let finalEntries = primaryRes.entries;
         if (shardPackages.length > 0) {
           const stampPayload = codec.buildPayload({
@@ -5740,7 +5792,7 @@ function initCloudWorldbookMounter(options = {}) {
         }
 
         statusSnapshot.lastError = '';
-        await ensureCoreBaselineCached(manifest, version);
+        if (!repairOnly) await ensureCoreBaselineCached(manifest, version);
         return {
           ok: true,
           mode: 'cloud',
@@ -5811,15 +5863,14 @@ function initCloudWorldbookMounter(options = {}) {
     }
 
     const reqOpts = _ksCwbIsPlainObject(optionsArg) ? optionsArg : {};
-
+    const wbApi = getWbApi();
+    const lockBefore = captureLock(wbApi, reqOpts.isCurrent);
     return enqueueMutation(async () => {
       const activeWorldId = resolveActiveWorldId();
       if (wid === activeWorldId) {
         return { ok: false, mode: 'cloud', worldId: wid, reason: '当前游玩世界不可卸载' };
       }
 
-      const wbApi = getWbApi();
-      const lockBefore = _ksCwbCaptureCardIdentity(H, wbApi, getDefaultWorldbookName());
       if (lockBefore.hasIdentity && !lockBefore.isKinderSurprise) {
         return { ok: false, aborted: true, worldId: wid, reason: 'card-switched' };
       }
@@ -5866,7 +5917,7 @@ function initCloudWorldbookMounter(options = {}) {
           const filtered = [];
           for (const item of liveEntries) {
             const uid = _ksCwbEntryUid(item);
-            if (uid === inspection.stampUid) continue;
+            if (isStampEntry(item, inspection.stampUid)) continue;
             if (Number.isFinite(uid) && removeUidSet.has(uid)) {
               removedCount += 1;
               continue;
@@ -5953,14 +6004,19 @@ function initCloudWorldbookMounter(options = {}) {
     const reqOpts = _ksCwbIsPlainObject(optionsArg) ? optionsArg : {};
     const interactive = reqOpts.interactive !== false;
     const force = Boolean(reqOpts.force);
+    // v0.5.16 静态壳的冷启动和后台缓存均会调用本接口。由控制台统一只读探测和询问。
+    if (!interactive && (reqOpts.reason === 'loader-init' || reqOpts.reason === 'loader-swr')) {
+      return Promise.resolve({ ok: true, mode: 'cloud', skipped: true, updated: false, updatedModules: [], details: [] });
+    }
+    const wbApi = getWbApi();
+    const lockBefore = captureLock(wbApi, reqOpts.isCurrent);
 
     return enqueueMutation(async () => {
-      const wbApi = getWbApi();
-      const lockBefore = _ksCwbCaptureCardIdentity(H, wbApi, getDefaultWorldbookName());
       if (lockBefore.hasIdentity && !lockBefore.isKinderSurprise) {
         return { ok: false, aborted: true, reason: 'card-switched', updated: false, updatedModules: [], details: [] };
       }
 
+      statusSnapshot.lastError = '';
       let pendingModulesOnError = [];
       try {
         const { manifest, version, source } = await loadManifest({
@@ -6234,7 +6290,7 @@ function initCloudWorldbookMounter(options = {}) {
     };
   }
 
-  async function getDetailedStatus({ forceRefresh = false } = {}) {
+  async function getDetailedStatus({ forceRefresh = false, manifest: providedManifest, isCurrent } = {}) {
     const activeWorldId = resolveActiveWorldId();
     if (!isCloudMode()) {
       const reg = getRegistry();
@@ -6276,22 +6332,11 @@ function initCloudWorldbookMounter(options = {}) {
     }
 
     try {
-      const { manifest, version } = await loadManifest({ force: Boolean(forceRefresh) });
       const wbApi = getWbApi();
-      let wbName = '';
-      try {
-        const bound = await wbApi.getCharWorldbookNames?.('current');
-        wbName = _ksCwbSafeText(bound?.primary).trim();
-      } catch {
-        wbName = '';
-      }
-      wbName = wbName || getDefaultWorldbookName();
-      let entries = [];
-      try {
-        entries = _ksCwbEntryList(await wbApi.getWorldbook?.(wbName));
-      } catch {
-        entries = [];
-      }
+      const lockBefore = captureLock(wbApi, isCurrent);
+      const { manifest, version } = await loadManifest({ force: Boolean(forceRefresh), providedManifest });
+      const { wbName, entries, needsBinding } = await readPrimaryWorldbook(wbApi, lockBefore);
+      assertCardLock(lockBefore, wbApi);
       const inspection = inspectWorldbookState(entries, manifest);
       updateStatusSnapshot(wbName, manifest, inspection);
 
@@ -6306,6 +6351,7 @@ function initCloudWorldbookMounter(options = {}) {
         isCloudMode: true,
         mode: 'cloud',
         wbName,
+        needsBinding,
         version,
         activeWorldId,
         core: inspection.core,
@@ -6320,6 +6366,9 @@ function initCloudWorldbookMounter(options = {}) {
         pendingReason: _ksCwbSafeText(statusSnapshot.pendingReason),
       };
     } catch (err) {
+      if (err?.code === _ksCwbCardSwitchedCode) {
+        return { ok: false, mode: 'cloud', aborted: true, reason: 'card-switched', worlds: [], mountedWorlds: {} };
+      }
       const msg = _ksCwbSafeText(err?.message || err);
       statusSnapshot.lastError = msg;
       return {
@@ -6332,8 +6381,8 @@ function initCloudWorldbookMounter(options = {}) {
         activeWorldId,
         reason: msg,
         worlds: [],
-        mountedWorlds: _ksCwbClone(statusSnapshot.mountedWorlds),
-        mountedWorldIds: [...statusSnapshot.mountedWorldIds],
+        mountedWorlds: {},
+        mountedWorldIds: [],
         unmountedWorldIds: [],
         allMounted: false,
         customEntryCount: statusSnapshot.customEntryCount,
@@ -10795,7 +10844,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.16';
+  const KS_OPENING_VERSION = '0.5.17';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;

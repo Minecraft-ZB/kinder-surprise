@@ -7226,7 +7226,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.16';
+  const KS_CONSOLE_VERSION = '0.5.17';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7353,7 +7353,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.16',
+        version: '0.5.17',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -9212,6 +9212,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return safeText(REG?.meta?.worldbookName, 'KinderSurprise').trim() || 'KinderSurprise';
   }
 
+  async function boundWorldbookName() {
+    try {
+      const bound = await resolveWorldbookApi().getCharWorldbookNames?.('current');
+      if (safeText(bound?.primary).trim()) return bound.primary.trim();
+    } catch {}
+    return resolveActiveWorldbookName();
+  }
+
   function worldbookEntryList(raw) {
     if (Array.isArray(raw)) return raw;
     if (raw && typeof raw === 'object') {
@@ -9273,7 +9281,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const wbApi = resolveWorldbookApi();
     if (wbApi.getWorldbook) {
       try {
+        const epoch = chatEpoch;
         const raw = await wbApi.getWorldbook(resolvedName);
+        if (destroyed || epoch !== chatEpoch) return [];
         const entries = worldbookEntryList(raw);
         worldbookReadCache = { name: resolvedName, entries, at: Date.now() };
         return entries;
@@ -9881,8 +9891,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   async function refreshParsedCharacters(force = false) {
-    const wbName = resolveActiveWorldbookName();
+    const epoch = chatEpoch;
+    const wbName = await boundWorldbookName();
+    if (destroyed || epoch !== chatEpoch) return parsedCharactersById;
     const entries = await readWorldbookCached(wbName, Boolean(force));
+    if (destroyed || epoch !== chatEpoch) return parsedCharactersById;
     lastWorldbookEntries = entries;
     const parser = resolveCharParser();
     const pairingRaw = parser.buildPairing(entries);
@@ -10609,18 +10622,23 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   async function syncWorldbook(forceOrOpts = false) {
+    const epoch = chatEpoch, chat = resolveChatId();
+    const current = () => !destroyed && epoch === chatEpoch && chat === resolveChatId();
     const force = (forceOrOpts && typeof forceOrOpts === 'object')
       ? Boolean(forceOrOpts.force)
       : Boolean(forceOrOpts);
     const ctrl = loadWbCtrlState();
     if (!ctrl.autoEnabled && !force) return { ok: true, skipped: true, changedCount: 0 };
 
-    const wbName = resolveActiveWorldbookName();
+    const wbName = await boundWorldbookName();
+    if (!current()) return { ok: false, aborted: true };
     const entries = await readWorldbookCached(wbName, true);
+    if (!current()) return { ok: false, aborted: true };
     if (!entries.length) return { ok: false, skipped: true, reason: '世界书为空' };
 
     await refreshParsedCharacters(false);
-    const state = currentState();
+    if (!current()) return { ok: false, aborted: true };
+    const state = savedWorldbookState() || currentState();
     const control = state.控制 || {};
     const limit = Math.round(clampNumber(control.详细角色上限, 1, 8, 3));
     const overrides = control.世界书条目覆盖 && typeof control.世界书条目覆盖 === 'object' ? control.世界书条目覆盖 : {};
@@ -10875,6 +10893,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const wbApi = resolveWorldbookApi();
       if (wbApi.updateWorldbookWith) {
         await wbApi.updateWorldbookWith(wbName, list => {
+          if (!current()) return list;
           const arr = worldbookEntryList(list);
           return arr.map((entry, idx) => {
             const uid = getEntryUid(entry, idx);
@@ -10888,6 +10907,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       } else if (wbApi.replaceWorldbook) {
         await wbApi.replaceWorldbook(wbName, updatedEntries);
       }
+      if (!current()) return { ok: false, aborted: true };
       invalidateWorldbookCache();
       worldbookReadCache = { name: wbName, entries: updatedEntries, at: Date.now() };
       lastWorldbookEntries = updatedEntries;
@@ -21022,8 +21042,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return { ok: false, mode: 'cloud', busy: true, message: '正在检查云端更新，请稍候…' };
     }
     cloudCheckInFlight = true;
+    const offered = opts.interactive && cloudVisit?.offer;
+    const checkingChat = resolveChatId();
+    if (cloudVisit) cloudVisit.dismissed = true;
+    if (!opts.interactive) closeCloudNotice();
     try {
-      const res = await sync.checkNow({ forceReload: opts.forceReload !== false });
+      const res = await sync.checkNow({ forceReload: opts.forceReload !== false, interactive: opts.interactive !== false });
       const statusSnap = summarizeCloudSyncStatus();
       const ver = safeText(res?.version || res?.manifestVersion || statusSnap.version || KS_CONSOLE_VERSION).trim();
       const shortHash = safeText(res?.shortHash || res?.hash || statusSnap.shortHash || '').trim();
@@ -21039,7 +21063,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         return { ok: false, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, message: msg, rawError: rawErr, raw: res };
       }
       const updatedMods = extractCloudUpdatedModules(res);
-      const hasUpdate = Boolean(res?.updated === true || res?.reloaded === true || res?.hasUpdate === true || updatedMods.length > 0);
+      const hasUpdate = Boolean(res?.updated === true || res?.reloaded === true || res?.reloaded?.length || res?.hasUpdate === true || updatedMods.length > 0);
+      // 旧壳只转发成功模块，世界书下载失败或玩家保留手改时仍可能返回 ok。
+      const wb = HOST.__KS_CLOUD_WB__?.getStatus?.();
+      if (checkingChat !== resolveChatId()) return { ok: false, mode: 'cloud', aborted: true, message: '已切换对话' };
+      const verified = offered && await readCloudWorldbookStatusAsync({ manifest: offered });
+      if (checkingChat !== resolveChatId()) return { ok: false, mode: 'cloud', aborted: true, message: '已切换对话' };
+      if (wb?.hasPendingUpdate || wb?.pendingModules?.length || wb?.lastError
+        || verified?.hasPendingUpdate || verified?.raw?.ok === false) {
+        const deferred = wb.pendingReason === 'dirty-conflict' && !wb.lastError;
+        const msg = (res?.reloaded?.length ? '脚本已热更新生效。' : '')
+          + (deferred ? '已保留本地修改，世界书暂未更新。' : '世界书尚未更新完成，可稍后重试。');
+        if (opts.silent !== true) showToast(deferred ? 'info' : 'warning', msg);
+        return { ok: false, mode: 'cloud', updated: hasUpdate, deferred, version: ver, message: msg, raw: res };
+      }
       if (hasUpdate) {
         const modNames = updatedMods.map(m => (m.shortHash ? `${m.name}#${m.shortHash}` : m.name)).join(' / ');
         const metaParts = [];
@@ -21049,7 +21086,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         const msg = metaParts.length
           ? `云端已更新至 v${ver}（${metaParts.join(' · ')}）`
           : `云端已更新至 v${ver}`;
-        if (opts.silent !== true) showToast('success', msg);
+        if (opts.silent !== true) showToast('success', opts.interactive && res?.reloaded?.length ? '云端 v' + ver + ' 已热更新生效' : msg);
         return { ok: true, mode: 'cloud', updated: true, version: ver, shortHash, source: sourceHost, updatedModules: updatedMods, message: msg, raw: res };
       }
       const metaParts = [];
@@ -21087,8 +21124,6 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     pendingModules: [],
     dirtyCount: 0,
   };
-  let startupCloudWbSyncPromise = null;
-  let startupCloudWbSyncDone = false;
 
   function normalizeCloudWorldbookStatus(rawStatus) {
     const raw = rawStatus && typeof rawStatus === 'object' ? rawStatus : {};
@@ -21123,6 +21158,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         name: w.name,
         mounted,
         entryCount,
+        incomplete: entryCount < Number(info.totalEntryCount || 0) || (entryCount === 0 && (info.entryCount != null || mInfo?.entryCount != null)),
+        sha256: info.sha256 || mInfo?.sha256,
         shortHash,
         unverifiedLegacy,
         hasUpdate,
@@ -21292,77 +21329,216 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return isPending;
   }
 
-  function triggerStartupCloudWorldbookSync() {
-    if (destroyed) return Promise.resolve({ ok: true, skipped: true, reason: 'destroyed' });
-    const cloudWb = HOST.__KS_CLOUD_WB__;
-    if (!cloudWb || typeof cloudWb.checkAndSyncMountedWorldbooks !== 'function') {
-      return Promise.resolve({ ok: true, skipped: true, reason: 'no-cloud-wb' });
-    }
-    if (typeof cloudWb.isCloudMode === 'function' && !cloudWb.isCloudMode()) {
-      return Promise.resolve({ ok: true, skipped: true, reason: 'offline-mode' });
-    }
-    const preStatus = readCloudWorldbookStatusSync();
-    if (preStatus) {
-      updateWbPendingStateFromResult(null, preStatus);
-      syncWorldbookPendingBadges(null, preStatus);
-    }
-    const syncApi = HOST.__KS_CLOUD_SYNC__;
-    if (syncApi && typeof syncApi.isAutoUpdateEnabled === 'function') {
+  // 一个聊天只做一次只读探测。旧壳会在后台把新版写入缓存，不能用缓存代表正在运行的脚本。
+  let cloudVisit = null;
+  let cloudNotice = null;
+
+  function closeCloudNotice() {
+    if (!cloudNotice) return;
+    const { root, previous } = cloudNotice;
+    cloudNotice = null;
+    removeNode(root);
+    if (previous?.isConnected) previous.focus?.({ preventScroll: true });
+  }
+
+  function endCloudVisit() {
+    cloudVisit = null;
+    closeCloudNotice();
+  }
+
+  async function peekCloudManifest(sync, current) {
+    try {
+      const remote = await sync.getManifest?.({ force: true });
+      const manifest = remote?.manifest || remote;
+      if (manifest?.version && remote?.source !== 'cache' && !remote?.fromCache) return manifest;
+    } catch {}
+    // 旧壳不可用或只给了缓存时，沿用卡壳的公开清单源。只给探测请求设短超时。
+    if (!HOST.fetch) return null;
+    const path = '/gh/Minecraft-ZB/kinder-surprise@cloud-dist/v1';
+    for (const base of ['https://ks.ghuaoi.cc.cd/v1', 'https://fastly.jsdelivr.net' + path,
+      'https://gcore.jsdelivr.net' + path, 'https://cdn.jsdelivr.net' + path]) {
+      if (!current()) return null;
       try {
-        if (syncApi.isAutoUpdateEnabled() === false) {
-          startupCloudWbSyncDone = true;
-          readCloudWorldbookStatusAsync().then(st => {
-            if (destroyed || !st) return;
-            updateWbPendingStateFromResult(null, st);
-            syncWorldbookPendingBadges(null, st);
-          }).catch(() => {});
-          return Promise.resolve({ ok: true, skipped: true, reason: 'auto-update-disabled' });
-        }
+        const response = await HOST.fetch(base + '/manifest.json', {
+          cache: 'no-store', signal: HOST.AbortSignal?.timeout?.(4000),
+        });
+        if (!response.ok) continue;
+        const manifest = await response.json();
+        if (manifest?.version && manifest.scripts && manifest.registry) return manifest;
       } catch {}
     }
-    if (startupCloudWbSyncPromise) return startupCloudWbSyncPromise;
-    startupCloudWbSyncDone = true;
-    startupCloudWbSyncPromise = (async () => {
-      try {
-        const res = await Promise.resolve(cloudWb.checkAndSyncMountedWorldbooks({
-          interactive: false,
-          reason: 'console-init',
-        }));
-        if (destroyed) return res;
-        const postStatus = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
-        if (destroyed) return res;
-        updateWbPendingStateFromResult(res, postStatus);
-        if (res && res.updated === true) {
-          invalidateWorldbookCache();
-          await refreshParsedCharacters(true);
-          if (destroyed) return res;
-          await reconcileMvuOutfitsAfterWorldbookUpgrade({
-            previousEntries: res.previousEntries,
-            nextEntries: res.nextEntries,
-            updatedModules: res.updatedModules,
-            upgradeId: res.upgradeId || res.syncId || '',
-            reason: 'console-init',
-          }).catch(() => {});
-          if (destroyed) return res;
-          refreshStatusBars();
-        }
-        syncWorldbookPendingBadges(null, postStatus);
-        return res;
-      } catch (err) {
-        const errText = safeText(err?.message || err);
-        if (!destroyed) {
-          const fallbackSt = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
-          if (!destroyed) {
-            updateWbPendingStateFromResult({ ok: false, error: errText }, fallbackSt);
-            syncWorldbookPendingBadges(null, fallbackSt);
-          }
-        }
-        return { ok: false, error: errText };
-      } finally {
-        startupCloudWbSyncPromise = null;
+    return null;
+  }
+
+  function cloudUpdateOffer(manifest, local, status) {
+    const from = safeText(local?.version || KS_CONSOLE_VERSION).replace(/^v/, '');
+    const to = safeText(manifest?.version).trim().replace(/^v/, '');
+    if (!to) return null;
+    const order = to.localeCompare(from, 'en', { numeric: true });
+    if (order < 0) return null;
+    const changes = [];
+    const diff = (a, b) => a?.sha256 && b?.sha256 && a.sha256 !== b.sha256;
+    if (['opening', 'console', 'zod', 'phone'].some(k => diff(local?.scripts?.[k], manifest.scripts?.[k]))) {
+      changes.push('核心脚本');
+    }
+    if (diff(local?.registry, manifest.registry) || diff(local?.registry?.core, manifest.registry?.core)
+      || Object.entries(manifest.registry?.worlds || {}).some(([k, v]) => diff(local?.registry?.worlds?.[k], v))) {
+      changes.push('注册表');
+    }
+    if (diff(status?.raw?.core, manifest.worldbooks?.core)) changes.push('核心世界书');
+    for (const row of status?.rows || []) {
+      if (row.mounted && diff(row, manifest.worldbooks?.worlds?.[row.worldId])) changes.push(row.name + '世界书');
+    }
+    if (!order && !changes.length) return null;
+    return { from, to, changes };
+  }
+
+  function showCloudNotice(visit, offer) {
+    if (!DOC?.body || !visit.current() || visit.dismissed || cloudNotice || cloudCheckInFlight) return;
+    const dismiss = () => {
+      if (cloudNotice?.root !== root) return;
+      visit.dismissed = true;
+      closeCloudNotice();
+    };
+    const later = el('button', { type: 'button', text: '暂不更新', on: { click: dismiss } });
+    const apply = el('button', { type: 'button', className: 'ks-cloud-apply', text: '立即更新' });
+    const close = el('button', { type: 'button', className: 'ks-cloud-close', text: '×',
+      attrs: { 'aria-label': '关闭' }, on: { click: dismiss } });
+    const heading = el('div', { id: 'ks-cloud-update-title', text: '发现云端更新' });
+    const version = el('div', { className: 'ks-cloud-versions' }, [
+      el('span', { text: 'v' + offer.from }), el('span', { text: '→' }), el('strong', { text: 'v' + offer.to }),
+    ]);
+    const panel = el('section', { className: 'ks-cloud-notice', attrs: {
+      role: 'dialog', 'aria-labelledby': heading.id, 'aria-modal': 'true',
+    } }, [
+      heading, close, version,
+      el('div', { className: 'ks-cloud-changes', text: offer.changes.join(' / ') || '版本更新' }),
+      el('div', { className: 'ks-cloud-actions', attrs: { 'aria-live': 'polite' } }, [later, apply]),
+    ]);
+    const root = el('div', { id: 'ks-cloud-update-notice', className: 'ks-cloud-shade' }, [panel]);
+    root.addEventListener('click', ev => { if (ev.target === root) dismiss(); });
+    root.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { ev.stopPropagation(); dismiss(); }
+      if (ev.key !== 'Tab') return;
+      const buttons = [close, later, apply].filter(b => !b.disabled);
+      const index = buttons.indexOf(DOC.activeElement);
+      ev.preventDefault();
+      buttons[(index + (ev.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus?.();
+    });
+    apply.addEventListener('click', async () => {
+      if (cloudNotice?.root !== root || apply.disabled || cloudCheckInFlight) return;
+      if (!visit.current()) return dismiss();
+      apply.disabled = later.disabled = true;
+      apply.textContent = '正在更新…';
+      close.focus?.({ preventScroll: true });
+      const result = await checkCloudUpdates({ forceReload: true, interactive: true });
+      // 热更可能只换掉开局脚本和挂载器，仍由原弹窗处理收尾。
+      if (cloudNotice?.root !== root) return;
+      if (result.ok || result.deferred || !visit.current()) dismiss();
+      else {
+        apply.disabled = later.disabled = false;
+        apply.textContent = '重试更新';
+        apply.focus?.({ preventScroll: true });
       }
-    })();
-    return startupCloudWbSyncPromise;
+    });
+    cloudNotice = { root, previous: DOC.activeElement };
+    DOC.body.appendChild(root);
+    later.focus?.({ preventScroll: true });
+  }
+
+  // 最后一楼可能是还没有变量的玩家输入。补挂与开关条目必须取同一份有效楼层数据。
+  function savedWorldbookState() {
+    const env = readMvuEnvelope();
+    if (!env.__ksFallback) return env.stat_data;
+    return findFloorStatDataBefore(liveContext()?.chat?.length);
+  }
+
+  function savedCloudWorlds() {
+    const state = savedWorldbookState();
+    const chat = liveContext()?.chat;
+    const id = safeText(state?.世界?.作品ID).trim();
+    const valid = wid => getWorldList().some(w => w.id === wid);
+    if (!id || !valid(id) || getLiveRegistry() === MINIMAL_FALLBACK_REGISTRY || !chat?.length) return [];
+    if (state.元数据?.身份锁定 !== true && (isOpeningPreLockActive(state)
+      || (chat?.length || 0) <= 1 && state.元数据?.身份锁定 === false)) return [];
+    const ids = new Set([id]);
+    for (const [roleId, role] of Object.entries(state.角色状态 || {})) {
+      const character = REG.characters?.[roleId];
+      const wid = character?.worldId || character?.workId;
+      if (role && valid(wid)) ids.add(wid);
+    }
+    return [...ids];
+  }
+
+  async function restoreCloudWorlds(visit, manifest) {
+    const { current, cloudWb } = visit;
+    const opts = { manifest, isCurrent: current };
+    let status = await readCloudWorldbookStatusAsync(opts);
+    if (!current() || !status) return;
+    const worlds = savedCloudWorlds();
+    visit.awaitingState = !worlds.length;
+    const missing = worlds.filter(id => {
+      const row = status.rows.find(w => w.worldId === id);
+      return !row?.mounted || row.incomplete || status.raw.needsBinding;
+    });
+    if (missing.length && typeof cloudWb.ensureWorldsMounted === 'function') {
+      const isCurrent = () => current() && savedCloudWorlds()[0] === worlds[0];
+      const res = await cloudWb.ensureWorldsMounted(missing, {
+        reason: 'startup-auto-mount', silent: true, syncOutdated: false, skipConsoleSync: true, manifest, isCurrent,
+      });
+      if (!isCurrent() || res?.aborted) return;
+      status = await readCloudWorldbookStatusAsync({ manifest, isCurrent });
+      if (!isCurrent() || !status) return;
+      const restored = status.rows.filter(w => missing.includes(w.worldId) && w.mounted && !w.incomplete);
+      if (restored.length || res?.mountedNow?.length) {
+        invalidateWorldbookCache();
+        await refreshParsedCharacters(true);
+        if (!isCurrent()) return;
+        const applied = await syncWorldbook(true);
+        if (!isCurrent()) return;
+        refreshStatusBars(savedWorldbookState());
+        if (applied.ok && res?.ok !== false && restored.length) {
+          showToast('success', '已自动挂载' + restored.map(w => '《' + w.name + '》').join('、') + '云端世界书分片');
+        }
+      }
+    } else if (worlds.length) {
+      await syncWorldbook(false);
+      if (!current()) return;
+    }
+    updateWbPendingStateFromResult(null, status);
+    syncWorldbookPendingBadges(null, status);
+    return status;
+  }
+
+  function triggerStartupCloudWorldbookSync() {
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    const sync = HOST.__KS_CLOUD_SYNC__;
+    if (destroyed || !cloudWb?.isCloudMode?.() || getLiveRegistry() === MINIMAL_FALLBACK_REGISTRY) return;
+    if (cloudVisit?.current()) return cloudVisit.task;
+    const epoch = chatEpoch, chat = resolveChatId();
+    const visit = cloudVisit = { cloudWb, dismissed: false, current: () => !destroyed && cloudVisit === visit
+      && epoch === chatEpoch && chat === resolveChatId() && cloudWb === HOST.__KS_CLOUD_WB__ && cloudWb.isCloudMode() };
+    visit.task = (async () => {
+      // 旧壳的 checkNow 先换脚本再更新世界书。热重载时等本次手动更新落完，避免两路写同一本书。
+      const manual = HOST.__KS_CLOUD_STATE__?.cp;
+      if (manual) await manual.catch(() => {});
+      if (!visit.current()) return;
+      const cached = await Promise.resolve(sync?.readCachedManifest?.()).catch(() => null);
+      if (!visit.current()) return;
+      const remote = manual || cloudCheckInFlight || !sync ? Promise.resolve(null) : peekCloudManifest(sync, visit.current);
+      const manifest = cached?.worldbooks ? cached : await remote;
+      if (!visit.current()) return;
+      visit.manifest = manifest;
+      const status = await restoreCloudWorlds(visit, manifest);
+      const latest = await remote;
+      if (!latest || !visit.current() || visit.dismissed || cloudCheckInFlight || HOST.__KS_CLOUD_STATE__?.cp) return;
+      const offer = cloudUpdateOffer(latest, sync.getStatus?.(), status);
+      if (offer) {
+        visit.offer = latest;
+        showCloudNotice(visit, offer);
+      }
+    })().catch(() => {});
+    return visit.task;
   }
 
   function readCloudWorldbookStatusSync() {
@@ -21378,14 +21554,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
   }
 
-  async function readCloudWorldbookStatusAsync() {
+  async function readCloudWorldbookStatusAsync(options = {}) {
     const cloudWb = HOST.__KS_CLOUD_WB__;
     if (!cloudWb || typeof cloudWb.isCloudMode !== 'function' || !cloudWb.isCloudMode()) {
       return null;
     }
     try {
       const detailed = typeof cloudWb.getDetailedStatus === 'function'
-        ? await Promise.resolve(cloudWb.getDetailedStatus())
+        ? await Promise.resolve(cloudWb.getDetailedStatus(options))
         : (typeof cloudWb.getStatus === 'function' ? cloudWb.getStatus() : {});
       return normalizeCloudWorldbookStatus({ isCloudMode: true, ...(detailed || {}) });
     } catch {
@@ -23216,6 +23392,20 @@ select.custom-ks-input,select.custom-ks-select,select.ks-input,select.ks-select{
 .ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}
 .ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}
 .ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}
+:is(.ks-cloud-shade,.custom-ks-cloud-shade){position:fixed;top:0;left:0;width:100%;height:100dvh;z-index:2147482900;display:grid;place-items:center;background:rgba(6,9,15,.46);backdrop-filter:blur(5px);padding:14px;box-sizing:border-box}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice){position:relative;box-sizing:border-box;width:min(100%,396px);max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;border:1px solid #aa885b88;border-radius:20px;color:#f5ecdb;background:radial-gradient(ellipse at 50% 0%,#a279372d,transparent 70%),linear-gradient(156deg,#242529f5,#14171dfc);box-shadow:inset 0 1px #ffe9bd20,0 22px 75px #0008;padding:30px clamp(18px,5vw,26px) 22px;text-align:center;font:400 15px/1.55 system-ui,sans-serif}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) #ks-cloud-update-title{font-size:21px;font-weight:650;letter-spacing:.065em;margin:0 24px}
+:is(.ks-cloud-versions,.custom-ks-cloud-versions){display:flex;align-items:center;justify-content:center;gap:14px;color:#cac4bb;font-size:17px;font-variant-numeric:tabular-nums;margin:17px 0 8px}
+:is(.ks-cloud-versions,.custom-ks-cloud-versions) strong{font-size:20px;color:#f7d493}
+:is(.ks-cloud-changes,.custom-ks-cloud-changes){color:#dad4c9;font-size:14px;text-wrap:balance}
+:is(.ks-cloud-actions,.custom-ks-cloud-actions){display:grid;grid-template-columns:1fr 1.14fr;gap:10px;margin-top:24px}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) button{appearance:none;box-sizing:border-box;margin:0;min-height:44px;border:1px solid #ffffff32;border-radius:12px;color:#ede8df;background:#ffffff08;font:500 15px/1.3 system-ui,sans-serif;cursor:pointer;padding:9px 6px;text-shadow:none}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-close,.custom-ks-cloud-close){position:absolute;top:7px;right:7px;width:44px;color:#d8cfbf;background:none;border:none;font-size:24px;padding:0}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-apply,.custom-ks-cloud-apply){background:linear-gradient(116deg,#f8dcaa,#dfb576);font-weight:700;color:#231906;border-color:#f7da9e}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) button:hover{filter:brightness(1.12)}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) button:focus-visible{outline:2px solid #f4d295;outline-offset:3px}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) button:disabled{cursor:progress;opacity:.78}
+
 .custom-ks-cloud-wb-list,.ks-cloud-wb-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .custom-ks-cloud-wb-row,.ks-cloud-wb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:9px;background:rgba(15,23,42,.64);border:1px solid rgba(148,163,184,.18);font-size:12px}
 .custom-ks-cloud-wb-row.is-mounted,.ks-cloud-wb-row.is-mounted{border-color:rgba(56,189,248,.32);background:rgba(12,35,58,.52)}
@@ -26486,6 +26676,11 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     mvuHooksBound = true;
     if (mvu.events.VARIABLE_INITIALIZED) {
       onTavernEvent(mvu.events.VARIABLE_INITIALIZED, async vars => {
+        const visit = cloudVisit;
+        if (visit?.awaitingState && visit.current() && savedCloudWorlds().length) {
+          visit.awaitingState = false;
+          restoreCloudWorlds(visit, visit.manifest).catch(() => {});
+        }
         await refreshParsedCharacters(false);
         const bf = await backfillCharacterLoadouts(false);
         const initStat = bf?.statData || vars?.stat_data || null;
@@ -26877,6 +27072,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     const onWorldbookShardsChanged = ev => {
       if (destroyed) return;
       const incomingDetail = (ev && typeof ev === 'object' && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
+      if (incomingDetail.reason === 'startup-auto-mount') return;
+      const epoch = chatEpoch;
       const prevPending = pendingShardChangeDetail || {};
       const mergedDetail = {
         ...prevPending,
@@ -26898,9 +27095,9 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         const activeDetail = pendingShardChangeDetail || {};
         wbShardRefreshTimer = 0;
         pendingShardChangeDetail = null;
-        if (destroyed) return;
+        if (destroyed || epoch !== chatEpoch) return;
         refreshParsedCharacters(true).then(async () => {
-          if (destroyed) return;
+          if (destroyed || epoch !== chatEpoch) return;
           if (
             (Array.isArray(activeDetail.previousEntries) && activeDetail.previousEntries.length > 0)
             || (Array.isArray(activeDetail.nextEntries) && activeDetail.nextEntries.length > 0)
@@ -26908,9 +27105,10 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           ) {
             await reconcileMvuOutfitsAfterWorldbookUpgrade(activeDetail).catch(() => {});
           }
-          if (destroyed) return;
+          if (destroyed || epoch !== chatEpoch) return;
           const postSt = await readCloudWorldbookStatusAsync().catch(() => readCloudWorldbookStatusSync());
-          if (!destroyed && postSt) {
+          if (destroyed || epoch !== chatEpoch) return;
+          if (postSt) {
             updateWbPendingStateFromResult(null, postSt);
           }
           refreshStatusBars();
@@ -27042,6 +27240,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           cancelRoundChoice();
           KSSkills.dismiss();
           chatEpoch += 1;
+          endCloudVisit();
+          clearWbShardRefreshTimer();
           const epoch = chatEpoch;
           ephemeralChatState = { transPrompt: null, plotBackup: null, stickyQueue: {} };
           closeOverlay();
@@ -27082,7 +27282,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
             preTurnStatSnapshot = cloneJson(chatStat);
           }
           refreshStatusBars(chatStat);
-          await syncWorldbook(false);
+          if (!triggerStartupCloudWorldbookSync()) await syncWorldbook(false);
         });
       }
       if (te.GENERATION_AFTER_COMMANDS) onTavernEvent(te.GENERATION_AFTER_COMMANDS, async (type,options,dryRun)=>{
@@ -27235,8 +27435,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     activeOverlayKind = '';
     lastCloudSyncFeedback = { text: '', isWarn: false, rawError: '', at: 0 };
     wbPendingUpdateState = { hasPending: false, reason: '', pendingModules: [], dirtyCount: 0 };
-    startupCloudWbSyncPromise = null;
-    startupCloudWbSyncDone = false;
+    endCloudVisit();
     outfitReconcileInFlight = null;
     lastOutfitReconcileDetailRef = null;
     lastOutfitReconcileUpgradeId = '';
@@ -27313,10 +27512,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           }
           if (destroyed) return;
           refreshStatusBars();
-          syncWorldbook(false).catch(() => {});
-          if (!startupCloudWbSyncDone) {
-            triggerStartupCloudWorldbookSync();
-          }
+          if (!triggerStartupCloudWorldbookSync()) syncWorldbook(false).catch(() => {});
         }).catch(() => {});
       };
       onRegistryReady.__ksRegistryListenerOwner = 'ks-console';
