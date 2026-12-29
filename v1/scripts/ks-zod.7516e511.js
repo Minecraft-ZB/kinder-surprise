@@ -1,7 +1,63 @@
 (() => {
 'use strict';
+  // 四个入口共用，旧阶只在读入时解释。缺少分片时保留原值，等注册表就绪再校准。
+const KSScale = (() => {
+  const clamp = n => Math.max(0, Math.min(30, Math.trunc(Number(n) || 0)));
+  function level(value) {
+    const text = String(value ?? '').trim();
+    const old = text.match(/^T([0-7])\b/i);
+    if (old) {
+      const rank = ['初阶','中阶','高阶','巅峰'].findIndex(r => text.includes(r));
+      return clamp((7 - Number(old[1])) * 4 + (rank < 0 ? 1 : rank));
+    }
+    return clamp(text.match(/^(?:Lv\.?\s*)?(\d+)/i)?.[1]);
+  }
+  const label = n => 'Lv.' + level(n);
+  const caption = v => ['未受训','受过训练','身经百战','独当一面','一方强者','超凡强者','巅峰强者'][[1,5,10,15,20,25].filter(n => level(v) >= n).length];
+  function equipment(rec) {
+    return Object.entries(rec?.装备 || {}).filter(([,v]) => v?.已装备 && !v.损坏 && v.数量 !== 0).map(([k,v]) => v.显示名 || k);
+  }
+  function role(id, rec, state, reg) {
+    const spec = reg?.characters?.[id]?.combat;
+    const form = rec.当前形态;
+    const same = reg?.characters?.[id]?.worldId === state?.世界?.作品ID;
+    const chapter = same && spec?.chapters?.[state?.世界?.章节号];
+    const current = spec?.forms?.[form];
+    let base = current ?? (same ? chapter : undefined) ?? spec?.level ?? 0;
+    if (current === spec?.level && chapter) base = chapter;
+    for (const gear of [rec.专属装配, ...equipment(rec.背包)]) {
+      if (gear && Object.hasOwn(spec?.gear || {},gear)) base = Math.max(base,spec.gear[gear]);
+    }
+    return base;
+  }
+  function migrate(id, rec, state, reg, grade = '') {
+    const spec = reg?.characters?.[id]?.combat;
+    const raw = rec.战力基准 || rec._战斗力 || '';
+    const info = rec.战力迁移 ??= {原值:raw, 原输出:rec._战斗力 || '', 上次:'', 跟随档案:false};
+    const fresh = !info.上次 || raw !== info.上次;
+    if (fresh) {
+      info.等待校准 = !spec && (!raw || /^T[0-7]/.test(raw));
+      info.跟随档案 = !raw || spec?.legacy?.includes(raw) || raw === 'Lv.' + spec?.level;
+    } else if (spec && info.等待校准) {
+      info.跟随档案 = !info.原值 || spec.legacy?.includes(info.原值);
+      info.等待校准 = false;
+    }
+    const n = info.跟随档案 && spec ? role(id,rec,state,reg) : level(raw);
+    rec.战力基准 = info.上次 = label(n);
+    const offset = ({A:1,B:2,C:3,D:4,E:5,NO_AFFINITY:6})[grade] || 0;
+    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
+  }
+  // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
+  function isUnavailableRole(record) {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+    const unavailable = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|附身控制|失联|失踪|下落不明/;
+    return unavailable.test(String(record.生死状态 || ''))
+      || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && unavailable.test(key));
+  }
+  return {level,clamp,caption,label,role,migrate,equipment,isUnavailableRole};
+})();
 
-const KS_SCHEMA_VERSION = '0.4.5';
+const KS_SCHEMA_VERSION = '0.5.16';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -204,12 +260,7 @@ const DESIRE_STAGES = Object.freeze([
   Object.freeze({ min: 100, max: 100, name: '高潮爆发' }),
 ]);
 
-function isUnavailableRole(record) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
-  const unavailable = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|附身控制|失联|失踪|下落不明/;
-  return unavailable.test(String(record.生死状态 || ''))
-    || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && unavailable.test(key));
-}
+const isUnavailableRole = KSScale.isUnavailableRole;
 
 const ATTITUDE_FORMAT_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
 const VAGUE_ATTITUDE_RE = /(?:普通称呼|熟悉而不过分亲昵的称呼|亲近但符合性格的称呼|带有私人情感的称呼|独特昵称|只属于双方的称呼|最自然的亲密称呼|更自然的称呼|符合身份与场合的称呼|生疏称呼|疏离或贬低的称呼|拒绝用正常称呼|愿意表达真实情绪)/;
@@ -261,63 +312,6 @@ const normalizePlayerAttitude = (value, fallback = '') => {
 
 const attitudeForAffection = value => normalizePlayerAttitude(affectionStageFor(value).attitude);
 
-const COMBAT_TIERS = Object.freeze({
-  T0: 'T0 星球灭绝级·巅峰',
-  T1: 'T1 文明覆灭级·巅峰',
-  T2: 'T2 城市毁灭级·巅峰',
-  T3: 'T3 战场王牌级·巅峰',
-  T4: 'T4 常规战斗级·巅峰',
-  T5: 'T5 准战斗级·巅峰',
-  T6: 'T6 无战力级·巅峰',
-  T7: 'T7 微弱战力级·巅峰',
-});
-const COMBAT_TIER_RANKS = Object.freeze(['初阶', '中阶', '高阶', '巅峰']);
-
-const getCombatTiers = () => {
-  const map = getRegistry()?.combatTiers;
-  return map && typeof map === 'object' && !Array.isArray(map) && Object.keys(map).length > 0
-    ? map
-    : COMBAT_TIERS;
-};
-
-const getCombatTierRanks = () => {
-  const list = getRegistry()?.combatTierRanks;
-  return Array.isArray(list) && list.length > 0 ? list : COMBAT_TIER_RANKS;
-};
-
-const withCombatTierRank = (tier, rank = '巅峰') =>
-  `${String(tier).replace(/·(?:初阶|中阶|高阶|巅峰)$/, '')}·${rank}`;
-
-const normalizeCombatTier = (value, fallback = 'T6 无战力级·巅峰') => {
-  const tiers = getCombatTiers();
-  const text = String(value ?? '').trim();
-  const explicit = text.match(/^T([0-7])(?=\s|·|$)/i);
-  if (explicit) {
-    const rank = text.match(/·(初阶|中阶|高阶|巅峰)/)?.[1] ?? '巅峰';
-    return withCombatTierRank(tiers[`T${explicit[1]}`] ?? COMBAT_TIERS[`T${explicit[1]}`], rank);
-  }
-  const fallbackTier = String(fallback).match(/T[0-7]/)?.[0] ?? 'T6';
-  return withCombatTierRank(tiers[fallbackTier] ?? COMBAT_TIERS[fallbackTier] ?? COMBAT_TIERS.T6);
-};
-
-const combatTierScore = (value, fallback = 'T6 无战力级·巅峰') => {
-  const ranks = getCombatTierRanks();
-  const tier = normalizeCombatTier(value, fallback);
-  const base = Number(tier.match(/^T([0-7])/)?.[1] ?? 6);
-  const rank = ranks.indexOf(tier.match(/·(初阶|中阶|高阶|巅峰)$/)?.[1] ?? '巅峰');
-  return (7 - base) * ranks.length + Math.max(0, rank);
-};
-
-const combatTierFromScore = score => {
-  const tiers = getCombatTiers();
-  const ranks = getCombatTierRanks();
-  const maxScore = 8 * ranks.length - 1;
-  const normalized = clampNumber(Math.trunc(Number(score) || 0), 0, maxScore);
-  const base = 7 - Math.floor(normalized / ranks.length);
-  const rank = ranks[normalized % ranks.length] ?? '巅峰';
-  return withCombatTierRank(tiers[`T${base}`] ?? COMBAT_TIERS[`T${base}`], rank);
-};
-
 const NON_APPLICABLE_AFFINITY = '不适用';
 const NO_AFFINITY_STATUS = '无链接';
 const AFFINITY_GRADE_BOUNDS = Object.freeze({
@@ -363,21 +357,6 @@ const normalizeAffinityStatus = value => {
   return `${parsed.grade} 级（${parsed.score}）`;
 };
 
-const affinityOutputTier = (baseTier, grade) => {
-  const base = combatTierScore(normalizeCombatTier(baseTier));
-  const offsets = { S: 0, A: 1, B: 2, C: 3, D: 4, E: 5, NO_AFFINITY: 6 };
-  return combatTierFromScore(base - (offsets[grade] ?? 0));
-};
-
-const deriveCombatPower = (baseValue, affinityValue, damage = 0, fallback = 'T6 无战力级·巅峰') => {
-  const baseTier = normalizeCombatTier(baseValue, fallback);
-  const parsed = parseAffinityStatus(affinityValue);
-  const grade = parsed.kind === 'unlinked' ? 'NO_AFFINITY' : parsed.grade;
-  const output = grade ? affinityOutputTier(baseTier, grade) : baseTier;
-  const damageSteps = clampNumber(Math.trunc(Number(damage) || 0), 0, 31);
-  return combatTierFromScore(combatTierScore(output) - damageSteps);
-};
-
 // 通用背包/装备/素材条目
 const 持有条目 = z.object({
   显示名: z.string().prefault(''),
@@ -389,7 +368,20 @@ const 持有条目 = z.object({
   标签: z.array(z.string()).prefault([]),
   效果: z.record(z.string(), z.string()).prefault({}),
   估值: 资金值.prefault(0),
+  参考估值: 资金值.optional(),
+  手动估值: 布尔值.optional(),
+  跨界绑定: 布尔值.optional(),
+  来源世界: z.string().optional(),
+  来源角色: z.string().optional(),
+  共鸣角色: z.string().optional(),
+  礼匣编号: z.string().optional(),
+  稀有度: z.string().optional(),
+  技能定义: z.record(z.string(),z.unknown()).optional(),
   已装备: 布尔值.prefault(false),
+  积木: z.array(z.record(z.string(),z.unknown())).optional(),
+  构型布局: z.array(z.array(z.number())).optional(),
+  性质: z.string().optional(),
+  损坏: 布尔值.optional(),
   标星: 布尔值.prefault(false),
   来源: z.string().prefault(''),
   剧情关键: 布尔值.prefault(false),
@@ -491,15 +483,23 @@ const 角色状态Schema = z.object({
   专属装配: 可选文本值.prefault(''),
   扩展特征: z.record(z.string(), z.preprocess(v => (v === null || v === undefined ? '' : String(v)), z.string())).prefault({}),
   阵营: z.string().prefault(''),
-  战力基准: z.string().transform(value => normalizeCombatTier(value)).prefault('T6 无战力级·巅峰'),
+  战力基准: z.string().prefault(''),
+  战力迁移: z.record(z.string(),z.union([z.string(),z.boolean()])).optional(),
   战力折损: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 31)).prefault(0),
-  _战斗力: z.string().prefault('T6 无战力级·巅峰'),
+  _战斗力: z.string().prefault(''),
   羁绊契合度: z.string().transform(value => normalizeAffinityStatus(value)).prefault('不适用'),
   心里话: z.string().prefault(''),
   当前目标: z.string().prefault(''),
   年龄或外观年龄: z.union([z.number(), z.string()]).optional(),
   年龄: z.union([z.number(), z.string()]).optional(),
+  外观年龄: z.union([z.number(), z.string()]).optional(),
+  年龄固定: z.boolean().optional(),
+  种族: z.string().optional(),
   当前在场: 布尔值.prefault(false),
+    敌对: 布尔值.optional(),
+    同行: 布尔值.optional(),
+    队伍成员: 布尔值.optional(),
+    杂兵组: z.string().optional(),
   即时状态: z.record(z.string(), z.boolean()).prefault({}),
   好感度: 关系值.prefault(0),
   _关系阶段: z.string().prefault('陌生'),
@@ -526,7 +526,6 @@ const 角色状态Schema = z.object({
 }).prefault({});
 
 const 角色状态 = 角色状态Schema.transform(entry => {
-  const basePower = normalizeCombatTier(entry.战力基准);
   const affinity = normalizeAffinityStatus(entry.羁绊契合度);
   const affection = clampNumber(Number.isFinite(Number(entry.好感度)) ? Number(entry.好感度) : 0, -100, 100);
   const affectionStage = affectionStageFor(affection);
@@ -534,8 +533,6 @@ const 角色状态 = 角色状态Schema.transform(entry => {
   const desire = clampNumber(Number.isFinite(Number(entry.情欲度)) ? Math.round(Number(entry.情欲度)) : 0, 0, 100);
   return {
     ...entry,
-    战力基准: basePower,
-    _战斗力: deriveCombatPower(basePower, affinity, entry.战力折损, basePower),
     羁绊契合度: affinity,
     好感度: affection,
     _关系阶段: affectionStage.name,
@@ -603,14 +600,18 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.4.5'),
+      卡版本: z.string().prefault('0.5.16'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
+      跨界结算: z.object({
+        branch:z.string(),items:z.array(z.array(z.string())),roles:z.array(z.string()),paid:z.boolean(),
+      }).optional(),
     }).prefault({}),
     身份: z.object({
       姓名: z.string().prefault(''),
       性别与代词: z.string().prefault('男'),
+      年龄固定: z.boolean().optional(),
       年龄或外观年龄: z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 18, 0, 9999)).prefault(18),
       性格: z.string().prefault(''),
       种族或出身: z.string().prefault(''),
@@ -636,8 +637,13 @@ const buildBaseSchema = (reg = getRegistry()) => {
         显示名: z.string().prefault(worldMeta.locName),
       }).prefault({}),
       时间点: z.string().prefault(worldMeta.defaultTime),
+      _纪年: z.object({ 起点:z.string(), 已过整年:z.number() }).optional(),
       模式: z.enum(['主线', '自由探索', '后日谈', '自由模式', '性爱场景']).prefault('主线'),
     }).prefault({}),
+    信标记录: z.array(z.object({
+      key:z.string(), label:z.string(), amount:z.number(), floor:z.number(), branch:z.string(),
+      currencies:z.record(z.string(),z.number()).optional(),
+    })).optional(),
     剧情状态: z.object({
       长期目标: z.string().prefault(''),
       当前事件: z.string().prefault(''),
@@ -675,6 +681,8 @@ const buildBaseSchema = (reg = getRegistry()) => {
       _收支账本: z.array(z.string()).transform(list => list.slice(-60)).prefault([]),
     }).prefault({}),
     能力: z.object({
+      战术: z.record(z.string(),z.unknown()).optional(),
+      技能草案: z.record(z.string(),z.unknown()).optional(),
       能力条目: z.record(z.string(), 能力条目).prefault({}),
       当前限制: z.record(z.string(), z.boolean()).prefault({}),
     }).prefault({}),
@@ -714,8 +722,10 @@ const finalizeState = state => {
     delete roles.__player__;
     const pendingEvents = state?.剧情状态?.待处理事件;
     const canParticipate = rec => !isUnavailableRole(rec) && rec.当前在场 === true && !rec.即时状态?.据点待命;
-    Object.entries(roles).forEach(([, record]) => {
+    Object.entries(roles).forEach(([id, record]) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+      const link = parseAffinityStatus(record.羁绊契合度);
+      KSScale.migrate(id, record, state, getRegistry(), link.kind === 'unlinked' ? 'NO_AFFINITY' : link.grade);
       // 首次会合只以现场事实为准，不随结缘、回合或好感自动增长。
       const history = record.已知信息;
       if (canParticipate(record) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
