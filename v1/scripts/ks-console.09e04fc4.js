@@ -7202,7 +7202,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.20';
+  const KS_CONSOLE_VERSION = '0.5.21';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7329,7 +7329,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.20',
+        version: '0.5.21',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -20782,6 +20782,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
               const width = box.inlineSize, height = box.blockSize;
               if (prior?.width === width && prior.height === height) continue;
               statusSizes.set(root,{width,height});
+              if (height>0 && root.dataset?.ksDocked==='1' && root.dataset.collapsed!=='true' &&
+                  root.dataset.uiVisible!=='false' && root.dataset.ksNoRecord!=='1') {
+                root.style.setProperty('--ks-measured-room',height+'px');
+              }
             }
             pendingRoRoots.add(portraitOwners.get(root) || root);
           }
@@ -20808,6 +20812,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const targetNode = queryOne(DOC, '#chat') || DOC.body;
       try {
         statusDomObserver = trackObserver(new MO(mutations => {
+          sendFollow?.changes(mutations);
           if (!recordChatChanges(mutations)) return;
           if (debounceTimer) return;
           debounceTimer = scheduleTimeout(() => {
@@ -23508,12 +23513,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 .mes[mesid]:has(> [data-ks-docked="1"]) > .mes_block{flex:1 1 0%;min-width:0;width:auto}
 .mes[mesid] > [data-ks-docked="1"]{flex:0 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:8px 0 0}
 [data-ks-status="1"],.ks-status-root,.custom-ks-status-root{overflow-anchor:none}
-/* 已停靠的历史栏离开屏幕后保留原布局尺寸，滚近时由浏览器恢复排版。 */
-.mes[mesid] > [data-ks-docked="1"]:not([data-collapsed="true"]){content-visibility:auto;contain-intrinsic-block-size:auto var(--ks-chat-room,660px)}
-/* 宿主把翻页箭头绝对定位在楼底。撤走末楼间距时，它们也会向上移动 48px。 */
+/* 新栏停靠到移出近底区之前始终使用实际布局。远端旧栏保留已测高度。 */
+.mes[mesid] > [data-ks-docked="1"][data-ks-near-bottom="1"]{content-visibility:visible}
+.mes[mesid] > [data-ks-docked="1"]:not([data-ks-near-bottom="1"]):not([data-collapsed="true"]){content-visibility:auto;contain-intrinsic-block-size:auto var(--ks-measured-room,var(--ks-chat-room,660px))}
+/* 宿主把翻页箭头绝对定位在楼底，预留空间不随末楼身份改变。 */
 .mes[mesid]:has(> [data-ks-docked="1"]) > :is(.swipe_left,.swipeRightBlock){overflow-anchor:none}
 [data-ks-status="1"] [data-ks-fold] [data-field="readonlyBadge"]{font:11px/1.1 system-ui;padding:0;margin:0;border:0;white-space:nowrap;color:#c6d9e7;background:none}
 @media(max-width:720px){
+.mes[mesid] > [data-ks-status="1"][data-ks-docked="1"]{margin-bottom:0}
 .mes[mesid]:is(.last_mes,.swipes_visible):has(> .swipeRightBlock,> .swipe_left) > [data-ks-docked="1"]{--ks-nav-gutter:36px}
 }
 .mes:has(> [data-ks-docked="1"]) .mes_text [data-ks-status]{display:none!important}
@@ -23538,7 +23545,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 :is(.ks-mini-actions,.custom-ks-mini-actions) :is(.ks-g-btn,.custom-ks-g-btn){background:#183147;border:1px solid #466178;border-radius:9px;min-height:36px;width:auto;padding:6px 10px;color:#d6eaff;cursor:pointer;font:13px system-ui}
 :is(.ks-mini-scroll,.custom-ks-mini-scroll) :is(.ks-g-empty,.custom-ks-g-empty){display:block;padding:9px}
 @media(min-width:721px){
-.mes[mesid]:is(.last_mes,.swipes_visible) > [data-ks-status="1"][data-ks-docked="1"]{margin-bottom:48px}
+.mes[mesid]:has(> .swipeRightBlock,> .swipe_left) > [data-ks-status="1"][data-ks-docked="1"]{margin-bottom:48px}
 .mes[mesid] > [data-ks-docked="1"][data-ui-visible="true"]{max-height:var(--ks-chat-room,660px)}
 .mes[mesid] > [data-ks-docked="1"][data-ui-visible="true"] [data-ks-stage-body]{min-height:0!important}
 }
@@ -26289,20 +26296,214 @@ async function renderUserRound(floor) {
 function chatScroller(chat) {
   if (!chat) return null;
   let viewport;
-  for (let n=queryOne(chat,'.mes[mesid]')?.parentElement || chat; n; n=n.parentElement) {
+  const message=queryOne(chat,'.mes.last_mes[mesid]') || queryOne(chat,'.mes[mesid]');
+  for (let n=message?.parentElement || chat; n; n=n.parentElement) {
     if (!n.clientHeight) continue;
     const overflow=HOST.getComputedStyle?.(n)?.overflowY || n.style?.overflowY;
     if (!/^(auto|scroll|overlay)$/.test(overflow)) continue;
     if (n.scrollHeight>n.clientHeight) return n;
     viewport ??= n;
   }
+  const page=DOC.scrollingElement;
+  if (page?.clientHeight && page.scrollHeight>page.clientHeight &&
+      !/^(hidden|clip)$/.test(HOST.getComputedStyle?.(page)?.overflowY)) return page;
   return viewport || chat;
 }
 
-// 只包同步排版。离开底部的读者保留原位置，不排队补滚，也不接管宿主的流式跟底。
+// 只跟随本次追加的用户楼。宿主插历史也会发 MESSAGE_SENT，且可能先报生成结束、再停靠末栏。
+let sendFollow;
+function installSendFollow(te,events) {
+  let count=liveContext()?.chat?.length || 0, pending=null, turn=null;
+  let frame=null, settle=0, touchY=null, drag=null, sizing=null, tail=null;
+  const capture={capture:true,passive:true};
+  function stopWatching() {
+    if (frame!==null) HOST.cancelAnimationFrame?.(frame);
+    clearTrackedTimeout(settle);
+    sizing?.disconnect();
+    frame=sizing=tail=null;
+    settle=0;
+  }
+  function reset() {
+    stopWatching();
+    turn=pending=touchY=drag=null;
+    count=liveContext()?.chat?.length || 0;
+  }
+  function current() {
+    if (!turn || turn.resting || destroyed) return false;
+    if (turn.epoch!==chatEpoch || turn.id!==resolveChatId() || turn.chat.isConnected===false ||
+        liveContext()?.chat?.[turn.floor]!==turn.message) {
+      reset();
+      return false;
+    }
+    return !turn.released;
+  }
+  function pin() {
+    if (!current()) return;
+    const sc=chatScroller(turn.chat);
+    if (!sc?.clientHeight) return;
+    const bottom=Math.max(0,sc.scrollHeight-sc.clientHeight);
+    if (Math.abs(bottom-sc.scrollTop)>=1) sc.scrollTop=bottom;
+  }
+  function queue() {
+    if (!turn || turn.resting || turn.released || frame!==null || destroyed) return;
+    if (!HOST.requestAnimationFrame) return pin();
+    frame=HOST.requestAnimationFrame(()=>{frame=null;pin();});
+  }
+  function finish(final=false) {
+    if (!turn) return;
+    pin();
+    if (!turn) return;
+    turn.final ||= final;
+    // 结束后只做短收尾，不猜宿主保存耗时。保留本轮身份供迟到的末楼回执核对。
+    clearTrackedTimeout(settle);
+    settle=scheduleTimeout(()=>{
+      pin();
+      if (!turn) return;
+      stopWatching();
+      if (turn.final) turn=null;
+      else turn.resting=true;
+    },260);
+  }
+  function confirm(index,sent=false) {
+    const list=liveContext()?.chat, floor=Number(index), message=list?.[floor];
+    if (destroyed || !message?.is_user || message.is_system || floor!==list.length-1) return;
+    if (turn?.message===message) {
+      if (!turn.generating && !turn.released) {turn.resting=false;finish();}
+      else pin();
+      return;
+    }
+    // 载入历史时也可能逐条发 USER_MESSAGE_RENDERED，单独的渲染通知不代表玩家发送。
+    if (!sent && !pending) return;
+    if (floor!==(pending?.floor ?? count) || (pending && pending.id!==resolveChatId())) return;
+    const chat=queryOne(DOC,'#chat');
+    if (!chat) return;
+    stopWatching();
+    turn={chat,floor,message,epoch:chatEpoch,id:resolveChatId(),released:!!pending?.released,generating:!!pending?.generating};
+    pending=null;
+    count=list.length;
+    if (turn.released) {if (!turn.generating) finish(true);return;}
+    if (HOST.ResizeObserver) {
+      sizing=new HOST.ResizeObserver(pin);
+      sizing.observe(chatScroller(chat));
+    }
+    pin();
+    if (!turn?.generating) finish(); // /send 等只发用户楼的操作没有生成结束通知。
+  }
+  function changes(records) {
+    if (pending) confirm(pending.floor);
+    if (!turn || turn.released) return;
+    // 有些宿主只有发送、渲染回执。只在紧邻的 AI 回复真的接入时恢复跟底。
+    if (!turn.generating && !turn.final) {
+      const list=liveContext()?.chat;
+      const reply=list?.[turn.floor+1];
+      if (reply && list.length===turn.floor+2 && !reply.is_user && !reply.is_system) {
+        clearTrackedTimeout(settle);
+        turn.resting=false;
+        turn.generating=true;
+      }
+    }
+    if (turn.resting) return;
+    const next=queryOne(turn.chat,'.mes.last_mes');
+    const changed=next!==tail;
+    if (changed) {
+      if (tail) sizing?.unobserve?.(tail);
+      tail=next;
+      if (tail) sizing?.observe(tail);
+    }
+    // 等到下一帧才首调会晚于宿主的 scroll 锁定和已经排队的绘制回调。
+    // 只为换楼和正文批次同步校准。计时器、角标等其它变动合并到帧尾。
+    if (changed || records.some(({target})=>
+      (target?.nodeType===3 ? target.parentElement : target)?.closest?.('.mes_text'))) pin();
+    queue();
+  }
+  // 点击、表单与回车只登记意图。换行、输入法确认和被取消的提交不滚动。
+  function intend(e) {
+    if (e.isComposing || e.shiftKey || e.altKey) return;
+    const input=queryOne(DOC,'#send_textarea');
+    if (!input?.value?.trim() || input.disabled) return;
+    pending={floor:liveContext()?.chat?.length, id:resolveChatId(), released:false};
+  }
+  onTarget(DOC,'click',e=>{if (e.target?.closest?.('#send_but')) intend(e);},capture);
+  onTarget(DOC,'submit',e=>{if (e.target?.id==='send_form') intend(e);},capture);
+  onTarget(DOC,'keydown',e=>{
+    if (e.key==='Enter' && e.target?.id==='send_textarea') intend(e);
+    if (['PageUp','ArrowUp','Home'].includes(e.key)) release();
+  },capture);
+  function release() {
+    if (pending) pending.released=true;
+    if (!turn) return;
+    turn.released=true;
+    sizing?.disconnect();
+    if (frame!==null) HOST.cancelAnimationFrame?.(frame);
+    frame=null;
+  }
+  onTarget(DOC,'touchstart',e=>{touchY=e.touches?.[0]?.clientY;},capture);
+  for (const event of ['touchend','touchcancel']) onTarget(DOC,event,()=>{touchY=null;},capture);
+  onTarget(DOC,'touchmove',e=>{
+    if (touchY!=null && e.touches?.[0]?.clientY-touchY>12) release();
+  },capture);
+  onTarget(DOC,'wheel',e=>{if (e.deltaY<0) release();},capture);
+  // 只有从滚动条起拖才以位置倒退判定上翻。顶部卸楼也会让 scrollTop 变小。
+  function startDrag(e) {
+    if ((!turn && !pending) || e.pointerType==='touch' || e.button!==0) return;
+    const sc=chatScroller(queryOne(DOC,'#chat'));
+    if (!sc) return;
+    const box=sc.getBoundingClientRect();
+    const left=box.left+(sc.clientLeft||0);
+    if ((e.clientX>=left+sc.clientWidth && e.clientX<=box.right) || (e.clientX>=box.left && e.clientX<left))
+      drag={sc,y:e.clientY,top:sc.scrollTop};
+  }
+  onTarget(DOC,'pointerdown',startDrag,capture);
+  onTarget(DOC,'mousedown',startDrag,capture);
+  onTarget(DOC,'pointermove',e=>{if (drag && e.clientY<drag.y) release();},capture);
+  onTarget(DOC,'scroll',e=>{
+    if (drag && (e.target===drag.sc || e.target===DOC) && drag.sc.scrollTop<drag.top) release();
+  },capture);
+  for (const event of ['pointerup','pointercancel','mouseup']) onTarget(DOC,event,()=>{drag=null;},capture);
+  onTarget(HOST,'resize',queue,capture);
+  onTarget(HOST.visualViewport,'resize',queue,capture);
+  // ST 在处理 /send 前也会报 STARTED，只有越过命令阶段才等待生成回执。
+  const generating=events.GENERATION_AFTER_COMMANDS || te.GENERATION_STARTED;
+  onTavernEvent(generating,(type,options,dryRun)=>{
+    if (dryRun || options?.automatic_trigger || (type && type!=='normal')) return;
+    if (!events.GENERATION_AFTER_COMMANDS && queryOne(DOC,'#send_textarea')?.value?.trimStart().startsWith('/')) return;
+    const floor=liveContext()?.chat?.length;
+    if (turn && turn.floor===floor-1 && !pending) {
+      clearTrackedTimeout(settle);
+      turn.generating=true;
+      turn.resting=false;
+      return;
+    }
+    if (!pending || pending.floor!==floor) pending={floor,id:resolveChatId()};
+    pending.generating=true;
+  });
+  onTavernEvent(te.MESSAGE_SENT,index=>confirm(index,true));
+  onTavernEvent(te.USER_MESSAGE_RENDERED,index=>confirm(index));
+  onTavernEvent(te.CHAT_CHANGED,reset);
+  onTavernEvent(te.MESSAGE_DELETED,reset);
+  onTavernEvent(te.MESSAGE_SWIPED,reset);
+  onTavernEvent(te.GENERATION_ENDED,()=>{if (!turn) pending=null;finish();});
+  onTavernEvent(te.GENERATION_STOPPED,()=>{pending=null;finish(true);});
+  onTavernEvent(te.CHARACTER_MESSAGE_RENDERED,index=>{
+    count=liveContext()?.chat?.length || 0;
+    if (turn && Number(index)===turn.floor+1 && Number(index)===count-1) {
+      turn.resting=false;
+      finish(true);
+    }
+  });
+  addDisposer(reset);
+  return {changes,pin,get active(){return !!turn && !turn.resting;}};
+}
+
+// 护航外只补偿本次同步排版。玩家已上翻时连原有的微调也暂停。
 function withChatLayout(render) {
   const sc=chatScroller(queryOne(DOC,'#chat'));
   if (!sc?.clientHeight) return render(sc);
+  if (sendFollow?.active) {
+    const result=render(sc);
+    sendFollow.pin();
+    return result;
+  }
   const height=sc.scrollHeight, top=sc.scrollTop, gap=Math.max(0,height-sc.clientHeight-top);
   const result=render(sc);
   if (gap<=80 && sc.isConnected!==false) {
@@ -26335,13 +26536,22 @@ function fitHubToChat(chat, viewport) {
     mobileRoom = null;
     room = Math.max(400, Math.floor(height - 68)) + 'px';
   }
-  for (const r of queryAll(chat, '[data-ks-docked="1"]')) {
+  const bars=queryAll(chat, '[data-ks-docked="1"]');
+  for (const [i,r] of bars.entries()) {
+    const near=i>=bars.length-4;
+    if (near!==(r.getAttribute('data-ks-near-bottom')==='1')) {
+      if (near) r.setAttribute('data-ks-near-bottom','1');
+      else r.removeAttribute('data-ks-near-bottom');
+    }
     if (mobile) {
       if (r.style.getPropertyValue('--ks-mobile-room') !== room) r.style.setProperty('--ks-mobile-room', room);
     } else {
       if (r.style.getPropertyValue('--ks-mobile-room')) r.style.removeProperty?.('--ks-mobile-room');
     }
-    if (r.style.getPropertyValue('--ks-chat-room') !== room) r.style.setProperty('--ks-chat-room', room);
+    if (r.style.getPropertyValue('--ks-chat-room') !== room) {
+      r.style.removeProperty?.('--ks-measured-room');
+      r.style.setProperty('--ks-chat-room', room);
+    }
   }
 }
 // 只在所属楼的直接子节点中认领壳，历史楼层和正在流式改写的正文互不干扰。
@@ -27665,6 +27875,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       GENERATION_AFTER_COMMANDS: teRaw.GENERATION_AFTER_COMMANDS || 'generation_after_commands',
       GENERATION_STARTED: teRaw.GENERATION_STARTED || 'generation_started',
       MESSAGE_SENT: teRaw.MESSAGE_SENT || 'message_sent',
+      USER_MESSAGE_RENDERED: teRaw.USER_MESSAGE_RENDERED || 'user_message_rendered',
+      GENERATION_STOPPED: teRaw.GENERATION_STOPPED || 'generation_stopped',
       CHARACTER_MESSAGE_RENDERED: teRaw.CHARACTER_MESSAGE_RENDERED || 'character_message_rendered',
       MESSAGE_RENDERED: teRaw.MESSAGE_RENDERED || 'message_rendered',
       MESSAGE_UPDATED: teRaw.MESSAGE_UPDATED || 'message_updated',
@@ -27674,6 +27886,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       GENERATION_ENDED: teRaw.GENERATION_ENDED || 'generation_ended',
     };
     if (te) {
+      sendFollow=installSendFollow(te,teRaw);
       let renderDebounceTimer = 0;
       const clearRenderDebounceTimer = () => {
         if (renderDebounceTimer) {
@@ -27777,8 +27990,8 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         if(!sendingRound?.running)sendingRound=(!type || type==='normal') && !options?.automatic_trigger
           ? {epoch:chatEpoch,chat:KSTactics.chatKey(liveContext())}:null;
       });
-      onTavernEvent(teRaw.USER_MESSAGE_RENDERED || 'user_message_rendered',renderUserRound);
-      onTavernEvent(teRaw.GENERATION_STOPPED || 'generation_stopped',cancelRoundChoice);
+      onTavernEvent(te.USER_MESSAGE_RENDERED,renderUserRound);
+      onTavernEvent(te.GENERATION_STOPPED,cancelRoundChoice);
       if (te.GENERATION_STARTED) onTavernEvent(te.GENERATION_STARTED, onPreGenAlign);
       if (te.MESSAGE_SENT) {
         onTavernEvent(te.MESSAGE_SENT, async (floor) => {

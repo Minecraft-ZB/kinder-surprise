@@ -1,42 +1,42 @@
 {
-  "version": "0.5.20",
+  "version": "0.5.21",
   "schemaVersion": 1,
-  "generatedAt": "v0.5.20+0a958c9cddc6",
+  "generatedAt": "v0.5.21+5a7061ef0cdb",
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.f8a814c5.js",
-      "sha256": "f8a814c58e22836c7d56a63ccb3d3164d4ba69dc5227135d4c77bacfd1b65dca",
-      "shortHash": "f8a814c5",
+      "file": "scripts/ks-opening.71e53c2c.js",
+      "sha256": "71e53c2c78bde715844266e61a8079c3a3352cd7a9b672e1185cfa6b2ffc7833",
+      "shortHash": "71e53c2c",
       "bytes": 1033833,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.77a5631a.js",
-      "sha256": "77a5631ae36d7ef5b4e35ab02cc55559c80febd12d71947cb676303d4c2cf776",
-      "shortHash": "77a5631a",
-      "bytes": 1566536,
+      "file": "scripts/ks-console.09e04fc4.js",
+      "sha256": "09e04fc46086284249605f0e5aa57dbfd223188fe9c4b33b87d14b7a53be8e71",
+      "shortHash": "09e04fc4",
+      "bytes": 1575871,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
-      "file": "scripts/ks-zod.1acb4964.js",
-      "sha256": "1acb496420a7e5d0f81daa4b15dda5e507cf2c4bc50d88306f21c5145f96cec8",
-      "shortHash": "1acb4964",
+      "file": "scripts/ks-zod.3249a023.js",
+      "sha256": "3249a0234e4bcfbaa7f1f08c6e4e3178547ae6f128d61f31f55ed33289195114",
+      "shortHash": "3249a023",
       "bytes": 45072,
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.85663bc5.js",
-      "sha256": "85663bc51de058b2955e57ec1fb5997dee28fd759988bc69bc2cc898673dce81",
-      "shortHash": "85663bc5",
+      "file": "scripts/ks-phone.3bdc5b4e.js",
+      "sha256": "3bdc5b4e47ed8f2e02d6cfeb422efc83db3ff3e1a8ad93d4a2d4db7fcaeeb965",
+      "shortHash": "3bdc5b4e",
       "bytes": 1134967,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
   "registry": {
     "core": {
-      "file": "registry/core.951233aa.json",
-      "sha256": "951233aaee2372730c73211d651bf22c62c0c03b846f681991887d6fccfe2770",
-      "shortHash": "951233aa",
+      "file": "registry/core.beb7725e.json",
+      "sha256": "beb7725e79456fcf357d9f0323e8eec348de940de5d18e58d1fe791815b45843",
+      "shortHash": "beb7725e",
       "bytes": 7103,
       "verifyToken": "schemaVersion"
     },
@@ -74,9 +74,9 @@
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.1f0bba80.json",
-      "sha256": "1f0bba8053430efd00b78a05f058a96f3be5323aab6c25ea4a89c64834d8fc00",
-      "shortHash": "1f0bba80",
+      "file": "worldbooks/core.59099a82.json",
+      "sha256": "59099a82907c06ed1f475a440ae423cc33970404bb6714429b227625933b3ed4",
+      "shortHash": "59099a82",
       "bytes": 123026,
       "entryCount": 16,
       "uids": [
@@ -101,9 +101,9 @@
     },
     "worlds": {
       "silver-palace": {
-        "file": "worldbooks/worlds/silver-palace.44eaf3dd.json",
-        "sha256": "44eaf3dd5fb37229f628257bdef67ae224d7a1bbb2b597adc53e37c9265f8a07",
-        "shortHash": "44eaf3dd",
+        "file": "worldbooks/worlds/silver-palace.47f77e53.json",
+        "sha256": "47f77e53c359cb03bf6d2322d5ad06b816f2915b4c83803a6908af90c9692590",
+        "shortHash": "47f77e53",
         "bytes": 407804,
         "entryCount": 65,
         "uids": [
@@ -176,9 +176,9 @@
         "verifyToken": "\"worldId\":\"silver-palace\""
       },
       "eminence-in-shadow": {
-        "file": "worldbooks/worlds/eminence-in-shadow.821bdf65.json",
-        "sha256": "821bdf65ee8d8e63c0868ae823f56cd924daa10333f1f0e15b45b21ca0ddb2a9",
-        "shortHash": "821bdf65",
+        "file": "worldbooks/worlds/eminence-in-shadow.5f691785.json",
+        "sha256": "5f691785577b17b978739ba0d8c0cb93ca503edf61f5a3aba79730c6ba84658e",
+        "shortHash": "5f691785",
         "bytes": 564632,
         "entryCount": 91,
         "uids": [
@@ -277,9 +277,9 @@
         "verifyToken": "\"worldId\":\"eminence-in-shadow\""
       },
       "arknights-endfield": {
-        "file": "worldbooks/worlds/arknights-endfield.5b94e111.json",
-        "sha256": "5b94e111abb1fc0c0dbd2da533129e36fe1a0d94be2f89a0d88e04619e2d7e23",
-        "shortHash": "5b94e111",
+        "file": "worldbooks/worlds/arknights-endfield.7de4cb11.json",
+        "sha256": "7de4cb11206fb8fd46cca27f45e8a9f43a38787c9b91801e49412806ff47e973",
+        "shortHash": "7de4cb11",
         "bytes": 751404,
         "entryCount": 114,
         "uids": [
@@ -401,9 +401,9 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.e3b54c2e.json",
-        "sha256": "e3b54c2e02f0d80ec3994c06407964dece70c53cef40e5fdbb709d0f29d6252e",
-        "shortHash": "e3b54c2e",
+        "file": "worldbooks/worlds/mushoku-tensei.d4f4017c.json",
+        "sha256": "d4f4017c1a2f9b404b28158c3fe740ddea925226ff68d3dc45caf0e3d9c8515e",
+        "shortHash": "d4f4017c",
         "bytes": 686479,
         "entryCount": 108,
         "uids": [
