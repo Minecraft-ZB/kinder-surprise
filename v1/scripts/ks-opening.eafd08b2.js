@@ -4194,7 +4194,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.22';
+const KS_CLOUD_WB_VERSION = '0.5.23';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -4581,7 +4581,7 @@ function _ksCwbMakeCardSwitchedError() {
   return err;
 }
 
-function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
+function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen }) {
   const doc = H?.document || (typeof document !== 'undefined' ? document : null);
   if (!doc || !doc.body || typeof doc.createElement !== 'function') {
     return Promise.resolve('defer');
@@ -4603,7 +4603,7 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
     overlay.setAttribute('aria-label', '云端世界书更新确认');
     overlay.style.cssText = [
       'position:fixed',
-      'inset:0',
+      'top:0;left:0;width:100%;height:100dvh',
       'z-index:2147483000',
       'background:rgba(4,8,18,0.74)',
       'display:flex',
@@ -4616,7 +4616,7 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
     const card = doc.createElement('div');
     card.style.cssText = [
       'width:min(460px,100%)',
-      'max-height:85vh',
+      'max-height:85dvh',
       'overflow:auto',
       'background:#0f172a',
       'color:#e2e8f0',
@@ -4630,29 +4630,32 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
     ].join(';');
 
     const title = doc.createElement('div');
-    title.textContent = '发现云端世界书更新（检测到手工修改词条）';
+    const uncertain = dirtyEntries.some(item => item.uncertain);
+    title.textContent = uncertain ? '世界书内容有差异' : '世界书中有手工修改的词条';
     title.style.cssText = 'font-size:15px;font-weight:700;color:#67e8f9;margin-bottom:8px;';
 
     const desc = doc.createElement('div');
     const shardLabels = candidates.map((c) => c.label).join('、');
-    desc.textContent = `主世界书「${wbName}」的 ${shardLabels} 有新版可同步，其中检测到 ${dirtyEntries.length} 条官方词条的正文或关键词曾被手工修改。立即更新将覆写这些官方词条（您自建的非官方词条与各词条当前的启用状态均会完整保留），建议先导出备份。`;
+    desc.textContent = (uncertain ? '没有完整的旧版对照记录，有些差异可能来自你的修改。' : '')
+      + `「${wbName}」的${shardLabels}有 ${dirtyEntries.length} 条内容或关键词不同。立即更新会覆盖这些官方词条，自建词条和开关保持不变。选「暂不更新」可保留本地内容。`;
     desc.style.cssText = 'color:#cbd5e1;margin-bottom:10px;';
 
     const list = doc.createElement('ul');
     list.style.cssText = 'margin:0 0 14px 18px;padding:0;color:#fde68a;font-size:12px;';
-    dirtyEntries.slice(0, 8).forEach((item) => {
+    dirtyEntries.forEach((item) => {
       const li = doc.createElement('li');
       li.textContent = `[UID ${item.uid}] ${item.name || '(未命名条目)'}`;
       list.appendChild(li);
     });
-    if (dirtyEntries.length > 8) {
-      const more = doc.createElement('li');
-      more.textContent = `……以及另外 ${dirtyEntries.length - 8} 条已修改的官方词条`;
-      list.appendChild(more);
-    }
 
+    const details = doc.createElement('details');
+    const summary = doc.createElement('summary');
+    summary.textContent = '查看条目名称（可能包含后续剧情）';
+    summary.style.cssText = 'cursor:pointer;padding:10px 0;';
+    details.appendChild(summary);
+    details.appendChild(list);
     const actions = doc.createElement('div');
-    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:8px;';
+    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;padding-top:8px;position:sticky;bottom:0;background:#0f172a;';
 
     const deferBtn = doc.createElement('button');
     deferBtn.type = 'button';
@@ -4678,6 +4681,8 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
       resolve(choice);
     };
 
+    onOpen(() => finish('abort'));
+    deferBtn.style.minHeight = updateBtn.style.minHeight = '44px';
     deferBtn.addEventListener('click', () => finish('defer'));
     updateBtn.addEventListener('click', () => finish('update'));
     overlay.addEventListener('click', (ev) => {
@@ -4688,7 +4693,7 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates }) {
     actions.appendChild(updateBtn);
     card.appendChild(title);
     card.appendChild(desc);
-    card.appendChild(list);
+    card.appendChild(details);
     card.appendChild(actions);
     overlay.appendChild(card);
     doc.body.appendChild(overlay);
@@ -5461,10 +5466,10 @@ function initCloudWorldbookMounter(options = {}) {
     }
   }
 
-  async function detectSafeDirtyEntriesForShard(sync, liveEntries, shardKey, uids, installedSha, unverifiedLegacy) {
+  async function detectSafeDirtyEntriesForShard(sync, liveEntries, shardKey, uids, installedSha, unverifiedLegacy, missingBaseline) {
     // 严禁对未验证旧世界书或哈希不匹配基线执行脏比对，避免把旧版官方正文误判为玩家手改而阻断自愈
     if (unverifiedLegacy || !installedSha || typeof sync?.readCachedWorldbookShard !== 'function') {
-      return [];
+      return missingBaseline ? missingBaseline() : [];
     }
     try {
       const prevCached = await sync.readCachedWorldbookShard(shardKey);
@@ -5476,7 +5481,7 @@ function initCloudWorldbookMounter(options = {}) {
     } catch {
       // ignore IDB read errors
     }
-    return [];
+    return missingBaseline ? missingBaseline() : [];
   }
 
   async function prefetchWorldShards(worldIds, optionsArg = {}) {
@@ -5982,6 +5987,7 @@ function initCloudWorldbookMounter(options = {}) {
     return dirty;
   }
 
+  let cancelConfirmation = null;
   function checkAndSyncMountedWorldbooks(optionsArg = {}) {
     if (!isCloudMode()) {
       return Promise.resolve({
@@ -6025,11 +6031,9 @@ function initCloudWorldbookMounter(options = {}) {
 
         const candidates = [];
         const coreLatest = _ksCwbSafeText(manifest.worldbooks.core?.sha256).trim().toLowerCase();
-        if (
-          inspection.core.mounted
-          && coreLatest
-          && (force || inspection.core.hasUpdate)
-        ) {
+        // 旧档可能少了后来新增的核心条目。玩家确认同步后，缺页也要走同一套手改检查和写后回读。
+        const missingCore = interactive && !inspection.core.mounted && inspection.core.entryCount > 0;
+        if (coreLatest && (missingCore || (inspection.core.mounted && (force || inspection.core.hasUpdate)))) {
           candidates.push({
             kind: 'core',
             worldId: null,
@@ -6099,6 +6103,15 @@ function initCloudWorldbookMounter(options = {}) {
         const sync = getCloudSync();
         const dirtyEntries = [];
         for (const cand of candidates) {
+          // 同版本可用重拉文件还原比对基准。版本不同且旧缓存缺失时只能确认存在差异。
+          const compareIncoming = async () => {
+            cand.incoming = reqOpts.fetchFresh
+              ? await reqOpts.fetchFresh(cand.shardKey, cand.meta)
+              : await loadShard(cand.shardKey, cand.meta, version, { preferCacheOnError: false });
+            const uncertain = cand.installedSha !== cand.meta.sha256;
+            return detectDirtyEntries(liveEntries, cand.incoming.data.entries, cand.meta.uids)
+              .map(item => ({ ...item, shardKey: cand.shardKey, uncertain }));
+          };
           const found = await detectSafeDirtyEntriesForShard(
             sync,
             liveEntries,
@@ -6106,6 +6119,7 @@ function initCloudWorldbookMounter(options = {}) {
             cand.meta.uids,
             cand.installedSha,
             cand.unverifiedLegacy,
+            interactive ? compareIncoming : null,
           );
           for (const item of found) {
             dirtyEntries.push(item);
@@ -6133,7 +6147,9 @@ function initCloudWorldbookMounter(options = {}) {
           }
           const confirmChoice = typeof opts.confirmUpgrade === 'function'
             ? await opts.confirmUpgrade({ wbName, targetHash: targetCompositeHash, dirtyEntries, candidates })
-            : await _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates });
+            : await _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen: cancel => { cancelConfirmation = cancel; } });
+          cancelConfirmation = null;
+          if (confirmChoice === 'abort') throw _ksCwbMakeCardSwitchedError();
           assertCardLock(lockBefore, wbApi);
           if (confirmChoice !== 'update' && confirmChoice !== true) {
             try {
@@ -6166,7 +6182,9 @@ function initCloudWorldbookMounter(options = {}) {
         const nextMountedMap = { ...inspection.effectiveMountedStampMap };
 
         for (const cand of candidates) {
-          const loaded = await loadShard(cand.shardKey, cand.meta, version, { preferCacheOnError: false });
+          const loaded = cand.incoming || (reqOpts.fetchFresh
+            ? await reqOpts.fetchFresh(cand.shardKey, cand.meta)
+            : await loadShard(cand.shardKey, cand.meta, version, { preferCacheOnError: false }));
           assertCardLock(lockBefore, wbApi);
           shardPackages.push({
             kind: cand.kind,
@@ -6388,6 +6406,7 @@ function initCloudWorldbookMounter(options = {}) {
 
   function destroy() {
     destroyed = true;
+    cancelConfirmation?.();
     try {
       const doc = H?.document || (typeof document !== 'undefined' ? document : null);
       const modal = doc?.getElementById?.('ks-cloud-wb-upgrade-modal');
@@ -6415,6 +6434,7 @@ function initCloudWorldbookMounter(options = {}) {
     mountAllWorlds,
     unmountWorld,
     checkAndSyncMountedWorldbooks,
+    cancelUpgradeConfirmation: () => cancelConfirmation?.(),
     destroy,
   };
 
@@ -10837,7 +10857,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.22';
+  const KS_OPENING_VERSION = '0.5.23';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;

@@ -7198,11 +7198,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // =========================================================================
   // 0. Hot-Reload Guard & Safe Runtime Fallbacks
   // =========================================================================
+  // 旧控制台的 version 取自注册表，开局脚本先换了它。旧壳按 opening → console → zod → phone 执行，
+  // 此时 phone 仍记录实际旧版本。新控制台直接提供自己打包时的版本。
+  const priorConsoleVersion = HOST.__KS_CONSOLE__ && (HOST.__KS_CONSOLE__.bundleVersion ||
+    HOST.__KS_CLOUD_STATE__?.sc?.phone?.version || HOST.__KS_CONSOLE__.version);
   if (HOST.__KS_CONSOLE__ && typeof HOST.__KS_CONSOLE__.destroy === 'function') {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.22';
+  const KS_CONSOLE_VERSION = '0.5.23';
+  const KS_CHANGELOG = {"schemaVersion":1,"releases":[{"version":"0.5.23","date":"2026-12-30","title":"云端更新中心与版本更新报告","highlights":["点「检查云端更新」就能看到当前版本、检查进度和同步结果。","一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"],"sections":{"新增与优化":["更新后可看本次亮点，选择继续对话或刷新页面。","断网时和离线备份卡上也能翻看历史日志。","世界书遇到冲突，可保留手改并打开世界书控制台。"],"问题修复":["同时核对多个来源，减少漏报刚发布的版本。","检查时再点一次，会回到进度窗口。"]}},{"version":"0.5.22","date":"2026-12-30","title":"四个世界的文风与角色对白精修","highlights":["新增可单独开关的「文风与去AI味规则」，按当前世界调整写法。","重写四个世界的部分设定与人物资料，减少套话，保留角色各自的脾气和说话习惯。"],"sections":{"新增与优化":["《明日方舟：终末地》24 份人物简介换回 37 句国服实录台词。","《想要成为影之实力者！》进一步区分希德在不同场合的口吻。《无职转生》调整了 11 位角色与玩家逐渐熟悉的过程。"],"问题修复":["修正《白银之城》四处可能提前透露后续案情的资料。","避免小手机把写作规则当成角色资料或剧情摘要。"]}},{"version":"0.5.21","date":"2026-12-29","title":"长对话里，发完消息跟住最新回复","highlights":["改善手机发送消息后画面突然往上跳、过一会儿又滑回来的问题。","回复还在生成时，想回看上文，直接往上翻就能停在阅读的位置。"],"sections":{"新增与优化":["最近四条状态栏提前排好，较早的记录滑到附近时再显示详情。","只有真正发出新消息才开始跟随回复。翻看旧消息不会触发自动滚底。"],"问题修复":["回复结束后才出现的状态栏也会计入页面高度，减少最后一段正文滑出视野的情况。"]}},{"version":"0.5.20","date":"2026-12-29","title":"打开长存档、切换页签和转账更顺手","highlights":["减少进入长对话、切换「角色」和「持有」时的卡顿。","小手机私聊和转账少了重复读取通讯录、保存聊天的等待。"],"sections":{"新增与优化":["先显示概览。点开人物档案或背包时，优先显示头像、基本信息和常用操作。","折叠的技能图第一次展开时再绘制，发送消息时也减少了旧状态栏的反复刷新。"],"问题修复":["打开转账核对单后切换回复，原来的操作不会再记到新分支。"]}},{"version":"0.5.19","date":"2026-12-29","title":"稳住发送消息前后的状态栏","highlights":["发送消息和逐段接收回复时，上一条状态栏尽量保持原来的高度和位置。","旧消息的状态栏会标明「只读」，仍能翻页查看当时的人物和物品。"],"sections":{"新增与优化":["状态栏转为只读时保留已打开的内容，停用微调、战前操作和旧选项。","缺少当时的存档会显示提示，避免把后来的人物状态算到之前的消息里。"],"问题修复":["修正较矮窗口里旧状态栏突然变高，以及翻页箭头移动时把聊天正文一起往上带的问题。"]}},{"version":"0.5.18","date":"2026-12-29","title":"两套抽卡演出与十连总览","highlights":["角色池点亮星门罗盘，武装与秘典池转动锻造星环，星轨颜色随抽到的奖励变化。","十连先结算再播放，可以随时跳过看总览，跳过不会重抽。"],"sections":{"新增与优化":["十连抽到 SSR 时可按顺序逐张看，没抽到时直接看十项奖励。手机总览分两列。","动效和提示音可分开设置。默认开启动效、关闭声音。"],"问题修复":["把新角色所需的世界书分开放到过场后加载，减少十连时的长时间卡顿。","切换聊天时隐藏上一档的抽卡结果，避免误操作。"]}},{"version":"0.5.17","date":"2026-12-29","title":"在线卡自动补齐旧存档的世界书","highlights":["重新导入在线卡后，进入旧对话会按当前作品和跨界角色补齐缺少的世界书。","进入或切换对话时，有更新才提醒。选「暂不更新」可以继续玩。"],"sections":{"新增与优化":["补齐资料后，按存档进度重新开启对应章节。下载失败可以重试。","《白银之城》第一章细化了角色在不同场景能亲眼看到的线索。"],"问题修复":["最后一条消息还没有状态时，会回看之前的有效记录。切换存档后，上一档的加载任务不会改动新档章节。"]}},{"version":"0.5.16","date":"2026-12-29","title":"双卡池、共鸣礼匣与技能工坊","highlights":["跨界角色与武装秘典分池抽取。抽到重复角色会得到共鸣礼匣，可选招、强化、领专武或换回抽卡券。","解锁新主线节点、完成角色事件、好感或信任首次达到指定数值、打赢正式战斗或领取委托奖励，都能获得跨界信标。"],"sections":{"新增与优化":["装备、技能和卷轴分为普通到传说五档。工坊会提示超出多少预算，也可开启自由编辑。","一次性卷轴在战斗中发动后消耗。永久秘典可以教给自己、在场角色或同行者。","抽卡页点「+ 获取」可查领券途径和记录。跨界信标单独列出，不再参与钱包换汇。","补充《白银之城》第一章线索，随调查进展逐步揭开。"],"问题修复":["学习目标已经会这招或已离开可选名单时，不会白白扣掉秘典。"]}},{"version":"0.5.15","date":"2026-12-29","title":"从角色页看钱包和关系变化","highlights":["点角色的钱包即可查看本人的现金、固定资产和总身家，抽卡券单独列出。","好感、信任和情欲会标出与上次记录相比涨了多少、降了多少。"],"sections":{"新增与优化":["首次见面或数值没变时不显示增减标记。手动微调后，差值也会跟着变。","头像栏换上独立底色。底栏依次为「概览、角色、持有、选项、剧情」，手机两侧给翻页箭头留出空间。"],"问题修复":["减少手机键盘弹出时状态栏被压矮的问题。","角色身份尚未揭晓时，钱包和搜索不会通过旧档代号泄露身份。"]}},{"version":"0.5.14","date":"2026-12-29","title":"装备效果、抽卡筛选与剧情来信","highlights":["装备穿上后生效，卸下或损坏后失效。技能和装备的效果可以在横向图里展开查看和编辑。","小手机来信会参考近期剧情和角色关系，每段会话都能单独设置背景。"],"sections":{"新增与优化":["点主角等级可以微调。查看持有物或选择技能归属时，可以按姓名、公开代号或作品搜索角色。","抽卡时可以把候选角色限定为女性，也可以单独屏蔽角色。所有角色都被屏蔽时不会扣券。","聊天背景可选角色立绘、图片链接或本地图片，也能调暗或恢复默认。"],"问题修复":["同步或重推聊天时保留完整消息，切换剧情分支后不再混入上一条分支迟到的来信。","修正部分衣物因描述里提到武器而被当成武器的问题。"]}}]};
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7329,7 +7334,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.22',
+        version: '0.5.23',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -21342,7 +21347,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   // --- Stage v0.4.0 Cloud Sync Status & Manual Update Check ---
-  let cloudCheckInFlight = false;
+  let cloudCheckInFlight = null;
 
   function formatCloudSourceHost(rawSource) {
     const src = safeText(rawSource).trim();
@@ -21362,41 +21367,6 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (m === 'initial') return '首次拉取';
     if (m === 'fallback') return '离线缓存回退';
     return m || '';
-  }
-
-  function extractCloudUpdatedModules(res) {
-    const out = [];
-    const seen = new Set();
-    const pushMod = (name, hash = '', source = '') => {
-      const key = safeText(name).trim();
-      if (!key || seen.has(key)) return;
-      seen.add(key);
-      out.push({
-        name: key,
-        shortHash: safeText(hash).trim(),
-        source: formatCloudSourceHost(source),
-      });
-    };
-    const arrays = [res?.updatedModules, res?.updatedScripts, Array.isArray(res?.updated) ? res.updated : null, res?.reloadedModules];
-    arrays.forEach(list => {
-      if (!Array.isArray(list)) return;
-      list.forEach(item => {
-        if (typeof item === 'string') pushMod(item);
-        else if (item && typeof item === 'object') {
-          pushMod(item.name || item.key || item.id || item.scriptKey, item.shortHash || item.hash || item.sha8, item.source || item.origin || item.base);
-        }
-      });
-    });
-    const maps = [res?.modules, res?.scripts, res?.results, res?.status?.scripts, res?.status?.modules];
-    maps.forEach(obj => {
-      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
-      Object.entries(obj).forEach(([k, val]) => {
-        if (val && typeof val === 'object' && (val.updated === true || val.reloaded === true || safeText(val.mode).toLowerCase() === 'updated')) {
-          pushMod(k, val.shortHash || val.hash || val.sha8, val.source || val.origin || val.base);
-        }
-      });
-    });
-    return out;
   }
 
   function summarizeCloudSyncStatus() {
@@ -21455,92 +21425,147 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return /failed to fetch|networkerror|aborterror|load failed|timed?\s*out|err_internet|err_name|err_connection|manifest\.json.*失败|fetch|econn|offline|网络不可达|暂不可达|不可达|超时|全源失败|所有云端源|离线/i.test(s);
   }
 
+  function pendingCloudJob() {
+    const job = HOST.__KS_CLOUD_JUST_UPDATED__;
+    return job?.current() ? job : null;
+  }
+
   async function checkCloudUpdates(options = {}) {
-    const opts = options && typeof options === 'object' ? options : {};
+    const silent = options?.silent === true;
     const sync = HOST.__KS_CLOUD_SYNC__;
-    if (!sync || typeof sync.checkNow !== 'function') {
-      const msg = '当前为离线全量备份卡，无需云端拉取更新';
-      if (opts.silent !== true) showToast('info', msg);
-      return { ok: true, mode: 'offline', updated: false, message: msg };
-    }
-    if (cloudCheckInFlight) {
-      return { ok: false, mode: 'cloud', busy: true, message: '正在检查云端更新，请稍候…' };
-    }
-    cloudCheckInFlight = true;
-    const offered = opts.interactive && cloudVisit?.offer;
-    const checkingChat = resolveChatId();
-    if (cloudVisit) cloudVisit.dismissed = true;
-    if (!opts.interactive) closeCloudNotice();
-    try {
-      const res = await sync.checkNow({ forceReload: opts.forceReload !== false, interactive: opts.interactive !== false });
-      const statusSnap = summarizeCloudSyncStatus();
-      const ver = safeText(res?.version || res?.manifestVersion || statusSnap.version || KS_CONSOLE_VERSION).trim();
-      const shortHash = safeText(res?.shortHash || res?.hash || statusSnap.shortHash || '').trim();
-      const sourceHost = formatCloudSourceHost(res?.source || res?.manifestSource || res?.origin || statusSnap.source || '');
-      if (res && res.ok === false) {
-        const rawErr = safeText(res.error || res.reason || res.message || '网络不可达').trim();
-        const isNetErr = isCloudNetworkError(rawErr);
-        if (isNetErr) {
-          try { console.warn('[KinderSurprise] 云端更新检查网络失败明细:', rawErr); } catch {}
+    const local = sync?.getStatus?.();
+    const from = runningCloudVersion(local);
+    const job = pendingCloudJob();
+    if (job || cloudCheckInFlight) {
+      if (!silent) {
+        if (cloudNotice) cloudNotice.panel.focus?.({ preventScroll: true });
+        else if (job) job.draw();
+        else {
+          cloudCheckInFlight.visible = true;
+          showCloudNotice(cloudCheckInFlight);
         }
-        const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : `检查云端更新失败：${rawErr}`;
-        if (opts.silent !== true) showToast('warning', msg);
-        return { ok: false, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, message: msg, rawError: rawErr, raw: res };
       }
-      const updatedMods = extractCloudUpdatedModules(res);
-      const hasUpdate = Boolean(res?.updated === true || res?.reloaded === true || res?.reloaded?.length || res?.hasUpdate === true || updatedMods.length > 0);
-      // 旧壳只转发成功模块，世界书下载失败或玩家保留手改时仍可能返回 ok。
-      const wb = HOST.__KS_CLOUD_WB__?.getStatus?.();
-      if (checkingChat !== resolveChatId()) return { ok: false, mode: 'cloud', aborted: true, message: '已切换对话' };
-      const verified = offered && await readCloudWorldbookStatusAsync({ manifest: offered });
-      if (checkingChat !== resolveChatId()) return { ok: false, mode: 'cloud', aborted: true, message: '已切换对话' };
-      if (wb?.hasPendingUpdate || wb?.pendingModules?.length || wb?.lastError
-        || verified?.hasPendingUpdate || verified?.raw?.ok === false) {
-        const deferred = wb.pendingReason === 'dirty-conflict' && !wb.lastError;
-        const msg = (res?.reloaded?.length ? '脚本已热更新生效。' : '')
-          + (deferred ? '已保留本地修改，世界书暂未更新。' : '世界书尚未更新完成，可稍后重试。');
-        if (opts.silent !== true) showToast(deferred ? 'info' : 'warning', msg);
-        return { ok: false, mode: 'cloud', updated: hasUpdate, deferred, version: ver, message: msg, raw: res };
-      }
-      if (hasUpdate) {
-        const modNames = updatedMods.map(m => (m.shortHash ? `${m.name}#${m.shortHash}` : m.name)).join(' / ');
-        const metaParts = [];
-        if (modNames) metaParts.push(`模块：${modNames}`);
-        if (shortHash && !modNames.includes(shortHash)) metaParts.push(`#${shortHash}`);
-        if (sourceHost) metaParts.push(`来源：${sourceHost}`);
-        const msg = metaParts.length
-          ? `云端已更新至 v${ver}（${metaParts.join(' · ')}）`
-          : `云端已更新至 v${ver}`;
-        if (opts.silent !== true) showToast('success', opts.interactive && res?.reloaded?.length ? '云端 v' + ver + ' 已热更新生效' : msg);
-        return { ok: true, mode: 'cloud', updated: true, version: ver, shortHash, source: sourceHost, updatedModules: updatedMods, message: msg, raw: res };
-      }
-      const metaParts = [];
-      if (shortHash) metaParts.push(`#${shortHash}`);
-      if (sourceHost) metaParts.push(`来源：${sourceHost}`);
-      const msg = metaParts.length
-        ? `当前已是最新云端版本 v${ver}（${metaParts.join(' · ')}）`
-        : `当前已是最新云端版本 v${ver}`;
-      if (opts.silent !== true) showToast('info', msg);
-      return { ok: true, mode: 'cloud', updated: false, version: ver, shortHash, source: sourceHost, updatedModules: [], message: msg, raw: res };
-    } catch (err) {
-      const rawErr = safeText(err?.message || err || '未知错误').trim();
-      const isNetErr = isCloudNetworkError(rawErr);
-      if (isNetErr) {
-        try { console.warn('[KinderSurprise] 云端更新检查网络异常明细:', rawErr); } catch {}
-      }
-      const msg = isNetErr ? CLOUD_OFFLINE_FRIENDLY_MSG : `检查云端更新失败：${rawErr}`;
-      if (opts.silent !== true) showToast('warning', msg);
-      return { ok: false, mode: 'cloud', updated: false, message: msg, rawError: rawErr };
-    } finally {
-      cloudCheckInFlight = false;
-      if (!destroyed) {
-        readCloudWorldbookStatusAsync().then(st => {
-          if (destroyed || !st) return;
-          updateWbPendingStateFromResult(null, st);
-          syncWorldbookPendingBadges();
-        }).catch(() => {});
-      }
+      return job?.task || cloudCheckInFlight?.task;
     }
+    if (cloudVisit) cloudVisit.dismissed = true;
+    if (!sync?.checkNow || HOST.__KS_CLOUD_WB__?.isCloudMode?.() === false) {
+      const message = '当前为离线全量备份卡 v' + KS_CONSOLE_VERSION + '（无需云端拉取）';
+      if (!silent) showCloudNotice({ mode: 'offline', from: KS_CONSOLE_VERSION, message });
+      return { ok: true, mode: 'offline', updated: false, message };
+    }
+    const model = cloudCheckInFlight = { mode: 'checking', from, visible: !silent, message: '正在连接云端检查最新版本…' };
+    if (model.visible) showCloudNotice(model);
+    const chat = resolveChatId(), epoch = chatEpoch;
+    const current = () => cloudCheckInFlight === model && !destroyed && epoch === chatEpoch && chat === resolveChatId();
+    model.task = (async () => {
+      try {
+        const remote = await peekCloudManifest(sync, current);
+        if (!remote) throw Error('网络不可达');
+        const { manifest, source } = remote;
+        const to = manifest.version.replace(/^v/i, '');
+        if (compareVersion(to, from) < 0) throw Error('云端节点仍是较早版本，暂时无法确认最新版本。');
+        const status = await readCloudWorldbookStatusAsync({ manifest, isCurrent: current });
+        if (!current()) return { aborted: true };
+        const offer = cloudUpdateOffer(manifest, local, status);
+        const message = offer ? '发现云端更新 v' + to : '当前已是最新版本 v' + from;
+        const result = { ok: true, mode: 'cloud', version: to, source, updated: false, hasUpdate: !!offer, message };
+        if (model.visible && cloudNotice?.model === model) {
+          showCloudNotice({ mode: offer ? 'offer' : 'latest', manual: true, from, to, remote, status,
+            changes: offer?.changes, message });
+        }
+        return result;
+      } catch (err) {
+        const rawError = safeText(err?.message || err);
+        const message = isCloudNetworkError(rawError) ? CLOUD_OFFLINE_FRIENDLY_MSG : rawError;
+        if (current() && model.visible && cloudNotice?.model === model) showCloudNotice({ mode: 'error', from, message });
+        return { ok: false, mode: 'cloud', updated: false, message, rawError };
+      } finally {
+        if (cloudCheckInFlight === model) cloudCheckInFlight = null;
+      }
+    })();
+    return model.task;
+  }
+
+  function cloudJob(model) {
+    const chat = resolveChatId(), sync = HOST.__KS_CLOUD_SYNC__;
+    const job = HOST.__KS_CLOUD_JUST_UPDATED__ = {
+      ...model, mode: 'applying', message: '1/2 正在拉取新版脚本与注册表…',
+      sameCard: () => sync === HOST.__KS_CLOUD_SYNC__,
+      current: () => HOST.__KS_CLOUD_JUST_UPDATED__ === job && chat === resolveChatId() && job.sameCard(),
+      stepTwo() {
+        job.message = '2/2 正在同步云端世界书…';
+        if (job.current()) job.draw();
+      },
+    };
+    bindCloudJob(job);
+    return job;
+  }
+
+  function bindCloudJob(job) {
+    // 旧控制台的异步任务可以继续跑，但只允许接管后的实例画回执。
+    job.draw = () => { if (!destroyed && job.current()) showCloudNotice(job); };
+    job.draw();
+  }
+
+  async function finishCloudJob(job, task) {
+    try {
+      const res = await task;
+      if (!job.current()) return;
+      if (!res?.ok || res.worldbook?.aborted) throw Error('同步未完成，请重新检查。');
+      const manifest = job.remote?.manifest || await HOST.__KS_CLOUD_SYNC__?.readCachedManifest?.();
+      if (!job.current()) return;
+      const verified = await readCloudWorldbookStatusAsync({ manifest, isCurrent: job.current });
+      if (!job.current()) return;
+      const wb = HOST.__KS_CLOUD_WB__?.getStatus?.();
+      const version = res.version || HOST.__KS_CONSOLE__?.version;
+      if (compareVersion(version, job.to) < 0) throw Error('云端仍返回旧版本，请重新检查。');
+      if (res.worldbook?.deferred || wb?.pendingReason === 'dirty-conflict') {
+        job.mode = 'conflict';
+        job.message = '已保留本地修改，世界书暂未更新。';
+        if (res.reloaded?.length) job.message = '脚本已更新至 v' + version + '。' + job.message;
+      } else if ((manifest?.worldbooks && (!verified || !wb)) || res.worldbook?.ok === false || wb?.lastError || wb?.hasPendingUpdate ||
+        wb?.pendingModules?.length || verified?.hasPendingUpdate || verified?.raw?.ok === false) {
+        throw Error('世界书尚未更新完成，请稍后重试。');
+      } else {
+        job.mode = 'complete';
+        job.message = job.force ? '已重新同步 v' + version : '已成功热更新至 v' + version;
+      }
+      if (!destroyed) {
+        updateWbPendingStateFromResult(res.worldbook, verified);
+        syncWorldbookPendingBadges(null, verified);
+      }
+    } catch (err) {
+      job.mode = 'failed';
+      job.message = isCloudNetworkError(err?.message) ? CLOUD_OFFLINE_FRIENDLY_MSG : safeText(err?.message || '同步未完成，请重试。');
+    } finally {
+      if (job.current()) job.draw();
+      if (HOST.__KS_CLOUD_JUST_UPDATED__ === job) delete HOST.__KS_CLOUD_JUST_UPDATED__;
+    }
+  }
+
+  function applyCloudUpdate(model, force) {
+    if (pendingCloudJob() || cloudCheckInFlight) return;
+    const state = HOST.__KS_CLOUD_STATE__;
+    const job = cloudJob({ ...model, force });
+    const sync = HOST.__KS_CLOUD_SYNC__;
+    const task = Promise.resolve().then(() => state?.rn?.console && job.remote
+      ? installCloudRelease(job, state)
+      : sync.checkNow({ forceReload: true, interactive: true }));
+    if (state?.rn?.console && job.remote) state.cp = task;
+    job.task = finishCloudJob(job, task).finally(() => {
+      if (state?.cp === task) state.cp = null;
+    });
+  }
+
+  function resumeCloudJob() {
+    const active = pendingCloudJob();
+    if (active) return bindCloudJob(active);
+    // v0.5.22 及更早控制台没有会话标记。旧壳热替换时仍持有这一次 checkNow 的 Promise。
+    const pending = HOST.__KS_CLOUD_STATE__?.cp;
+    if (!pending || !priorConsoleVersion || compareVersion(priorConsoleVersion, '0.5.23') >= 0 || !HOST.__KS_CLOUD_SYNC__) return;
+    const job = cloudJob({ from: priorConsoleVersion, to: KS_CONSOLE_VERSION });
+    job.stepTwo();
+    job.task = finishCloudJob(job, pending);
   }
 
   let wbPendingUpdateState = {
@@ -21768,107 +21793,305 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function endCloudVisit() {
     cloudVisit = null;
+    cloudCheckInFlight = null;
+    HOST.__KS_CLOUD_WB__?.cancelUpgradeConfirmation?.();
+    if (!destroyed) delete HOST.__KS_CLOUD_JUST_UPDATED__;
     closeCloudNotice();
   }
 
-  async function peekCloudManifest(sync, current) {
-    try {
-      const remote = await sync.getManifest?.({ force: true });
-      const manifest = remote?.manifest || remote;
-      if (manifest?.version && remote?.source !== 'cache' && !remote?.fromCache) return manifest;
-    } catch {}
-    // 旧壳不可用或只给了缓存时，沿用卡壳的公开清单源。只给探测请求设短超时。
-    if (!HOST.fetch) return null;
+  const localReleases = KS_CHANGELOG?.releases || [];
+  const cloudScriptKeys = ['opening', 'console', 'zod', 'phone'];
+  const compareVersion = (a, b) => String(a).replace(/^v/i, '').localeCompare(String(b).replace(/^v/i, ''), 'en', { numeric: true });
+  const runningCloudVersion = local => safeText(local?.scripts?.console?.version || local?.version || KS_CONSOLE_VERSION).replace(/^v/i, '');
+
+  function cloudBases(assets = false) {
+    // 与静态壳共用本机测试入口。线上只从卡壳已有的节点取文件。
+    if (/^(localhost|127\.0\.0\.1)$/.test(HOST.location?.hostname)) {
+      const override = HOST.__KS_CLOUD_BASE_OVERRIDE__;
+      const custom = override?.[assets ? 'assetBases' : 'manifestBases'] || override;
+      const bases = (Array.isArray(custom) ? custom : [custom]).filter(s => typeof s === 'string' && s);
+      if (bases.length) return bases.map(s => s.replace(/\/+$/, ''));
+    }
     const path = '/gh/Minecraft-ZB/kinder-surprise@cloud-dist/v1';
-    for (const base of ['https://ks.ghuaoi.cc.cd/v1', 'https://fastly.jsdelivr.net' + path,
-      'https://gcore.jsdelivr.net' + path, 'https://cdn.jsdelivr.net' + path]) {
-      if (!current()) return null;
+    return ['https://ks.ghuaoi.cc.cd/v1', 'https://fastly.jsdelivr.net' + path,
+      'https://gcore.jsdelivr.net' + path, 'https://cdn.jsdelivr.net' + path, 'https://jsdelivr.b-cdn.net' + path];
+  }
+
+  async function peekCloudManifest(sync, current) {
+    if (!current()) return null;
+    if (!HOST.fetch) {
+      const reply = await sync.getManifest?.({ force: true });
+      if (reply?.source === 'cache' || reply?.fromCache) return null;
+      return reply?.manifest ? reply : reply?.version ? { manifest: reply } : null;
+    }
+    const suffix = '/manifest.json?t=' + Date.now();
+    const replies = await Promise.all(cloudBases().map(async base => {
       try {
-        const response = await HOST.fetch(base + '/manifest.json', {
+        const response = await HOST.fetch(base + suffix, {
           cache: 'no-store', signal: HOST.AbortSignal?.timeout?.(4000),
         });
-        if (!response.ok) continue;
+        if (!response.ok) throw Error('HTTP ' + response.status);
         const manifest = await response.json();
-        if (manifest?.version && manifest.scripts && manifest.registry) return manifest;
+        const ready = file => file?.file && file.sha256 && file.bytes;
+        const worlds = Object.keys(manifest?.registry?.worlds || {});
+        if (!/^v?\d+\.\d+\.\d+$/.test(manifest?.version) || !cloudScriptKeys.every(k => ready(manifest.scripts?.[k])) ||
+          !ready(manifest.registry?.core) || !ready(manifest.worldbooks?.core) || !worlds.length ||
+          !worlds.every(w => ready(manifest.registry.worlds[w]) && ready(manifest.worldbooks.worlds?.[w]))) {
+          throw Error('清单不完整');
+        }
+        // 常规构建的 generatedAt 是版本和内容摘要，不能当时间先后排序。
+        const at = manifest.generatedAt;
+        const time = typeof at === 'number' ? at : /^\d{4}-/.test(at) ? Date.parse(at) : 0;
+        return { manifest, source: formatCloudSourceHost(base), base, time: time || 0 };
+      } catch (err) { return { error: formatCloudSourceHost(base) + ': ' + err.message }; }
+    }));
+    if (!current()) return null;
+    const valid = replies.filter(r => r.manifest);
+    valid.sort((a, b) => compareVersion(b.manifest.version, a.manifest.version) || b.time - a.time);
+    if (!valid.length) throw Error('manifest.json失败(' + replies.map(r => r.error).join('|') + ')');
+    return valid[0];
+  }
+
+  // 沿用加载器的文件校验方式。无安全上下文的局域网酒馆按字节数和文件标记核对。
+  async function fetchCloudFile(remote, meta, json) {
+    const bases = cloudBases(true);
+    const file = meta.file;
+    if (!file || file.includes('..') || /^https?:/i.test(file)) throw Error('云端文件路径无效');
+    for (const base of new Set([remote.base, ...bases].filter(Boolean))) {
+      try {
+        const response = await HOST.fetch(base + '/' + file, { cache: 'no-store' });
+        if (!response.ok) continue;
+        const text = await response.text();
+        const bytes = new TextEncoder().encode(text);
+        if (meta.bytes && bytes.length !== meta.bytes) continue;
+        if (HOST.crypto?.subtle && meta.sha256) {
+          const hash = await HOST.crypto.subtle.digest('SHA-256', bytes);
+          if (Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') !== meta.sha256) continue;
+        } else if (!meta.bytes || (meta.verifyToken && !text.includes(meta.verifyToken))) continue;
+        return { ...meta, version: remote.manifest.version, source: formatCloudSourceHost(base), savedAt: Date.now(),
+          ...(json ? { data: JSON.parse(text) } : { code: text }) };
       } catch {}
     }
-    return null;
+    throw Error('云端文件未能下载或校验未通过，请稍后重试。');
+  }
+
+  // 旧壳 checkNow 会重查未带时间戳的清单，并跳过同版文件。使用它的缓存格式和执行入口，
+  // 将玩家确认的同一份清单与校验后的文件一起写入，再按旧壳顺序接管。绝不替换宿主的 fetch。
+  function saveCloudFiles(rows) {
+    if (!HOST.indexedDB) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const request = HOST.indexedDB.open('ksCloudCacheV1', 2);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction([...new Set(rows.map(([table]) => table))], 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+          for (const [table, key, record] of rows) tx.objectStore(table).put(record, key);
+        } catch (error) { reject(error); }
+        finally { db.close(); }
+      };
+    });
+  }
+
+  async function installCloudRelease(job, state) {
+    const { remote, force, current } = job;
+    const { manifest, source } = remote;
+    const { version, scripts, registry } = manifest;
+    const keys = cloudScriptKeys;
+    const registryFiles = [['core', registry.core], ...Object.entries(registry.worlds).map(([w, m]) => ['world:' + w, m])];
+    const load = async (key, meta) => ({ ...await fetchCloudFile(remote, meta, true), key });
+    const [bundles, records] = await Promise.all([
+      Promise.all(keys.map(async key => ({ ...await fetchCloudFile(remote, scripts[key], false), key }))),
+      Promise.all(registryFiles.map(([key, meta]) => load(key, meta))),
+    ]);
+    if (!current()) return;
+    if (!HOST.__KS_CLOUD_WB__?.checkAndSyncMountedWorldbooks) throw Error('世界书尚未就绪，请稍后重试。');
+    if (keys.some(key => typeof state.rn[key] !== 'function')) throw Error('脚本还未全部启动，请稍后重试。');
+    await saveCloudFiles([
+      ...bundles.map(r => ['bundles', r.key, r]), ...records.map(r => ['registry', r.key, r]),
+      ['meta', 'manifestFull', manifest], ['meta', 'manifest', { version, source, savedAt: Date.now() }],
+    ]);
+    if (!current()) return;
+    const [core, ...worlds] = records;
+    const byWorld = fn => Object.fromEntries(worlds.map(r => [r.key.slice('world:'.length), fn(r)]));
+    const info = ({ data, ...meta }) => ({ ...meta, mode: 'updated', loadMode: 'updated' });
+    HOST.__KS_CLOUD_REGISTRY_PARTS__ = { core: core.data, worlds: byWorld(r => r.data) };
+    state.rg = { core: info(core), worlds: byWorld(info) };
+    HOST.__KS_CLOUD_MANIFEST_PROMISE__ = { ts: Date.now(), promise: Promise.resolve({ m: manifest, s: source }) };
+    for (const record of bundles) {
+      // 已开始替换后，同卡切聊天也要完成整组脚本；后续世界书写入和回执仍严格绑定原聊天。
+      if (!job.sameCard()) return;
+      await state.rn[record.key](record, 'updated');
+    }
+    if (!job.sameCard()) return;
+    Object.assign(state, { v: version, s: source, at: Date.now(), no: 0 });
+    if (!current()) return;
+    job.stepTwo();
+    const fresh = [];
+    const wb = await HOST.__KS_CLOUD_WB__.checkAndSyncMountedWorldbooks({
+      manifest, force, interactive: true, isCurrent: current,
+      // 只在写入成功后更新对照记录。暂缓或下载失败仍保留旧版的比对依据。
+      fetchFresh: async (key, meta) => {
+        const rec = await load(key, meta);
+        fresh.push(['worldbooks', key, rec]);
+        return rec;
+      },
+    });
+    if (wb?.ok && wb.updated && fresh.length && current()) await saveCloudFiles(fresh);
+    return { ok: true, updated: true, reloaded: keys, version, worldbook: wb };
   }
 
   function cloudUpdateOffer(manifest, local, status) {
-    const from = safeText(local?.version || KS_CONSOLE_VERSION).replace(/^v/, '');
+    const from = runningCloudVersion(local);
     const to = safeText(manifest?.version).trim().replace(/^v/, '');
     if (!to) return null;
     const order = to.localeCompare(from, 'en', { numeric: true });
     if (order < 0) return null;
     const changes = [];
     const diff = (a, b) => a?.sha256 && b?.sha256 && a.sha256 !== b.sha256;
-    if (['opening', 'console', 'zod', 'phone'].some(k => diff(local?.scripts?.[k], manifest.scripts?.[k]))) {
+    if (cloudScriptKeys.some(k => diff(local?.scripts?.[k], manifest.scripts?.[k]))) {
       changes.push('核心脚本');
     }
     if (diff(local?.registry, manifest.registry) || diff(local?.registry?.core, manifest.registry?.core)
       || Object.entries(manifest.registry?.worlds || {}).some(([k, v]) => diff(local?.registry?.worlds?.[k], v))) {
       changes.push('注册表');
     }
-    if (diff(status?.raw?.core, manifest.worldbooks?.core)) changes.push('核心世界书');
+    if (diff(status?.raw?.core, manifest.worldbooks?.core) ||
+      (status?.raw?.core?.entryCount > 0 && status.raw.core.entryCount < manifest.worldbooks?.core?.entryCount)) changes.push('核心世界书');
     for (const row of status?.rows || []) {
       if (row.mounted && diff(row, manifest.worldbooks?.worlds?.[row.worldId])) changes.push(row.name + '世界书');
     }
+    if (order && !changes.length) changes.push('核心脚本');
     if (!order && !changes.length) return null;
     return { from, to, changes };
   }
 
-  function showCloudNotice(visit, offer) {
-    if (!DOC?.body || !visit.current() || visit.dismissed || cloudNotice || cloudCheckInFlight) return;
+  function releaseBlock(release) {
+    const lines = items => el('ul', {}, items.map(text => el('li', { text })));
+    return el('article', { className: 'ks-cloud-release', dataset: { ksRelease: release.version } }, [
+      el('div', { className: 'ks-cloud-stamp' }, [
+        el('strong', { text: 'v' + release.version }), el('time', { text: release.date || '' }),
+      ]),
+      el('h3', { text: release.title }),
+      lines(release.highlights || []),
+      ...Object.entries(release.sections || {}).flatMap(([text, items]) => [el('h4', { text }), lines(items)]),
+    ]);
+  }
+
+  function renderCloudReport(body, model, releases, partial = false) {
+    const { from, to, remote, mode } = model;
+    const upgrading = ['offer', 'complete', 'conflict'].includes(mode) && compareVersion(to, from) > 0;
+    const top = upgrading ? to : mode === 'complete' ? KS_CONSOLE_VERSION : from;
+    const current = releases.filter(r => upgrading ? compareVersion(r.version, from) > 0 &&
+      compareVersion(r.version, top) <= 0 : r.version === top);
+    const older = releases.filter(r => upgrading ? compareVersion(r.version, from) <= 0 : compareVersion(r.version, top) < 0);
+    if (upgrading && !current.some(r => r.version === to)) {
+      const notes = remote?.manifest?.latestNotes;
+      current.unshift({ version: to, title: remote?.manifest?.changelog?.latestTitle || '版本更新',
+        highlights: Array.isArray(notes) ? notes : [] });
+    }
+    clearNode(body);
+    const label = upgrading ? (mode === 'offer' ? '本次即将获得的全部更新' : '本次更新亮点') : '当前版本更新报告';
+    appendChildren(body, [
+      el('div', { className: 'ks-cloud-label', text: label }),
+      partial && el('p', { text: '完整日志暂时无法下载，以下为已获取的摘要和卡内记录。' }),
+      ...current.map(releaseBlock),
+      older.length ? el('details', { className: 'ks-cloud-history' }, [
+        el('summary', { text: '查看更早版本更新日志（' + older.length + '）' }),
+        ...older.map(releaseBlock),
+      ]) : null,
+    ]);
+  }
+
+  function showCloudNotice(model) {
+    if (destroyed || !DOC?.body) return;
+    const { mode, from, to, status, message, remote } = model;
+    const offer = mode === 'offer', applying = mode === 'applying', checking = mode === 'checking';
+    const done = mode === 'complete' || mode === 'conflict';
     const dismiss = () => {
-      if (cloudNotice?.root !== root) return;
-      visit.dismissed = true;
+      if (cloudNotice?.root !== root || applying) return;
+      if (cloudVisit) cloudVisit.dismissed = true;
       closeCloudNotice();
     };
-    const later = el('button', { type: 'button', text: '暂不更新', on: { click: dismiss } });
-    const apply = el('button', { type: 'button', className: 'ks-cloud-apply', text: '立即更新' });
+    const button = (text, click, primary = false) => el('button', {
+      type: 'button', text, className: primary ? 'ks-cloud-apply' : '', on: { click: () => {
+        if (cloudNotice?.root === root) click();
+      } },
+    });
+    const install = force => {
+      if (cloudNotice?.root !== root) return;
+      for (const b of queryAll(root, 'button')) b.disabled = true;
+      const apply = queryOne(root, '.ks-cloud-apply');
+      if (apply) apply.textContent = '正在更新…';
+      applyCloudUpdate(model, force);
+    };
+    const controls = [];
+    if (offer) controls.push(button('暂不更新', dismiss), button('立即更新', () => install(false), true));
+    else if (done) {
+      if (mode === 'conflict') controls.push(button('打开世界书控制台', () => { dismiss(); openWorldbookConsole({ retainedLocal: true }); }, true));
+      controls.push(button('继续当前对话', dismiss, mode === 'complete'), button('刷新页面彻底生效', () => HOST.location.reload()));
+    } else if (mode === 'latest') {
+      controls.push(button('重新检查', () => checkCloudUpdates()), button('强制重新同步', () => install(true)), button('关闭', dismiss, true));
+    } else if (!applying) {
+      controls.push(button('关闭', dismiss));
+      if (mode === 'failed' && remote) controls.push(button('重试更新', () => install(model.force), true));
+      else if (!checking && mode !== 'offline') controls.push(button('重新检查', () => checkCloudUpdates(), true));
+    }
+    const title = done ? '更新完成报告' : offer && !model.manual ? '发现云端更新' : '云端更新中心';
+    const heading = el('div', { id: 'ks-cloud-update-title', text: title });
     const close = el('button', { type: 'button', className: 'ks-cloud-close', text: '×',
       attrs: { 'aria-label': '关闭' }, on: { click: dismiss } });
-    const heading = el('div', { id: 'ks-cloud-update-title', text: '发现云端更新' });
-    const version = el('div', { className: 'ks-cloud-versions' }, [
-      el('span', { text: 'v' + offer.from }), el('span', { text: '→' }), el('strong', { text: 'v' + offer.to }),
-    ]);
+    const intro = offer ? el('div', { className: 'ks-cloud-versions' }, [
+      el('span', { text: '当前 v' + from }), el('span', { text: '→' }), el('strong', { text: '最新 v' + to }),
+    ]) : el('div', { className: 'ks-cloud-versions', text: message, attrs: { role: 'status', 'aria-live': 'polite' } });
+    const subtitle = mode === 'latest' ? [
+      remote.source, status?.raw?.ok === false || !status ? '世界书状态未确认' :
+        status.hasPendingUpdate ? '世界书待同步' : '世界书已同步',
+    ].filter(Boolean).join(' · ') : checking || mode === 'error' ? '当前运行 v' + from : '';
+    const body = el('div', { className: 'ks-cloud-report', attrs: { tabindex: '0' } });
     const panel = el('section', { className: 'ks-cloud-notice', attrs: {
-      role: 'dialog', 'aria-labelledby': heading.id, 'aria-modal': 'true',
+      role: 'dialog', 'aria-labelledby': heading.id, 'aria-modal': 'true', tabindex: '-1',
     } }, [
-      heading, close, version,
-      el('div', { className: 'ks-cloud-changes', text: offer.changes.join(' / ') || '版本更新' }),
-      el('div', { className: 'ks-cloud-actions', attrs: { 'aria-live': 'polite' } }, [later, apply]),
+      el('header', {}, [
+        heading, !applying && close, intro,
+        subtitle && el('div', { className: 'ks-cloud-meta', text: subtitle }),
+        mode === 'complete' && el('div', { className: 'ks-cloud-meta', text: '可以直接继续。若页面仍显示旧内容，再刷新。' }),
+        mode === 'latest' && el('div', { className: 'ks-cloud-meta', text: '文件缺失时，可强制重新下载脚本和已挂载的世界书。' }),
+        offer && el('div', { className: 'ks-cloud-changes' },
+          (model.changes?.length ? model.changes : ['版本更新']).map(text => el('span', { text }))),
+        (checking || applying) && el('progress', { attrs: { 'aria-label': message } }),
+      ]),
+      !checking && !applying && body,
+      !applying && el('div', { className: 'ks-cloud-actions' }, controls),
     ]);
-    const root = el('div', { id: 'ks-cloud-update-notice', className: 'ks-cloud-shade' }, [panel]);
+    const root = el('div', { id: 'ks-cloud-update-notice', className: 'ks-cloud-shade', dataset: { ksCloudState: mode } }, [panel]);
     root.addEventListener('click', ev => { if (ev.target === root) dismiss(); });
     root.addEventListener('keydown', ev => {
       if (ev.key === 'Escape') { ev.stopPropagation(); dismiss(); }
       if (ev.key !== 'Tab') return;
-      const buttons = [close, later, apply].filter(b => !b.disabled);
-      const index = buttons.indexOf(DOC.activeElement);
+      const stops = queryAll(panel, 'button, summary, [tabindex="0"]');
+      const index = stops.indexOf(DOC.activeElement);
       ev.preventDefault();
-      buttons[(index + (ev.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus?.();
+      stops[(index + (ev.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus?.();
     });
-    apply.addEventListener('click', async () => {
-      if (cloudNotice?.root !== root || apply.disabled || cloudCheckInFlight) return;
-      if (!visit.current()) return dismiss();
-      apply.disabled = later.disabled = true;
-      apply.textContent = '正在更新…';
-      close.focus?.({ preventScroll: true });
-      const result = await checkCloudUpdates({ forceReload: true, interactive: true });
-      // 热更可能只换掉开局脚本和挂载器，仍由原弹窗处理收尾。
-      if (cloudNotice?.root !== root) return;
-      if (result.ok || result.deferred || !visit.current()) dismiss();
-      else {
-        apply.disabled = later.disabled = false;
-        apply.textContent = '重试更新';
-        apply.focus?.({ preventScroll: true });
-      }
-    });
-    cloudNotice = { root, previous: DOC.activeElement };
+    const previous = cloudNotice?.previous || DOC.activeElement;
+    removeNode(cloudNotice?.root);
+    cloudNotice = { root, previous, panel, model };
     DOC.body.appendChild(root);
-    later.focus?.({ preventScroll: true });
+    panel.focus?.({ preventScroll: true });
+    if (applying || checking) return;
+    renderCloudReport(body, model, localReleases);
+    if (offer && remote?.manifest.changelog && compareVersion(to, KS_CONSOLE_VERSION) > 0) {
+      fetchCloudFile(remote, remote.manifest.changelog, true).then(({ data }) => {
+        if (cloudNotice?.root !== root) return;
+        if (data?.releases?.[0]?.version !== to) throw Error('日志版本不匹配');
+        renderCloudReport(body, model, data.releases);
+      }).catch(() => {
+        if (cloudNotice?.root === root) renderCloudReport(body, model, localReleases, true);
+      });
+    }
   }
 
   // 最后一楼可能是还没有变量的玩家输入。补挂与开关条目必须取同一份有效楼层数据。
@@ -21950,18 +22173,15 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (!visit.current()) return;
       const cached = await Promise.resolve(sync?.readCachedManifest?.()).catch(() => null);
       if (!visit.current()) return;
-      const remote = manual || cloudCheckInFlight || !sync ? Promise.resolve(null) : peekCloudManifest(sync, visit.current);
-      const manifest = cached?.worldbooks ? cached : await remote;
+      const remote = manual || cloudCheckInFlight || !sync ? Promise.resolve(null) : peekCloudManifest(sync, visit.current).catch(() => null);
+      const manifest = cached?.worldbooks ? cached : (await remote)?.manifest;
       if (!visit.current()) return;
       visit.manifest = manifest;
       const status = await restoreCloudWorlds(visit, manifest);
       const latest = await remote;
-      if (!latest || !visit.current() || visit.dismissed || cloudCheckInFlight || HOST.__KS_CLOUD_STATE__?.cp) return;
-      const offer = cloudUpdateOffer(latest, sync.getStatus?.(), status);
-      if (offer) {
-        visit.offer = latest;
-        showCloudNotice(visit, offer);
-      }
+      if (!latest || !visit.current() || visit.dismissed || cloudNotice || cloudCheckInFlight || HOST.__KS_CLOUD_STATE__?.cp) return;
+      const offer = cloudUpdateOffer(latest.manifest, sync.getStatus?.(), status);
+      if (offer) showCloudNotice({ mode: 'offer', ...offer, remote: latest });
     })().catch(() => {});
     return visit.task;
   }
@@ -22379,10 +22599,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         text: '检查云端更新',
         dataset: { ksPlotAction: 'check-cloud-update' },
       });
-      checkCloudBtn.addEventListener('click', withButtonLock(checkCloudBtn, async () => {
+      checkCloudBtn.addEventListener('click', async () => {
         const keepScrollTop = Number(body?.scrollTop) || 0;
-        const res = await checkCloudUpdates({ forceReload: true });
-        if (destroyed) return;
+        const res = await checkCloudUpdates();
+        if (destroyed || !res || res.aborted) return;
         const latest = summarizeCloudSyncStatus();
         cloudSummaryEl.textContent = latest.summary;
         setCloudFeedback(safeText(res?.message || ''), res?.ok === false, res?.rawError || '');
@@ -22393,7 +22613,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           }
         }
         if (keepScrollTop > 0 && typeof body?.scrollTop === 'number') body.scrollTop = keepScrollTop;
-      }));
+      });
 
       const cloudHeadBadges = [
         customBadgeEl,
@@ -22458,7 +22678,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         const renderWbCloudBanner = wbStatus => {
           clearNode(wbCloudBannerHost);
           const pendingState = resolveEffectiveWbPendingState(wbStatus);
-          const showPendingBanner = Boolean(pendingState.hasPending);
+          const showPendingBanner = Boolean(pendingState.hasPending || opts.retainedLocal);
           const showUnmountedBanner = Boolean(wbStatus && wbStatus.isCloudMode && wbStatus.unmountedRows.length);
           if (!showPendingBanner && !showUnmountedBanner) {
             wbCloudBannerHost.hidden = true;
@@ -22501,7 +22721,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
                 if (destroyed) return;
                 refreshStatusBars();
                 showToast('success', '云端世界书已同步至最新版本');
-              } else if (res && res.needsConfirm === true) {
+              } else if (res?.needsConfirm || res?.deferred) {
                 showToast('warning', '存在手动编辑冲突，已保留本地词条；确认后可覆盖官方词条（自建词条不受影响）');
               } else if (res && res.ok === false) {
                 const rawErr = safeText(res.reason || res.error || '同步云端世界书失败').trim();
@@ -22510,10 +22730,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
                 showToast('info', '本地云端世界书已是最新版本');
               }
               syncWorldbookPendingBadges(null, postSt);
-              openWorldbookConsole({ preserveScrollTop: keepScrollTop });
+              openWorldbookConsole({ preserveScrollTop: keepScrollTop, retainedLocal: res?.deferred });
             }));
-            const pendingText = pendingState.reason === 'dirty-conflict'
-              ? '检测到云端新版世界书待同步（官方词条存在手动编辑冲突，已跳过静默覆盖；自建词条完整保留）。'
+            const pendingText = pendingState.reason === 'dirty-conflict' || opts.retainedLocal
+              ? '已保留本地词条。再次同步时可以选择是否使用云端内容，自建词条会保留。'
               : '检测到云端新版世界书待同步，立即同步可刷新最新剧情规则与角色外观衣着（自建词条完整保留）。';
             wbCloudBannerHost.appendChild(el('div', {
               className: 'ks-banner ks-banner-warn ks-wb-cloud-banner',
@@ -23828,20 +24048,46 @@ select.custom-ks-input,select.custom-ks-select,select.ks-input,select.ks-select{
 .ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}
 .ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}
 .ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}
-:is(.ks-cloud-shade,.custom-ks-cloud-shade){position:fixed;top:0;left:0;width:100%;height:100dvh;z-index:2147482900;display:grid;place-items:center;background:rgba(6,9,15,.46);backdrop-filter:blur(5px);padding:14px;box-sizing:border-box}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice){position:relative;box-sizing:border-box;width:min(100%,396px);max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;border:1px solid #aa885b88;border-radius:20px;color:#f5ecdb;background:radial-gradient(ellipse at 50% 0%,#a279372d,transparent 70%),linear-gradient(156deg,#242529f5,#14171dfc);box-shadow:inset 0 1px #ffe9bd20,0 22px 75px #0008;padding:30px clamp(18px,5vw,26px) 22px;text-align:center;font:400 15px/1.55 system-ui,sans-serif}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice) #ks-cloud-update-title{font-size:21px;font-weight:650;letter-spacing:.065em;margin:0 24px}
-:is(.ks-cloud-versions,.custom-ks-cloud-versions){display:flex;align-items:center;justify-content:center;gap:14px;color:#cac4bb;font-size:17px;font-variant-numeric:tabular-nums;margin:17px 0 8px}
-:is(.ks-cloud-versions,.custom-ks-cloud-versions) strong{font-size:20px;color:#f7d493}
-:is(.ks-cloud-changes,.custom-ks-cloud-changes){color:#dad4c9;font-size:14px;text-wrap:balance}
-:is(.ks-cloud-actions,.custom-ks-cloud-actions){display:grid;grid-template-columns:1fr 1.14fr;gap:10px;margin-top:24px}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice) button{appearance:none;box-sizing:border-box;margin:0;min-height:44px;border:1px solid #ffffff32;border-radius:12px;color:#ede8df;background:#ffffff08;font:500 15px/1.3 system-ui,sans-serif;cursor:pointer;padding:9px 6px;text-shadow:none}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-close,.custom-ks-cloud-close){position:absolute;top:7px;right:7px;width:44px;color:#d8cfbf;background:none;border:none;font-size:24px;padding:0}
+:is(.ks-cloud-shade,.custom-ks-cloud-shade){position:fixed;top:0;left:0;width:100%;height:100dvh;z-index:2147482900;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;background:#080a10ad;backdrop-filter:blur(6px);padding:clamp(8px,2vw,22px);box-sizing:border-box;color-scheme:dark}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice){--ks-gold:#f6d299;--ks-gutter:clamp(17px,4vw,32px);position:relative;box-sizing:border-box;width:min(100%,690px);max-height:min(90dvh,810px);min-height:0;display:flex;flex-direction:column;overflow-wrap:anywhere;border:1px solid #aa885b99;border-radius:20px;color:#f5ecdb;background:radial-gradient(ellipse 95% 290px at 0 0,#94652838,transparent),linear-gradient(140deg,#232328,#15171e);box-shadow:inset 0 1px #ffe9bd20,0 22px 75px #0009;text-align:left;font:400 15px/1.6 system-ui,sans-serif;outline:none;text-shadow:none}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) header{display:block;padding:22px var(--ks-gutter) 19px;flex:none}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) #ks-cloud-update-title{font-size:21px;font-weight:680;letter-spacing:.055em;line-height:1.3;margin:0 35px 10px 0;color:#fff3df}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) progress{display:block;height:5px;width:100%;margin-top:18px;accent-color:var(--ks-gold)}
+:is(.ks-cloud-versions,.custom-ks-cloud-versions){display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--ks-gold);font-size:16px;font-weight:550;font-variant-numeric:tabular-nums}
+:is(.ks-cloud-versions,.custom-ks-cloud-versions) span{color:#d1c9ba;font-weight:400}
+:is(.ks-cloud-meta,.custom-ks-cloud-meta),:is(.ks-cloud-stamp,.custom-ks-cloud-stamp) time{color:#b7b2aa;font-size:13px}
+:is(.ks-cloud-meta,.custom-ks-cloud-meta){margin-top:4px}
+:is(.ks-cloud-changes,.custom-ks-cloud-changes){display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+:is(.ks-cloud-changes,.custom-ks-cloud-changes) span,:is(.ks-cloud-stamp,.custom-ks-cloud-stamp) strong{display:inline-block;font-size:13px;line-height:1.6;padding:1px 9px;color:#eace9f;background:#e7bd7710;border:1px solid #d9ab6440;border-radius:7px}
+:is(.ks-cloud-report,.custom-ks-cloud-report){min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px var(--ks-gutter) 21px;scrollbar-width:thin;scrollbar-color:#927854 #1b1b2100;border-block:1px solid #ecd5a827;background:#10111766;outline-offset:-3px}
+:is(.ks-cloud-label,.custom-ks-cloud-label){font-size:14px;font-weight:600;letter-spacing:.05em;color:#ded4c3;margin:0 0 12px}
+:is(.ks-cloud-stamp,.custom-ks-cloud-stamp){display:flex;align-items:center;gap:12px;line-height:1.2;font-variant-numeric:tabular-nums}
+:is(.ks-cloud-stamp,.custom-ks-cloud-stamp) strong{color:#241805;background:var(--ks-gold);font-weight:750;letter-spacing:.02em}
+:is(.ks-cloud-release,.custom-ks-cloud-release) + :is(.ks-cloud-release,.custom-ks-cloud-release){border-top:1px solid #ecd5a82b;margin-top:22px;padding-top:22px}
+:is(.ks-cloud-release,.custom-ks-cloud-release) h3{margin:8px 0;font-size:18px;line-height:1.45;font-weight:650;color:#fff0d8}
+:is(.ks-cloud-release,.custom-ks-cloud-release) h4{margin:16px 0 5px;font-size:14px;line-height:1.5;font-weight:650;color:#efcb8e}
+:is(.ks-cloud-release,.custom-ks-cloud-release) ul{padding:0 0 0 1.22em;margin:0;color:#e1ddd6}
+:is(.ks-cloud-release,.custom-ks-cloud-release) li{padding-left:2px;margin:5px 0}
+:is(.ks-cloud-release,.custom-ks-cloud-release) li::marker{color:#c49c61}
+:is(.ks-cloud-history,.custom-ks-cloud-history){margin:20px 0 0;border-top:1px solid #ebca9033}
+:is(.ks-cloud-history,.custom-ks-cloud-history) summary{cursor:pointer;padding:14px 0 6px;min-height:44px;box-sizing:border-box;color:var(--ks-gold);font-weight:560}
+:is(.ks-cloud-history,.custom-ks-cloud-history)[open] summary{padding-bottom:18px}
+:is(.ks-cloud-actions,.custom-ks-cloud-actions){display:flex;justify-content:flex-end;flex-wrap:wrap;gap:9px;padding:15px var(--ks-gutter);flex:none}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) button{appearance:none;box-sizing:border-box;margin:0;min-height:44px;border:1px solid #ffffff32;border-radius:11px;color:#ede8df;background:#ffffff08;font:500 15px/1.3 system-ui,sans-serif;cursor:pointer;padding:9px 19px;text-shadow:none}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-close,.custom-ks-cloud-close){position:absolute;top:10px;right:10px;width:44px;color:#d8cfbf;background:none;border:none;font-size:24px;padding:0}
 :is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-apply,.custom-ks-cloud-apply){background:linear-gradient(116deg,#f8dcaa,#dfb576);font-weight:700;color:#231906;border-color:#f7da9e}
 :is(.ks-cloud-notice,.custom-ks-cloud-notice) button:hover{filter:brightness(1.12)}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice) button:focus-visible{outline:2px solid #f4d295;outline-offset:3px}
-:is(.ks-cloud-notice,.custom-ks-cloud-notice) button:disabled{cursor:progress;opacity:.78}
-
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) :focus-visible{outline:2px solid #f4d295;outline-offset:2px}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) :is(.ks-cloud-report,.custom-ks-cloud-report):focus-visible{outline-offset:-3px}
+@media(max-width:540px){
+:is(.ks-cloud-notice,.custom-ks-cloud-notice){max-height:calc(100dvh - 20px);border-radius:16px;font-size:14px}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) header{padding-block:16px}
+:is(.ks-cloud-notice,.custom-ks-cloud-notice) #ks-cloud-update-title{font-size:19px}
+:is(.ks-cloud-actions,.custom-ks-cloud-actions){padding:12px;gap:6px}
+:is(.ks-cloud-actions,.custom-ks-cloud-actions) button{flex:1 0 auto;font-size:14px;padding-inline:8px}
+:is(.ks-cloud-release,.custom-ks-cloud-release) h3{font-size:17px}
+}
+@media(max-height:460px){:is(.ks-cloud-notice,.custom-ks-cloud-notice){overflow-y:auto;overscroll-behavior:contain}:is(.ks-cloud-report,.custom-ks-cloud-report){overflow:visible;flex:none}:is(.ks-cloud-actions,.custom-ks-cloud-actions){position:sticky;bottom:0;background:#19191f}}
 .custom-ks-cloud-wb-list,.ks-cloud-wb-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .custom-ks-cloud-wb-row,.ks-cloud-wb-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:9px;background:rgba(15,23,42,.64);border:1px solid rgba(148,163,184,.18);font-size:12px}
 .custom-ks-cloud-wb-row.is-mounted,.ks-cloud-wb-row.is-mounted{border-color:rgba(56,189,248,.32);background:rgba(12,35,58,.52)}
@@ -24096,7 +24342,7 @@ button:is(.ks-inv-item,.custom-ks-inv-item)[data-ks-item-key]:hover,:is(.ks-opti
     const defs = [
       ['剧情控制台', openPlotConsole],
       ['世界书控制', openWorldbookConsole],
-      ['检查云端更新', () => checkCloudUpdates({ forceReload: true })],
+      ['检查云端更新', () => checkCloudUpdates()],
     ];
     try {
       const appendBtn = typeof appendInexistentScriptButtons === 'function'
@@ -28233,6 +28479,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
   }
 
   const publicApi = {
+    bundleVersion: KS_CONSOLE_VERSION,
     get version() {
       return safeText(getLiveRegistry()?.meta?.version, KS_CONSOLE_VERSION);
     },
@@ -28415,6 +28662,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     loadSafeModePreference();
     loadCustomVisualConfig();
     ensureStyles();
+    resumeCloudJob();
     installStatusObservers();
     installEventHooks();
     registerSlashCommands();
