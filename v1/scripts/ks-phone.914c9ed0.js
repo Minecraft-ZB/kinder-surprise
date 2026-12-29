@@ -9673,7 +9673,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.5.21';
+  const KS_PHONE_VERSION = '0.5.22';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -9817,7 +9817,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.5.21',
+      version: '0.5.22',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -13604,7 +13604,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (!e || typeof e !== 'object') return false;
         if (e.enabled === false) return false;
         const name = safeText(e.comment || e.name || '').trim();
-        if (/^\[(?:mvu_update|mvu_extra|InitVar|系统)\]|公共函数|当前变量列表|变量更新规则|变量输出|变量修改日志/.test(name)) {
+        if (/^\[(?:mvu_update|mvu_extra|InitVar|系统)\]|公共函数|当前变量列表|变量更新规则|变量输出|变量修改日志|文风与去AI味规则|核心主持规则|世界观与角色行为规则|在场角色动态监视器|待处理事件导演|角色专属事件导演|通讯终端与跨界结缘同步|快捷行动选项/.test(name)) {
           return false;
         }
         return Boolean(safeText(e.content || '').trim());

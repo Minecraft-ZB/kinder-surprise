@@ -3598,6 +3598,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
 const KS_CLOUD_WB_STAMP_UID = 16;
 const KS_CLOUD_WB_STAMP_COMMENT = '[系统]云端世界书分片印章';
+const KS_CLOUD_WB_CORE_UIDS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]);
+const _ksCloudWbCoreUidSet = new Set(KS_CLOUD_WB_CORE_UIDS);
+
+function isCoreWorldbookUid(uid) {
+  const n = Number(uid);
+  return Number.isInteger(n) && _ksCloudWbCoreUidSet.has(n);
+}
 
 const KS_WB_IMPLICIT_KEYS = Object.freeze([
   'addMemo',
@@ -4047,7 +4054,7 @@ function classifyWorldbookEntryShard(entry) {
     return { kind: 'world', worldId: tagMatch[1] };
   }
 
-  if (Number.isInteger(uid) && uid >= 0 && uid <= 15) {
+  if (isCoreWorldbookUid(uid)) {
     return { kind: 'core', worldId: null };
   }
 
@@ -4069,13 +4076,13 @@ function createCcv3CloudStampEntry({
   coreSha256 = '',
   mountedWorlds = {},
   entryKeyOrder = null,
-  displayIndex = 16,
+  displayIndex = KS_CLOUD_WB_CORE_UIDS.length,
 } = {}) {
   const payload = buildCloudStampPayload({ cardVersion, coreSha256, mountedWorlds });
   const extensions = {
     position: 1,
     exclude_recursion: true,
-    display_index: typeof displayIndex === 'number' ? displayIndex : 16,
+    display_index: typeof displayIndex === 'number' ? displayIndex : KS_CLOUD_WB_CORE_UIDS.length,
     probability: 100,
     useProbability: true,
     depth: 4,
@@ -4143,9 +4150,10 @@ function createTavernHelperCloudStampEntry({
   cardVersion = '',
   coreSha256 = '',
   mountedWorlds = {},
+  displayIndex = KS_CLOUD_WB_CORE_UIDS.length,
 } = {}) {
   return ccv3EntryToTavernHelperEntry(
-    createCcv3CloudStampEntry({ cardVersion, coreSha256, mountedWorlds }),
+    createCcv3CloudStampEntry({ cardVersion, coreSha256, mountedWorlds, displayIndex }),
   );
 }
 
@@ -4186,10 +4194,11 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.21';
+const KS_CLOUD_WB_VERSION = '0.5.22';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
+const _ksCwbDefaultCoreUids = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17]);
 const _ksCwbDeferPrefix = 'ks_cloud_wb_defer::';
 const _ksCwbManifestCacheTtlMs = 5000;
 const _ksCwbCardSwitchedCode = 'KS_CLOUD_WB_CARD_SWITCHED';
@@ -4374,6 +4383,12 @@ function _ksCwbResolveCodec(optionsCodec) {
   const stampComment = typeof c.KS_CLOUD_WB_STAMP_COMMENT === 'string'
     ? c.KS_CLOUD_WB_STAMP_COMMENT
     : (typeof KS_CLOUD_WB_STAMP_COMMENT === 'string' ? KS_CLOUD_WB_STAMP_COMMENT : _ksCwbDefaultStampComment);
+  const coreUids = Array.isArray(c.KS_CLOUD_WB_CORE_UIDS)
+    ? c.KS_CLOUD_WB_CORE_UIDS
+    : (typeof KS_CLOUD_WB_CORE_UIDS !== 'undefined' && Array.isArray(KS_CLOUD_WB_CORE_UIDS)
+      ? KS_CLOUD_WB_CORE_UIDS
+      : _ksCwbDefaultCoreUids);
+  const coreCount = coreUids.length;
 
   const fallbackBuildPayload = ({ cardVersion = '', coreSha256 = '', mountedWorlds = {} } = {}) => ({
     schemaVersion: 1,
@@ -4478,6 +4493,8 @@ function _ksCwbResolveCodec(optionsCodec) {
   return {
     stampUid,
     stampComment,
+    coreUids,
+    coreCount,
     buildPayload,
     createThStamp,
     parseStamp,
@@ -4993,7 +5010,7 @@ function initCloudWorldbookMounter(options = {}) {
     const stampUid = Number(wbManifest.stampUid ?? codec.stampUid);
     const rawStamp = _ksCwbReadRawStampObj(list, stampUid, codec.stampComment);
     const stampTopLegacy = Boolean(stamp?.legacy === true || rawStamp?.legacy === true);
-    const coreMeta = wbManifest.core || { uids: [], entryCount: 16, sha256: '' };
+    const coreMeta = wbManifest.core || { uids: [], entryCount: codec.coreCount, sha256: '' };
     const worldsMap = _ksCwbIsPlainObject(wbManifest.worlds) ? wbManifest.worlds : {};
 
     const presentUids = new Set();
@@ -6279,7 +6296,7 @@ function initCloudWorldbookMounter(options = {}) {
         wbName: getDefaultWorldbookName(),
         version: _ksCwbSafeText(reg?.meta?.version, KS_CLOUD_WB_VERSION),
         activeWorldId,
-        core: { mounted: true, unverifiedLegacy: false, entryCount: 16, totalEntryCount: 16, sha256: '', shortHash: '', latestSha256: '', hasUpdate: false },
+        core: { mounted: true, unverifiedLegacy: false, entryCount: codec.coreCount, totalEntryCount: codec.coreCount, sha256: '', shortHash: '', latestSha256: '', hasUpdate: false },
         worlds: worldList.map((w) => ({
           id: w.id,
           worldId: w.id,
@@ -10820,7 +10837,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.21';
+  const KS_OPENING_VERSION = '0.5.22';
 
   function publishAuthoritativeRegistry(reg) {
     if (!reg || typeof reg !== 'object') return;
