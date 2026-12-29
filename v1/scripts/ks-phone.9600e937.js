@@ -9697,7 +9697,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   };
 }
 
-  const KS_PHONE_VERSION = '0.5.17';
+  const KS_PHONE_VERSION = '0.5.18';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -9841,7 +9841,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.5.17',
+      version: '0.5.18',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -12116,13 +12116,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (inFlightActions.has(actionKey)) {
       return { ok: false, busy: true, error: '操作处理中，请稍候…' };
     }
+    const ownerEpoch = chatEpoch;
     inFlightActions.add(actionKey);
     if (uiState.open) renderPhone();
     try {
       return await fn();
     } finally {
-      inFlightActions.delete(actionKey);
-      if (uiState.open && !isDestroyed) renderPhone();
+      if (ownerEpoch === chatEpoch) {
+        inFlightActions.delete(actionKey);
+        if (uiState.open && !isDestroyed) renderPhone();
+      }
     }
   }
 
@@ -12172,7 +12175,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           if (cancelled || res?.ok === false || res?.changed === false) {
             return { ok: false, cancelled: true, result: res };
           }
-          dispatchHostEvent('ks:state-updated', { source });
+          if (source !== 'phone-gacha-pull') dispatchHostEvent('ks:state-updated', { source });
           return { ok: true, result: res };
         } catch (err) {
           return { ok: false, error: err?.message || String(err) };
@@ -12205,7 +12208,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           }
           await writer(nextEnv, { type: 'message', message_id: 'latest', flush: Boolean(options.flush) });
           fallbackStatCache = nextEnv.stat_data;
-          try { cb?.refreshStatusBars?.(); } catch {}
+          if (options.refreshStatus !== false) try { cb?.refreshStatusBars?.(); } catch {}
           dispatchHostEvent('ks:state-updated', { source });
           return { ok: true, stat: nextEnv.stat_data };
         } catch (err) {
@@ -12227,7 +12230,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         }
         ctx?.saveChatDebounced?.();
       } catch {}
-      try { cb?.refreshStatusBars?.(); } catch {}
+      if (options.refreshStatus !== false) try { cb?.refreshStatusBars?.(); } catch {}
       dispatchHostEvent('ks:state-updated', { source });
       return { ok: true, stat };
     });
@@ -12468,6 +12471,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       allowProactive: true,
       proactiveGlobalEnabled: true,
       alwaysShowEntry: false,
+      gachaMotion: true, gachaSound: false,
     };
   }
 
@@ -12541,6 +12545,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         next.offline=mode?mode==='offline':phoneSettings.offline;
       }catch(e){return {ok:false,error:e.message};}
     }
+    for (const k of ['gachaMotion','gachaSound']) if (patch[k] !== undefined) next[k] = Boolean(patch[k]);
     if(patch.alwaysShowEntry!==undefined)next.alwaysShowEntry=!!patch.alwaysShowEntry;
     if(patch.offline!==undefined)next.offline=!!patch.offline;
     if (patch.injectWorldbookDigest !== undefined) next.injectWorldbookDigest = Boolean(patch.injectWorldbookDigest);
@@ -12795,9 +12800,25 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   let phoneState = null;
+  let loadedPhoneChat = '';
+  const phoneChatKey = ctx => ctx?.getCurrentChatId?.() || KSTactics.chatKey(ctx);
+
+  // 酒馆先清掉楼层，再加载新聊天，最后才广播 CHAT_CHANGED。加载中不展示也不接受旧抽卡操作。
+  function syncGachaChatVisibility(overlay, clearing = false) {
+    if (!overlay) return;
+    const pending = uiState.activeApp === 'gacha' && (clearing || loadedPhoneChat !== phoneChatKey(liveContext()));
+    if (pending) {
+      overlay.inert = true;
+      overlay.style.display = 'none';
+    } else if (overlay.inert) {
+      overlay.style.display = '';
+      overlay.inert = false;
+    }
+  }
 
   function loadPhoneState() {
     const ctx = liveContext();
+    loadedPhoneChat = phoneChatKey(ctx);
     const meta = ctx?.chatMetadata ?? ctx?.chat_metadata ?? null;
     let raw = meta && typeof meta === 'object' ? meta[CHAT_META_KEY] : null;
     if (!raw || typeof raw !== 'object') {
@@ -12863,15 +12884,17 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return phoneState;
   }
 
-  function savePhoneState() {
+  function savePhoneState({savingChat = false} = {}) {
     if (!phoneState) return;
     const ctx = liveContext();
     const meta = ctx?.chatMetadata ?? ctx?.chat_metadata ?? null;
     const snapshot = deepClone(phoneState);
     if (meta && typeof meta === 'object') {
       meta[CHAT_META_KEY] = snapshot;
-      try { ctx?.saveMetadataDebounced?.(); } catch {}
-      try { ctx?.saveChatDebounced?.(); } catch {}
+      if (!savingChat) {
+        try { ctx?.saveMetadataDebounced?.(); } catch {}
+        try { ctx?.saveChatDebounced?.(); } catch {}
+      }
     }
     const fbKey = getChatFallbackKey();
     if (fbKey) {
@@ -13677,14 +13700,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   // =========================================================================
   // 9. APP 1 ENGINE: MESSAGES, GROUPS, STICKERS, ESCROW TRANSFER, MEMORY, SYNC
   // =========================================================================
-  function ensureDmThread(roleId, stat = null) {
+  function ensureDmThread(roleId, stat = null, { addGreeting = true } = {}) {
     if (!phoneState) loadPhoneState();
     const id = safeText(roleId).trim();
     if (!id || isCharacterExcluded(id, stat)) return null;
     if (!phoneState.chats[id]) {
       const contact = findContact(id, stat);
       const msgs = [];
-      if (contact?.greeting) {
+      if (addGreeting && contact?.greeting) {
         msgs.push({
           id: uid('msg'),
           sender: id,
@@ -15802,25 +15825,99 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if(chest) appendLedger(s.持有,'重复结缘 · '+p.name+' ×1',s);
   }
 
-  async function performGachaPull(count = 1, options = {}) {
+  // 同一条队列也覆盖连续十连和玩家立即点入队。每次真正写入后先交还主线程。
+  let gachaWorldQueue = Promise.resolve();
+  let gachaScene = null;
+  let gachaEntrance = false;
+
+  function queueGachaWorlds(ids, current, deploy = false) {
+    const job = async () => {
+      if (!current()) return false;
+      const wb = cloudWorldbookBridge();
+      const cb = consoleBridge();
+      const cloud = isCloudWorldbookMountActive(wb);
+      let changed = false, ok = true;
+      if (cloud) {
+        const worlds = getRegWorldsMap();
+        const status = deploy && wb.getDetailedStatus
+          ? await wb.getDetailedStatus({forceRefresh:true, isCurrent:current})
+          : wb.getStatus?.();
+        if (!current() || status?.aborted) return false;
+        for (const id of new Set(ids)) {
+          if (!id || (Object.keys(worlds).length && !worlds[id])) continue;
+          if (gachaScene) await gachaScene.done;
+          if (!current()) return false;
+          const row = status?.worlds?.find?.(w => w.worldId === id);
+          if (!status?.needsBinding && (row ? row.mounted && !row.incomplete
+            : status?.mountedWorldIds?.includes(id) || status?.mountedWorlds?.[id])) continue;
+          try {
+            const res = await wb.ensureWorldsMounted([id], {
+              reason: deploy ? 'phone-gacha-deploy' : 'phone-gacha-draw',
+              silent:true, skipConsoleSync:true, syncOutdated:false, isCurrent:current,
+            });
+            if (!current() || res?.aborted) return false;
+            if (res?.ok === false && !res.skipped) ok = false;
+            else if (!res?.alreadyMounted?.includes(id)) changed = true;
+          } catch { ok = false; }
+          await new Promise(resolve => hostSetTimeout(resolve, 120));
+        }
+      }
+      if (deploy || !current()) return ok;
+      if (gachaScene) await gachaScene.done;
+      if (!current()) return false;
+      // 已挂载及离线卡也应补全新角色的初始装备。部署操作另有自己的同步。
+      try { await cb?.backfillCharacterLoadouts?.(changed, {gacha:true, isCurrent:current}); }
+      catch { ok = false; }
+      if (changed && current()) await cb?.syncWorldbook?.(true);
+      return ok;
+    };
+    gachaWorldQueue = gachaWorldQueue.then(job).catch(() => false);
+    return gachaWorldQueue;
+  }
+
+  function finishGacha(run, redraw = true) {
+    if (!run.current()) return;
+    const origins = run.pulls.filter(p => p.kind === 'character' && p.originWorldId !== run.pool.workId)
+      .map(p => p.originWorldId);
+    scheduleBootTimer(() => {
+      if (!run.current()) return;
+      if (origins.length) scheduleBootTimer(() => {
+        queueGachaWorlds(origins, run.current);
+      }, 0);
+      consoleBridge()?.refreshGachaStatus?.(origins.length > 0);
+    }, 0);
+    if (redraw && uiState.open) {
+      gachaEntrance = phoneSettings.gachaMotion && run.saved;
+      try { renderPhone(); } finally { gachaEntrance = false; }
+    }
+    if (!run.saved) showToast('已扣券并入包，聊天保存未确认。请先保存当前聊天，勿重复抽取。', true);
+  }
+
+
+  async function performGachaPull(count = 1, options = {}, presentation = null) {
     const branch=KSTactics.branch(liveContext());
     if (!phoneState) loadPhoneState();
+    if (loadedPhoneChat !== phoneChatKey(liveContext())) return {ok:false, stale:true, error:'正在切换聊天'};
     const preStat = getLiveStatData();
     if (!isCrossWorldPoolEnabled(preStat)) {
       return { ok: false, sleeping: true, error: '纯原著模式：跨界结缘池当前已休眠，请先开启「跨作品启用」后再结缘。' };
     }
-    if (uiState.gachaSettling) {
+    if (uiState.gachaSettling || gachaScene) {
       return { ok: false, busy: true, error: '上一次结缘结算尚未完成，请稍候。' };
     }
+    const epoch = chatEpoch;
     uiState.gachaSettling = true;
-    if (uiState.open) renderPhone();
+    let delivered = false;
+    const panel = floatWindow?.body?.querySelector?.('.ks-p-gacha-app');
+    const locked = Array.from(panel?.querySelectorAll('button,input,select') || []).filter(el => !el.disabled);
+    for (const el of locked) el.disabled = true;
+    if (panel) panel.inert = true;
     try {
       const n = count === 10 ? 10 : Math.max(1, Math.min(10, Math.trunc(Number(count) || 1)));
       const pool = getActiveGachaPool(options.poolId || '');
       if (!pool?.items?.length) return {ok:false,error:'当前条目已全部屏蔽，请先调整「筛选/屏蔽」。'};
       if (pool.id==='cross_character_up' && !pool.items.some(isPoolCharacterItem)) return {ok:false,error:'当前卡池角色已全部屏蔽，请先在「筛选/屏蔽」中取消部分屏蔽。'};
-      const epoch = chatEpoch;
-      const stat = getLiveStatData();
+      const stat = preStat;
       const cur = resolveCurrency(pool.currency, stat);
       const cost = options.free ? 0 : (n === 10 ? pool.tenCost : pool.cost * n);
       const rates = getGachaRates(pool.id);
@@ -15865,47 +15962,32 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           pulls.push(p);
         }
         return true;
-      },{source:'phone-gacha-pull',refreshStatus:true,chatEpoch:epoch});
+      },{source:'phone-gacha-pull',refreshStatus:false,chatEpoch:epoch});
       if (!result.ok || isDestroyed || epoch!==chatEpoch || branch!==KSTactics.branch(liveContext())) {
         return {ok:false,error:failReason || result.error || '结缘未完成，请核对当前楼层'};
       }
       for(const key of ['pity','srPity','pityByPool','pityByGroup','totalPulls']) phoneState.gacha[key]=draft[key];
       const records = pulls.map(({blocks,skill,...p})=>p);
       phoneState.gacha.history = [...records.reverse(), ...phoneState.gacha.history].slice(0,100);
-      uiState.lastGachaPulls = pulls;
-      savePhoneState();
-      if (uiState.open) renderPhone();
 
-      // Scheme A Phase 2 (v0.4.1): silently pre-mount origin worldbook shards for drawn cross-world characters/curios
+      // 先将楼层变量和保底、记录写进同一次聊天保存。过场只读本次结果。
+      const current = () => !isDestroyed && epoch === chatEpoch && branch === KSTactics.branch(liveContext())
+        && pool.workId === getActiveWorkId();
+      savePhoneState({savingChat:true});
+      let saved = true;
       try {
-        const wb = cloudWorldbookBridge();
-        if (isCloudWorldbookMountActive(wb)) {
-          const regWorlds = getRegWorldsMap();
-          const hasRegWorlds = Object.keys(regWorlds).length > 0;
-          const regChars = getRegCharactersMap();
-          const drawOriginWorldIds = [...new Set(
-            pulls
-              .map(p => safeText(
-                p?.originWorldId
-                || p?.worldId
-                || (p?.charId ? (regChars[p.charId]?.worldId || regChars[p.charId]?.workId) : ''),
-              ).trim())
-              .filter(wid => wid && (!hasRegWorlds || Boolean(regWorlds[wid]))),
-          )];
-          if (drawOriginWorldIds.length) {
-            Promise.resolve(wb.ensureWorldsMounted(drawOriginWorldIds, { reason: 'phone-gacha-draw', silent: true }))
-              .then(res => {
-                if (isDestroyed || epoch !== chatEpoch || res?.aborted) return;
-                const cb = consoleBridge();
-                if (cb && typeof cb.syncWorldbook === 'function') {
-                  return cb.syncWorldbook(true);
-                }
-              })
-              .catch(() => {});
-          }
-        }
-      } catch {}
-
+        if (mvuBridge?.flushChatSave) saved = await mvuBridge.flushChatSave() !== false;
+        else await liveContext()?.saveChat?.();
+      } catch { saved = false; }
+      if (!current()) return {ok:false, stale:true, error:'已切换楼层，请在原聊天核对结缘记录'};
+      uiState.lastGachaPulls = pulls;
+      delivered = true;
+      const run = {pulls, pool, current, saved};
+      if (presentation) presentation.run = run;
+      else {
+        uiState.gachaSettling = false;
+        finishGacha(run);
+      }
       const nextOdds = computeNextPullOdds(pool.id);
       return {
         ok: true,
@@ -15923,8 +16005,14 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         pulls,
       };
     } finally {
-      uiState.gachaSettling = false;
-      if (uiState.open) renderPhone();
+      if (panel) panel.inert = false;
+      for (const el of locked) el.disabled = false;
+      if (epoch === chatEpoch) {
+        uiState.gachaSettling = false;
+        // 保存期间重滑或新增楼层会换掉旧面板。只在中断时恢复新面板的控件。
+        if (!delivered && uiState.open && uiState.activeApp === 'gacha'
+            && panel !== floatWindow?.body?.querySelector?.('.ks-p-gacha-app')) renderPhone();
+      }
     }
   }
 
@@ -15968,6 +16056,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   });
 
   async function deployCrossWorldCharacter(itemOrCharId, arrivalMode = 'dm_intro', opts = {}) {
+    if (loadedPhoneChat !== phoneChatKey(liveContext())) return {ok:false, stale:true, error:'正在切换聊天'};
     const branch=KSTactics.branch(liveContext());
     const isObjEarly = itemOrCharId && typeof itemOrCharId === 'object';
     const lockCharId = safeText(isObjEarly ? (itemOrCharId.charId || itemOrCharId.id) : itemOrCharId).trim();
@@ -16022,6 +16111,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         otherWear: (isObj && itemOrCharId.otherWear) || contactInfo?.otherWear || regInfo?.otherWear || '',
       };
 
+      const current = () => !isDestroyed && epoch === chatEpoch && branch === KSTactics.branch(liveContext())
+        && activeWorld?.id === getActiveWorkId();
+      // 先等同一队列补齐资料，再发送初联或改在场状态。失败重试不会产生第二封私信。
+      const worldbookMounted = await queueGachaWorlds([originWorldId], current, true);
+      if (!current()) return {ok:false, stale:true, error:'会话已切换，已取消过期同步'};
+      if (!worldbookMounted) {
+        const error = '角色已保留，原世界书暂未挂载成功。请联网后重试抵达。';
+        showToast(error,true);
+        return {ok:false,worldbookMounted,error};
+      }
       let createdRecord = null;
       const commitRes = await commitPhoneStatChanges(s => {
         if(branch!==KSTactics.branch(liveContext())||isObj&&itemOrCharId.registered&&!s.角色状态?.[rawCharId])return false;
@@ -16109,7 +16208,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         greeting: introText,
       };
 
-      const dm = ensureDmThread(rawCharId);
+      const dm = ensureDmThread(rawCharId, null, {addGreeting:modeKey !== 'dm_intro'});
       let introMessage = null;
       if (modeKey === 'dm_intro' && dm) {
         introMessage = {
@@ -16129,52 +16228,24 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       savePhoneState();
       emitUnreadIfChanged();
 
-      // Scheme A Phase 2 (v0.4.1): await mounting origin worldbook shard before loadout backfill & worldbook sync
-      const wb = cloudWorldbookBridge();
-      const regWorlds = getRegWorldsMap();
-      const hasRegWorlds = Object.keys(regWorlds).length > 0;
-      const mountTargetWorldId = originWorldId && (!hasRegWorlds || Boolean(regWorlds[originWorldId]))
-        ? originWorldId
-        : '';
-      let mountRes = null;
-      let worldbookMounted = true;
-      if (mountTargetWorldId && isCloudWorldbookMountActive(wb)) {
-        try {
-          mountRes = await wb.ensureWorldsMounted([mountTargetWorldId], { reason: 'phone-gacha-deploy', silent: true });
-          if (mountRes && mountRes.ok === false && !mountRes.skipped) {
-            worldbookMounted = false;
-          }
-        } catch {
-          worldbookMounted = false;
-        }
-      }
-      if (isDestroyed || epoch !== chatEpoch) {
-        return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
-      }
 
       // Refresh Console worldbook & force-backfill character's initial appearance/equipment across all arrival modes (local 金钱 stays 0!)
       const cb = consoleBridge();
       try {
         if (cb && typeof cb.backfillCharacterLoadouts === 'function') {
-          await cb.backfillCharacterLoadouts(true);
+          await cb.backfillCharacterLoadouts(true, {isCurrent:current});
         }
-        if (cb && typeof cb.syncWorldbook === 'function') {
+        if (current() && cb && typeof cb.syncWorldbook === 'function') {
           await cb.syncWorldbook(true);
         }
       } catch {}
 
-      if (isDestroyed || epoch !== chatEpoch) {
-        return { ok: false, stale: true, error: '会话已切换，已取消过期同步' };
-      }
-
+      if (!current()) return { ok:false, stale:true, error:'会话已切换，已取消过期同步' };
       await pushPhoneSyncToStory(
         `通过跨界结缘以「${modeCfg.label}」方式引入来自「${originWorldName}」的「${mergedInfo.name}」（${rawCharId}）`,
         '跨界结缘',
       );
-      const deployToast = worldbookMounted
-        ? `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`
-        : `✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）（原世界书暂未缓存，联网后将自动补全档案与装备）`;
-      showToast(deployToast);
+      showToast(`✦ 「${mergedInfo.name}」已完成跨界结缘（${modeCfg.label}）`);
       if (uiState.open) renderPhone();
 
       return {
@@ -17580,6 +17651,140 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 #${OVERLAY_ID} .ks-p-tab { background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px; color:#b4b6bb; min-height:40px; }
 #${OVERLAY_ID} .ks-p-tab.is-active { border-bottom-color:#d8b46a; color:#e8c77f; background:#d8b46a0a; }
 #${OVERLAY_ID} input { accent-color:#d8b46a; }
+#${OVERLAY_ID} .ks-p-cinema {
+  position:absolute; inset:0; z-index:80; pointer-events:auto; overflow:hidden; isolation:isolate;
+  background:radial-gradient(ellipse at 50% 52%,#253449 0%,#0b1322 45%,#04060c 88%);
+  --ks-flight:1.95s; --ks-foil:#e9c783; text-align:center; color:#f6ebd3;
+}
+#${OVERLAY_ID} .ks-p-cinema[data-ks-count="10"] { --ks-flight:2.75s; }
+#${OVERLAY_ID} .ks-p-cinema[data-ks-theme="forge"] { background:radial-gradient(ellipse at 50% 52%,#533927,#201919 42%,#09090e 87%); }
+#${OVERLAY_ID} .ks-p-cinema :is(.ks-p-ray,.ks-p-unveil),#${OVERLAY_ID} .ks-p-cinema { --ks-star:#8ecae6; }
+#${OVERLAY_ID} .ks-p-cinema.is-sr,#${OVERLAY_ID} .ks-p-cinema :is(.ks-p-ray,.ks-p-unveil).is-sr { --ks-star:#b794f4; }
+#${OVERLAY_ID} .ks-p-cinema.is-ssr,#${OVERLAY_ID} .ks-p-cinema :is(.ks-p-ray,.ks-p-unveil).is-ssr { --ks-star:#ffe8a3; }
+#${OVERLAY_ID} .ks-p-cinema-tools {
+  position:absolute; inset:max(12px,env(safe-area-inset-top)) 14px auto; display:flex; align-items:center;
+  justify-content:space-between; pointer-events:none; z-index:5;
+}
+#${OVERLAY_ID} .ks-p-cinema button {
+  color:#f7e8c2; min-height:46px; min-width:76px; border-radius:24px; border:1px solid #e6c1777a;
+  font:500 14px system-ui; background:#0a0d16dc; cursor:pointer; pointer-events:auto; padding:0 15px;
+}
+#${OVERLAY_ID} .ks-p-cinema button[data-ks-skip],#${OVERLAY_ID} .ks-p-cinema .ks-p-advance {
+  background:linear-gradient(115deg,#ffe8b1,#d7ac6b); color:#201711; font-weight:700;
+}
+#${OVERLAY_ID} .ks-p-cinema button:focus-visible { outline:2px solid white; outline-offset:3px; }
+#${OVERLAY_ID} .ks-p-stage,#${OVERLAY_ID} .ks-p-sky,#${OVERLAY_ID} .ks-p-unveil { position:absolute; inset:0; overflow:clip; }
+#${OVERLAY_ID} .ks-p-sky { animation:ks-p-veil .28s ease-out both; }
+#${OVERLAY_ID} .ks-p-stars,#${OVERLAY_ID} .ks-p-unveil::before {
+  content:''; position:absolute; inset:-8%; pointer-events:none;
+  background-image:radial-gradient(1px 1px at 8% 22%,#fff,transparent),radial-gradient(1.8px 1.8px at 61% 15%,#ffe2a7,transparent),
+    radial-gradient(1.4px 1.4px at 75% 86%,#d9e8ff,transparent),radial-gradient(2px 2px at 39% 57%,#ffde92,transparent);
+  background-size:71px 63px,157px 121px,121px 197px,253px 223px;
+}
+#${OVERLAY_ID} .ks-p-stars { animation:ks-p-dust var(--ks-flight) ease-out both; }
+#${OVERLAY_ID} .ks-p-dial { display:block; color:var(--ks-foil); overflow:visible; }
+#${OVERLAY_ID} .ks-p-sky > .ks-p-dial {
+  position:absolute; left:50%; top:56%; width:min(86vw,66dvh); transform:translate(-50%,-50%);
+  background:radial-gradient(circle,#fff9d7 0%,#deb76c55 3%,transparent 27%,#d5a86214 50%,transparent 70%);
+}
+#${OVERLAY_ID} .ks-p-sky .ks-p-orbit { transform-box:fill-box; transform-origin:center; animation:ks-p-align var(--ks-flight) ease-in-out both; }
+#${OVERLAY_ID} .ks-p-sky .ks-p-orbit + .ks-p-orbit { animation-name:ks-p-counter; }
+#${OVERLAY_ID} .ks-p-ray { position:absolute; top:56%; left:50%; width:0; height:0; }
+#${OVERLAY_ID} .ks-p-comet {
+  position:absolute; bottom:0; left:-4px; width:8px; height:min(60dvh,65vw);
+  animation:ks-p-drop var(--ks-flight) cubic-bezier(.32,.03,.79,.5) both;
+}
+#${OVERLAY_ID} .ks-p-plume {
+  position:absolute; inset:0; border-radius:100%; color:var(--ks-star);
+  background:linear-gradient(transparent,currentColor 90%,white);
+  clip-path:polygon(50% 0,100% 96%,50% 100%,0 96%);
+}
+#${OVERLAY_ID} .ks-p-comet::before,#${OVERLAY_ID} .ks-p-comet::after {
+  content:''; position:absolute; bottom:-5px; left:-1px; width:10px; height:14px; border-radius:50%;
+  background:#fff; box-shadow:0 0 8px 4px var(--ks-star),0 0 25px 9px var(--ks-star);
+}
+#${OVERLAY_ID} .ks-p-comet::before {
+  bottom:0; left:-14px; width:36px; height:93%; box-shadow:none;
+  background:linear-gradient(transparent,var(--ks-star)); opacity:.22; clip-path:polygon(50% 0,100% 97%,50% 100%,0 97%);
+}
+#${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-comet { width:12px; left:-6px; }
+#${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-comet::before,#${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-comet::after,#${OVERLAY_ID} .ks-p-gold { animation:ks-p-gild var(--ks-flight) both; }
+#${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-plume:first-child { color:#b794f4; }
+#${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-gold { color:#f2c97d; }
+#${OVERLAY_ID} .ks-p-comet svg { position:absolute; width:min(9vw,68px); left:50%; bottom:-8px; transform:translateX(-50%) rotate(180deg); color:white; }
+#${OVERLAY_ID} .ks-p-wave,#${OVERLAY_ID} .ks-p-nova {
+  position:absolute; left:50%; top:56%; width:58vmin; aspect-ratio:1; border-radius:50%; pointer-events:none;
+  animation:ks-p-burst var(--ks-flight) ease-out both;
+}
+#${OVERLAY_ID} .ks-p-wave { border:3px solid var(--ks-star); box-shadow:0 0 55px var(--ks-star),inset 0 0 32px var(--ks-star); }
+#${OVERLAY_ID} .ks-p-nova {
+  width:135vmax; background:radial-gradient(ellipse closest-side,#fff 0%,var(--ks-star) 13%,transparent 58%),
+    radial-gradient(ellipse 50% 2%,white,var(--ks-star) 10%,transparent 100%);
+  animation-name:ks-p-flare;
+}
+#${OVERLAY_ID} .ks-p-inscription {
+  position:absolute; bottom:6%; width:100%; color:var(--ks-foil); letter-spacing:.34em;
+  font:600 clamp(15px,2.2vmin,24px) serif; text-shadow:0 2px 4px #000;
+}
+#${OVERLAY_ID} .ks-p-inscription::before,#${OVERLAY_ID} .ks-p-inscription::after { content:'✧'; margin:0 1em; }
+#${OVERLAY_ID} .ks-p-unveil {
+  display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center; cursor:pointer;
+  background:radial-gradient(ellipse at 28% 48%,color-mix(in srgb,var(--ks-star) 23%,transparent),transparent 57%),#080c15;
+  animation:ks-p-reveal .48s ease-out both;
+}
+#${OVERLAY_ID} .ks-p-unveil > .ks-p-gacha-showcase {
+  width:100%; height:100dvh; max-width:none; border:none; border-radius:0; background:transparent;
+  mask-image:linear-gradient(90deg,#000 78%,transparent);
+}
+#${OVERLAY_ID} .ks-p-unveil .ks-p-gacha-portrait-img { width:100%; height:100%; object-fit:contain; object-position:50% 50%; }
+#${OVERLAY_ID} .ks-p-relic { position:relative; width:min(48vw,70dvh); margin:auto; }
+#${OVERLAY_ID} .ks-p-relic .ks-p-dial { width:100%; opacity:.42; }
+#${OVERLAY_ID} .ks-p-relic > [data-ks-emblem] { position:absolute; inset:21%; width:58%; background:radial-gradient(ellipse,#16131cf5 10%,#10131a88 58%,transparent 71%); }
+#${OVERLAY_ID} .ks-p-caption {
+  position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; padding:18px 6vw;
+  max-height:calc(100dvh - 145px); overflow:auto; overflow-wrap:anywhere; text-shadow:0 2px 7px #03050a;
+}
+#${OVERLAY_ID} .ks-p-caption > * { flex-shrink:0; max-width:100%; }
+#${OVERLAY_ID} .ks-p-caption h2 { color:#fff5dd; font:600 clamp(26px,4vw,52px)/1.25 serif; margin:0; }
+#${OVERLAY_ID} .ks-p-grade { font:italic 600 clamp(38px,8vmin,86px)/1 Georgia,serif; color:var(--ks-star); letter-spacing:.06em; }
+#${OVERLAY_ID} .ks-p-origin { font:500 16px/1.45 serif; letter-spacing:.12em; color:#ecddb9; }
+#${OVERLAY_ID} .ks-p-ribbon { padding:6px 24px; border-block:1px solid currentColor; color:var(--ks-star); background:linear-gradient(90deg,transparent,#ffffff12,transparent); font-weight:700; }
+#${OVERLAY_ID} .ks-p-effect { font-size:15px; line-height:1.6; color:#dddde5; }
+#${OVERLAY_ID} .ks-p-cinema .ks-p-advance { padding:0 32px; margin-top:10px; }
+#${OVERLAY_ID} .ks-p-item-emblem svg { width:64px; height:64px; }
+#${OVERLAY_ID} .ks-p-gacha-result:only-child { grid-column:1 / -1; width:min(100%,340px); margin-inline:auto; }
+#${OVERLAY_ID} .ks-p-gacha-tools button[data-ks-motion] { color:#efd49c; }
+#${OVERLAY_ID} .ks-p-enter .ks-p-gacha-result { animation:ks-p-appear .36s ease-out backwards; }
+#${OVERLAY_ID} .ks-p-enter .ks-p-gacha-result.is-ssr::after {
+  content:''; position:absolute; inset:-1px; border-radius:inherit; border:2px solid #ffe3a1; box-shadow:0 0 12px #ffbb4a77;
+  pointer-events:none; animation:ks-p-glint 1.6s ease-in-out infinite alternate;
+}
+@media (max-width:759px) {
+  #${OVERLAY_ID} .ks-p-unveil { display:block; }
+  #${OVERLAY_ID} .ks-p-unveil > .ks-p-gacha-showcase { position:absolute; top:0; height:76dvh; mask-image:linear-gradient(#000 70%,transparent); }
+  #${OVERLAY_ID} .ks-p-unveil .ks-p-gacha-portrait-img { object-fit:cover; object-position:50% 18%; }
+  #${OVERLAY_ID} .ks-p-relic { width:min(82vw,43dvh); margin:10dvh auto 0; }
+  #${OVERLAY_ID} .ks-p-caption { position:absolute; inset:auto 0 0; max-height:52dvh; gap:7px; padding:32px 20px max(24px,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#080c15eb 24%,#080c15 78%); }
+  #${OVERLAY_ID} .ks-p-cinema button { padding-inline:12px; }
+  #${OVERLAY_ID} .ks-p-comet { width:5px; left:-2px; }
+  #${OVERLAY_ID} .ks-p-ray.is-ssr .ks-p-comet { width:8px; left:-4px; }
+}
+@keyframes ks-p-veil { from{opacity:0} }
+@keyframes ks-p-dust { from{opacity:.2;transform:scale(.88)} to{opacity:1;transform:scale(1.14)} }
+@keyframes ks-p-align { 0%{transform:scale(.45) rotate(-95deg);opacity:0} 35%{opacity:1} 74%,100%{transform:scale(1) rotate(20deg)} }
+@keyframes ks-p-counter { 0%{transform:scale(.7) rotate(120deg);opacity:0} 28%{opacity:1} 76%,100%{transform:scale(1) rotate(0deg)} }
+@keyframes ks-p-drop { 0%,18%{transform:translateY(max(-70dvh,-118vw));opacity:0} 36%{opacity:1} 73%{transform:translateY(0);opacity:1} 77%,100%{transform:translateY(0);opacity:0} }
+@keyframes ks-p-gild { 0%,43%{opacity:0} 50%,100%{opacity:1} }
+@keyframes ks-p-burst { 0%,70%{opacity:0;transform:translate(-50%,-50%) scale(.05)} 76%{opacity:1} 100%{opacity:0;transform:translate(-50%,-50%) scale(2.8)} }
+@keyframes ks-p-flare { 0%,72%{opacity:0;transform:translate(-50%,-50%) scale(.08)} 77%{opacity:.94} 100%{opacity:0;transform:translate(-50%,-50%) scale(1.25)} }
+@keyframes ks-p-reveal { from{transform:scale(.94);opacity:.18} }
+@keyframes ks-p-appear { from{transform:translateY(15px);opacity:0} }
+@keyframes ks-p-glint { from{opacity:.18} to{opacity:.98} }
+@media (prefers-reduced-motion:reduce) {
+  #${OVERLAY_ID} .ks-p-unveil,#${OVERLAY_ID} .ks-p-enter .ks-p-gacha-result { animation:ks-p-veil .16s ease-out both; animation-delay:0s!important; }
+  #${OVERLAY_ID} .ks-p-enter .ks-p-gacha-result.is-ssr::after { animation:none; }
+}
+
 #${OVERLAY_ID} .ks-p-gacha-app { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
 #${OVERLAY_ID} .ks-p-gacha-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--ks-p-line); flex-shrink:0; }
 #${OVERLAY_ID} .ks-p-pool-tabs { display:flex; flex:1 1 252px; min-width:0; flex-wrap:nowrap; }
@@ -17612,7 +17817,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 #${OVERLAY_ID} .ks-p-gacha-result.is-sr { border-color:#a898bb80; }
 #${OVERLAY_ID} .ks-p-gacha-result > strong { font-size:13px; line-height:1.4; }
 #${OVERLAY_ID} .ks-p-gacha-result .ks-p-gacha-showcase { width:100%; height:120px; border:0; border-radius:6px; background:#11151a; }
-#${OVERLAY_ID} .ks-p-gacha-result .ks-p-gacha-portrait-img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+#${OVERLAY_ID} .ks-p-gacha-result .ks-p-gacha-portrait-img { width:100%; height:100%; object-fit:cover; object-position:50% 8%; }
+#${OVERLAY_ID} .ks-p-gacha-result:only-child .ks-p-gacha-showcase { height:min(32dvh,235px); }
 #${OVERLAY_ID} .ks-p-item-emblem { height:120px; display:grid; place-items:center; font-size:44px; color:#b5b0a5; background:radial-gradient(ellipse,#d8b46a15,transparent 70%); }
 #${OVERLAY_ID} .ks-p-rarity { position:absolute; top:12px; left:12px; font-size:11px; font-weight:700; color:#ccc; background:#111a; border-radius:4px; padding:2px 6px; }
 #${OVERLAY_ID} .is-ssr .ks-p-rarity { color:#f0cf88; }
@@ -19355,6 +19561,178 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }});
   }
 
+  // 画面只消费已入账的 pulls。没有第二套随机数，也没有写入背包或保底的入口。
+  function astralSvg(tag, attrs, ...children) {
+    const node = DOC.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key,String(value));
+    for (const child of children) node.appendChild(child);
+    return node;
+  }
+
+  function gachaEmblem(type) {
+    const paths = {
+      剑:'M50 4 57 22 54 69 50 76 46 69 43 22Z M50 11V67 M28 63 50 71 72 63 67 73 50 77 33 73Z M47 77V89L50 95 53 89V77',
+      防具:'M50 9 65 19 83 23 78 57Q73 76 50 91Q27 76 22 57L17 23 35 19Z M50 17V83 M24 29 50 22 76 29 71 56 50 77 29 56Z M32 44 50 29 68 44 50 65Z',
+      饰品:'M14 9 50 35 86 9 M20 9 50 28 80 9 M50 35 76 52 50 92 24 52Z M50 35 39 52 50 92 61 52Z M24 52H76 M33 61 50 76 67 61',
+      秘典:'M50 24Q33 13 12 18V73Q34 68 50 81Q66 68 88 73V18Q67 13 50 24V81 M7 26V80Q27 75 50 86Q73 75 93 80V26 M31 30 35 40 43 44 35 48 31 58 27 48 19 44 27 40Z M59 37 80 32 M59 46 80 41 M59 55 80 50',
+      卷轴:'M23 23Q14 23 14 16Q14 9 23 9H75Q86 10 85 19L74 81Q74 91 64 91H17Q7 91 9 79L11 73H61Q55 91 66 91 M18 73 28 18Q29 9 20 9 M43 24H70 M39 34H66 M49 40 52 49 60 53 51 56 46 66 43 56 35 53 44 49Z',
+      礼匣:'M12 34H88V48H12Z M18 48V86H82V48 M44 34V86 M56 34V86 M50 34Q17 28 29 15Q43 4 50 34Q57 4 71 15Q83 28 50 34 M50 48 62 60 50 72 38 60Z',
+      药剂:'M40 11H60V20H40Z M44 20V38C9 49 13 90 50 90C87 90 91 49 56 38V20 M22 62Q34 54 50 62T78 62 M50 64 55 72 50 80 45 72Z',
+    };
+    const kind = Object.keys(paths).find(k => type?.includes(k)) || (/消耗|素材|药/.test(type)?'药剂':'剑');
+    return astralSvg('svg',{viewBox:'0 0 100 100','aria-hidden':true,'data-ks-emblem':kind,fill:'none',
+      stroke:'currentColor','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},
+      astralSvg('path',{d:paths[kind],fill:'currentColor','fill-opacity':.12}));
+  }
+
+  function gachaAstrolabe(forge) {
+    const path = (d, attrs={}) => astralSvg('path',{d,...attrs});
+    const circle = (r, attrs={}) => astralSvg('circle',{r,...attrs});
+    const ring = (...kids) => astralSvg('g',{class:'ks-p-orbit'},...kids);
+    const repeat = (n,make) => Array.from({length:n},(_,i)=>astralSvg('g',{transform:'rotate('+i*360/n+')'},make(i)));
+    const dial = ring(circle(181),circle(173),circle(145),circle(136),
+      ...repeat(120,i=>path('M0 -171V-'+(i%10===0?146:i%5===0?153:164),{opacity:i%5?.46:1})),
+      ...repeat(12,()=>path('M0 -204 6 -181 0 -171 -6 -181Z M-13 -182 0 -193 13 -182',{fill:'currentColor','fill-opacity':.38})));
+    const inner = forge
+      ? ring(...repeat(3,()=>path('M0 -136 118 68H-118Z M0 -112 96 56H-96Z')),
+        ...repeat(6,()=>path('M0 -134 6 -104 3 -67 18 -72 13 -63 2 -61 0 -40 -2 -61 -13 -63 -18 -72 -3 -67 -6 -104Z',{fill:'currentColor','fill-opacity':.4})))
+      : ring(...repeat(4,()=>astralSvg('ellipse',{cx:0,cy:-44,rx:56,ry:92})),
+        ...repeat(8,()=>path('M0 -138 11 -88 0 -60 -11 -88Z M0 -130V-65',{fill:'currentColor','fill-opacity':.16})));
+    return astralSvg('svg',{class:'ks-p-dial',viewBox:'-210 -210 420 420','aria-hidden':true,
+      fill:'none',stroke:'currentColor','stroke-width':.85},
+      circle(195,{'stroke-dasharray':'1 5'}),dial,inner,circle(82),circle(77,{'stroke-dasharray':'5 3'}),
+      circle(51),circle(47),...repeat(4,()=>path('M0 -68 6 -8 31 -31 8 -6 68 0 0 0Z',{fill:'currentColor'})));
+  }
+
+  function chime(scene, gold) {
+    if (!phoneSettings.gachaSound) return;
+    try {
+      const Audio = HOST.AudioContext || HOST.webkitAudioContext;
+      const audio = scene.audio ??= new Audio();
+      audio.resume()?.catch(()=>{});
+      const t = audio.currentTime;
+      for (const hz of gold ? [440, 554.37, 659.26, 1320] : [660, 990]) {
+        const tone = audio.createOscillator(), gain = audio.createGain();
+        tone.frequency.value = hz;
+        gain.gain.setValueAtTime(0,t);
+        gain.gain.linearRampToValueAtTime(.025,t+.024);
+        gain.gain.exponentialRampToValueAtTime(.0001,t+.85);
+        tone.connect(gain); gain.connect(audio.destination);
+        tone.start(t); tone.stop(t+.9);
+      }
+    } catch { /* 无音频设备仍能看完本次结果 */ }
+  }
+
+  function endGachaScene(redraw = true) {
+    const scene = gachaScene;
+    if (!scene) return;
+    gachaScene = null;
+    hostClearTimeout(scene.timer);
+    scene.audio?.close()?.catch(()=>{});
+    flushRenderMediaCleanups();
+    scene.node.remove();
+    if (floatWindow) floatWindow.device.inert = false;
+    scene.resolve();
+    finishGacha(scene, redraw);
+    if (redraw) floatWindow?.body.querySelector('[data-ks-gacha-poster-back]')?.focus?.({preventScroll:true});
+  }
+
+  function revealGacha(scene) {
+    if (gachaScene !== scene) return;
+    if (!scene.current()) { endGachaScene(false); return; }
+    const item = scene.highlights[scene.index++];
+    if (!item) { endGachaScene(); return; }
+    const hero = item.kind === 'character' || !!item.chestId;
+    const info = hero && getRegCharactersMap()[item.charId];
+    const primary = resolveCurrency('primary',getLiveStatData());
+    const next = scene.index < scene.highlights.length;
+    const advance = () => { if (gachaScene === scene) revealGacha(scene); };
+    const image = hero ? createGachaPortraitShowcaseEl({
+      charId:item.charId,name:item.displayName,portraitUrl:item.portraitUrl||info?.portraitUrl,
+      avatarUrl:item.avatarUrl||info?.avatarUrl,formName:info?.defaultForm,rarity:item.rarity,
+    }) : h('div',{className:'ks-p-relic',style:{color:KSKit.tint(item.quality)}},[
+      gachaAstrolabe(true),gachaEmblem(item.type)
+    ]);
+    const card = h('div',{className:'ks-p-unveil is-'+item.rarity.toLowerCase(),
+      dataset:{ksHighlight:item.rarity},onClick:advance},[
+      image,
+      h('div',{className:'ks-p-caption'},[
+        h('div',{className:'ks-p-grade',text:item.rarity}),
+        h('div',{className:'ks-p-origin',text:item.originWorldName}),
+        h('h2',{text:hero ? item.displayName : item.name}),
+        h('div',{className:'ks-p-ribbon',style:{color:hero?'':KSKit.tint(item.quality)},
+          text:hero?(item.chestId?'共鸣礼匣':'新获得'):item.quality+' · '+item.type+' · 新获得'}),
+        !hero?h('div',{text:'约 '+econFormatCreditGrouped(item.value/primary.creditRate)+' '+primary.name}):null,
+        !hero?h('div',{className:'ks-p-effect',text:KSGraph.narrate(item.blocks||[])||item.desc}):null,
+        h('button',{type:'button',className:'ks-p-advance',text:scene.multi?
+          (next?'SSR  '+scene.index+' / '+scene.highlights.length+'  ·  下一张 ›':'查看十连总览'):'查看详情'}),
+      ]),
+    ]);
+    scene.node.dataset.ksScene='reveal';
+    scene.stage.replaceChildren(card);
+    chime(scene,item.rarity==='SSR');
+    card.querySelector('button')?.focus?.({preventScroll:true});
+  }
+
+  function startGachaScene(run) {
+    if (!run?.current()) return;
+    const overlay = DOC.getElementById(OVERLAY_ID);
+    if (!run.saved || !phoneSettings.gachaMotion || !uiState.open || uiState.activeApp!=='gacha' || !overlay) {
+      finishGacha(run); return;
+    }
+    const multi = run.pulls.length > 1;
+    const forge = run.pool.id === 'cross_curio_mixed';
+    const reduced = HOST.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const highlights = run.pulls.filter(item => !multi || item.rarity==='SSR');
+    const grade = run.pulls.some(p=>p.rarity==='SSR')?'ssr':run.pulls.some(p=>p.rarity==='SR')?'sr':'r';
+    const stage = h('div',{className:'ks-p-stage'});
+    const scene = {...run,stage,multi,highlights,index:0};
+    scene.done = new Promise(resolve => {scene.resolve=resolve;});
+    const sound = h('button',{text:phoneSettings.gachaSound?'声音开':'声音关',dataset:{ksSound:'1'},
+      'aria-pressed':String(phoneSettings.gachaSound),onClick:()=>{
+        saveSettings({gachaSound:!phoneSettings.gachaSound});
+        sound.textContent = phoneSettings.gachaSound?'声音开':'声音关';
+        sound.setAttribute('aria-pressed',String(phoneSettings.gachaSound));
+        if (phoneSettings.gachaSound) chime(scene,false);
+        else scene.audio?.suspend()?.catch(()=>{});
+      }});
+    const skip = h('button',{text:'跳过 ⏭',dataset:{ksSkip:'1'},onClick:()=>endGachaScene()});
+    scene.node = h('section',{className:'ks-p-cinema is-'+grade,role:'dialog','aria-modal':'true',
+      'aria-label':forge?'炼金锻造':'星门结缘',dataset:{ksScene:'flight',ksTheme:forge?'forge':'gate',ksCount:run.pulls.length},
+      onKeydown:e=>{
+        if (e.key==='Tab') {
+          const controls=Array.from(scene.node.querySelectorAll('button'));
+          e.preventDefault();
+          controls[(controls.indexOf(DOC.activeElement)+(e.shiftKey?-1:1)+controls.length)%controls.length]?.focus?.();
+        }
+      }},[stage,h('div',{className:'ks-p-cinema-tools'},[sound,
+        h('button',{text:'关闭手机',onClick:closePhone}),skip])]);
+    gachaScene = scene;
+    floatWindow.device.inert = true;
+    overlay.appendChild(scene.node);
+    skip.focus?.({preventScroll:true});
+    if (reduced) { revealGacha(scene); return; }
+    const rain = run.pulls.map((item,i)=>{
+      const angle = multi ? (i-4.5)*12 : -24;
+      return h('div',{className:'ks-p-ray is-'+item.rarity.toLowerCase(),
+        dataset:{ksTrail:item.rarity},style:{transform:'rotate('+angle+'deg)'}},[
+        h('div',{className:'ks-p-comet'},[
+          h('i',{className:'ks-p-plume'}),
+          item.rarity==='SSR'?h('i',{className:'ks-p-plume ks-p-gold'}):null,
+          forge?gachaEmblem(item.type):null,
+        ]),
+      ]);
+    });
+    stage.appendChild(h('div',{className:'ks-p-sky','aria-hidden':'true'},[
+      h('div',{className:'ks-p-stars'}),gachaAstrolabe(forge),...rain,
+      h('div',{className:'ks-p-wave'}),h('div',{className:'ks-p-nova'}),
+      h('div',{className:'ks-p-inscription',text:forge?'炼 金 锻 造':'星 门 共 鸣'}),
+    ]));
+    chime(scene,false);
+    scene.timer = hostSetTimeout(()=>revealGacha(scene),multi?2750:1950);
+  }
+
+
   function renderGachaApp(stat) {
     const crossEnabled = isCrossWorldPoolEnabled(stat);
     const pools = getRegistryGachaPools(getActiveWorkId(stat));
@@ -19368,7 +19746,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const bal = getWalletBalance(TX_PLAYER, cur.id, stat);
     const savedRates = getGachaRates(pool.id);
     const odds = computeNextPullOdds(pool.id);
-    const settling = Boolean(uiState.gachaSettling);
+    const settling = Boolean(uiState.gachaSettling || gachaScene);
     if (!uiState.rateDraft || uiState.rateDraft.poolId !== pool.id) {
       uiState.rateDraft = {
         poolId: pool.id,
@@ -19404,6 +19782,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }))),
       h('div',{className:'ks-p-gacha-tools'},[
         h('span',{className:'ks-p-beacon-count',text:'信标 '+bal.toLocaleString('en-US'),title:cur.name}),
+
+        h('button',{className:'ks-p-icon-btn',text:phoneSettings.gachaMotion?'动效开':'动效关',
+          dataset:{ksMotion:'1'},'aria-pressed':String(phoneSettings.gachaMotion),onClick:()=>{
+            saveSettings({gachaMotion:!phoneSettings.gachaMotion});renderPhone();
+          }}),
         h('button',{className:'ks-p-icon-btn',text:'+ 获取',title:'跨界信标获取途径与领取记录',dataset:{ksAction:'gacha-sources'},onClick:()=>openSheet('sources')}),
         ...[['filter','筛选/屏蔽'],['rates','概率调节'],['history','记录'],['rules','?']].map(([k,text])=>h('button',{
           className:'ks-p-icon-btn',text,title:k==='rules'?'规则':text,dataset:{ksGachaTab:k},onClick:()=>openSheet(k)
@@ -19614,7 +19997,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           .filter(Boolean),
       )];
 
-      const hero = h('section',{className:'ks-p-gacha-hero',dataset:{ksGachaPoster:pool.id}},[
+      const hero = uiState.lastGachaPulls.length ? null : h('section',{className:'ks-p-gacha-hero',dataset:{ksGachaPoster:pool.id}},[
         arsenal?h('div',{className:'ks-p-arsenal-seal','aria-hidden':'true',text:'✧'}):featured?createGachaPortraitShowcaseEl({charId:featured.charId||featured.id,name:featured.displayName||featured.name,
           formName:featured.defaultForm||'',portraitUrl:featured.portraitUrl||'',avatarUrl:featured.avatarUrl||''}):null,
         h('div',{className:'ks-p-gacha-copy'},[
@@ -19637,19 +20020,19 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           ])
         ])
       ]);
-      scroll.appendChild(hero);
+      if (!uiState.lastGachaPulls.length) scroll.appendChild(hero);
       if (uiState.lastGachaPulls.length) {
         scroll.classList.add('has-results');
-        scroll.appendChild(h('div',{className:'ks-p-row-between'},[h('strong',{text:'本次相遇'}),
+        scroll.appendChild(h('div',{className:'ks-p-row-between'},[h('strong',{text:'本次相遇 · 共 '+uiState.lastGachaPulls.length+' 项'}),
           h('button',{className:'ks-p-icon-btn',text:'返回海报',dataset:{ksGachaPosterBack:'1'},onClick:()=>{uiState.lastGachaPulls=[];renderPhone();}})]));
-        scroll.appendChild(h('div',{className:'ks-p-gacha-results',dataset:{ksGachaResults:'1'}},uiState.lastGachaPulls.map(item=>{
+        scroll.appendChild(h('div',{className:'ks-p-gacha-results'+(gachaEntrance?' ks-p-enter':''),dataset:{ksGachaResults:'1'}},uiState.lastGachaPulls.map((item,index)=>{
           const character=item.kind==='character';
           const action=(mode,text,hot=false)=>h('button',{className:'ks-p-btn'+(hot?' is-amber':' is-ghost'),
             dataset:{ksArrivalMode:mode},disabled:isActionBusy(`gacha-deploy:${item.charId||item.id}`),text,
             onClick:()=>deployCrossWorldCharacter(item,mode)});
-          return h('article',{className:'ks-p-gacha-result is-'+item.rarity.toLowerCase(),dataset:{ksGachaResult:item.rarity}},[
+          return h('article',{className:'ks-p-gacha-result is-'+item.rarity.toLowerCase(),dataset:{ksGachaResult:item.rarity},style:{animationDelay:index*48+'ms'}},[
             character?createGachaPortraitShowcaseEl({charId:item.charId||item.id,name:item.displayName||item.name,
-              formName:item.defaultForm||'',portraitUrl:item.portraitUrl||'',avatarUrl:item.avatarUrl||'',rarity:item.rarity}):h('div',{className:'ks-p-item-emblem',text:item.rarity==='SSR'?'✦':'◇'}),
+              formName:item.defaultForm||'',portraitUrl:item.portraitUrl||'',avatarUrl:item.avatarUrl||'',rarity:item.rarity}):h('div',{className:'ks-p-item-emblem',style:{color:KSKit.tint(item.quality)}},[gachaEmblem(item.type)]),
             h('span',{className:'ks-p-rarity',text:item.rarity}),h('strong',{text:item.name}),
             character?h('div',{className:'ks-p-arrival',dataset:{ksArrivalModes:item.charId||item.id}},[
               action('join_now',item.deployed?'改为随行':'一键随行入队',true),
@@ -19666,7 +20049,11 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const actions=h('div',{className:'ks-p-gacha-actions'},[[1,'单抽',pool.cost],[10,'十连结缘',pool.tenCost]].map(([count,name,cost])=>h('button',{
       className:'ks-p-btn'+(count===10&&bal>=cost?' is-amber':' is-ghost'),disabled:settling||!crossEnabled,
       dataset:{ksAction:'gacha-pull-'+count},text:bal<cost?`${name}（差 ${cost-bal} 枚）`:`${name}（${cost} 枚）`,onClick:async()=>{
-        const result=await performGachaPull(count,{poolId:pool.id});if(!result.ok)showToast(result.error,true);
+
+        const presentation = {};
+        const result = await performGachaPull(count,{poolId:pool.id},presentation);
+        if (!result.ok) { if (!result.stale) showToast(result.error,true); return; }
+        startGachaScene(presentation.run);
       }})));
     const close=()=>{openSheet('pull');DOC.querySelector('[data-ks-gacha-tab="rates"]')?.focus?.();};
     const sheet=modal?h('div',{className:'ks-p-gacha-modal',onClick:e=>{if(e.target===e.currentTarget)close();}},[
@@ -20761,6 +21148,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
   function renderPhone() {
     if (!DOC || !DOC.body) return;
+    if (gachaScene) {
+      if (gachaScene.current() && uiState.lastGachaPulls === gachaScene.pulls && uiState.open && uiState.activeApp==='gacha') return;
+      endGachaScene(false);
+    }
     if (!phoneState) loadPhoneState();
     ensureStyleInjected();
 
@@ -20791,6 +21182,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       overlay.setAttribute?.('data-ks-safe-mode', safeModeAttr);
     }
 
+    syncGachaChatVisibility(overlay);
     if (floatWindow && floatWindow.device.parentNode!==overlay) floatWindow.dispose();
     if (!floatWindow) floatWindow=mountFloatingWindow(overlay,stat);
     overlay.querySelector?.('.ks-p-lightbox')?.remove?.();
@@ -20811,7 +21203,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
 
     const {grip,body,foot}=floatWindow;
-    floatWindow.fit();
+    if (!gachaEntrance) floatWindow.fit();
     const signature=JSON.stringify([getTerminalTitle(stat),getGameTimeLabel(stat),getWalletBalance(TX_PLAYER,'primary',stat),getWorldCurrencies(stat).primary.name,phoneMode(),uiState.activeApp,uiState.openChatKey,isWidePhone()]);
     if (floatWindow.signature!==signature) {
       const next=renderStatusBar(stat);
@@ -21192,6 +21584,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   function closePhone() {
+    if (gachaScene) endGachaScene(false);
     floatWindow?.dispose();
     uiState.open = false;
     uiState.portraitLightbox = null;
@@ -21358,11 +21751,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     uiState.showPostComposer = false;
     uiState.gachaPoolId = '';
     uiState.gachaSettling = false;
+    if (gachaScene) endGachaScene(false);
     uiState.lastGachaPulls = [];
     uiState.gachaTab = 'pull';
     uiState.rateDraft = null;
     uiState.worldbookDigestPreview = '';
     inFlightActions.clear();
+    gachaWorldQueue = Promise.resolve();
   }
 
   function removeTavernEventFallback(evt, fn) {
@@ -21379,19 +21774,30 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const onEvt = typeof eventOn === 'function' ? eventOn : (HOST.eventOn || globalThis.eventOn);
       const getBtnEvt = typeof getButtonEvent === 'function' ? getButtonEvent : (HOST.getButtonEvent || globalThis.getButtonEvent);
       const onBtn = typeof eventOnButton === 'function' ? eventOnButton : (HOST.eventOnButton || globalThis.eventOnButton);
-      const handler = () => togglePhone();
+      const handler = () => {
+        if (!isDestroyed && HOST.__KS_PHONE__ === phonePublicApi) togglePhone();
+      };
       if (typeof onEvt === 'function' && typeof getBtnEvt === 'function') {
         const evtName = getBtnEvt(BUTTON_LABEL);
+        // 旧助手的 stop 可能拿包装函数解绑失败。热更只接管本脚本的专属按钮。
+        try { if (evtName && typeof eventClearEvent === 'function') eventClearEvent(evtName); } catch {}
         const d = onEvt(evtName, handler);
-        if (d && typeof d.stop === 'function') disposers.push(() => d.stop());
-        else if (typeof d === 'function') disposers.push(d);
-        else disposers.push(() => removeTavernEventFallback(evtName, handler));
+        trackTavernListener(evtName, handler, d);
       } else if (typeof onBtn === 'function') {
         const d = onBtn(BUTTON_LABEL, handler);
         if (d && typeof d.stop === 'function') disposers.push(() => d.stop());
         else if (typeof d === 'function') disposers.push(d);
       }
     } catch {}
+  }
+
+  function trackTavernListener(event, handler, handle) {
+    disposers.push(() => {
+      try {
+        if (typeof handle === 'function') handle();
+        else handle?.stop?.();
+      } finally { removeTavernEventFallback(event, handler); }
+    });
   }
 
   function registerPhoneSlashCommand() {
@@ -21457,7 +21863,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
       syncFabOpeningVisibility();
     };
-    const onStateUpdated = () => {
+    const onStateUpdated = e => {
+      if (['phone-gacha-pull','phone-gacha-backfill'].includes(e?.detail?.source)) return;
       syncActiveContextReset();
       syncFabOpeningVisibility();
       emitUnreadIfChanged();
@@ -21469,10 +21876,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (!evt || boundNames.has(evt)) return;
         boundNames.add(evt);
         try {
-          const d = onEvt(evt, fn);
-          if (d && typeof d.stop === 'function') disposers.push(() => d.stop());
-          else if (typeof d === 'function') disposers.push(d);
-          else disposers.push(() => removeTavernEventFallback(evt, fn));
+          trackTavernListener(evt, fn, onEvt(evt, fn));
         } catch {}
       };
       bind(events.CHAT_CHANGED || 'chat_id_changed', () => {
@@ -21582,14 +21986,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (e && e.key && e.key !== LS_SAFE_MODE_KEY) return;
       setSafeMode(readSafeMode(), { fromExternal: true });
     };
-    const onWorldbookShardsChanged = () => {
+    const onWorldbookShardsChanged = e => {
       characterIndex=null;
+      if (['phone-gacha-draw','phone-gacha-deploy'].includes(e?.detail?.reason)) return;
       if (isDestroyed) return;
       if (uiState.open) renderPhone();
     };
 
     const onKeyDown = e => {
       if (!uiState.open) return;
+      if (gachaScene && e?.key === 'Escape') { e.preventDefault?.(); e.stopPropagation?.(); endGachaScene(); return; }
       if (e?.key === 'Escape') {
         try { e.preventDefault?.(); } catch {}
         if (uiState.portraitLightbox) {
@@ -21675,6 +22081,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         const observer = new MO(mutations => {
           if (isDestroyed) return;
           if (Array.isArray(mutations) && mutations.every(m => m?.target?.id === FAB_ID)) return;
+          if (uiState.open && uiState.activeApp === 'gacha' && obsTarget.id === 'chat'
+              && mutations.some(m => m.target === obsTarget && m.type === 'childList')) {
+            syncGachaChatVisibility(DOC.getElementById(OVERLAY_ID), !obsTarget.children.length);
+          }
           syncFabOpeningVisibility();
         });
         observer.observe(obsTarget, {

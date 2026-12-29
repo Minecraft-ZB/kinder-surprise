@@ -7226,7 +7226,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.17';
+  const KS_CONSOLE_VERSION = '0.5.18';
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7353,7 +7353,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.17',
+        version: '0.5.18',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -7487,8 +7487,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (typeof handle === 'function') handle();
         else if (handle && typeof handle.stop === 'function') handle.stop();
         else if (handle && typeof handle.remove === 'function') handle.remove();
-        else if (off) off(eventName, handler);
       } catch {}
+      try { off?.(eventName, handler); } catch {}
     });
   }
 
@@ -10473,7 +10473,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   let backfillInFlight = false;
-  async function backfillCharacterLoadouts(forceRefreshProfiles = false) {
+  async function backfillCharacterLoadouts(forceRefreshProfiles = false, { gacha = false, isCurrent = () => true } = {}) {
     if (backfillInFlight) return { ok: false, skipped: true, updatedRoles: [], committed: false, statData: null };
     if (isAwaitingMvuVariableUpdate()) {
       return { ok: true, skipped: true, reason: 'awaiting-mvu-update', updatedRoles: [], committed: false, statData: null };
@@ -10485,6 +10485,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
       const updatedRoles = [];
       const res = await commitMvuChanges(stat => {
+        if (!isCurrent()) return false;
         const roles = stat?.角色状态;
         if (!roles || typeof roles !== 'object') return false;
         const activeWorkId = safeText(stat?.世界?.作品ID || '').trim();
@@ -10499,10 +10500,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
           }
         });
         return anyChanged;
-      }, { source: 'auto-loadout-backfill' });
+      }, { source: gacha ? 'phone-gacha-backfill' : 'auto-loadout-backfill' });
       const committed = Boolean(res?.ok && !res?.skipped);
       const nextStat = res?.data?.stat_data || null;
-      if (committed && nextStat) {
+      if (committed && nextStat && !gacha) {
         refreshStatusBars(nextStat);
       }
       return { ok: true, updatedRoles, committed, statData: nextStat };
@@ -20243,6 +20244,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
   }
 
+  // 结缘只影响末楼的钱包、物品与新角色。历史楼保留各自的快照与滚动位置。
+  function refreshGachaStatus(withCharacters) {
+    if (!DOC || destroyed) return 0;
+    const root = queryAll(DOC, STATUS_ROOT_SELECTOR).at(-1);
+    if (!root || isHistoricalFloor(root)) return 0;
+    const state = currentState();
+    if (!roleContextByRoot.has(root)) return Number(hydrateStatusBar(root, state));
+    const roles = collectMergedRoles(state);
+    roleContextByRoot.set(root, {state, roles, fromOverride:true});
+    renderRootPlayerInventory(root, state, false);
+    if (withCharacters) hydrateRoleSection(root, state, roles, {fromOverride:true});
+    return 1;
+  }
+
   function refreshStatusBars(overrideState = null) {
     if (!DOC || destroyed) return 0;
     moveHubRoots();
@@ -27073,6 +27088,10 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       if (destroyed) return;
       const incomingDetail = (ev && typeof ev === 'object' && ev.detail && typeof ev.detail === 'object') ? ev.detail : {};
       if (incomingDetail.reason === 'startup-auto-mount') return;
+      if (incomingDetail.reason === 'phone-gacha-draw' || incomingDetail.reason === 'phone-gacha-deploy') {
+        invalidateWorldbookCache();
+        return;
+      }
       const epoch = chatEpoch;
       const prevPending = pendingShardChangeDetail || {};
       const mergedDetail = {
@@ -27141,6 +27160,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     // State updated from Opening or Phone (auto-backfill unbackfilled Character Format v1 roles!)
     onTarget(HOST, 'ks:state-updated', ev => {
       const detail = ev?.detail || {};
+      if (detail.source === 'phone-gacha-pull' || detail.source === 'phone-gacha-backfill') return;
       const incomingStat = detail.stat_data || null;
       refreshStatusBars(incomingStat);
       if (detail.source !== 'auto-loadout-backfill' && !backfillInFlight) {
@@ -27683,6 +27703,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     closeOverlay,
     // Status Bar & Lifecycle
     refreshStatusBars,
+    refreshGachaStatus,
     hydrateStatusBar,
     syncStatusRootBackdrop,
     dedupeRoleHeaderMeta,
