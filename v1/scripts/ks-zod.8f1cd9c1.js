@@ -48,16 +48,88 @@ const KSScale = (() => {
     rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
   }
   // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
-  function isUnavailableRole(record) {
-    if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
-    const unavailable = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|附身控制|失联|失踪|下落不明/;
-    return unavailable.test(String(record.生死状态 || ''))
-      || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && unavailable.test(key));
+  const UNAVAILABLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
+  const DEAD_RE = /死亡|已死|已故|阵亡|消亡|消逝/;
+  const SHELL_RE = /原身空壳|离魂空壳|意识空壳|空壳静止/;
+  const ABSENT_RE = /失联|失踪|下落不明|封印|沉睡|囚禁/;
+  const INCAP_NO_SHELL_RE = /昏迷|沉睡|封印|囚禁/;
+  const isShellObj = o => !!(o && typeof o === 'object' && (o.isShell === true || o.shell === true || o.原身空壳 === true || o.kind === 'shell' || o.type === 'shell' || o.mode === 'shell'));
+  const resolveCtrl = e => {
+    const raw = String(e?.bind?.操控者 || '').trim();
+    if (!raw || raw === '施加者' || raw === '施术者') return String(e?.caster || e?.owner || '').trim();
+    if (raw === '自身' || raw === '肉身' || raw === '状态持有者') return String(e?.owner || '').trim();
+    return raw;
+  };
+  function rolePresence(stat, roleId, tactics) {
+    const rawId = String(roleId || '').trim();
+    const id = rawId === '__player__' ? '玩家' : rawId;
+    const t = tactics || stat?.能力?.战术 || null;
+    const statuses = Array.isArray(t?.statuses) ? t.statuses : [];
+    const bindings = Array.isArray(t?.activeBindings) ? t.activeBindings : [];
+    const rec = id && id !== '玩家' && stat?.角色状态 && Object.hasOwn(stat.角色状态, id) ? stat.角色状态[id] : null;
+    const lifeText = String(rec?.生死状态 || '');
+    const instant = rec?.即时状态 && typeof rec.即时状态 === 'object' ? rec.即时状态 : {};
+    const isDead = id === '玩家'
+      ? t?.playerDead?.confirmedDeath === true || statuses.some(e => e && ['玩家', '__player__'].includes(String(e.owner || '').trim()) && e.name === '确认死亡')
+      : DEAD_RE.test(lifeText)
+        || statuses.some(e => e && String(e.owner || '').trim() === id && e.name === '确认死亡')
+        || Object.entries(instant).some(([k, v]) => v === true && DEAD_RE.test(k));
+    const bindStatus = (!isDead && id)
+      ? statuses.find(e => e && String(e.owner || '').trim() === id && e.bind && typeof e.bind === 'object' && resolveCtrl(e) !== id)
+      : null;
+    const bindRow = (!isDead && !bindStatus && id)
+      ? bindings.find(b => {
+        if (!b || typeof b !== 'object') return false;
+        const bid = String(b.bodyId || b.targetId || b.id || '').trim();
+        if (bid !== id || isShellObj(b)) return false;
+        if (b.kind === 'powerBoost' || b.mode === 'powerBoost' || b.type === 'powerBoost') return false;
+        const cid = String(b.controllerId || b.操控者 || '').trim();
+        return !!(cid && cid !== id);
+      })
+      : null;
+    const hasTacticalBind = !!(bindStatus || bindRow);
+    const isPossessed = !isDead && (hasTacticalBind || instant.附身控制 === true);
+    const shellFlag = (!!id && statuses.some(e => e && (
+        (String(e.owner || '').trim() === id && (Boolean(e.shellOf) || isShellObj(e) || SHELL_RE.test(String(e.name || e.kind || ''))))
+        || (e.bind?.原身空壳 && String(e.caster || '').trim() === id && String(e.owner || '').trim() !== id)
+      )))
+      || (!!id && bindings.some(b => b && typeof b === 'object' && String(b.bodyId || b.targetId || b.id || '').trim() === id && isShellObj(b)))
+      || SHELL_RE.test(lifeText)
+      || Object.entries(instant).some(([k, v]) => v === true && SHELL_RE.test(k));
+    const isShell = !isDead && !isPossessed && shellFlag;
+    const controllerId = hasTacticalBind
+      ? (bindStatus ? (resolveCtrl(bindStatus) || id) : String(bindRow.controllerId || bindRow.操控者 || id).trim())
+      : id;
+    const controllerName = bindStatus?.bind?.附身名称
+      || bindRow?.controllerName
+      || (controllerId === '玩家'
+        ? String(stat?.身份?.姓名 || '玩家')
+        : String(stat?.角色状态?.[controllerId]?.显示名 || controllerId));
+    const bodyPresent = id === '玩家'
+      ? !isDead
+      : !!(rec?.当前在场 === true
+        && instant.据点待命 !== true
+        && !isDead
+        && !ABSENT_RE.test(lifeText)
+        && !Object.entries(instant).some(([k, v]) => v === true && ABSENT_RE.test(k)));
+    const canAct = bodyPresent && !isDead && !isShell
+      && !INCAP_NO_SHELL_RE.test(lifeText)
+      && !Object.entries(instant).some(([k, v]) => v === true && INCAP_NO_SHELL_RE.test(k));
+    return { bodyPresent, canAct, controllerId, controllerName, isShell, isPossessed, isDead };
   }
-  return {level,clamp,caption,label,role,migrate,equipment,isUnavailableRole};
+  function isUnavailableRole(record, stat, roleId) {
+    if (stat && roleId) {
+      const p = rolePresence(stat, roleId);
+      return p.isDead || !p.bodyPresent || !p.canAct;
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+    return UNAVAILABLE_RE.test(String(record.生死状态 || ''))
+      || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && UNAVAILABLE_RE.test(key));
+  }
+  return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.5.23';
+const KS_SCHEMA_VERSION = '0.5.24';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -71,7 +143,7 @@ const MINIMAL_FALLBACK_REGISTRY = Object.freeze({
   meta: Object.freeze({
     version: KS_SCHEMA_VERSION,
     defaultWorldId: 'silver-palace',
-    defaultMoney: 1500,
+    defaultMoney: 18000,
   }),
   currencies: Object.freeze({
     defaultSpecialBalances: Object.freeze({ cross_beacon: 10 }),
@@ -130,13 +202,15 @@ const clampNumber = (value, min, max) => (
     : Math.min(max, Math.max(min, value))
 );
 
+const KS_MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
+const KS_MAX_SAFE_CREDIT = Math.floor(Number.MAX_SAFE_INTEGER / 10000);
 const 关系值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100));
 const 百分值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 100));
-const 资金值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, 999999999));
+const 资金值 = z.coerce.number().transform(value => clampNumber(Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0, 0, KS_MAX_SAFE_MONEY));
 const 信用点数值 = z.coerce.number().transform(value => {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return 0;
-  const clamped = clampNumber(num, 0, 999999999);
+  const clamped = clampNumber(num, 0, KS_MAX_SAFE_CREDIT);
   return Math.round(clamped * 10000 + 1e-9) / 10000;
 });
 const 布尔值 = z.preprocess(value => {
@@ -260,7 +334,38 @@ const DESIRE_STAGES = Object.freeze([
   Object.freeze({ min: 100, max: 100, name: '高潮爆发' }),
 ]);
 
-const isUnavailableRole = KSScale.isUnavailableRole;
+const UNAVAILABLE_ROLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
+const isUnavailableRole = (record, state = null, roleId = '') => {
+  const rolePresenceFn = (typeof HOST?.KSScale?.rolePresence === 'function' && HOST.KSScale.rolePresence)
+    || (typeof KSScale !== 'undefined' && typeof KSScale?.rolePresence === 'function' && KSScale.rolePresence)
+    || null;
+  if (rolePresenceFn && state && roleId) {
+    const pres = rolePresenceFn(state, roleId, state?.能力?.战术);
+    if (pres && typeof pres.canAct === 'boolean') return !pres.canAct;
+  }
+  const tac = state?.能力?.战术;
+  if (tac && typeof tac === 'object' && roleId) {
+    const statuses = Array.isArray(tac.statuses) ? tac.statuses : [];
+    if (statuses.some(e => e && typeof e === 'object' && e.owner === roleId && (e.name === '确认死亡' || e.shellOf))) {
+      return true;
+    }
+    const bindings = Array.isArray(tac.activeBindings) ? tac.activeBindings : [];
+    if (bindings.some(b => b && typeof b === 'object' && b.bodyId === roleId && b.isShell)) {
+      return true;
+    }
+  }
+  const scaleFn = (typeof HOST?.KSScale?.isUnavailableRole === 'function' && HOST.KSScale.isUnavailableRole)
+    || (typeof KSScale !== 'undefined' && typeof KSScale?.isUnavailableRole === 'function' && KSScale.isUnavailableRole)
+    || null;
+  if (scaleFn) return Boolean(scaleFn(record));
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+  if (UNAVAILABLE_ROLE_RE.test(String(record.生死状态 || ''))) return true;
+  const imm = record.即时状态;
+  if (imm && typeof imm === 'object' && !Array.isArray(imm)) {
+    if (Object.entries(imm).some(([k, v]) => v === true && UNAVAILABLE_ROLE_RE.test(k))) return true;
+  }
+  return false;
+};
 
 const ATTITUDE_FORMAT_RE = /^称呼：.+；语气：.+；行为：.+；边界：.+；变化原因：.+$/;
 const VAGUE_ATTITUDE_RE = /(?:普通称呼|熟悉而不过分亲昵的称呼|亲近但符合性格的称呼|带有私人情感的称呼|独特昵称|只属于双方的称呼|最自然的亲密称呼|更自然的称呼|符合身份与场合的称呼|生疏称呼|疏离或贬低的称呼|拒绝用正常称呼|愿意表达真实情绪)/;
@@ -376,6 +481,7 @@ const 持有条目 = z.object({
   共鸣角色: z.string().optional(),
   礼匣编号: z.string().optional(),
   稀有度: z.string().optional(),
+  落地方式: z.string().optional(),
   技能定义: z.record(z.string(),z.unknown()).optional(),
   已装备: 布尔值.prefault(false),
   积木: z.array(z.record(z.string(),z.unknown())).optional(),
@@ -387,12 +493,19 @@ const 持有条目 = z.object({
   剧情关键: 布尔值.prefault(false),
 }).prefault({});
 
-// 纯不动产资产条目（住房/店铺/载具）
+// 纯不动产资产条目（住房/店铺/载具，支持自有与租住据点）
 const 不动产资产条目 = z.object({
   显示名: z.string().prefault(''),
+  所属世界: z.string().optional(),
   品质: z.string().prefault('稀有'),
   类型: z.string().prefault('住房'),
   资产分类: z.string().prefault(''),
+  持有方式: z.enum(['自有', '租住']).prefault('自有'),
+  房东: z.string().optional(),
+  月租: 资金值.optional(),
+  买断参考价: 资金值.optional(),
+  格局摘要: z.string().optional(),
+  周期维护费: 资金值.optional(),
   位置: z.string().prefault(''),
   状态: z.string().prefault('正常'),
   描述: z.string().prefault(''),
@@ -402,8 +515,31 @@ const 不动产资产条目 = z.object({
   周期收益: 资金值.prefault(0),
   收益周期天数: z.coerce.number().transform(v => clampNumber(Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.round(Number(v)) : 7, 1, 365)).prefault(7),
   上次结算时间: z.string().prefault(''),
+  上次收益结算时间: z.string().optional(),
+  收益余天: z.coerce.number().transform(v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : 0)).optional(),
+  上次维护结算时间: z.string().optional(),
+  维护余天: z.coerce.number().transform(v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : 0)).optional(),
   累计收益: 资金值.prefault(0),
+  欠缴余额: 资金值.optional(),
+  余天: z.coerce.number().transform(v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : 0)).optional(),
   标签: z.array(z.string()).prefault([]),
+}).prefault({});
+
+// 固定收支条目（房租 / 员工月薪 / 职业进账 / 委托分红 / 其他）
+const 固定收支条目 = z.object({
+  显示名: z.string().prefault(''),
+  所属世界: z.string().optional(),
+  分类: z.enum(['房租', '员工月薪', '职业进账', '委托分红', '其他']).prefault('其他'),
+  方向: z.enum(['收入', '支出']).prefault('支出'),
+  金额: 资金值.prefault(0),
+  币种: z.string().prefault('primary'),
+  周期天数: z.coerce.number().transform(v => (Number.isFinite(Number(v)) && Number(v) >= 1 ? Math.round(Number(v)) : 30)).prefault(30),
+  关联对象: z.string().optional(),
+  备注: z.string().optional(),
+  上次结算时间: z.string().optional(),
+  欠缴余额: 资金值.optional(),
+  余天: z.coerce.number().transform(v => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : 0)).optional(),
+  启用: 布尔值.prefault(true),
 }).prefault({});
 
 const 角色背包 = z.object({
@@ -545,8 +681,13 @@ const 角色状态 = 角色状态Schema.transform(entry => {
 });
 
 const resolveDefaultMoney = (reg = getRegistry()) => {
+  const worldId = String(reg?.meta?.defaultWorldId ?? '').trim() || 'silver-palace';
+  const world = reg?.worlds?.[worldId]
+    || (Array.isArray(reg?.worldList) ? reg.worldList.find(w => w?.id === worldId) : null);
+  const worldRaw = Number(world?.currency?.defaultMoney ?? world?.defaultMoney);
+  if (Number.isFinite(worldRaw) && worldRaw >= 0) return clampNumber(Math.round(worldRaw), 0, KS_MAX_SAFE_MONEY);
   const raw = Number(reg?.meta?.defaultMoney);
-  return Number.isFinite(raw) && raw >= 0 ? clampNumber(Math.round(raw), 0, 999999999) : 1500;
+  return Number.isFinite(raw) && raw >= 0 ? clampNumber(Math.round(raw), 0, KS_MAX_SAFE_MONEY) : 18000;
 };
 
 const resolveDefaultWorldMeta = (reg = getRegistry()) => {
@@ -569,7 +710,7 @@ const resolveDefaultWorldMeta = (reg = getRegistry()) => {
     worldId,
     worldName: String(world?.name || '白银之城').trim() || '白银之城',
     worldVersion: String(world?.version || '白银之城 / 公测 1.0').trim() || '白银之城 / 公测 1.0',
-    chapterNum: Number.isFinite(Number(defaultChapter?.num)) ? clampNumber(Math.trunc(Number(defaultChapter.num)), 0, 999) : 2,
+    chapterNum: Number.isFinite(Number(defaultChapter?.num)) ? Math.max(0, Math.trunc(Number(defaultChapter.num))) : 2,
     chapterName: String(defaultChapter?.title || '第一章 · 焚尽灰姑娘').trim() || '第一章 · 焚尽灰姑娘',
     locId,
     locName,
@@ -585,7 +726,7 @@ const resolveDefaultSpecialBalances = (reg = getRegistry()) => {
       const id = String(key ?? '').trim();
       if (!id) continue;
       const num = Number(val);
-      out[id] = Number.isFinite(num) ? clampNumber(Math.round(num), 0, 999999999) : 0;
+      out[id] = Number.isFinite(num) ? clampNumber(Math.round(num), 0, KS_MAX_SAFE_MONEY) : 0;
     }
   }
   if (out.cross_beacon === undefined) out.cross_beacon = 10;
@@ -600,7 +741,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.5.23'),
+      卡版本: z.string().prefault('0.5.24'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -630,7 +771,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
       作品ID: z.string().trim().min(1).prefault(worldMeta.worldId),
       大版本: z.string().prefault(worldMeta.worldName),
       小版本: z.string().prefault(worldMeta.worldVersion),
-      章节号: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : worldMeta.chapterNum), 0, 999)).prefault(worldMeta.chapterNum),
+      章节号: z.coerce.number().transform(value => (Number.isFinite(Number(value)) ? Math.max(0, Math.trunc(Number(value))) : worldMeta.chapterNum)).prefault(worldMeta.chapterNum),
       章节名: z.string().prefault(worldMeta.chapterName),
       地点: z.object({
         id: z.string().prefault(worldMeta.locId),
@@ -664,6 +805,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
       标准信用点: 信用点数值.prefault(0),
       多币种: z.record(z.string(), 资金值).prefault(defaultSpecialBalances),
       资产: z.record(z.string(), 不动产资产条目).prefault({}),
+      固定收支: z.record(z.string(), 固定收支条目).optional(),
       装备: z.record(z.string(), 持有条目).prefault({}),
       背包: z.record(z.string(), 持有条目).prefault({}),
       素材: z.record(z.string(), 持有条目).prefault({}),
@@ -674,10 +816,11 @@ const buildBaseSchema = (reg = getRegistry()) => {
         toId: z.string(),
         toName: z.string(),
         currencyId: z.string().trim().min(1),
-        amount: z.number().int().positive().max(999999999),
+        amount: z.number().int().positive().max(KS_MAX_SAFE_MONEY),
         note: z.string(),
         createdAt: z.string(),
       })).optional(),
+      _已结算跳时事件: z.union([z.array(z.record(z.string(), z.unknown())), z.record(z.string(), z.unknown())]).optional(),
       _收支账本: z.array(z.string()).transform(list => list.slice(-60)).prefault([]),
     }).prefault({}),
     能力: z.object({
@@ -695,6 +838,9 @@ const buildBaseSchema = (reg = getRegistry()) => {
       排除角色ID列表: z.array(z.string()).prefault([]),
       排除后主线交接策略: z.enum(['平滑交棒', '自由蝴蝶效应']).prefault('平滑交棒'),
       无职前情洁净: z.boolean().prefault(false),
+      冻结世界: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
+      最近重返锚点: z.record(z.string(), z.unknown()).optional(),
+      历史边界: z.record(z.string(), z.unknown()).optional(),
     }).prefault({}),
     控制: z.object({
       详细角色上限: z.coerce.number().transform(value => clampNumber(Math.round(Number.isFinite(Number(value)) ? Number(value) : 3), 1, 8)).prefault(3),
@@ -721,14 +867,14 @@ const finalizeState = state => {
   if (roles && typeof roles === 'object' && !Array.isArray(roles)) {
     delete roles.__player__;
     const pendingEvents = state?.剧情状态?.待处理事件;
-    const canParticipate = rec => !isUnavailableRole(rec) && rec.当前在场 === true && !rec.即时状态?.据点待命;
+    const canParticipate = (rec, roleId = '') => !isUnavailableRole(rec, state, roleId) && rec.当前在场 === true && !rec.即时状态?.据点待命;
     Object.entries(roles).forEach(([id, record]) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return;
       const link = parseAffinityStatus(record.羁绊契合度);
       KSScale.migrate(id, record, state, getRegistry(), link.kind === 'unlinked' ? 'NO_AFFINITY' : link.grade);
       // 首次会合只以现场事实为准，不随结缘、回合或好感自动增长。
       const history = record.已知信息;
-      if (canParticipate(record) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
+      if (canParticipate(record, id) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
         history.接触进展 = '已会合';
       }
     });
@@ -737,7 +883,7 @@ const finalizeState = state => {
         if (key.startsWith('高潮事件::')) {
           const targetId = key.slice('高潮事件::'.length);
           const target = roles[targetId];
-          if (!targetId || !canParticipate(target)) {
+          if (!targetId || !canParticipate(target, targetId)) {
             delete pendingEvents[key];
           }
           return;
@@ -753,7 +899,7 @@ const finalizeState = state => {
             || !eventKey
             || !target
             || typeof target !== 'object'
-            || !canParticipate(target)
+            || !canParticipate(target, targetId)
           ) {
             delete pendingEvents[key];
           }
@@ -766,6 +912,52 @@ const finalizeState = state => {
     delete identity.身体资料;
     delete identity.私密档案;
     delete identity.性爱日志;
+  }
+  const holding = state?.持有;
+  if (holding && typeof holding === 'object' && !Array.isArray(holding)) {
+    if (Object.hasOwn(holding, '固定收支')) {
+      if (!holding.固定收支 || typeof holding.固定收支 !== 'object' || Array.isArray(holding.固定收支) || Object.keys(holding.固定收支).length === 0) {
+        delete holding.固定收支;
+      }
+    }
+    if (Object.hasOwn(holding, '_已结算跳时事件')) {
+      const sj = holding._已结算跳时事件;
+      const isEmptyArr = Array.isArray(sj) && sj.length === 0;
+      const isEmptyObj = sj && typeof sj === 'object' && !Array.isArray(sj) && Object.keys(sj).length === 0;
+      if (!sj || typeof sj !== 'object' || isEmptyArr || isEmptyObj) {
+        delete holding._已结算跳时事件;
+      }
+    }
+  }
+  const worldline = state?.世界线;
+  if (worldline && typeof worldline === 'object' && !Array.isArray(worldline)) {
+    const stripNestedFrozen = entry => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+      delete entry.冻结世界;
+      if (entry.世界线 && typeof entry.世界线 === 'object') delete entry.世界线.冻结世界;
+      if (entry.worldline && typeof entry.worldline === 'object') delete entry.worldline.冻结世界;
+      if (entry.worldlineSnapshot && typeof entry.worldlineSnapshot === 'object') delete entry.worldlineSnapshot.冻结世界;
+    };
+    if (worldline.冻结世界 && typeof worldline.冻结世界 === 'object' && !Array.isArray(worldline.冻结世界)) {
+      const keys = Object.keys(worldline.冻结世界);
+      if (keys.length === 0) {
+        delete worldline.冻结世界;
+      } else {
+        keys.forEach(k => stripNestedFrozen(worldline.冻结世界[k]));
+      }
+    } else if (Object.hasOwn(worldline, '冻结世界')) {
+      delete worldline.冻结世界;
+    }
+    if (worldline.最近重返锚点 && typeof worldline.最近重返锚点 === 'object' && !Array.isArray(worldline.最近重返锚点)) {
+      if (Object.keys(worldline.最近重返锚点).length === 0) delete worldline.最近重返锚点;
+    } else if (Object.hasOwn(worldline, '最近重返锚点')) {
+      delete worldline.最近重返锚点;
+    }
+    if (worldline.历史边界 && typeof worldline.历史边界 === 'object' && !Array.isArray(worldline.历史边界)) {
+      if (Object.keys(worldline.历史边界).length === 0) delete worldline.历史边界;
+    } else if (Object.hasOwn(worldline, '历史边界')) {
+      delete worldline.历史边界;
+    }
   }
   return state;
 };

@@ -48,13 +48,85 @@ const KSScale = (() => {
     rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
   }
   // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
-  function isUnavailableRole(record) {
-    if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
-    const unavailable = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|附身控制|失联|失踪|下落不明/;
-    return unavailable.test(String(record.生死状态 || ''))
-      || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && unavailable.test(key));
+  const UNAVAILABLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
+  const DEAD_RE = /死亡|已死|已故|阵亡|消亡|消逝/;
+  const SHELL_RE = /原身空壳|离魂空壳|意识空壳|空壳静止/;
+  const ABSENT_RE = /失联|失踪|下落不明|封印|沉睡|囚禁/;
+  const INCAP_NO_SHELL_RE = /昏迷|沉睡|封印|囚禁/;
+  const isShellObj = o => !!(o && typeof o === 'object' && (o.isShell === true || o.shell === true || o.原身空壳 === true || o.kind === 'shell' || o.type === 'shell' || o.mode === 'shell'));
+  const resolveCtrl = e => {
+    const raw = String(e?.bind?.操控者 || '').trim();
+    if (!raw || raw === '施加者' || raw === '施术者') return String(e?.caster || e?.owner || '').trim();
+    if (raw === '自身' || raw === '肉身' || raw === '状态持有者') return String(e?.owner || '').trim();
+    return raw;
+  };
+  function rolePresence(stat, roleId, tactics) {
+    const rawId = String(roleId || '').trim();
+    const id = rawId === '__player__' ? '玩家' : rawId;
+    const t = tactics || stat?.能力?.战术 || null;
+    const statuses = Array.isArray(t?.statuses) ? t.statuses : [];
+    const bindings = Array.isArray(t?.activeBindings) ? t.activeBindings : [];
+    const rec = id && id !== '玩家' && stat?.角色状态 && Object.hasOwn(stat.角色状态, id) ? stat.角色状态[id] : null;
+    const lifeText = String(rec?.生死状态 || '');
+    const instant = rec?.即时状态 && typeof rec.即时状态 === 'object' ? rec.即时状态 : {};
+    const isDead = id === '玩家'
+      ? t?.playerDead?.confirmedDeath === true || statuses.some(e => e && ['玩家', '__player__'].includes(String(e.owner || '').trim()) && e.name === '确认死亡')
+      : DEAD_RE.test(lifeText)
+        || statuses.some(e => e && String(e.owner || '').trim() === id && e.name === '确认死亡')
+        || Object.entries(instant).some(([k, v]) => v === true && DEAD_RE.test(k));
+    const bindStatus = (!isDead && id)
+      ? statuses.find(e => e && String(e.owner || '').trim() === id && e.bind && typeof e.bind === 'object' && resolveCtrl(e) !== id)
+      : null;
+    const bindRow = (!isDead && !bindStatus && id)
+      ? bindings.find(b => {
+        if (!b || typeof b !== 'object') return false;
+        const bid = String(b.bodyId || b.targetId || b.id || '').trim();
+        if (bid !== id || isShellObj(b)) return false;
+        if (b.kind === 'powerBoost' || b.mode === 'powerBoost' || b.type === 'powerBoost') return false;
+        const cid = String(b.controllerId || b.操控者 || '').trim();
+        return !!(cid && cid !== id);
+      })
+      : null;
+    const hasTacticalBind = !!(bindStatus || bindRow);
+    const isPossessed = !isDead && (hasTacticalBind || instant.附身控制 === true);
+    const shellFlag = (!!id && statuses.some(e => e && (
+        (String(e.owner || '').trim() === id && (Boolean(e.shellOf) || isShellObj(e) || SHELL_RE.test(String(e.name || e.kind || ''))))
+        || (e.bind?.原身空壳 && String(e.caster || '').trim() === id && String(e.owner || '').trim() !== id)
+      )))
+      || (!!id && bindings.some(b => b && typeof b === 'object' && String(b.bodyId || b.targetId || b.id || '').trim() === id && isShellObj(b)))
+      || SHELL_RE.test(lifeText)
+      || Object.entries(instant).some(([k, v]) => v === true && SHELL_RE.test(k));
+    const isShell = !isDead && !isPossessed && shellFlag;
+    const controllerId = hasTacticalBind
+      ? (bindStatus ? (resolveCtrl(bindStatus) || id) : String(bindRow.controllerId || bindRow.操控者 || id).trim())
+      : id;
+    const controllerName = bindStatus?.bind?.附身名称
+      || bindRow?.controllerName
+      || (controllerId === '玩家'
+        ? String(stat?.身份?.姓名 || '玩家')
+        : String(stat?.角色状态?.[controllerId]?.显示名 || controllerId));
+    const bodyPresent = id === '玩家'
+      ? !isDead
+      : !!(rec?.当前在场 === true
+        && instant.据点待命 !== true
+        && !isDead
+        && !ABSENT_RE.test(lifeText)
+        && !Object.entries(instant).some(([k, v]) => v === true && ABSENT_RE.test(k)));
+    const canAct = bodyPresent && !isDead && !isShell
+      && !INCAP_NO_SHELL_RE.test(lifeText)
+      && !Object.entries(instant).some(([k, v]) => v === true && INCAP_NO_SHELL_RE.test(k));
+    return { bodyPresent, canAct, controllerId, controllerName, isShell, isPossessed, isDead };
   }
-  return {level,clamp,caption,label,role,migrate,equipment,isUnavailableRole};
+  function isUnavailableRole(record, stat, roleId) {
+    if (stat && roleId) {
+      const p = rolePresence(stat, roleId);
+      return p.isDead || !p.bodyPresent || !p.canAct;
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return true;
+    return UNAVAILABLE_RE.test(String(record.生死状态 || ''))
+      || Object.entries(record.即时状态 || {}).some(([key, value]) => value === true && UNAVAILABLE_RE.test(key));
+  }
+  return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
   // 可序列化的能力包。档案只在构建时读取，运行期从注册表种子重建。
 const KSKit = (() => {
@@ -507,11 +579,14 @@ const KSKit = (() => {
 
 // 规则只操作本次推演的快照。提交时由状态机统一应用已验证的差量。
 const KSAtoms = (() => {
-  const scopes=['自身','目标','状态持有者','施加者','指定装备','周围敌人','全部队友'];
-  const events=['回合开始','回合结束','出手后','实际命中','实际破防','造成重创','确认击败','受击时','层数跨线','护盾击破','专注中断','联动','尝试脱离'];
+  const scopes=['自身','目标','状态持有者','施加者','指定装备','周围敌人','全部队友','操控者','肉身'];
+  const events=['回合开始','回合结束','出手后','实际命中','实际破防','造成重创','确认击败','受击时','层数跨线','护盾击破','专注中断','联动','尝试脱离','濒死拦截','确认死亡后'];
   const pools=['计数','状态','库存','冷却','剩余次数'];
   const rejects=['躯体','伤害','治疗','状态','技能','致命'];
-  const additions=['追加伤害','追加行动','恢复','通知联动','取消来招','拦截脱离'];
+  const additions=['追加伤害','追加行动','恢复','通知联动','取消来招','拦截脱离','复活','复生','跨界再入'];
+  const exprDimensions=['战力','基础战力','战力折损','伤势','状态','计数','库存','冷却','剩余次数'];
+  const exprCompare=['>','>=','≥','<','<=','≤','=','==','!=','≠'];
+  const exprOps=['读','+','-','×','*','/','÷','min','max','abs','floor','ceil','clamp',...exprCompare,'and','且','or','或','not','非','if','如果','合并','计数','过去'];
   const filters=['禁用','封印','复制','剥夺','条件取反','分支对调','阳阴翻转','目标反弹','临时抽块','全部元改写'];
   const tagsOf=x=>String(x||'').split(/[，、,\n]/).map(k=>k.trim()).filter(Boolean);
   const int=x=>Number.isFinite(+x)?Math.trunc(+x):0;
@@ -535,6 +610,93 @@ const KSAtoms = (() => {
     return true;
   }
   const fields={event:events,reject:rejects,extra:additions,read:pools,pool:pools,subject:scopes,math:['+','-','×','÷'],sign:['仅负面','仅正面','正负全拒'],from:['敌方','友方','自身','不限'],side:['攻方','守方','双方'],polarity:['仅负面','仅正面']};
+  function validateExpr(expr){
+    if(typeof expr==='number'){if(!Number.isFinite(expr))throw Error('表达式数值无效');return expr;}
+    if(typeof expr==='boolean'||typeof expr==='string')return expr;
+    if(!Array.isArray(expr)||!expr.length||typeof expr[0]!=='string'||!exprOps.includes(expr[0]))throw Error('表达式格式无效');
+    const [op,...args]=expr;
+    if(op==='读'){
+      if(args.length<2||args.length>3||typeof args[0]!=='string'||!args[0].trim()||!exprDimensions.includes(args[1]))throw Error('读取表达式格式无效');
+      if(args.length===3&&typeof args[2]!=='string')throw Error('读取键必须为文本');
+      return expr;
+    }
+    if(op==='过去'){
+      if(args.length!==2||!Number.isInteger(args[0])||args[0]<1)throw Error('过去表达式须指定正整数回溯偏移');
+      validateExpr(args[1]);
+      return expr;
+    }
+    if(['not','非','abs','floor','ceil'].includes(op)){if(args.length!==1)throw Error('一元表达式参数数量无效');validateExpr(args[0]);return expr;}
+    if(['if','如果','clamp'].includes(op)){if(args.length!==3)throw Error('三元表达式参数数量无效');args.forEach(validateExpr);return expr;}
+    if(exprCompare.includes(op)){if(args.length!==2)throw Error('比较表达式须提供两个操作数');args.forEach(validateExpr);return expr;}
+    if(op==='-'){if(args.length<1)throw Error('减法表达式缺少参数');args.forEach(validateExpr);return expr;}
+    if(op==='计数'){if(args.length<1)throw Error('计数表达式缺少参数');args.forEach(validateExpr);return expr;}
+    if(op==='/'||op==='÷'){
+      if(args.length<2)throw Error('除法表达式至少需要两个参数');
+      args.forEach((a,i)=>{validateExpr(a);if(i>0&&typeof a==='number'&&a===0)throw Error('除数不能为零');});
+      return expr;
+    }
+    if(args.length<2)throw Error('表达式参数数量不足');
+    args.forEach(validateExpr);
+    return expr;
+  }
+  function collectPastRefs(expr,inPast,out){
+    if(!Array.isArray(expr)||!expr.length)return;
+    const [op,...args]=expr;
+    if(op==='过去'){
+      out.used=true;
+      if(args.length>=2)collectPastRefs(args[1],true,out);
+      return;
+    }
+    if(inPast&&op==='读'){
+      const [who,dim,key]=args;
+      if(who==='操控者'||who==='肉身')out.buckets.add('views');
+      if(dim==='战力')out.buckets.add('levels');
+      else if(dim==='基础战力')out.buckets.add('baseLevels');
+      else if(dim==='战力折损')out.buckets.add('losses');
+      else if(dim==='伤势'){
+        out.buckets.add('statuses');
+        if(out.statusKeys!==null){
+          if(key&&typeof key==='string')out.statusKeys.add(key);
+          else {out.statusKeys.add('轻伤');out.statusKeys.add('重伤');out.statusKeys.add('溃败');}
+        }
+      }else if(dim==='状态'){
+        out.buckets.add('statuses');
+        if(key&&typeof key==='string'){if(out.statusKeys!==null)out.statusKeys.add(key);}
+        else out.statusKeys=null;
+      }else if(dim==='计数'){
+        out.buckets.add('resources');
+        if(key&&typeof key==='string'){if(out.resourceKeys!==null)out.resourceKeys.add(key);}
+        else out.resourceKeys=null;
+      }else if(['库存','冷却','剩余次数'].includes(dim)){
+        out.buckets.add('book');
+        out.bookPools.add(dim);
+        if(key&&typeof key==='string'){
+          if(!out.bookKeys.has(dim))out.bookKeys.set(dim,new Set());
+          const set=out.bookKeys.get(dim);
+          if(set)set.add(key);
+        }else{
+          out.bookKeys.set(dim,null);
+        }
+      }
+      return;
+    }
+    for(const a of args)collectPastRefs(a,inPast,out);
+  }
+  function historyRequirements(blocks,acc=null){
+    const out=acc||{used:false,buckets:new Set(),bookPools:new Set(),bookKeys:new Map(),resourceKeys:new Set(),statusKeys:new Set()};
+    if(!Array.isArray(blocks))return out;
+    const todo=[blocks];
+    while(todo.length)for(const b of todo.pop()){
+      if(!b||typeof b!=='object')continue;
+      for(const e of [b.expr,b.powerBoost,b.临时战力,b.bind?.战力,b.bind?.临时战力])collectPastRefs(e,false,out);
+      for(const k of ['then','else','body','blocks','onExit'])if(Array.isArray(b[k]))todo.push(b[k]);
+      if(Array.isArray(b.bind?.战后反噬))todo.push(b.bind.战后反噬);
+    }
+    return out;
+  }
+  function usesHistoryExpr(blocks){
+    return historyRequirements(blocks).used;
+  }
   function validate(b){
     for(const [key,opts] of Object.entries(fields))if((key!=='extra'||b.op==='改写结果')&&b[key]&&!opts.includes(b[key]))throw Error('高级选项无效 · '+key);
     if(b.target&&['改写结果','计数与标记','加减状态'].includes(b.op)&&!(b.op==='加减状态'?[...scopes,'战场','周身','队伍']:scopes).includes(b.target))throw Error('作用对象无效');
@@ -547,6 +709,25 @@ const KSAtoms = (() => {
     if(b.event && (b.op!=='什么时候发动'||!Array.isArray(b.body)))throw Error('事件需要触发链');
     if(b.reject && b.op!=='无视限制')throw Error('高级选项与节点不匹配');
     if(b.ops && tagsOf(b.ops).some(k=>!filters.includes(k)))throw Error('未知的技能保护类型');
+    if(b.expr!==undefined)validateExpr(b.expr);
+    if(b.when==='表达式'&&b.expr===undefined)throw Error('表达式条件缺少 expr');
+    if(b.归属!==undefined&&!['灵魂','肉身'].includes(b.归属))throw Error('能力归属仅支持灵魂或肉身');
+    if(b.结算时机!==undefined&&!['立即','爆发后结算'].includes(b.结算时机))throw Error('结算时机无效');
+    if(['附带代价','加减状态'].includes(b.op)&&b.timing!==undefined&&!['立即','爆发后结算'].includes(b.timing))throw Error('结算时机无效');
+    if(b.powerBoost!==undefined)validateExpr(b.powerBoost);
+    if(b.临时战力!==undefined)validateExpr(b.临时战力);
+    if(b.bind!==undefined){
+      if(b.op!=='加减状态'||!b.bind||typeof b.bind!=='object'||Array.isArray(b.bind))throw Error('属性绑定仅可用于加减状态');
+      if(b.bind.战力!==undefined&&!['操控者','取高','肉身','保持','发动时'].includes(b.bind.战力))validateExpr(b.bind.战力);
+      if(b.bind.临时战力!==undefined)validateExpr(b.bind.临时战力);
+      if(b.bind.取值时机!==undefined&&!['发动时','持续'].includes(b.bind.取值时机))throw Error('绑定取值时机无效');
+      if(b.bind.技艺!==undefined&&!['操控者','合并','肉身'].includes(b.bind.技艺))throw Error('绑定技艺模式无效');
+      if(b.bind.灵魂!==undefined&&!['操控者','合并','肉身'].includes(b.bind.灵魂))throw Error('绑定灵魂模式无效');
+      if(b.bind.附身名称!==undefined&&typeof b.bind.附身名称!=='string')throw Error('附身名称必须为文本');
+      if(b.bind.技能!==undefined&&!Array.isArray(b.bind.技能))throw Error('绑定外部技能必须为数组');
+      if(b.bind.战后反噬!==undefined&&!Array.isArray(b.bind.战后反噬))throw Error('战后反噬需要积木链');
+    }
+    if(b.onExit!==undefined&&(b.op!=='加减状态'||!Array.isArray(b.onExit)))throw Error('退出效果仅可用于加减状态且须为积木链');
     if(b.event){
       const pending=[b.body];
       while(pending.length)for(const op of pending.pop()){
@@ -560,20 +741,24 @@ const KSAtoms = (() => {
   function session(input,resources,trace,step) {
     const {actor='玩家',target='对方'}=input;
     const snapshot=input.frame||{}, members=snapshot.members||[{id:actor,side:0},{id:target,side:1}];
+    const views=snapshot.views||{};
     const book=(snapshot.book||[]).map(v=>({...v}));
     const statuses=(input.statuses||[]).map(x=>({...x}));
     const find=(k,id)=>resources.find(x=>x.owner===id&&x.key===k);
     const label=id=>members.find(x=>x.id===id)?.name || id;
     const ally=(a,b)=>a===b||members.some(x=>x.id===a&&members.some(y=>y.id===b&&y.side===x.side));
     const used=new Map(),down=new Set(statuses.filter(x=>x.name==='溃败').map(x=>x.owner));
-    const changes=[], pending=[], hooks=[], spent=[], additions=[];
-    let route=[];
+    const changes=[], pending=[], hooks=[], spent=[], additions=[], liveBoosts=new Map(), spentCounts=new Map();
+    let route=[], eventCursor=0;
+    const addLiveBoost=(id,delta)=>{if(delta)liveBoosts.set(id,(liveBoosts.get(id)||0)+delta);};
     const context=(self,other,source)=>({self,other,holder:self,caster:self,origin:source||input.skillId||'普通',tags:input.tags||[]});
     function owners(scope,c,b={}) {
       switch(scope) {
         case '目标':return [c.other];
         case '施加者':return [c.caster];
         case '状态持有者':return [c.holder];
+        case '操控者':return [views[c.self]?.controllerId || c.self];
+        case '肉身':return [views[c.self]?.bodyId || c.self];
         case '战场':return ['战场'];
         case '指定装备':return book.filter(x=>x.pool==='库存'&&x.owner===c.self&&[x.key,x.name,x.ref].includes(b.gear)).map(x=>x.ref);
         case '全部队友':return members.filter(v=>ally(c.self,v.id)&&!v.out).map(v=>v.id);
@@ -588,6 +773,100 @@ const KSAtoms = (() => {
       if(pool==='状态')return statuses.filter(x=>x.owner===id&&x.name===k).reduce((n,e)=>n+(e.layers||1),0);
       if(!pool||pool==='计数')return find(k,id)?.value||0;
       return row(pool,id,k)?.value??0;
+    }
+    function readDimension(dim,id,k,histFrame){
+      const srcStatuses=histFrame?histFrame.statuses||[]:statuses;
+      const srcResources=histFrame?histFrame.resources||[]:resources;
+      const srcBook=histFrame?histFrame.book||[]:book;
+      const srcLevels=histFrame?histFrame.levels||{}:snapshot.levels||{};
+      const srcBase=histFrame?histFrame.baseLevels||srcLevels:snapshot.baseLevels||snapshot.levels||{};
+      const srcLosses=histFrame?histFrame.losses||{}:snapshot.losses||{};
+      if(dim==='战力'){
+        const base=Number(srcLevels[id]??(!histFrame?(id===actor?int(input.level):id===target?int(input.enemy):0):0))||0;
+        return base+(!histFrame?(liveBoosts.get(id)||0):0);
+      }
+      if(dim==='基础战力')return Number(srcBase[id]??srcLevels[id]??(!histFrame?(id===actor?int(input.level):id===target?int(input.enemy):0):0))||0;
+      if(dim==='战力折损')return Number(srcLosses[id]??0)||0;
+      if(dim==='伤势'){
+        const weight={轻伤:1,重伤:2,溃败:3};
+        return srcStatuses.filter(x=>x.owner===id&&(k?x.name===k:Object.hasOwn(weight,x.name)))
+          .reduce((n,e)=>n+(k?(e.layers||1):(weight[e.name]||1)*(e.layers||1)),0);
+      }
+      if(dim==='状态')return srcStatuses.filter(x=>x.owner===id&&(!k||x.name===k)).reduce((n,e)=>n+(e.layers||1),0);
+      if(dim==='计数')return srcResources.find(x=>x.owner===id&&x.key===k)?.value||0;
+      return srcBook.filter(x=>x.pool===dim&&x.owner===id&&(!k||x.key===k||x.name===k||x.ref===k)).reduce((n,x)=>n+(x.value??0),0);
+    }
+    function evalExpr(expr,c,histFrame=null){
+      step();
+      if(typeof expr==='number')return Number.isFinite(expr)?expr:0;
+      if(typeof expr==='boolean'||typeof expr==='string')return expr;
+      if(!Array.isArray(expr)||!expr.length)return 0;
+      const [op,...args]=expr;
+      const num=x=>{const v=Number(evalExpr(x,c,histFrame));return Number.isFinite(v)?v:0;};
+      switch(op){
+        case '读':{
+          const [who,dim,k]=args;
+          const vmap=histFrame?.views||views;
+          const ids=who==='操控者'?[vmap[c.self]?.controllerId||c.self]:who==='肉身'?[vmap[c.self]?.bodyId||c.self]:
+            scopes.includes(who)||who==='战场'?owners(who,c):[who];
+          return ids.reduce((sum,id)=>sum+readDimension(dim,id,k,histFrame),0);
+        }
+        case '过去':{
+          const history=input.history||snapshot.history||[];
+          const idx=history.length-int(args[0]);
+          if(idx<0||idx>=history.length){
+            return evalExpr(args[1],c,{levels:{},baseLevels:{},losses:{},statuses:[],resources:[],book:[],views:{}});
+          }
+          const resolveField=(field,fallback)=>{
+            for(let i=idx;i>=0;i--){
+              const f=history[i];
+              if(f&&Object.hasOwn(f,field))return f[field];
+            }
+            return fallback;
+          };
+          const frame={
+            levels:resolveField('levels',{}),
+            baseLevels:resolveField('baseLevels',null),
+            losses:resolveField('losses',{}),
+            views:resolveField('views',{}),
+            statuses:resolveField('statuses',[]),
+            resources:resolveField('resources',[]),
+            book:resolveField('book',[])
+          };
+          return evalExpr(args[1],c,frame);
+        }
+        case '+':return args.reduce((a,x)=>a+num(x),0);
+        case '-':return args.length===1?-num(args[0]):args.slice(1).reduce((a,x)=>a-num(x),num(args[0]));
+        case '×':case '*':return args.reduce((a,x)=>a*num(x),1);
+        case '/':case '÷':return args.slice(1).reduce((a,x)=>{const d=num(x);return d===0?0:a/d;},num(args[0]));
+        case 'min':return Math.min(...args.map(num));
+        case 'max':return Math.max(...args.map(num));
+        case 'abs':return Math.abs(num(args[0]));
+        case 'floor':return Math.floor(num(args[0]));
+        case 'ceil':return Math.ceil(num(args[0]));
+        case 'clamp':return Math.min(num(args[2]),Math.max(num(args[1]),num(args[0])));
+        case '>':return num(args[0])>num(args[1]);
+        case '>=':case '≥':return num(args[0])>=num(args[1]);
+        case '<':return num(args[0])<num(args[1]);
+        case '<=':case '≤':return num(args[0])<=num(args[1]);
+        case '=':case '==':return evalExpr(args[0],c,histFrame)===evalExpr(args[1],c,histFrame);
+        case '!=':case '≠':return evalExpr(args[0],c,histFrame)!==evalExpr(args[1],c,histFrame);
+        case 'and':case '且':return args.every(x=>!!evalExpr(x,c,histFrame));
+        case 'or':case '或':return args.some(x=>!!evalExpr(x,c,histFrame));
+        case 'not':case '非':return !evalExpr(args[0],c,histFrame);
+        case 'if':case '如果':return evalExpr(args[0],c,histFrame)?evalExpr(args[1],c,histFrame):evalExpr(args[2],c,histFrame);
+        case '合并':{
+          const vals=args.map(x=>evalExpr(x,c,histFrame));
+          if(vals.some(Array.isArray))return [...new Set(vals.flat())];
+          return vals.reduce((a,x)=>a+(Number(x)||0),0);
+        }
+        case '计数':{
+          const vals=args.map(x=>evalExpr(x,c,histFrame));
+          if(vals.length===1&&Array.isArray(vals[0]))return vals[0].length;
+          return vals.filter(Boolean).length;
+        }
+        default:return 0;
+      }
     }
     let liveRoll=null,liveBits={};
     function phase(roll,bits){liveRoll=roll;liveBits=bits;}
@@ -612,11 +891,13 @@ const KSAtoms = (() => {
         case '读数':case '计数':ok=enough(ids.reduce((sum,id)=>sum+read(b.pool||'计数',id,k),0));break;
         case '标记':ok=ids.some(id=>!!find(k,id)?.value);break;
         case '有状态':ok=ids.some(id=>read('状态',id,k)>0)||statuses.some(v=>v.name===k&&(v.owner==='战场'||v.area&&input.near!==false));break;
+        case '表达式':ok=!!evalExpr(b.expr,c);break;
         default:ok=!b.when||b.when==='总是';
       }
       return b.not?!ok:!!ok;
     }
     function amount(b,c){
+      if(b.expr!==undefined)return int(evalExpr(b.expr,c));
       if(!b.read)return int(b.value??1);
       const k=b.readKey||b.key;
       const n=owners(b.subject,c,b).reduce((sum,id)=>sum+read(b.read,id,k),0);
@@ -682,7 +963,8 @@ const KSAtoms = (() => {
       return !deny(e.owner,c,'状态',e.name,sign,'',e.category);
     }
     function arm(b,c) {
-      const key=JSON.stringify([c.self,c.holder,c.origin,b]);
+      const {_pack,...cleanB}=b||{};
+      const key=JSON.stringify([c.self,c.holder,c.origin,cleanB]);
       if(!hooks.some(x=>x.key===key))hooks.push({key,b,c});
     }
     function trigger({b,c},ev){
@@ -698,12 +980,13 @@ const KSAtoms = (() => {
       if(b.event==='回合开始'||b.event==='回合结束')return true;
       if(b.event==='尝试脱离')return ev.owner===c.other&&ev.owner!==c.self;
       if(b.event==='受击时')return ev.other===c.holder;
+      if(b.event==='濒死拦截'||b.event==='确认死亡后')return owners(b.subject,c,b).includes(ev.owner)||ev.owner===c.holder;
       return ev.owner===c.self;
     }
-    // 只锁当前因果路径；不同目标、不同事件源仍各自结算。空回合走同一队列。
+    // 只锁当前因果路径；共享单向递增消费游标，严禁重复遍历已消费事件。
     function flush(execute){
-      for(let i=0;i<pending.length;i++){
-        const ev=pending[i];
+      while(eventCursor<pending.length){
+        const ev=pending[eventCursor++];
         for(const h of hooks){
           if(!trigger(h,ev))continue;
           const id=JSON.stringify([h.key,ev.owner,ev.other]);
@@ -711,28 +994,94 @@ const KSAtoms = (() => {
           route=[...ev.route,id];step();
           const {b,c}=h;
           const other=c.reacting||b.event==='受击时'?ev.owner:ev.other||c.other;
-          const ctx={...c,other};
+          const ctx={...c,other,victim:ev.owner};
           if(b.event==='层数跨线')trace.push(b.watch+' '+ev.before+' → '+ev.after+' 跨过 '+(b.compare||'≥')+(b.threshold??1));
-          execute(b,ctx);
+          execute(b,ctx,ev);
         }
       }
       route=[];
+    }
+    function snapshotState(){
+      return {
+        resources:JSON.parse(JSON.stringify(resources)),
+        book:JSON.parse(JSON.stringify(book)),
+        statuses:JSON.parse(JSON.stringify(statuses)),
+        changesLen:changes.length,
+        spentLen:spent.length,
+        additionsLen:additions.length,
+        pendingLen:pending.length,
+        liveBoostEntries:[...liveBoosts.entries()],
+        usedEntries:[...used.entries()],
+        spentCountEntries:[...spentCounts.entries()],
+        downEntries:[...down]
+      };
+    }
+    function restoreState(snap){
+      resources.splice(0,resources.length,...snap.resources);
+      book.splice(0,book.length,...snap.book);
+      statuses.splice(0,statuses.length,...snap.statuses);
+      changes.length=snap.changesLen;
+      spent.length=snap.spentLen;
+      additions.length=snap.additionsLen;
+      pending.length=snap.pendingLen;
+      liveBoosts.clear();for(const [k,v] of snap.liveBoostEntries)liveBoosts.set(k,v);
+      used.clear();for(const [k,v] of snap.usedEntries)used.set(k,v);
+      spentCounts.clear();for(const [k,v] of snap.spentCountEntries)spentCounts.set(k,v);
+      down.clear();for(const id of snap.downEntries)down.add(id);
+    }
+    function consumeItemRef(ref,owner){
+      const item=book.find(x=>x.pool==='库存'&&x.ref===ref&&(!owner||x.owner===owner));
+      if(!item||(item.value??0)<1)return false;
+      const old=item.value;
+      item.value=old-1;
+      changes.push({pool:'库存',owner:item.owner,key:item.key,ref:item.ref,delta:-1});
+      trace.push(label(item.owner)+' · '+(item.name||item.key)+' 库存 '+old+' → '+item.value);
+      return true;
+    }
+    function hasProcBudget(proc){
+      if(!proc)return true;
+      const key=proc.owner+'/'+proc.id;
+      if(proc.perFight>0){
+        const rowUses=book.find(x=>x.pool==='剩余次数'&&x.owner===proc.owner&&x.key===proc.id);
+        if(rowUses){if(rowUses.value<=0)return false;}
+        else if((spentCounts.get(key)||0)>=proc.perFight)return false;
+      }
+      if(proc.cooldown>0){
+        const rowCd=book.find(x=>x.pool==='冷却'&&x.owner===proc.owner&&x.key===proc.id);
+        if(rowCd){if(rowCd.value>0)return false;}
+        else if(used.has(key))return false;
+      }
+      return true;
+    }
+    function spendProcBudget(proc){
+      if(!proc)return;
+      const key=proc.owner+'/'+proc.id;
+      used.set(key,proc);
+      spentCounts.set(key,(spentCounts.get(key)||0)+1);
+      if(proc.perFight>0){
+        const rowUses=book.find(x=>x.pool==='剩余次数'&&x.owner===proc.owner&&x.key===proc.id);
+        if(rowUses)rowUses.value=Math.max(0,rowUses.value-1);
+      }
+      if(proc.cooldown>0){
+        const rowCd=book.find(x=>x.pool==='冷却'&&x.owner===proc.owner&&x.key===proc.id);
+        if(rowCd)rowCd.value=Math.max(rowCd.value,proc.cooldown+1);
+      }
     }
     function defeat(owner,other,uid){
       if(down.has(other))return;
       down.add(other);
       emit('确认击败',{owner,other,uid});
     }
-    return {owners,context,holds,phase,used,down,defeat,read,amount,write,changes,deny,spent,allowed,arm,reflect,emit,flush,ally,additions,label};
+    return {owners,context,holds,phase,used,down,defeat,read,evalExpr,amount,write,changes,deny,spent,allowed,arm,reflect,emit,flush,ally,additions,label,addLiveBoost,snapshotState,restoreState,consumeItemRef,hasProcBudget,spendProcBudget,book,statuses};
   }
-  return {session,events,pools,scopes,filters,rejects,additions,validate,matches,tagFamily,compare,tagsOf};
+  return {session,events,pools,scopes,filters,rejects,additions,exprDimensions,exprOps,validateExpr,usesHistoryExpr,historyRequirements,validate,matches,tagFamily,compare,tagsOf};
 })();
 
 // 数据树解释器。预览、手动反应、预兆骰都重放同一条骰带，不在解释期间写档。
 const KSCombat = (() => {
   const basic = ['什么时候发动','无视限制','加减状态','改写结果','自由特例','附带代价'];
   const advanced = ['改骰子','如果…否则…','计数与标记','重复与连招','操作对方技能'];
-  const conditions = ['总是','大成功','劣势大成功','大失败','成功','失败','骰点','布尔位','计数','标记','有状态','读数','来招性质','施加者同阵营','有优势','有协同','尝试脱离'];
+  const conditions = ['总是','大成功','劣势大成功','大失败','成功','失败','骰点','布尔位','计数','标记','有状态','读数','来招性质','施加者同阵营','有优势','有协同','尝试脱离','表达式'];
   const dice = ['命中门槛','破防力度','重创份量','大成功阈值','大失败阈值','优势','劣势','重投','重投1','免疫大失败','跳过检定','预兆换骰'];
   const meta = ['条件取反','分支对调','阳阴翻转','目标反弹','临时抽块','复制技能','剥夺技能'];
   const limits = ['防复制','防剥夺','专注需求','元素免疫','护盾','结界','抗性','闪避','身法','预见眼','等级压制','物理免疫','魔术免疫','精神免疫','沉默','反魔场','超距','无制空','护甲','掩体','异界隔阂','无法行动','受伤','装备损毁','失去先手','敌方防守','地形不利','目标受阻','死守'];
@@ -794,6 +1143,8 @@ const KSCombat = (() => {
       if (b.op === '改写结果' && !b.extra && !outcomes.includes(b.key)) throw Error('战果名称无效');
       if (b.op === '改骰子' && !dice.includes(b.key)) throw Error('骰子操作无效');
       if (b.op==='加减状态' && b.blocks) {if(!Array.isArray(b.blocks)) throw Error('附加效果需要积木链');todo.push(b.blocks);}
+      if (b.op==='加减状态' && b.onExit) {if(!Array.isArray(b.onExit)) throw Error('退出效果需要积木链');todo.push(b.onExit);}
+      if (b.op==='加减状态' && b.bind?.战后反噬) {if(!Array.isArray(b.bind.战后反噬)) throw Error('战后反噬需要积木链');todo.push(b.bind.战后反噬);}
       if (['操作对方技能','改写对方积木'].includes(b.op) && !meta.includes(b.mode)) throw Error('反制方式无效');
       if (b.when && !conditions.includes(b.when)) throw Error('条件无效');
       if (b.op === '无视限制' && !b.reject && !limits.includes(b.key)) throw Error('限制名称无效');
@@ -856,12 +1207,12 @@ const KSCombat = (() => {
       const intent = input.intent || '攻击', daily = ['日常','制作'].includes(intent);
       const actor = input.actor || '玩家', target = input.target || '对方';
       const flags = new Set(input.flags || []), tags = new Set(input.tags || ['物理']);
-      const resources = copy(input.resources || []), effects = [], concepts = [], trace = [];
+      const resources = copy(input.resources || []), effects = [], postBurstEffects = [], concepts = [], trace = [];
       const rules=KSAtoms.session(input,resources,trace,step);
       const root=rules.context(actor,target,input.skillId), defense={...rules.context(target,actor,input.counterId),tags:input.counterTags||[]};
       const metaDenied=(b,enemy)=>rules.deny(enemy?actor:target,enemy?defense:root,'技能','', '仅负面',
         b.mode==='复制技能'?'复制':b.mode==='剥夺技能'?(b.scope==='永久'?'剥夺':'封印'):b.mode);
-      let offset=0,pierce=0,weight=0,stop=false,extraContext=null,after=null;
+      let offset=0,pierce=0,weight=0,stop=false,extraContext=null,after=null,selfPowerBoost=0,enemyPowerBoost=0,bodyAborted=false,unauthorizedRevival=false,activeDeathIntercept=null,deathPass=0,deathSeq=0;
       const evaluate = Object.create(null), force = Object.create(null), ignore = new Set();
     evaluate.来招为魔术 = tags.has('魔术') || tags.has('魔法');
       const chain = copy(validate(input.blocks || [])), opposing = copy(validate(input.opposing || []));
@@ -906,7 +1257,7 @@ const KSCombat = (() => {
       const procs=new Set(),guards=[],unfunded=new Set();
       const opposed=['攻击','压制','打断','夺取'].includes(intent);
       function walk(list, enemy = false, metaOnly = false, passive=null) {
-        const base=extraContext||(passive?{...(enemy?defense:root),origin:passive.id,proc:{id:passive.id,owner:passive.owner,name:passive.name,cooldown:passive.cooldown,perFight:passive.perFight},...(passive.tags?.length?{tags:passive.tags}:{})}:(enemy?defense:root));
+        const base=extraContext||(passive?{...(enemy?defense:root),origin:passive.id,proc:{id:passive.id,owner:passive.ownerId||passive.owner,name:passive.name,cooldown:passive.cooldown,perFight:passive.perFight},...(typeof passive.lethal==='boolean'?{lethal:passive.lethal}:{}),...(passive.tags?.length?{tags:passive.tags}:{})}:(enemy?defense:root));
         const {self,other}=base;
         for (const [at,b] of list.entries()) {
           step();
@@ -930,16 +1281,17 @@ const KSCombat = (() => {
             else if(relevant && !['预兆换骰','重投'].includes(b.key))procs.add(passive);
           }
           switch (b.op) {
-            case '什么时候发动': if (!test(b,self,ctx)) {if (!enemy && !passive) gate = false; return;} break;
-            case '如果…否则…': walk(test(b,self,ctx) ? b.then : b.else,enemy,metaOnly,passive); break;
+            case '什么时候发动': if (!test(b,self,ctx)) {if(extraContext)bodyAborted=true; else if (!enemy && !passive) gate = false; return;} break;
+            case '如果…否则…': walk(test(b,self,ctx) ? b.then : b.else,enemy,metaOnly,passive); if(bodyAborted)return; break;
             case '重复与连招': {
-              const count = b.read?rules.amount(b,ctx):b.check ? find(b.check,self)?.value : b.value;
-              for (let i=0;i<integer(count);i++) {step();walk(b.body,enemy,metaOnly,passive);}
+              const count = b.expr!==undefined||b.read?rules.amount(b,ctx):b.check ? find(b.check,self)?.value : b.value;
+              for (let i=0;i<integer(count);i++) {step();walk(b.body,enemy,metaOnly,passive);if(bodyAborted)return;}
               break;
             }
             case '计数与标记': {
               if(b.mode!=='预存骰子袋'){
                 if(!rules.write(b,ctx,get)){
+                  if(extraContext)bodyAborted=true;
                   if(ctx.reacting)unfunded.add(ctx.origin);
                   else if(!after&&!enemy)gate=false;
                   return;
@@ -973,12 +1325,45 @@ const KSCombat = (() => {
             case '加减状态': case '附带代价': {
               const cost = b.op === '附带代价';
               const amount=rules.amount(b,ctx);
+              const rawBoost=b.powerBoost!==undefined?b.powerBoost:b.临时战力;
+              const boostVal=rawBoost!==undefined?Number(rules.evalExpr(rawBoost,ctx)):undefined;
+              const powerBoost=boostVal!==undefined&&Number.isFinite(boostVal)?Math.trunc(boostVal):undefined;
+              const postBurst=b.timing==='爆发后结算'||b.结算时机==='爆发后结算';
+              const fatalCost=!!(b.fatalCost===true||b.燃命致死===true);
+              const afterglow=b.afterglow||b.余波延续||'';
               for(const owner of rules.owners(cost?'自身':b.target||'目标',ctx,b)){
+                let bind;
+                if(b.bind){
+                  bind=copy(b.bind);
+                  if(bind.临时战力!==undefined){
+                    const bv=Number(rules.evalExpr(bind.临时战力,ctx));
+                    if(Number.isFinite(bv))bind._boost=Math.trunc(bv);
+                  }
+                  if(bind.取值时机==='发动时'&&Array.isArray(bind.战力)){
+                    const pv=Number(rules.evalExpr(bind.战力,ctx));
+                    if(Number.isFinite(pv))bind._powerSnapshot=Math.trunc(pv);
+                  }
+                }
                 const e={owner,caster:self,name:b.key,aura:b.target==='队伍',life:b.life,duration:b.duration,stack:!!b.stack,
                   blocks:b.blocks,cleanse:b.mode==='解除同名',area:b.target==='周身',source:b.source||ctx.origin,
-                  remove:b.mode==='移除',cost,layers:amount||1,category:b.category,polarity:b.polarity,tags:ctx.tags};
-                if(b.read&&amount<=0 || !rules.allowed(e,ctx))continue;
+                  remove:b.mode==='移除',cost,layers:amount||1,category:b.category,polarity:b.polarity,tags:ctx.tags,
+                  ...(bind?{bind}:{}),...(Array.isArray(b.onExit)?{onExit:copy(b.onExit)}:{}),
+                  ...(powerBoost!==undefined?{powerBoost}:{}),...(postBurst?{postBurst:true}:{}),
+                  ...(fatalCost?{fatalCost:true}:{}),...(afterglow?{afterglow}:{}),...(b.stage!=null?{stage:b.stage}:{})};
+                if((b.read||b.expr!==undefined&&!bind&&powerBoost===undefined&&!fatalCost)&&amount<=0 || !rules.allowed(e,ctx))continue;
+                if(!after&&powerBoost&&!e.remove&&!e.cleanse){
+                  const prevSame=(input.statuses||[]).find(s=>s.owner===owner&&s.name===e.name&&s.source===e.source);
+                  const prevBoost=prevSame&&Number.isFinite(prevSame.powerBoost)?prevSame.powerBoost*(prevSame.stack?(prevSame.layers||1):1):0;
+                  const delta=e.stack?powerBoost*(e.layers||1):powerBoost-prevBoost;
+                  if(delta){
+                    if(owner===actor&&!enemy)selfPowerBoost+=delta;
+                    else if(owner===target&&enemy)enemyPowerBoost+=delta;
+                    rules.addLiveBoost(owner,delta);
+                    trace.push(rules.label(owner)+' · 临时战力 '+(delta>0?'+':'')+delta);
+                  }
+                }
                 if(after){rules.reflect(e);after.effects.push(e);trace.push(rules.label(owner)+' · '+(e.cleanse||e.remove?'解除':'获得')+b.key);}
+                else if(postBurst)postBurstEffects.push(e);
                 else effects.push(e);
               }
               break;
@@ -986,7 +1371,7 @@ const KSCombat = (() => {
             case '改写结果':
               if(b.extra){
                 if(b.extra==='取消来招'){stop=true;trace.push('反应打断来招');}
-                else if(after)resolveExtra(b,ctx);
+                else if(after){resolveExtra(b,ctx);if(bodyAborted)return;}
                 else rules.arm({event:'出手后',body:[b]},ctx);
                 break;
               }
@@ -1052,7 +1437,7 @@ const KSCombat = (() => {
       else walk(chain);
       for (const k of input.defenderTraits || []) if (KSKit.defenses.includes(k)) flags.add(k);
       const has = k => flags.has(k) && !ignore.has(k) && !(k==='沉默'&&input.silenceProof?.includes(actor));
-      const gap = daily ? 0 : integer(input.level) - integer(input.enemy);
+      const gap = daily ? 0 : (integer(input.level) + selfPowerBoost) - (integer(input.enemy) + enemyPowerBoost);
       const relative = band(gap < 0 && ignore.has('等级压制') ? 0 : gap);
       const edge = relative.edge;
       const bonus = daily ? (input.proficient ? 3 : 0) + (input.tool ? 2 : 0) : 0;
@@ -1066,6 +1451,8 @@ const KSCombat = (() => {
       const diceLog=[],causes=[];
       if(!daily) {
         causes.push('基础门槛 '+relative.dc+(edge?' · 级差'+(edge>0?'占优':'受压'):' · 同档'));
+        if(selfPowerBoost)causes.push('临时战力 '+(selfPowerBoost>0?'+':'')+selfPowerBoost);
+        if(enemyPowerBoost)causes.push('敌方临时战力 '+(enemyPowerBoost>0?'+':'')+enemyPowerBoost);
         if(aiming) for(const [k,n] of Object.entries({闪避:2,身法:1,掩体:2,预见眼:3,失衡:-3}))if(has(k))causes.push(k+(n<0?' − ':' + ')+Math.abs(n));
         for(const k of ['情报','协同','有利地形','弱点','先手','专属装配'])if(has(k))causes.push('优势 · '+k);
         for(const k of ['地形不利','受伤','装备损毁','失去先手','异界隔阂'])if(has(k))causes.push('劣势 · '+k);
@@ -1138,7 +1525,7 @@ const KSCombat = (() => {
         够不到:has('超距') && !has('远程') || has('无制空') && !has('制空') && !has('远程'),
         免疫:absolute,挡住:collision || clash || pierce<=0 && wards.length>0 && !roll.crit,
         有杀伤:intent === '攻击',够重:weight>0 || edge >= 1 || roll.crit || has('弱点') || has('武器') && !has('装备损毁') && edge >= 0,
-        有装备:['武器','护具','专属装配'].some(has),有特例:!!concepts.length,有代价:effects.some(e=>e.cost)
+        有装备:['武器','护具','专属装配'].some(has),有特例:!!concepts.length,有代价:effects.some(e=>e.cost)||postBurstEffects.some(e=>e.cost)
       });
       const result = {};
       for (const [name,rows] of Object.entries(matrix)) {
@@ -1166,8 +1553,10 @@ const KSCombat = (() => {
         bits.免疫已知=true;
         for (const k of ['敌方脱身','敌方反击','我方挂彩','装备受损']) bits[k]=result[k]=false;
       }
+      const explicitLethal=input.lethalAttack;
+      const lethalMode=explicitLethal===true?true:explicitLethal===false?false:input.defaultNonLethal?false:undefined;
       let injury = !result.穿透 || !offensive ? '' : result.重创 ? edge >= 3 ? '溃败' : '重伤' : '轻伤';
-      if(injury==='溃败'&&rules.deny(target,root,'致命','致命伤'))injury='重伤';
+      if(injury==='溃败'&&lethalMode!==false&&rules.deny(target,root,'致命','致命伤'))injury='重伤';
       const morale = daily || !offensive || absolute || bodyBlocked || !result.发动 ? '' : has('死守') ? '死守' : roll.fumble ? '振作' :
         injury === '溃败' ? '溃逃' : result.压制 && result.重创 ? '投降' : edge >= 2 || result.压制 ? '恐惧' : '';
       const applied=effects.filter(e=>e.cost ? result.主动消耗 :
@@ -1182,9 +1571,10 @@ const KSCombat = (() => {
           key==='护甲'?result.命中 && !absolute && !has('穿甲'):
           result.命中 && !absolute)procs.add(pack);
       }
-      const resolved={tags:[...tags],result,roll,bits,edge,procs:[...procs].filter(x=>x.owner!==actor||result.发动).map(({blocks,...row})=>row),reacted:!!react && !blocked.has(target),trace,ignored:[...ignore],force:{...force},injury,morale,tape,choices,
+      const resolved={tags:[...tags],result,roll,bits,edge,procs:[...procs].filter(x=>x.owner!==actor||result.发动).map(({blocks,ownerId,...row})=>({...row,owner:ownerId||row.owner})),reacted:!!react && !blocked.has(target),trace,ignored:[...ignore],force:{...force},injury,morale,tape,choices,
         effects:applied,resources:result.发动 ? resources : defendedResources,concepts,learned,
-        broken:result.穿透 && roll.crit ? wards : [],operations:operations.filter(x=>x.recipient===actor ? result.发动 : !blocked.has(target)),blocked:[...blocked]};
+        broken:result.穿透 && roll.crit ? wards : [],operations:operations.filter(x=>x.recipient===actor ? result.发动 : !blocked.has(target)),blocked:[...blocked],
+        ...(lethalMode!==undefined?{lethal:lethalMode}:{})};
       if (!input.focusCheck && input.focus) {
         for (const plan of input.focus) {
           const f=resolved.reacted && plan.reacting ? plan.reacting : plan;
@@ -1211,12 +1601,50 @@ const KSCombat = (() => {
           (resolved.checks ??= []).push(check);
         }
       }
+      function resolveHitLethal(c,b){
+        if(typeof b?.lethalAttack==='boolean')return b.lethalAttack;
+        if(typeof c?.lethal==='boolean')return c.lethal;
+        if(c?.self===actor)return lethalMode;
+        if(input.lethalByActor&&Object.hasOwn(input.lethalByActor,c?.self))return input.lethalByActor[c.self];
+        return undefined;
+      }
       function resolveExtra(b,c){
-        const n=rules.amount(b,c), key=b.title||b.key;
+        const key=b.title||b.key;
         if(b.extra==='通知联动') {
           trace.push('触发联动 · '+key);rules.emit('联动',{owner:c.self,other:c.other,key});return;
         }
+        if(b.extra==='复活'||b.extra==='复生'){
+          if(!activeDeathIntercept){
+            bodyAborted=true;
+            unauthorizedRevival=true;
+            return;
+          }
+          let matchedAny=false;
+          for(const id of rules.owners(b.target||'自身',c,b)){
+            if(id!==activeDeathIntercept.victim){
+              continue;
+            }
+            matchedAny=true;
+            if((resolved.revivals||[]).some(r=>r.deathInstanceId===activeDeathIntercept.deathInstanceId||(r.owner===id&&r.pass===activeDeathIntercept.pass)))continue;
+            (resolved.revivals??=[]).push({owner:id,ownerName:rules.label(id),by:b.title||c.origin||'复生',source:c.origin,caster:c.self,cost:b.key||'',pass:activeDeathIntercept.pass,deathInstanceId:activeDeathIntercept.deathInstanceId});
+            resolved.revival=resolved.revivals[0];
+            rules.down.delete(id);
+            trace.push(rules.label(id)+' · '+(b.title||'复生')+' 拦截死亡');
+          }
+          if(!matchedAny){
+            bodyAborted=true;
+            unauthorizedRevival=true;
+          }
+          return;
+        }
+        if(b.extra==='跨界再入'){
+          resolved.reentryTrigger={owner:c.self,skill:b.title||c.origin||input.skillId||'跨界再入',reason:b.key||'技能触发跨界再入'};
+          trace.push(rules.label(c.self)+' · 触发跨界再入');
+          return;
+        }
+        const n=rules.amount(b,c);
         if(n<=0)return;
+        const hitLethal=resolveHitLethal(c,b);
         for(const id of rules.owners(b.target||'目标',c,b)){
           if(b.extra==='追加行动'||b.extra==='拦截脱离'){
             rules.additions.push({actor:c.self,target:id,skill:b.skill||'',intercept:b.extra==='拦截脱离',source:c.origin});
@@ -1231,10 +1659,10 @@ const KSCombat = (() => {
           }
           let actual=grade;
           if(!heal&&rules.down.has(id))continue;
-          if(!heal&&grade==='溃败'&&rules.deny(id,source,'致命','致命伤'))actual='重伤';
+          if(!heal&&grade==='溃败'&&hitLethal!==false&&rules.deny(id,source,'致命','致命伤'))actual='重伤';
           trace.push(key+' → '+rules.label(id)+' · '+(heal?'恢复':actual)+' × '+n);
           step(n);
-          (resolved.hits??=[]).push({owner:id,caster:c.self,grade:heal?'恢复':actual,n,key});
+          (resolved.hits??=[]).push({owner:id,caster:c.self,grade:heal?'恢复':actual,n,key,...(hitLethal!==undefined?{lethal:hitLethal}:{})});
           if(!heal){
             const ev={owner:c.self,other:id};
             rules.emit('受击时',ev);
@@ -1246,6 +1674,106 @@ const KSCombat = (() => {
       // 战果确定后才派发。回合时钟和一次性事件也写在同一份待提交记录里。
       after=resolved;
       Object.assign(evaluate,result);
+      const bodyHasRevive=list=>{
+        if(!Array.isArray(list))return false;
+        const todo=[list];
+        while(todo.length)for(const item of todo.pop()){
+          if(!item||typeof item!=='object')continue;
+          if(item.extra==='复活'||item.extra==='复生')return true;
+          for(const k of ['then','else','body','blocks','onExit'])if(Array.isArray(item[k]))todo.push(item[k]);
+        }
+        return false;
+      };
+      const activity=()=>resolved.effects.length+rules.additions.length+rules.changes.length+(resolved.hits?.length||0)+(resolved.revivals?.length||0)+(resolved.reentryTrigger?1:0)+trace.length;
+      const runFlush=()=>rules.flush((b,c,ev)=>{
+        if(ev?.event==='濒死拦截'){
+          if(!ev.deathInstanceId)return;
+          if((resolved.revivals||[]).some(r=>r.deathInstanceId===ev.deathInstanceId||(r.owner===ev.owner&&r.pass===ev.pass)))return;
+          if(!rules.hasProcBudget(c.proc))return;
+          if(c.itemRef&&!rules.book.some(x=>x.pool==='库存'&&x.ref===c.itemRef&&(x.value??0)>=1))return;
+        }
+        if(c.tests?.some(t=>!test(t,c.self,c))||!test(b,c.self,c))return;
+        const before=activity();
+        if(b.onceRound){
+          const key=JSON.stringify([c.self,c.origin,b]),once=resolved.once??=[];
+          if(input.frame?.once?.includes(key)||once.includes(key))return;
+        }
+        if(ev?.event==='濒死拦截'){
+          const snap=rules.snapshotState();
+          const effectsLen=resolved.effects.length, hitsLen=resolved.hits?.length||0, traceLen=trace.length;
+          const revivalsLen=resolved.revivals?.length||0, onceLen=resolved.once?.length||0;
+          const reentryBefore=resolved.reentryTrigger;
+          bodyAborted=false;unauthorizedRevival=false;extraContext=c;
+          activeDeathIntercept={victim:ev.owner,deathInstanceId:ev.deathInstanceId,pass:ev.pass};
+          try{walk(b.body);}finally{activeDeathIntercept=null;extraContext=null;}
+          const producedRevival=(resolved.revivals?.length||0)>revivalsLen;
+          let ok=!bodyAborted&&!unauthorizedRevival&&producedRevival;
+          if(ok&&c.itemRef){
+            const alreadySpent=rules.changes.slice(snap.changesLen).some(ch=>ch.ref===c.itemRef&&ch.delta<0);
+            if(!alreadySpent&&!rules.consumeItemRef(c.itemRef,c.self))ok=false;
+          }
+          if(!ok){
+            rules.restoreState(snap);
+            resolved.effects.length=effectsLen;
+            if(resolved.hits){
+              resolved.hits.length=hitsLen;
+              if(!resolved.hits.length)delete resolved.hits;
+            }
+            if(resolved.revivals){
+              resolved.revivals.length=revivalsLen;
+              if(!resolved.revivals.length){delete resolved.revivals;delete resolved.revival;}
+              else resolved.revival=resolved.revivals[0];
+            }
+            if(resolved.once){
+              resolved.once.length=onceLen;
+              if(!resolved.once.length)delete resolved.once;
+            }
+            if(reentryBefore===undefined)delete resolved.reentryTrigger;
+            else resolved.reentryTrigger=reentryBefore;
+            trace.length=traceLen;
+            if(producedRevival&&bodyAborted)trace.push(rules.label(c.self)+' · 复生代价未满足，复生无效');
+            else if(bodyAborted&&!unauthorizedRevival)trace.push(rules.label(c.self)+' · 复生条件不足');
+            return;
+          }
+          if(b.onceRound)(resolved.once??=[]).push(JSON.stringify([c.self,c.origin,b]));
+          if(c.proc)rules.spendProcBudget(c.proc);
+          return;
+        }
+        const needSnap=bodyHasRevive(b.body);
+        const snap=needSnap?rules.snapshotState():null;
+        const effectsLen=resolved.effects.length, hitsLen=resolved.hits?.length||0, traceLen=trace.length;
+        const revivalsLen=resolved.revivals?.length||0, onceLen=resolved.once?.length||0;
+        const reentryBefore=resolved.reentryTrigger;
+        bodyAborted=false;unauthorizedRevival=false;extraContext=c;
+        try{walk(b.body);}finally{extraContext=null;}
+        if(unauthorizedRevival){
+          if(snap){
+            rules.restoreState(snap);
+            resolved.effects.length=effectsLen;
+            if(resolved.hits){
+              resolved.hits.length=hitsLen;
+              if(!resolved.hits.length)delete resolved.hits;
+            }
+            if(resolved.revivals){
+              resolved.revivals.length=revivalsLen;
+              if(!resolved.revivals.length){delete resolved.revivals;delete resolved.revival;}
+              else resolved.revival=resolved.revivals[0];
+            }
+            if(resolved.once){
+              resolved.once.length=onceLen;
+              if(!resolved.once.length)delete resolved.once;
+            }
+            if(reentryBefore===undefined)delete resolved.reentryTrigger;
+            else resolved.reentryTrigger=reentryBefore;
+            trace.length=traceLen;
+          }
+          return;
+        }
+        if(!bodyAborted&&activity()>before&&!trace.at(-1)?.endsWith('不足，本段停止')){
+          if(b.onceRound)(resolved.once??=[]).push(JSON.stringify([c.self,c.origin,b]));
+          if(c.proc)rules.spendProcBudget(c.proc);
+        }
+      });
       if(result.发动){
         for(const e of applied)rules.reflect(e);
         if(input.clock)rules.emit(input.clock,{});
@@ -1269,26 +1797,104 @@ const KSCombat = (() => {
           resolved.weight=weight;
           if(weight>1)trace.push('破防 → 重伤 × '+weight);
         }
-        const activity=()=>resolved.effects.length+rules.additions.length+rules.changes.length+(resolved.hits?.length||0)+trace.length;
-        rules.flush((b,c)=>{
-          if(c.tests?.some(t=>!test(t,c.self,c))||!test(b,c.self,c))return;
-          const before=activity();
-          if(b.onceRound){
-            const key=JSON.stringify([c.self,c.origin,b]),once=resolved.once??=[];
-            if(input.frame?.once?.includes(key)||once.includes(key))return;
+        runFlush();
+        // 独立爆发后结算阶段：主招式与出手事件完成后再落地爆发后代价
+        for(const e of postBurstEffects){
+          if(e.cost&&!result.主动消耗)continue;
+          rules.reflect(e);
+          resolved.effects.push(e);
+          trace.push(rules.label(e.owner)+' · 爆发后结算 '+e.name);
+        }
+        const afterglows=[...new Set([...(resolved.effects||[]).map(e=>e.afterglow),input.afterglow].filter(Boolean))];
+        if(afterglows.length)resolved.afterglowSummary=afterglows.join('；');
+        if(!resolved.reentryTrigger&&actor==='玩家'&&(tags.has('死后跨界')||tags.has('时间冻结再入'))){
+          resolved.reentryTrigger={owner:actor,skill:input.skillName||input.skillId||'特殊跨界技能',reason:tags.has('时间冻结再入')?'时间冻结再入':'死后跨界'};
+        }
+        // 多受害者 / 连锁致死有限不动点裁定循环
+        const confirmedDeaths=[], confirmedDeadIds=new Set();
+        const processedHitIndices=new Set(), processedCostIndices=new Set();
+        let processedMainTargetFatal=false, processedExitFatal=false, sawAnyFatal=false;
+        for(;;){
+          step();
+          const batch=[];
+          const addCand=(victim,killer,reason,extra={})=>{
+            if(confirmedDeadIds.has(victim)||batch.some(x=>x.victim===victim))return;
+            batch.push({victim,killer,reason,...extra});
+          };
+          if(input.exitFatal&&!processedExitFatal){
+            processedExitFatal=true;
+            addCand(input.exitFatal.victim,input.exitFatal.killer||actor,input.exitFatal.reason||'退场燃命代价',{sourceType:'cost',postBurst:true,afterglow:input.exitFatal.afterglow||''});
           }
-          extraContext=c;walk(b.body);extraContext=null;
-          if(activity()>before&&!trace.at(-1)?.endsWith('不足，本段停止')){
-            if(b.onceRound)resolved.once.push(JSON.stringify([c.self,c.origin,b]));
-            if(c.proc)rules.used.set(c.proc.owner+'/'+c.proc.id,c.proc);
+          if(lethalMode===true&&resolved.injury==='溃败'&&!processedMainTargetFatal){
+            processedMainTargetFatal=true;
+            addCand(target,actor,'致命击溃',{sourceType:'attack'});
           }
-        });
+          for(const [idx,h] of (resolved.hits||[]).entries()){
+            if(h.grade==='溃败'&&h.lethal===true&&!processedHitIndices.has(idx)){
+              processedHitIndices.add(idx);
+              addCand(h.owner,h.caster||actor,h.key||'致命追伤',{sourceType:'hit',hitIndex:idx});
+            }
+          }
+          for(const [idx,e] of (resolved.effects||[]).entries()){
+            if(e.fatalCost===true&&!e.remove&&!e.cleanse&&!processedCostIndices.has(idx)){
+              processedCostIndices.add(idx);
+              addCand(e.owner,e.caster||actor,e.name||'燃命代价',{sourceType:'cost',postBurst:!!e.postBurst,afterglow:e.afterglow||''});
+            }
+          }
+          if(!batch.length)break;
+          sawAnyFatal=true;
+          deathPass++;
+          for(const f of batch){
+            const deathInstanceId='d/'+deathPass+'/'+f.victim+'/'+(++deathSeq);
+            f.deathInstanceId=deathInstanceId;
+            rules.emit('濒死拦截',{owner:f.victim,other:f.killer,pass:deathPass,deathInstanceId});
+          }
+          runFlush();
+          const revivedThisPass=new Set((resolved.revivals||[]).filter(r=>r.pass===deathPass).map(r=>r.owner));
+          let newDeaths=0;
+          for(const f of batch){
+            if(revivedThisPass.has(f.victim)){
+              if(f.sourceType==='attack'&&resolved.injury==='溃败')resolved.injury='重伤';
+              if(f.sourceType==='hit'&&resolved.hits?.[f.hitIndex]){
+                resolved.hits[f.hitIndex].grade='重伤';
+                resolved.hits[f.hitIndex].revived=true;
+              }
+              continue;
+            }
+            confirmedDeadIds.add(f.victim);
+            newDeaths++;
+            confirmedDeaths.push({
+              victimId:f.victim,victimName:rules.label(f.victim),
+              killerId:f.killer,killerName:rules.label(f.killer),
+              reason:f.reason,sourceType:f.sourceType,postBurst:!!f.postBurst,
+              afterglowSummary:f.afterglow||resolved.afterglowSummary||''
+            });
+            rules.emit('确认死亡后',{owner:f.victim,other:f.killer});
+          }
+          if(newDeaths)runFlush();
+        }
+        if(resolved.revivals?.length){
+          resolved.revivedIds=[...new Set(resolved.revivals.map(r=>r.owner))];
+        }
+        if(confirmedDeaths.length){
+          resolved.confirmedDeath=true;
+          resolved.deathInfos=confirmedDeaths;
+          resolved.confirmedDeaths=confirmedDeaths;
+          resolved.deathInfo=confirmedDeaths.find(d=>d.victimId==='玩家')||confirmedDeaths[0];
+        }else if(sawAnyFatal||lethalMode!==undefined){
+          resolved.confirmedDeath=false;
+        }
         resolved.changes=rules.changes;
         resolved.additions=rules.additions;
+      }else if(lethalMode!==undefined){
+        resolved.confirmedDeath=false;
       }
       if(!result.发动&&react)resolved.changes=defendedChanges;
-      for(const {id,owner,name,cooldown,perFight} of procs)if(!resolved.procs.some(x=>x.id===id&&x.owner===owner)&&(owner!==actor||result.发动))
-        resolved.procs.push({id,owner,name,cooldown,perFight});
+      for(const {id,owner,ownerId,name,cooldown,perFight} of procs){
+        const realOwner=ownerId||owner;
+        if(!resolved.procs.some(x=>x.id===id&&x.owner===realOwner)&&(owner!==actor||result.发动))
+          resolved.procs.push({id,owner:realOwner,name,cooldown,perFight});
+      }
       for(const p of rules.used.values())if(!resolved.procs.some(v=>v.id===p.id&&v.owner===p.owner))resolved.procs.push(p);
       resolved.unfunded=[...unfunded];
       resolved.spent=rules.spent;
@@ -1307,10 +1913,26 @@ function createCombatState(engine,scale) {
   const modes = ['自由扮演','从零成长','自行定档','穿越外挂'];
   const list = v => String(v || '').split(/[，,、\n]/).map(x=>x.trim()).filter(Boolean);
   const plain = v => String(v || '').replace(/(?:\b(?:D20|EX|HP|MP|DC|Lv)\b|[0-9０-９]+|[<>{}%]|骰点|大成功|大失败|阳性|阴性|系统播报|布尔|检定|等级)/gi,'').trim();
+  const cleanAfterglow = v => String(v || '').replace(/(?:\b(?:D20|EX|HP|MP|DC|Lv)\b|[<>{}]|骰点|大成功|大失败|阳性|阴性|系统播报|布尔|检定|等级)/gi,'').trim();
   const dayOf = s => String(s.世界?.时间点 || '').replace(/(?:\s+|T)?\d{1,2}[:：]\d{2}.*$/,'').trim();
   const present = r => r?.当前在场 && !r.即时状态?.据点待命 && !/死亡|已死|已故|失踪|阵亡|消亡|失联|封印|沉睡/.test(r.生死状态 || '');
   const role = (s,id) => Object.hasOwn(s.角色状态 || {},id) ? s.角色状态[id] : null;
-  const name = (s,id) => role(s,id)?.显示名 || String(id).replace(/^自填\//,'');
+  const name = (s,id) => id==='玩家'?String(s.身份?.姓名||'玩家'):role(s,id)?.显示名 || String(id).replace(/^自填\//,'');
+  const isPlayerDead = t => t?.playerDead?.confirmedDeath === true;
+  const skillOwner = (sk, fallbackId) => sk?.ownerId || sk?.owner || fallbackId;
+  function resolveLethalIntent({ manualOverride, skill, sidePreference } = {}) {
+    if (typeof manualOverride === 'boolean') return manualOverride;
+    if (skill?.默认非致命 === true) return false;
+    if (skill?.默认致命 === true) return true;
+    if (typeof sidePreference === 'boolean') return sidePreference;
+    return undefined;
+  }
+  function resolveBindActor(spec, caster, owner, ctrl) {
+    if (!spec || spec === '施加者') return caster || owner;
+    if (spec === '自身' || spec === '肉身' || spec === '状态持有者') return owner;
+    if (spec === '操控者') return ctrl || caster || owner;
+    return spec;
+  }
   const uid = () => globalThis.crypto?.randomUUID?.() || (Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
   const chatKey=ctx=>{
     const meta=ctx?.chatMetadata || ctx?.chat_metadata || {};
@@ -1358,6 +1980,12 @@ function createCombatState(engine,scale) {
       encounter:v=>Array.isArray(v.foes)&&v.foes.every(k=>typeof k==='string'),
       ready:v=>typeof v.target==='string'&&(!v.skill||typeof v.skill==='string')&&(!v.items||Array.isArray(v.items)),
       round:v=>Number.isInteger(v)&&v>=0,
+      lethalAttack:v=>typeof v==='boolean',
+      enemyLethal:v=>typeof v==='boolean',
+      playerDead:v=>!!v&&typeof v==='object'&&v.confirmedDeath===true,
+      activeBindings:v=>Array.isArray(v),
+      history:v=>Array.isArray(v),
+      pendingDeathChoice:v=>!!v&&typeof v==='object'&&typeof v.id==='string',
       pending:v=>!v.actions||Array.isArray(v.actions)&&v.actions.every(a=>a?.ticket?.input&&intact(a.out)&&Array.isArray(a.out.effects)&&Array.isArray(a.out.resources))
     }))if(t[field]!=null && !valid(t[field])){preserve(field,t[field]);delete t[field];}
     t.proposals=t.proposals.map(p=>({...p,after:{...p.after,blocks:p.after.blocks.map(readable)}}));
@@ -1367,6 +1995,166 @@ function createCombatState(engine,scale) {
   const library=(s,t,id,reg,locked=false)=>kit.library(s,t,id,reg,scale,locked);
   function inspect(s,t,id,reg,lethal=false) {return kit.veil(s,t,id,reg,scale,lethal);}
   function actorLevel(s,t,id,reg) {return inspect(s,t,id,reg).level;}
+  function filterBelonging(blocks,mode){
+    if(!Array.isArray(blocks)||!mode)return blocks||[];
+    const keep=b=>{
+      if(mode==='仅肉身')return b.归属==='肉身';
+      if(mode==='仅灵魂')return b.归属==='灵魂';
+      if(mode==='肉身')return b.归属!=='灵魂';
+      if(mode==='灵魂')return b.归属!=='肉身';
+      return true;
+    };
+    return blocks.filter(b=>b&&keep(b)).map(b=>{
+      const next={...b};
+      for(const k of ['then','else','body','blocks'])if(Array.isArray(next[k]))next[k]=filterBelonging(next[k],mode);
+      return next;
+    });
+  }
+  const SHELL_RE = /原身空壳|离魂空壳|意识空壳|空壳静止/;
+  function hasStaticShellFlag(s, id) {
+    const rec = role(s, id);
+    if (!rec) return false;
+    return SHELL_RE.test(String(rec.生死状态 || ''))
+      || Object.entries(rec.即时状态 || {}).some(([k, v]) => v === true && SHELL_RE.test(k));
+  }
+  function buildReadFrame(s, t, reg, ids, activeStatuses, overrides = {}) {
+    const levels = {}, baseLevels = {}, losses = {}, views = {}, book = [];
+    for (const id of ids) {
+      const baseLv = Object.hasOwn(overrides.baseLevels || {}, id) ? overrides.baseLevels[id] : actorLevel(s, t, id, reg);
+      const effLv = Object.hasOwn(overrides.levels || {}, id) ? overrides.levels[id] : baseLv;
+      levels[id] = effLv;
+      baseLevels[id] = baseLv;
+      losses[id] = role(s, id)?.战力折损 || 0;
+      views[id] = overrides.views?.[id] || { bodyId: id, controllerId: id };
+      for (const x of kit.inventory(s, id, true)) if (!x.item.损坏) {
+        book.push({ pool: '库存', owner: id, key: x.key, name: x.name, ref: x.ref, value: x.item.数量 ?? 1 });
+      }
+      const lib = library(s, t, id, reg);
+      for (const sk of lib) {
+        const n = limit(t, id, sk);
+        if (sk.cooldown > 0) book.push({ pool: '冷却', owner: id, key: sk.id, name: sk.name, value: n.wait });
+        if (n.left != null) book.push({ pool: '剩余次数', owner: id, key: sk.id, name: sk.name, value: n.left, max: +sk.perFight });
+      }
+    }
+    return { levels, baseLevels, losses, views, book, statuses: activeStatuses || t.statuses || [], ...(t.history?.length ? { history: t.history } : {}) };
+  }
+  function resolveView(s,t,bodyId,reg,lethal=false) {
+    const veilInfo=inspect(s,t,bodyId,reg,lethal);
+    const baseLevel=veilInfo.level;
+    const active=(t.statuses||[]).filter(e=>kit.active(s,t,e));
+    const relevant=active.filter(e=>
+      (e.owner===bodyId&&(e.bind||Number.isFinite(e.powerBoost)||e.shellOf))||
+      (e.bind?.原身空壳&&e.caster===bodyId&&e.owner!==bodyId)
+    );
+    const staticShell=hasStaticShellFlag(s,bodyId);
+    if(!relevant.length&&!staticShell){
+      return {
+        bodyId,controllerId:bodyId,controllerName:name(s,bodyId),
+        isPossessed:false,isShell:false,shellTargetId:'',
+        powerLevel:baseLevel,basePowerLevel:baseLevel,reveal:veilInfo.reveal,
+        skillSourceIds:[bodyId],externalSkills:[],
+        soulTraitOwnerIds:[bodyId],bodyTraitOwnerIds:[bodyId],
+        voiceOwnerId:bodyId,activeBindings:[]
+      };
+    }
+    const baseOf=(id,lth=false)=>inspect(s,t,id,reg,lth).level;
+    const bindings=relevant.filter(e=>e.owner===bodyId&&e.bind);
+    const primary=bindings.at(-1)||null;
+    const controllerId=primary?resolveBindActor(primary.bind.操控者,primary.caster,bodyId):bodyId;
+    const isPossessed=!!primary&&controllerId!==bodyId;
+    const shellStatus=relevant.find(e=>(e.owner===bodyId&&e.shellOf)||(e.bind?.原身空壳&&e.caster===bodyId&&e.owner!==bodyId));
+    const isShell=(!!shellStatus||staticShell)&&!isPossessed;
+    const shellTargetId=shellStatus?(shellStatus.shellOf||shellStatus.owner):'';
+    let powerLevel=baseLevel;
+    const evalBindExpr=(expr,ctrlBase)=>{
+      let steps=0;
+      const step=(n=1)=>{if((steps+=n)>kit.safeSteps)throw Error('绑定表达式超过安全步数');};
+      const ids=[...new Set([bodyId,controllerId,'玩家'].filter(Boolean))];
+      const rf=buildReadFrame(s,t,reg,ids,active,{
+        levels:{[bodyId]:baseLevel,[controllerId]:ctrlBase},
+        baseLevels:{[bodyId]:baseLevel,[controllerId]:ctrlBase},
+        views:{[bodyId]:{bodyId,controllerId}}
+      });
+      const sess=engine.atoms.session({
+        actor:bodyId,target:bodyId,
+        frame:{levels:rf.levels,baseLevels:rf.baseLevels,losses:rf.losses,views:rf.views,book:rf.book},
+        statuses:active,
+        ...(rf.history?{history:rf.history}:{})
+      },t.resources||[],[],step);
+      return Number(sess.evalExpr(expr,sess.context(bodyId,bodyId)));
+    };
+    if(primary?.bind){
+      const ctrlBase=controllerId===bodyId?baseLevel:baseOf(controllerId,lethal);
+      const pSpec=primary.bind.战力;
+      if(primary.bind.取值时机==='发动时'&&Number.isFinite(primary.bind._powerSnapshot))powerLevel=primary.bind._powerSnapshot;
+      else if(pSpec==='操控者')powerLevel=ctrlBase;
+      else if(pSpec==='取高')powerLevel=Math.max(baseLevel,ctrlBase);
+      else if(pSpec==='肉身'||pSpec==='保持'||!pSpec)powerLevel=baseLevel;
+      else if(Array.isArray(pSpec)){const v=evalBindExpr(pSpec,ctrlBase);if(Number.isFinite(v))powerLevel=v;}
+      if(Number.isFinite(primary.bind._boost))powerLevel+=primary.bind._boost;
+      else if(primary.bind.临时战力!==undefined){const v=evalBindExpr(primary.bind.临时战力,ctrlBase);if(Number.isFinite(v))powerLevel+=v;}
+    }
+    for(const e of relevant)if(e.owner===bodyId&&Number.isFinite(e.powerBoost)){
+      powerLevel+=e.powerBoost*(e.stack?(e.layers||1):1);
+    }
+    powerLevel=Math.max(0,Math.trunc(powerLevel));
+    const sm=primary?.bind?.技艺||'合并';
+    const skillSourceIds=isShell?[]:isPossessed?(sm==='操控者'?[controllerId]:sm==='肉身'?[bodyId]:[...new Set([controllerId,bodyId])]):[bodyId];
+    const externalSkills=!isShell&&Array.isArray(primary?.bind?.技能)?primary.bind.技能.map((sk,i)=>({...sk,id:sk.id||'ext/'+(primary.uid||bodyId)+'/'+i,owner:controllerId||bodyId,ownerId:controllerId||bodyId,_external:true})):[];
+    const soulMode=primary?.bind?.灵魂||(isPossessed?'操控者':'肉身');
+    const soulTraitOwnerIds=isShell?[]:isPossessed?(soulMode==='合并'?[...new Set([controllerId,bodyId])]:soulMode==='肉身'?[bodyId]:[controllerId]):[bodyId];
+    const voiceOwnerId=primary?.bind?resolveBindActor(primary.bind.发言人格||primary.bind.声口||primary.bind.人格,primary.caster,bodyId,controllerId):(isPossessed?controllerId:bodyId);
+    return {
+      bodyId,controllerId,controllerName:primary?.bind?.附身名称||name(s,controllerId),
+      isPossessed,isShell,shellTargetId,
+      powerLevel,basePowerLevel:baseLevel,reveal:veilInfo.reveal,
+      skillSourceIds,externalSkills,
+      soulTraitOwnerIds,bodyTraitOwnerIds:[bodyId],
+      voiceOwnerId,
+      activeBindings:bindings.filter(e=>resolveBindActor(e.bind.操控者,e.caster,bodyId)!==bodyId).map(e=>{
+        const cid=resolveBindActor(e.bind.操控者,e.caster,bodyId);
+        return {uid:e.uid,name:e.name,controllerId:cid,controllerName:e.bind.附身名称||name(s,cid)};
+      })
+    };
+  }
+  function activeBindings(s,t,reg){
+    const active=(t.statuses||[]).filter(e=>kit.active(s,t,e)&&(
+      (e.bind&&resolveBindActor(e.bind.操控者,e.caster,e.owner)!==e.owner)||e.shellOf
+    ));
+    if(!active.length)return [];
+    return active.map(e=>{
+      const controllerId=e.bind?resolveBindActor(e.bind.操控者,e.caster,e.owner):e.owner;
+      const voiceOwnerId=e.bind?resolveBindActor(e.bind.发言人格||e.bind.声口||e.bind.人格,e.caster,e.owner,controllerId):controllerId;
+      return {
+        uid:e.uid,name:e.name,bodyId:e.owner,bodyName:name(s,e.owner),
+        controllerId,controllerName:e.bind?.附身名称||name(s,controllerId),
+        voiceOwnerId,voiceOwnerName:e.bind?.附身名称&&voiceOwnerId===controllerId?e.bind.附身名称:name(s,voiceOwnerId),
+        ...(e.bind?.战力?{powerMode:e.bind.战力}:{}),
+        ...(e.bind?.技艺?{skillMode:e.bind.技艺}:{}),
+        ...(e.bind?.双向互换?{isSwap:true,groupId:e.bind.组ID||''}:{}),
+        ...(e.bind?.原身空壳?{shellBodyId:e.caster||'',shellBodyName:name(s,e.caster||'')}:{}),
+        ...(e.shellOf?{isShell:true,shellTargetId:e.shellOf,shellTargetName:name(s,e.shellOf)}:{}),
+        ...(e.afterglow?{afterglow:e.afterglow}:{})
+      };
+    });
+  }
+  function syncActiveBindings(s,t,reg){
+    const rows=activeBindings(s,t,reg);
+    if(rows.length)t.activeBindings=rows;
+    else delete t.activeBindings;
+    return rows;
+  }
+  function viewLibrary(s,t,bodyId,reg,locked=false){
+    const v=resolveView(s,t,bodyId,reg);
+    if(!v.isPossessed&&!v.isShell&&!v.externalSkills.length)return library(s,t,bodyId,reg,locked).map(sk=>sk.ownerId?sk:{...sk,ownerId:sk.owner||bodyId});
+    if(v.isShell)return [];
+    const seen=new Set(),out=[];
+    for(const srcId of v.skillSourceIds)for(const sk of library(s,t,srcId,reg,locked)){
+      if(!seen.has(sk.id)){seen.add(sk.id);out.push({...sk,ownerId:sk.owner||srcId});}
+    }
+    for(const sk of v.externalSkills)if(!seen.has(sk.id)){seen.add(sk.id);out.push({...sk,ownerId:sk.ownerId||v.controllerId||bodyId});}
+    return out;
+  }
   function equipment(s,id) {return kit.inventory(s,id).filter(x=>x.worn).map(x=>x.name);}
   function readPack(x) {
     const blocks=kit.compileItemBlocks(x?.item,x?.name);
@@ -1418,7 +2206,8 @@ function createCombatState(engine,scale) {
       engine.atoms.matches(b,{kind:'技能',operation:'禁用',sign:'仅负面',from:'不限'})));
   }
   function available(s,t,id,x) {
-    if(!x || limit(t,id,x).reason || !setting(t,id,x.id).enabled)return false;
+    const acct=skillOwner(x,id);
+    if(!x || limit(t,acct,x).reason || !setting(t,acct,x.id).enabled)return false;
     if(x.requires && ![...equipment(s,id),role(s,id)?.专属装配||''].some(k=>k.includes(x.requires)))return false;
     const tags=list(x.tags);
     if(tags.some(k=>['魔术','魔法'].includes(k)) && !x.blocks.some(b=>b.op==='改写结果'&&b.key==='发动'&&b.yes)) {
@@ -1428,51 +2217,193 @@ function createCombatState(engine,scale) {
     }
     return true;
   }
-  const passiveSkills=(s,t,id,reg)=>library(s,t,id,reg).filter(x=>kind(x)==='被动' && available(s,t,id,x));
+  const passiveSkills=(s,t,id,reg)=>library(s,t,id,reg).filter(x=>kind(x)==='被动' && available(s,t,id,x)).map(x=>x.ownerId?x:{...x,ownerId:x.owner||id});
+  function viewPassives(s,t,bodyId,reg){
+    const v=resolveView(s,t,bodyId,reg);
+    if(!v.isPossessed&&!v.isShell&&!v.externalSkills.length)return passiveSkills(s,t,bodyId,reg);
+    const out=[];
+    if(v.isShell){
+      for(const sk of passiveSkills(s,t,bodyId,reg)){
+        const blocks=filterBelonging(sk.blocks,'仅肉身');
+        if(blocks.length)out.push({...sk,ownerId:sk.ownerId||bodyId,blocks});
+      }
+      return out;
+    }
+    const seen=new Set();
+    for(const cid of v.soulTraitOwnerIds)for(const sk of passiveSkills(s,t,cid,reg)){
+      if(seen.has(sk.id))continue;
+      const blocks=cid===bodyId?sk.blocks:filterBelonging(sk.blocks,'灵魂');
+      if(blocks.length){seen.add(sk.id);out.push({...sk,ownerId:sk.ownerId||cid,blocks});}
+    }
+    if(!v.soulTraitOwnerIds.includes(bodyId)){
+      for(const sk of passiveSkills(s,t,bodyId,reg)){
+        if(seen.has(sk.id))continue;
+        const blocks=filterBelonging(sk.blocks,'仅肉身');
+        if(blocks.length){seen.add(sk.id);out.push({...sk,ownerId:sk.ownerId||bodyId,blocks});}
+      }
+    }
+    for(const sk of v.externalSkills)if(kind(sk)==='被动'&&!seen.has(sk.id)){
+      const blocks=filterBelonging(sk.blocks,'灵魂');
+      if(blocks.length){seen.add(sk.id);out.push({...sk,ownerId:sk.ownerId||v.controllerId||bodyId,blocks});}
+    }
+    return out;
+  }
   function standingTraits(s,t,id,reg,blocks=kit.packs(s,t,id).flatMap(p=>p.blocks)){
-    const permanent=passiveSkills(s,t,id,reg).flatMap(x=>{
+    const permanent=viewPassives(s,t,id,reg).flatMap(x=>{
       const i=x.blocks.findIndex(b=>b.op==='什么时候发动'&&(b.when!=='总是'||b.not));
       return i<0?x.blocks:x.blocks.slice(0,i);
     });
     return kit.traits([...blocks,...permanent]);
   }
+  function collectHistoryReq(s,t,reg,ids){
+    const req={used:false,buckets:new Set(),bookPools:new Set(),bookKeys:new Map(),resourceKeys:new Set(),statusKeys:new Set()};
+    const scan=blocks=>engine.atoms.historyRequirements(blocks,req);
+    for(const e of t.statuses||[]){
+      scan(e.blocks);scan(e.onExit);scan(e.bind?.战后反噬);
+    }
+    for(const id of ids){
+      for(const sk of viewLibrary(s,t,id,reg))scan(sk.blocks);
+      for(const x of kit.inventory(s,id,true))if(!x.item.损坏)scan(readPack(x));
+    }
+    return req;
+  }
+  function captureHistory(s,t,reg,ids,req=null){
+    const effectiveReq=req||collectHistoryReq(s,t,reg,ids);
+    const buckets=new Set(effectiveReq.buckets);
+    const bookPools=new Set(effectiveReq.bookPools);
+    const bookKeys=effectiveReq.bookKeys;
+    const resourceKeys=effectiveReq.used?effectiveReq.resourceKeys:null;
+    const statusKeys=effectiveReq.used?effectiveReq.statusKeys:null;
+    if(!effectiveReq.used){
+      if(!t.history?.length)return;
+      for(const f of t.history)for(const k of Object.keys(f||{}))if(k!=='round')buckets.add(k);
+    }
+    if(!buckets.size)return;
+    const prevField=field=>{
+      const h=t.history||[];
+      for(let i=h.length-1;i>=0;i--)if(h[i]&&Object.hasOwn(h[i],field))return h[i][field];
+      return undefined;
+    };
+    const frame={round:t.round||0};
+    const putIfChanged=(field,val)=>{
+      const prev=prevField(field);
+      if(prev===undefined||JSON.stringify(prev)!==JSON.stringify(val))frame[field]=val;
+    };
+    const viewCache=new Map();
+    const viewOf=id=>{
+      if(!viewCache.has(id))viewCache.set(id,resolveView(s,t,id,reg));
+      return viewCache.get(id);
+    };
+    if(buckets.has('levels')){
+      const levels={};
+      for(const id of ids)levels[id]=viewOf(id).powerLevel;
+      putIfChanged('levels',levels);
+    }
+    if(buckets.has('baseLevels')){
+      const baseLevels={};
+      for(const id of ids)baseLevels[id]=viewOf(id).basePowerLevel;
+      putIfChanged('baseLevels',baseLevels);
+    }
+    if(buckets.has('losses')){
+      const losses={};
+      for(const id of ids)losses[id]=role(s,id)?.战力折损||0;
+      putIfChanged('losses',losses);
+    }
+    if(buckets.has('views')){
+      const views={};
+      for(const id of ids){const v=viewOf(id);views[id]={bodyId:v.bodyId,controllerId:v.controllerId};}
+      putIfChanged('views',views);
+    }
+    if(buckets.has('statuses')){
+      const rows=(t.statuses||[])
+        .filter(e=>!statusKeys||statusKeys.has(e.name))
+        .map(e=>({owner:e.owner,name:e.name,layers:e.layers||1}));
+      putIfChanged('statuses',rows);
+    }
+    if(buckets.has('resources')){
+      const rows=(t.resources||[])
+        .filter(r=>!resourceKeys||resourceKeys.has(r.key))
+        .map(r=>({owner:r.owner,key:r.key,value:r.value}));
+      putIfChanged('resources',rows);
+    }
+    if(buckets.has('book')){
+      const pools=bookPools.size?bookPools:new Set(['库存','冷却','剩余次数']);
+      const keyFilter=pool=>bookKeys?.has(pool)?bookKeys.get(pool):null;
+      const book=[];
+      for(const id of ids){
+        if(pools.has('库存')){
+          const allowed=keyFilter('库存');
+          for(const x of kit.inventory(s,id,true))if(!x.item.损坏&&(!allowed||allowed.has(x.key)||allowed.has(x.name)||allowed.has(x.ref))){
+            book.push({pool:'库存',owner:id,key:x.key,name:x.name,ref:x.ref,value:x.item.数量??1});
+          }
+        }
+        if(pools.has('冷却')||pools.has('剩余次数')){
+          const cdFilter=keyFilter('冷却'), useFilter=keyFilter('剩余次数');
+          for(const sk of viewLibrary(s,t,id,reg)){
+            const acct=skillOwner(sk,id), n=limit(t,acct,sk);
+            if(pools.has('冷却')&&sk.cooldown>0&&(!cdFilter||cdFilter.has(sk.id)||cdFilter.has(sk.name))){
+              book.push({pool:'冷却',owner:id,key:sk.id,name:sk.name,value:n.wait});
+            }
+            if(pools.has('剩余次数')&&n.left!=null&&(!useFilter||useFilter.has(sk.id)||useFilter.has(sk.name))){
+              book.push({pool:'剩余次数',owner:id,key:sk.id,name:sk.name,value:n.left,max:+sk.perFight});
+            }
+          }
+        }
+      }
+      putIfChanged('book',book);
+    }
+    (t.history??=[]).push(frame);
+  }
   const supportAct=intent=>['掩护','治疗','救援'].includes(intent);
-  const stopped=(s,t,id)=>kit.isOut(s,id,t)||t.statuses.some(e=>e.owner===id&&kit.active(s,t,e)&&['投降','撤退','溃败','溃逃','强控'].includes(e.name));
+  const stopped=(s,t,id)=>scale.rolePresence(s,id,t).isDead||kit.isOut(s,id,t)||t.statuses.some(e=>e.owner===id&&kit.active(s,t,e)&&['投降','撤退','溃败','溃逃','强控'].includes(e.name));
   // 未被标成敌对的旁观者不会因在场自动变成靶子。先定阵营，再挑选同阵营伤员和敌对目标。
   function participants(s,t,reg,show) {
     const ready=t.ready,foes=new Set(t.encounter?.foes||[]);
     if(ready && offensive(ready.intent) && ready.target!=='玩家')foes.add(ready.target);
     const actors=[];
+    const isEnemyRole=cid=>{
+      if(cid==='玩家')return false;
+      const cSide=t.sides?.find(v=>v.id===cid)?.side;
+      if(cSide)return cSide==='敌方';
+      const cRec=role(s,cid);
+      return foes.has(cid)||cRec?.敌对===true||cRec?.即时状态?.敌对===true;
+    };
     for(const [id,rec] of Object.entries(s.角色状态||{})){
       if(!present(rec)||!kit.visible(s,id)||!show(id))continue;
       const side=t.sides?.find(v=>v.id===id)?.side;
       if(side==='敌方' || !side && (rec.敌对===true||rec.即时状态?.敌对===true))foes.add(id);
-      const enemy=foes.has(id);
-      const profile=reg?.characters?.[id]?.combat?.tactics;
-      const group=!profile?.important && (rec.杂兵组 || (/杂兵|喽啰|小兵/.test(rec.身份标签||'') && rec.阵营+'杂兵'));
+      const view=resolveView(s,t,id,reg);
+      const enemy=view.isPossessed?isEnemyRole(view.controllerId):foes.has(id);
+      const profile=reg?.characters?.[view.isPossessed?view.controllerId:id]?.combat?.tactics;
+      const group=!view.isPossessed&&!profile?.important && (rec.杂兵组 || (/杂兵|喽啰|小兵/.test(rec.身份标签||'') && rec.阵营+'杂兵'));
       const mark=JSON.stringify([enemy,group]);
 
-      const joined=enemy || side==='友方' || !side && (rec.同行===true || rec.即时状态?.同行===true || rec.队伍成员===true || rec.信任度>=60 || ready?.target===id && supportAct(ready.intent));
-      if(!joined || !enemy&&side==='旁观')continue;
-      actors.push({id,enemy,group:group?mark:'',profile,forced:!!side});
+      const joined=view.isPossessed || enemy || side==='友方' || !side && (rec.同行===true || rec.即时状态?.同行===true || rec.队伍成员===true || rec.信任度>=60 || ready?.target===id && supportAct(ready.intent));
+      if(!joined || !enemy&&side==='旁观'&&!view.isPossessed)continue;
+      actors.push({id,enemy,group:group?mark:'',profile,forced:!!side||view.isPossessed});
     }
     return actors;
   }
   function selectNpc(s,t,reg,unit,actors) {
     const {id,profile:p,enemy}=unit;
-    if(stopped(s,t,id))return null;
-    const hint=t.hints?.find(x=>x.actor===id);
+    const pres=scale.rolePresence(s,id,t);
+    if(!pres.canAct||stopped(s,t,id))return null;
+    const view=resolveView(s,t,id,reg);
+    const mindId=view.isPossessed?view.controllerId:id;
+    const mindEnemy=view.isPossessed?(mindId==='玩家'?false:(actors.find(a=>a.id===mindId)?.enemy??(role(s,mindId)?.敌对===true||t.sides?.find(v=>v.id===mindId)?.side==='敌方'))):enemy;
+    const mindProfile=view.isPossessed?reg?.characters?.[mindId]?.combat?.tactics:p;
+    const hint=t.hints?.find(x=>x.actor===mindId||x.actor===id);
     const mood=hint?.intent;
-    if(p?.join==='藏拙' && inspect(s,t,id,reg).hidden && !unit.forced)return null;
-    const all=[{id:'玩家',enemy:false},...actors].filter(a=>!stopped(s,t,a.id));
-    const friends=all.filter(a=>a.enemy===enemy), targets=all.filter(a=>a.enemy!==enemy);
+    if(mindProfile?.join==='藏拙' && inspect(s,t,mindId,reg).hidden && !unit.forced)return null;
+    const all=[{id:'玩家',enemy:false},...actors].filter(a=>!stopped(s,t,a.id)&&!(a.id==='玩家'&&isPlayerDead(t)));
+    const friends=all.filter(a=>a.enemy===mindEnemy), targets=all.filter(a=>a.enemy!==mindEnemy);
     if(!targets.length)return null;
     const hurt=a=>t.statuses.some(e=>e.owner===a.id && kit.active(s,t,e) && ['轻伤','重伤','濒危'].includes(e.name));
     const wounded=friends.find(hurt),protect=friends.find(a=>a.id===hint?.target);
-    const pool=library(s,t,id,reg).filter(x=>kind(x)==='主动'&&!['日常','制作'].includes(x.intent)&&available(s,t,id,x));
-    const retreat=mood==='撤退' || p?.join==='避战' || t.statuses.some(e=>e.owner===id && e.name==='恐惧' && kit.active(s,t,e));
+    const pool=viewLibrary(s,t,id,reg).filter(x=>kind(x)==='主动'&&!['日常','制作'].includes(x.intent)&&available(s,t,id,x));
+    const retreat=mood==='撤退' || mindProfile?.join==='避战' || t.statuses.some(e=>e.owner===mindId && e.name==='恐惧' && kit.active(s,t,e));
     const pref=retreat?['脱离','位移']:mood==='留手'?['掩护','压制','洞察','位移']:mood==='佯攻'?['位移','压制','打断','洞察']:
-      [...(mood==='保护'?['掩护','救援']:[]),...(wounded?['治疗','救援']:[]),...(p?.prefers||[]),'攻击','压制','打断','掩护','洞察','位移'];
+      [...(mood==='保护'?['掩护','救援']:[]),...(wounded?['治疗','救援']:[]),...(mindProfile?.prefers||[]),'攻击','压制','打断','掩护','洞察','位移'];
     const useful=x=>{
       if(x.intent==='治疗')return !!wounded;
       if(x.intent==='救援')return !!(wounded||protect);
@@ -1485,12 +2416,14 @@ function createCombatState(engine,scale) {
     };
     const v=pref.map(i=>pool.find(x=>x.intent===i && useful(x))).find(Boolean);
     if(!v && !retreat && (mood || pool.length || library(s,t,id,reg,true).length))return null;
-    if(p?.target==='弱点')targets.sort((a,b)=>Number(hurt(b))-Number(hurt(a)));
+    if(mindProfile?.target==='弱点')targets.sort((a,b)=>Number(hurt(b))-Number(hurt(a)));
     const intent=v?.intent || (retreat?'脱离':'攻击');
     const selfOnly=v?.blocks.some(b=>b.op==='加减状态'&&b.target==='自身') && !v.blocks.some(b=>b.target==='目标');
     const target=selfOnly && supportAct(intent)?id:supportAct(intent)?(intent==='治疗'?wounded:protect||wounded||friends.find(a=>a.id!==id))?.id || id:
       ['脱离','位移'].includes(intent)?id:targets[0].id;
-    return {actor:id,skill:v?.id,target,intent,actorGroup:!!unit.group,objective:retreat?'试图退出交战':mood || ''};
+    const sidePref=mindEnemy?(t.encounter?.enemyLethal??t.enemyLethal):t.lethalAttack;
+    const lethalAttack=resolveLethalIntent({skill:v,sidePreference:sidePref,actorId:id});
+    return {actor:id,skill:v?.id,target,intent,actorGroup:!!unit.group,objective:retreat?'试图退出交战':mood || '',...(lethalAttack!==undefined?{lethalAttack}:{})};
   }
   function readHints(raw,s) {
     const result=[];
@@ -1510,6 +2443,14 @@ function createCombatState(engine,scale) {
     return {hints,clean};
   }
   // 每次只收集在场单位。能力、护具和状态共用同一份只读上下文，不将存档搬进引擎。
+  function sourcedBlocks(blocks,source){
+    return (blocks||[]).map(b=>{
+      if (b.op==='加减状态') return {...b,source:b.source || source};
+      if (b.op==='如果…否则…') return {...b,then:sourcedBlocks(b.then,source),else:sourcedBlocks(b.else,source)};
+      if (b.op==='重复与连招'||b.event) return {...b,body:sourcedBlocks(b.body,source)};
+      return b;
+    });
+  }
   function frameOf(s,t,reg,actor,target,cfg,skill,counters,live,selected) {
     const units=participants(s,t,reg,id=>id);
     const ids=[...new Set(['玩家',actor,target,...units.map(x=>x.id)].filter(Boolean))];
@@ -1519,23 +2460,47 @@ function createCombatState(engine,scale) {
       return {id,name:name(s,id),side:+enemy,out:stopped(s,t,id)&&t.statuses.some(e=>e.owner===id&&['撤退','溃败','溃逃'].includes(e.name)),
         near:rec?.即时状态?.远离战场!==true&&(!cfg.nearby||cfg.nearby.includes(id))};
     });
-    const book=[],guards=[],resists=[],watch=[];
+    const book=[],guards=[],resists=[],watch=[],views={},levels={},baseLevels={},losses={},lethalByActor={};
     const stamp=ref=>live.find(v=>v.uid===ref);
+    for(const m of members){
+      const pref=m.side===1?(t.encounter?.enemyLethal??t.enemyLethal):t.lethalAttack;
+      if(typeof pref==='boolean')lethalByActor[m.id]=pref;
+    }
     for(const id of ids) {
-      const lib=library(s,t,id,reg), items=kit.inventory(s,id,true);
+      const v=resolveView(s,t,id,reg);
+      views[id]={bodyId:v.bodyId,controllerId:v.controllerId,isPossessed:v.isPossessed,isShell:v.isShell};
+      levels[id]=v.powerLevel;baseLevels[id]=v.basePowerLevel;
+      losses[id]=role(s,id)?.战力折损||0;
+      const lib=viewLibrary(s,t,id,reg), items=kit.inventory(s,id,true);
       const packs=kit.packs(s,t,id,'',cfg.near!==false);
-      for(const x of items)if(!x.item.损坏)
+      for(const x of items)if(!x.item.损坏){
         book.push({pool:'库存',owner:id,key:x.key,name:x.name,ref:x.ref,value:x.item.数量??1});
+        if((x.item.数量??1)>0&&!x.worn&&!kit.isToken(x.item)){
+          const ib=readPack(x);
+          if(ib.some(b=>['濒死拦截','确认死亡后'].includes(b.event)))packs.push({source:x.ref,itemRef:x.ref,blocks:ib,name:x.name,tags:list(x.item.性质)});
+        }
+      }
       for(const sk of lib) {
-        const n=limit(t,id,sk);
+        const acct=skillOwner(sk,id), n=limit(t,acct,sk);
         const fired=actor===id&&skill.id===sk.id||target===id&&counters.some(x=>x.id===sk.id);
-        if(sk.cooldown>0)book.push({pool:'冷却',owner:id,key:sk.id,name:sk.name,value:fired?+sk.cooldown+1:n.wait});
-        if(n.left!=null)book.push({pool:'剩余次数',owner:id,key:sk.id,name:sk.name,value:n.left-Number(fired),max:+sk.perFight});
-        if(kind(sk)==='被动'&&available(s,t,id,sk))packs.push({source:sk.id,blocks:sk.blocks,name:sk.name,tags:list(sk.tags),proc:{owner:id,id:sk.id,name:sk.name,perFight:sk.perFight,cooldown:sk.cooldown}});
+        if(sk.cooldown>0){
+          book.push({pool:'冷却',owner:id,key:sk.id,name:sk.name,value:fired?+sk.cooldown+1:n.wait});
+          if(acct!==id)book.push({pool:'冷却',owner:acct,key:sk.id,name:sk.name,value:fired?+sk.cooldown+1:n.wait});
+        }
+        if(n.left!=null){
+          book.push({pool:'剩余次数',owner:id,key:sk.id,name:sk.name,value:n.left-Number(fired),max:+sk.perFight});
+          if(acct!==id)book.push({pool:'剩余次数',owner:acct,key:sk.id,name:sk.name,value:n.left-Number(fired),max:+sk.perFight});
+        }
+      }
+      for(const sk of viewPassives(s,t,id,reg)){
+        const acct=skillOwner(sk,id);
+        const skLethal=resolveLethalIntent({skill:sk,sidePreference:lethalByActor[id],actorId:id});
+        packs.push({source:sk.id,blocks:sourcedBlocks(sk.blocks,sk.id),name:sk.name,tags:list(sk.tags),lethal:skLethal,proc:{owner:acct,id:sk.id,name:sk.name,perFight:sk.perFight,cooldown:sk.cooldown}});
       }
       for(const p of packs){
         const e=stamp(p.source),item=items.find(x=>x.ref===p.source);
-        const c={self:id,proc:p.proc,holder:e?.owner||id,caster:e?.caster||id,uid:e?.uid,origin:p.source||id,
+        const c={self:id,proc:p.proc,itemRef:p.itemRef,holder:e?.owner||id,caster:e?.caster||id,uid:e?.uid,origin:p.source||id,
+          ...(typeof p.lethal==='boolean'?{lethal:p.lethal}:{}),
           tags:e?.tags||p.tags||list(item?.item.性质),other:e?.owner&&e.owner!=='战场'?e.owner:members.find(x=>x.side!==members.find(m=>m.id===id).side)?.id||id};
         const tests=[];
         for(const b of p.blocks) {
@@ -1543,7 +2508,8 @@ function createCombatState(engine,scale) {
           if(b.reject)guards.push({owner:id,b,tests:[...tests],c:{...c},proc:p.proc,uid:e?.uid,name:e?.name||p.name||item?.name});
           if(b.op==='赋予能力'&&b.key.endsWith('免疫'))resists.push({owner:id,type:b.key.slice(0,-2)});
           if(!b.event)continue;
-          if(cfg.clock?b.event===cfg.clock||['造成重创','确认击败','受击时','层数跨线','联动'].includes(b.event):
+          const deathEvent=['濒死拦截','确认死亡后'].includes(b.event);
+          if(deathEvent||cfg.clock?deathEvent||b.event===cfg.clock||['造成重创','确认击败','受击时','层数跨线','联动'].includes(b.event):
             ['专注中断','护盾击破'].includes(b.event)&&e || b.event==='尝试脱离'&&id!==actor && members.find(m=>m.id===id).side!==members.find(m=>m.id===actor).side){
             if(e&&(e.area||e.aura||e.owner==='战场')&&id!==e.caster)continue;
             if(e&&cfg.clock){c.self=e.caster||id;c.holder=e.owner;}
@@ -1554,16 +2520,17 @@ function createCombatState(engine,scale) {
       }
       for(const v of live)if(v.owner===id&&v.name.endsWith('免疫'))resists.push({owner:id,type:v.name.slice(0,-2)});
     }
-    return {members,guards,book,resists,watch,once:t.once||[]};
+    return {members,guards,book,resists,watch,views,levels,baseLevels,losses,lethalByActor,once:t.once||[]};
   }
   function prepare(s,reg,cfg) {
     const t=get(s), actor=cfg.actor || '玩家', target=cfg.target || '对方';
-    const usable=(id,key)=>library(s,t,id,reg).find(v=>v.id===key);
+    if(!cfg.clock&&actor==='玩家'&&isPlayerDead(t))throw Error('玩家已确认死亡，需完成重塑、跨界或合法复生后方可行动');
+    const usable=(id,key)=>viewLibrary(s,t,id,reg).find(v=>v.id===key);
     const skill=usable(actor,cfg.skill) || {name:'普通行动',tags:'物理',blocks:[]};
     const counters=(cfg.counters || (cfg.counter?[cfg.counter]:[])).map(key=>usable(target,key)).filter(Boolean);
     const counter=counters[0];
-    if(kind(skill)!=='主动'||counters.some(x=>kind(x)==='被动'||!setting(t,target,x.id).enabled))throw Error('不能主动使用被动或反应技');
-    if(limit(t,actor,skill).reason || counters.some(x=>limit(t,target,x).reason))throw Error('技能冷却中或本场已用尽');
+    if(kind(skill)!=='主动'||counters.some(x=>kind(x)==='被动'||!setting(t,skillOwner(x,target),x.id).enabled))throw Error('不能主动使用被动或反应技');
+    if(limit(t,skillOwner(skill,actor),skill).reason || counters.some(x=>limit(t,skillOwner(x,target),x).reason))throw Error('技能冷却中或本场已用尽');
     if (cfg.skill && !skill.id || cfg.counter && !counter) throw Error('该角色没有这项技能，或技能已封印');
     const flags=new Set(cfg.flags || []),daily=['日常','制作'].includes(cfg.intent);
     const r=role(s,actor),enemy=role(s,target);
@@ -1578,19 +2545,21 @@ function createCombatState(engine,scale) {
     const packOf=id=>kit.packs(s,t,id,id===actor?ally:'',cfg.near!==false).filter(p=>{try {engine.validate(p.blocks);return true;} catch {return false;}});
     if (kit.isOut(s,actor,t)) flags.add('无法行动');
     const self=packOf(actor),other=packOf(target);
-    const passives=id=>passiveSkills(s,t,id,reg);
+    const passives=id=>viewPassives(s,t,id,reg);
     const decorate=(id,blocks)=>cfg.auto?automaticBlocks(t,id,blocks):blocks;
-    const sourced=(blocks,source)=>blocks.map(b=>{
-      if (b.op==='加减状态') return {...b,source:b.source || source};
-      if (b.op==='如果…否则…') return {...b,then:sourced(b.then,source),else:sourced(b.else,source)};
-      if (b.op==='重复与连招'||b.event) return {...b,body:sourced(b.body,source)};
-      return b;
-    });
+    const sourced=sourcedBlocks;
     const itemBlocks=selected.flatMap(x=>sourced(readPack(x),x.ref).map(b=>({...b,_pack:{tags:list(x.item.性质),origin:x.ref}})));
-    const reactives=[actor,...(actor===target || daily?[]:[target])].flatMap(id=>passives(id).map(x=>({
-      id:x.id,owner:id,name:x.name,tags:list(x.tags),cooldown:x.cooldown,perFight:x.perFight,
-      blocks:decorate(id,sourced(x.blocks,x.id))
-    })));
+    const {watch,lethalByActor,...frame}=frameOf(s,t,reg,actor,target,cfg,skill,counters,live,selected);
+    const reactives=[actor,...(actor===target || daily?[]:[target])].flatMap(id=>passives(id).map(x=>{
+      const acct=skillOwner(x,id);
+      const skLethal=resolveLethalIntent({skill:x,sidePreference:lethalByActor[id],actorId:id});
+      const tagPack=b=>({...b,_pack:{...(b._pack||{}),...(typeof skLethal==='boolean'?{lethal:skLethal}:{})}});
+      return {
+        id:x.id,owner:id,ownerId:acct,name:x.name,tags:list(x.tags),cooldown:x.cooldown,perFight:x.perFight,
+        ...(typeof skLethal==='boolean'?{lethal:skLethal}:{}),
+        blocks:decorate(id,sourced(x.blocks,x.id)).map(tagPack)
+      };
+    }));
     const packTree=(id,p)=>{
       const e=live.find(v=>v.uid===p.source);
       const gear=kit.inventory(s,id).find(x=>x.ref===p.source);
@@ -1602,8 +2571,10 @@ function createCombatState(engine,scale) {
     const opposition=decorate(target,other.flatMap(p=>packTree(target,p)));
     const joined=decorate(actor,[...passive,...skill.blocks,...itemBlocks]);
     const danger=id=>cfg.lethal===id || live.some(e=>e.owner===id && ['濒危','生命垂危','致命威胁'].includes(e.name));
-    const attack=inspect(s,t,actor,reg,cfg.threat==='濒危' || danger(actor));
-    const defend=inspect(s,t,target,reg,danger(target));
+    const attackView=resolveView(s,t,actor,reg,cfg.threat==='濒危' || danger(actor));
+    const defendView=resolveView(s,t,target,reg,danger(target));
+    const attack={level:attackView.powerLevel,reveal:attackView.reveal};
+    const defend={level:defendView.powerLevel,reveal:defendView.reveal};
     const armor=a=>a.some(n=>/甲|盾|护具|防弹|铠/.test(n));
     if (!daily) {
       if (r?.专属装配 || skill.weapon && allGear.some(n=>n.includes(skill.weapon))) flags.add('专属装配');
@@ -1625,25 +2596,42 @@ function createCombatState(engine,scale) {
         blocks:blocks.filter(b=>b.op==='改骰子' && ['预兆换骰','重投1','免疫大失败','重投','优势','劣势'].includes(b.key))};
     };
     const enemyLevel=enemy || target==='玩家'?defend.level:scale.clamp(cfg.enemy);
-    const opposing=decorate(target,counters.flatMap(x=>sourced(cfg.auto && x.blocks[0]?.op==='什么时候发动' && !x.blocks[0].event?x.blocks.slice(1):x.blocks,target+'/'+x.id).map(b=>({...b,_pack:{reacting:true,origin:x.id,tags:list(x.tags)}}))));
+    const opposing=decorate(target,counters.flatMap(x=>{
+      const cLethal=resolveLethalIntent({skill:x,sidePreference:lethalByActor[target],actorId:target});
+      return sourced(cfg.auto && x.blocks[0]?.op==='什么时候发动' && !x.blocks[0].event?x.blocks.slice(1):x.blocks,target+'/'+x.id)
+        .map(b=>({...b,_pack:{reacting:true,origin:x.id,tags:list(x.tags),...(typeof cLethal==='boolean'?{lethal:cLethal}:{})}}));
+    }));
     const focus=[focusPlan(actor,joined,attack.level+1<enemyLevel)];
     if (actor!==target) focus.push({...focusPlan(target,opposition,enemyLevel+1<attack.level),reacting:focusPlan(target,[...opposition,...opposing],enemyLevel+1<attack.level)});
     const itemTags=selected.flatMap(x=>list(x.item.性质));
     const tags=skill.id||!itemTags.length?list(skill.tags):itemTags;
-    const {watch,...frame}=frameOf(s,t,reg,actor,target,cfg,skill,counters,live,selected);
     const statuses=live.filter(e=>!e.aura);
-    const input={actor,target,frame,watch,silenceProof:[actor,target].filter(id=>silenceProof(s,t,id)),intent:cfg.intent || skill.intent || '攻击',level:attack.level,enemy:enemyLevel,flags:[...flags],tags,near:cfg.near,
-      reactives,skillId:skill.id,blocks:joined,opposing,passiveDefense:daily?[]:opposition,counterTags:list(counter?.tags),counterOut:kit.isOut(s,target,t),counterId:counter?.id,reaction:cfg.reaction,
+    const manualOverride=typeof cfg.lethalOverride==='boolean'?cfg.lethalOverride:typeof cfg.lethalAttack==='boolean'?cfg.lethalAttack:(actor==='玩家'&&typeof t.ready?.lethalOverride==='boolean'?t.ready.lethalOverride:undefined);
+    const sidePref=actor==='玩家'?(typeof t.lethalAttack==='boolean'?t.lethalAttack:undefined):(t.encounter?.enemyLethal!==undefined?t.encounter.enemyLethal:t.enemyLethal);
+    const lethalAttack=resolveLethalIntent({manualOverride,skill,sidePreference:sidePref,actorId:actor});
+    const input={actor,target,frame,watch,lethalByActor,silenceProof:[actor,target].filter(id=>silenceProof(s,t,id)),intent:cfg.intent || skill.intent || '攻击',level:attack.level,enemy:enemyLevel,flags:[...flags],tags,near:cfg.near,
+      reactives,skillId:skill.id,skillName:skill.name,blocks:joined,opposing,passiveDefense:daily?[]:opposition,counterTags:list(counter?.tags),counterOut:kit.isOut(s,target,t)||defendView.isShell,counterId:counter?.id,reaction:cfg.reaction,
       focus,ownTraits:standingTraits(s,t,actor,reg,joined).keys,defenderTraits:standingTraits(s,t,target,reg,opposition).keys,
       resources:copy(t.resources),statuses,day:dayOf(s),rest:t.rest,
+      ...(attackView.isShell?{locked:true}:{}),
+      ...(lethalAttack!==undefined?{lethalAttack}:{}),
+      ...(skill.默认非致命?{defaultNonLethal:true}:{}),
+      ...(skill.afterglow||skill.余波延续?{afterglow:skill.afterglow||skill.余波延续}:{}),
+      ...(t.history?.length?{history:t.history}:{}),
       dc:cfg.dc,proficient:!!cfg.talent && list(kit.talents(t,actor)).includes(cfg.talent),tool:!!cfg.tool && tools.includes(cfg.tool)};
     if(cfg.clock)Object.assign(input,{clock:cfg.clock,blocks:[{op:'改骰子',key:'跳过检定'}],reactives:[],opposing:[],passiveDefense:[],flags:[],focus:[],statuses:live,level:0,enemy:0,ownTraits:[],defenderTraits:[]});
     engine.refresh(input.resources,'每天',input.day);
     const focusSpec=(id,blocks)=>{const traits=standingTraits(s,t,id,reg,blocks);return {slots:traits.slots,free:traits.keys.includes('无视专注需求') || top(blocks,'专注需求')};};
+    const activeBindingNotes=[];
+    if(attackView.isPossessed)activeBindingNotes.push('当前由'+attackView.controllerName+'接管'+(cfg.actorName||name(s,actor))+'的行动与技艺');
+    if(attackView.isShell)activeBindingNotes.push((cfg.actorName||name(s,actor))+'当前为空壳，无法主动出手');
+    if(target!==actor&&defendView.isPossessed)activeBindingNotes.push((cfg.targetName||name(s,target))+'当前由'+defendView.controllerName+'操控');
+    if(target!==actor&&defendView.isShell)activeBindingNotes.push((cfg.targetName||name(s,target))+'当前为空壳状态，暴露在场仍可受创');
     return {id:uid(),input,scene:scene(s),branch:cfg.branch,revision:t.revision,actor:cfg.actorName || name(s,actor),target:cfg.targetName || name(s,target),group:!!cfg.group,actorGroup:!!cfg.actorGroup,
       counters:copy(counters),causes:[...worn.filter(n=>/枪|剑|刀|弓|杖|斧|棍|锤|矛|武器/.test(n)).map(n=>'武器 · '+n),...selected.map(x=>'使用 · '+x.name)],
       title:cfg.clock||(skill.id?skill.name:input.intent==='脱离'?'撤离':input.intent==='攻击'?'普通攻击':skill.name),description:skill.description || '',counterDescription:counter?.description || '',objective:cfg.objective || '',
       skill:copy(skill),counter:counter?copy(counter):null,ally,
+      ...(activeBindingNotes.length?{activeBindingNotes}:{}),
       used:[...new Set(self.filter(p=>p.blocks.some(b=>b.op!=='赋予能力'||!kit.defenses.includes(b.key))).map(p=>p.source).filter(Boolean))],
       guarded:other.filter(p=>p.blocks.some(b=>b.op!=='赋予能力'||kit.defenses.includes(b.key))).map(p=>p.source),
       worn:[actor,target].flatMap(id=>kit.inventory(s,id).filter(x=>x.worn).map(x=>x.ref)),
@@ -1654,7 +2642,7 @@ function createCombatState(engine,scale) {
       reveal:[attack.reveal?actor:null,defend.reveal?target:null].filter(Boolean)};
   }
   function effectId(e) {return [e.owner,e.caster,e.source,e.name,e.area?'周身':e.aura?'队伍':'个人',e.place || ''].join('|');}
-  function remove(t,s,e) {change(t,{...e,remove:true},s);}
+  function remove(t,s,e,opts) {change(t,{...e,remove:true},s,opts);}
   function maintain(s,t,owner,slots) {
     const old=t.statuses.filter(e=>e.caster===owner && e.focus);
     const ids=[...new Set(old.map(e=>e.focus))];
@@ -1662,11 +2650,13 @@ function createCombatState(engine,scale) {
       for(const e of old.filter(x=>x.focus===key)) remove(t,s,e);
     }
   }
-  function endFight(s,t) {
-    t.uses=[];t.once=[];t.round=0;delete t.encounter;delete t.hints;delete t.sides;delete t.ready;
-    t.skills=t.skills.filter(v=>!v.temporary);
-    t.locks=t.locks.filter(x=>x.scope==='永久');
-    for (const e of [...t.statuses]) if(e.life==='本场')remove(t,s,e);
+  function endFight(s,t,reg=null) {
+    t.statuses=Array.isArray(t.statuses)?t.statuses:[];
+    for (const e of [...t.statuses]) if(e.life==='本场'||e.life==='专注')remove(t,s,e,{reg});
+    t.uses=[];t.once=[];t.round=0;delete t.encounter;delete t.hints;delete t.sides;delete t.ready;delete t.history;
+    t.skills=(t.skills||[]).filter(v=>!v.temporary);
+    t.locks=(t.locks||[]).filter(x=>x.scope==='永久');
+    syncActiveBindings(s,t,reg);
   }
   function learn(t,viewer,target,key) {
     if (!t.knowledge.some(e=>e.viewer===viewer && e.target===target && e.key===key)) t.knowledge.push({viewer,target,key});
@@ -1775,29 +2765,541 @@ function createCombatState(engine,scale) {
     for(const h of out.hits||[])cues.push((i.frame?.members.find(x=>x.id===h.owner)?.name||'对方')+'因'+h.key+(h.grade==='恢复'?'缓过伤势':'受到'+h.grade));
     if(out.trace.some(x=>x.includes('拦截')))cues.push('被防护挡下的影响不得生效');
     for (const c of out.concepts) cues.push((c.owner === i.actor ? ticket.actor : ticket.target)+'承受'+c.text);
-    if (!daily) cues.push('未列出的伤害、代价与反击不得擅加，永久伤残或死亡须玩家另行明确同意');
+    if (!daily) {
+      for (const note of ticket.activeBindingNotes || []) cues.push(note);
+      if (out.lethal === false) cues.push('对'+ticket.target+'的出手为非致命，只制服或击倒，不判其死亡');
+      for (const r of out.revivals || (out.revival ? [out.revival] : [])) {
+        const who=r.owner===i.actor?ticket.actor:r.owner===i.target?ticket.target:r.ownerName||r.owner;
+        cues.push(who+'凭'+(r.by||'复生手段')+'拦截致死并付出相应代价');
+      }
+      const deaths=out.deathInfos || out.confirmedDeaths || (out.deathInfo ? [out.deathInfo] : []);
+      if (out.confirmedDeath && deaths.length) {
+        for (const d of deaths) {
+          cues.push((d.victimName||'受创者')+(d.sourceType==='cost'?'因燃命代价已确认真死':'已确认真死')+'，严禁正文救活或改写生死');
+        }
+      } else {
+        cues.push('未列出的伤害、代价与反击不得擅加');
+      }
+    }
     if (ticket.skill?.id) cues.push('使用招式「'+ticket.title+'」');
     if (out.reacted && ticket.counter) cues.push(ticket.target+'以'+(ticket.counters||[ticket.counter]).map(x=>x.name).join('、')+'应对');
     if (ticket.description) cues.push('招式画面仅作风格参考「'+ticket.description+'」');
     if (ticket.counterDescription && out.reacted) cues.push('反应画面「'+ticket.counterDescription+'」');
-    return cues.map(plain).filter(Boolean).join('。');
+    const parts=cues.map(plain).filter(Boolean);
+    if (!daily && out.afterglowSummary) {
+      const ag=cleanAfterglow(out.afterglowSummary);
+      if (ag) parts.push('余波延续：'+ag);
+    }
+    return parts.join('。');
+  }
+  function stripTicketHistory(ticket){
+    if(!ticket?.input?.history)return copy(ticket);
+    const cloned=copy({...ticket,input:{...ticket.input,history:undefined}});
+    delete cloned.input.history;
+    return cloned;
+  }
+  function buildDeathChoice(s,ticket,out,actionId){
+    if(!out)return null;
+    const aid=actionId||ticket.id;
+    if(out.confirmedDeath){
+      const d=(out.deathInfos||out.confirmedDeaths||[]).find(x=>x.victimId==='玩家')||(out.deathInfo?.victimId==='玩家'?out.deathInfo:null);
+      if(d)return {
+        id:'death/'+aid,actionId:aid,trigger:'confirmedDeath',
+        reason:d.reason||'致命击溃',
+        afterglowSummary:d.afterglowSummary||out.afterglowSummary||'',
+        victimId:'玩家',victimName:name(s,'玩家'),
+        killerId:d.killerId||ticket.input.actor,killerName:d.killerName||name(s,d.killerId||ticket.input.actor),
+        worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||''
+      };
+    }
+    if(out.reentryTrigger?.owner==='玩家'){
+      return {
+        id:'reentry/'+aid,actionId:aid,trigger:'skill',
+        reason:out.reentryTrigger.reason||out.reentryTrigger.skill||'特殊跨界技能',
+        afterglowSummary:out.afterglowSummary||'',
+        victimId:'玩家',victimName:name(s,'玩家'),
+        killerId:ticket.input.target||'',killerName:name(s,ticket.input.target||''),
+        worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||''
+      };
+    }
+    return null;
+  }
+  function pendingSummary(s,actionsList,actionId){
+    const confirmedDeath=actionsList.some(a=>a?.out?.confirmedDeath===true);
+    const lethalVals=actionsList.map(a=>a?.out?.lethal).filter(v=>typeof v==='boolean');
+    const lethal=lethalVals.length?lethalVals.some(Boolean):undefined;
+    const afterglows=[...new Set(actionsList.map(a=>a?.out?.afterglowSummary).filter(Boolean))];
+    const afterglowSummary=afterglows.join('；');
+    let deathChoice=null;
+    for(const a of actionsList){
+      const dc=buildDeathChoice(s,a.ticket,a.out,actionId);
+      if(dc){deathChoice=dc;if(dc.trigger==='confirmedDeath')break;}
+    }
+    return {
+      ...(confirmedDeath?{confirmedDeath:true}:{}),
+      ...(lethal!==undefined?{lethal}:{}),
+      ...(afterglowSummary?{afterglowSummary}:{}),
+      ...(deathChoice?{deathChoice}:{})
+    };
   }
   function stage(s,ticket,out,chat,at,origin=-1) {
     if (['日常','制作'].includes(ticket.input.intent) && !ticket.objective.trim()) return false;
     if (ticket.scene!==scene(s) || (ticket.branch && ticket.branch!==at)) return false;
     for (const id of [ticket.input.actor,ticket.input.target]) if (role(s,id) && !present(role(s,id))) return false;
     const t = get(s);
+    if (ticket.input.actor==='玩家' && isPlayerDead(t)) return false;
     if (ticket.loadout && ticket.loadout!==kit.loadout(s,[ticket.input.actor,ticket.input.target,ticket.ally])) return false;
     if (ticket.spend?.some(ref=>!kit.inventory(s,ticket.input.actor).some(v=>v.ref===ref.ref && v.item.数量===ref.qty && !v.worn && !v.item.损坏))) return false;
     if(out.changes?.some(x=>x.ref&&kit.inventory(s,x.owner,true).find(v=>v.ref===x.ref)?.item?.数量!==ticket.input.frame?.book.find(v=>v.ref===x.ref)?.value))return false;
     if (out.pause || out.unfunded?.length || t.pending || t.revision !== ticket.revision || t.log.some(x=>x.id===ticket.id)) return false;
-    t.pending = {id:ticket.id,chat,origin,direction:direction(ticket,out),ticket:copy(ticket),out:copy(out)};
+    const summary=pendingSummary(s,[{ticket,out}],ticket.id);
+    const branchKey=at||ticket.branch||'';
+    t.pending = {id:ticket.id,actionId:ticket.id,chat,chatId:chat||'',branch:branchKey,origin,direction:direction(ticket,out),...summary,ticket:stripTicketHistory(ticket),out:copy(out)};
+    if(summary.deathChoice)t.pendingDeathChoice={...copy(summary.deathChoice),actionId:ticket.id,chatId:chat||'',branch:branchKey,settled:false};
     (s.能力 ??= {}).战术=t;
     return true;
   }
-  function change(t,e,s) {
+  function cancelPending(s,actionId) {
+    const t=get(s);
+    if(!t.pending)return false;
+    const pid=t.pending.actionId||t.pending.id;
+    if(actionId&&pid!==actionId)return false;
+    delete t.pending;
+    if(t.pendingDeathChoice&&t.pendingDeathChoice.settled!==true&&(!t.pendingDeathChoice.actionId||t.pendingDeathChoice.actionId===pid)){
+      delete t.pendingDeathChoice;
+    }
+    if(t.playerDead&&t.playerDead.settled!==true&&t.playerDead.actionId===pid){
+      delete t.playerDead;
+    }
+    t.revision++;
+    (s.能力 ??= {}).战术=t;
+    return true;
+  }
+  function validatePendingCommit(s,t,reg,p,opts={}) {
+    if(!p||typeof p!=='object')return {ok:false,reason:'无待演行动'};
+    const pid=p.actionId||p.id;
+    if(!pid)return {ok:false,reason:'缺少行动编号'};
+    if(opts.actionId&&pid!==opts.actionId)return {ok:false,reason:'行动编号不匹配'};
+    const expectedChat=String(p.chatId||p.chat||'').trim();
+    const actualChat=opts.chatId??opts.chat;
+    if(actualChat!==undefined&&actualChat!==null&&expectedChat&&String(actualChat).trim()!==expectedChat){
+      return {ok:false,reason:'所属聊天已变化，拒绝跨聊天提交待演行动'};
+    }
+    const expectedBranch=String(p.branch||p.ticket?.branch||'').trim();
+    const actualBranch=opts.branch;
+    if(actualBranch!==undefined&&actualBranch!==null&&expectedBranch&&String(actualBranch).trim()!==expectedBranch){
+      return {ok:false,reason:'来源分支已变化，拒绝跨分支提交待演行动'};
+    }
+    if(p.deathChoice){
+      const pDcAid=p.deathChoice.actionId||String(p.deathChoice.id||'').replace(/^(?:death|reentry)\//,'');
+      if(!pDcAid||pDcAid!==pid)return {ok:false,reason:'待演死亡选择编号与行动编号不一致'};
+    }
+    if(t.pendingDeathChoice){
+      const dcAid=t.pendingDeathChoice.actionId||String(t.pendingDeathChoice.id||'').replace(/^(?:death|reentry)\//,'');
+      if(!dcAid||dcAid!==pid)return {ok:false,reason:'死亡选择编号与待演行动编号不一致'};
+    }
+    const liveLog=opts.liveLog||t.log||[];
+    if(liveLog.some(x=>x.id===p.id))return {ok:false,reason:'该行动已结算'};
+    const sceneState=opts.before||s;
+    if(p.idle){
+      if(p.scene&&p.scene!==scene(sceneState))return {ok:false,reason:'场景已变化'};
+      if(s.能力?.战术?.lastIdle?.id===p.id)return {ok:false,reason:'空过回合已结算'};
+      return {ok:true,actionId:pid};
+    }
+    if(!p.ticket)return {ok:false,reason:'待演票据缺失'};
+    if(p.ticket.scene&&p.ticket.scene!==scene(sceneState))return {ok:false,reason:'场景已变化'};
+    const checkedInv=new Set(), spendNeeded=new Map();
+    const simUses=copy(t.uses||[]), simRound=t.round||0;
+    const checkBudget=(acct,sk)=>{
+      if(!sk?.id||!(sk.cooldown>0||sk.perFight>0))return null;
+      const lim=limit({uses:simUses,round:simRound},acct,sk);
+      return lim.reason?('技能次数或冷却已变化：'+(sk.name||sk.id)+'（'+lim.reason+'）'):null;
+    };
+    const chargeSim=(acct,sk)=>{
+      if(!sk?.id||!(sk.cooldown>0||sk.perFight>0))return;
+      let row=simUses.find(v=>v.owner===acct&&v.id===sk.id);
+      if(!row)simUses.push(row={owner:acct,id:sk.id,count:0,until:0});
+      row.count++;row.until=simRound+1+Math.max(0,Math.floor(+sk.cooldown||0));
+    };
+    for(const {ticket,out} of p.actions||[p]){
+      if(!ticket?.input||!out)return {ok:false,reason:'待演战果格式不完整'};
+      const {actor,target}=ticket.input;
+      for(const ch of out.changes||[]){
+        if(ch.ref){
+          const key=ch.owner+'/'+ch.ref;
+          if(!checkedInv.has(key)){
+            checkedInv.add(key);
+            const v=kit.inventory(s,ch.owner,true).find(x=>x.ref===ch.ref);
+            const expected=ticket.input.frame?.book?.find(x=>x.ref===ch.ref);
+            if(!v||!expected||(v.item.数量??1)!==expected.value||v.item.损坏){
+              return {ok:false,reason:'物品库存已变化：'+(ch.key||expected?.name||ch.ref)};
+            }
+          }
+        }
+      }
+      if(out.result?.发动){
+        for(const ref of ticket.spend||[]){
+          const key=actor+'/'+ref.ref;
+          const need=(spendNeeded.get(key)||0)+1;
+          spendNeeded.set(key,need);
+          const v=kit.inventory(s,actor).find(x=>x.ref===ref.ref);
+          if(!v||v.worn||v.item.损坏||(v.item.数量??1)<need){
+            return {ok:false,reason:'消耗品库存不足：'+(v?.name||ref.ref)};
+          }
+        }
+      }
+      if(out.result?.发动&&ticket.skill?.id){
+        const err=checkBudget(skillOwner(ticket.skill,actor),ticket.skill);
+        if(err)return {ok:false,reason:err};
+      }
+      for(const x of out.procs||[]){
+        const err=checkBudget(x.owner,x);
+        if(err)return {ok:false,reason:err};
+      }
+      if(out.reacted){
+        for(const sk of ticket.counters||(ticket.counter?[ticket.counter]:[])){
+          if(sk&&!out.unfunded?.includes(sk.id)){
+            const err=checkBudget(skillOwner(sk,target),sk);
+            if(err)return {ok:false,reason:err};
+          }
+        }
+      }
+      if(out.result?.发动)chargeSim(skillOwner(ticket.skill,actor),ticket.skill);
+      for(const x of out.procs||[])chargeSim(x.owner,x);
+      if(out.reacted){
+        for(const sk of ticket.counters||(ticket.counter?[ticket.counter]:[])){
+          if(sk&&!out.unfunded?.includes(sk.id))chargeSim(skillOwner(sk,target),sk);
+        }
+      }
+      for(const ch of out.changes||[]){
+        if(ch.pool==='冷却'||ch.pool==='剩余次数'){
+          let row=simUses.find(v=>v.owner===ch.owner&&v.id===ch.key);
+          if(!row)simUses.push(row={owner:ch.owner,id:ch.key,count:0,until:0});
+          if(ch.pool==='冷却')row.until=Math.max(simRound,Math.max(row.until,simRound)+ch.delta);
+          if(ch.pool==='剩余次数')row.count=Math.max(0,row.count-ch.delta);
+        }
+      }
+    }
+    return {ok:true,actionId:pid};
+  }
+  function commitPendingForDeathChoice(s,floor=-1,reg=null,opts={}) {
+    const t=get(s), p=t.pending;
+    if(!p)return {ok:false,empty:true,reason:'无待演行动'};
+    const check=validatePendingCommit(s,t,reg,p,opts);
+    if(!check.ok)return check;
+    const pid=check.actionId;
+    if(p.idle){
+      delete t.pending;delete t.hints;
+      advanceClock(s,t,new Set(t.statuses),reg);
+      if(p.encounter)t.encounter=copy(p.encounter);else endFight(s,t,reg);
+      t.revision++;
+      (s.能力 ??= {}).战术=t;
+      return {ok:true,committed:true,actionId:pid};
+    }
+    const starting=new Set(t.statuses.filter(e=>e.life==='回合'));
+    delete t.pending;
+    const actFloor=Number.isInteger(floor)&&floor>=0?floor:(Number.isInteger(p.origin)?p.origin+1:0);
+    for(const a of p.actions||[p]){
+      for(const e of a.out.effects||[])for(const old of starting)if(effectId(old)===effectId(e))starting.delete(old);
+      applyAction(s,t,a,actFloor,pid,reg);
+    }
+    if(!['日常','制作'].includes(p.ticket.input.intent))advanceClock(s,t,starting,reg);
+    if(p.actions){
+      t.hints=[];
+      if(p.encounter)t.encounter=copy(p.encounter);
+      else if(t.encounter || p.actions.some(a=>a.ticket.input.target!=='对方' && offensive(a.ticket.input.intent)))endFight(s,t,reg);
+    }
+    if(t.pendingDeathChoice&&t.pendingDeathChoice.actionId===pid)t.pendingDeathChoice.settled=true;
+    if(t.playerDead&&t.playerDead.actionId===pid)t.playerDead.settled=true;
+    t.revision++;
+    (s.能力 ??= {}).战术=t;
+    return {ok:true,committed:true,actionId:pid};
+  }
+  function suspendFightScene(s,opts={}) {
+    if(opts.commitPending&&s?.能力?.战术?.pending){
+      const res=commitPendingForDeathChoice(s,opts.floor,opts.reg,opts);
+      if(!res.ok)return res;
+    }
+    const t=get(s);
+    const snapshot={
+      version:1,
+      suspended:true,
+      round:Number.isInteger(t.round)?t.round:0,
+      encounter:t.encounter?copy(t.encounter):null,
+      ...(typeof t.enemyLethal==='boolean'?{enemyLethal:t.enemyLethal}:{}),
+      statuses:copy(t.statuses||[]),
+      uses:copy(t.uses||[]),
+      once:copy(t.once||[]),
+      ...(Array.isArray(t.history)&&t.history.length?{history:copy(t.history)}:{}),
+      ...(Array.isArray(t.activeBindings)&&t.activeBindings.length?{activeBindings:copy(t.activeBindings)}:{}),
+      sides:copy(t.sides||[]),
+      hints:copy(t.hints||[]),
+      locks:copy(t.locks||[]),
+      temporarySkills:copy((t.skills||[]).filter(v=>v.temporary)),
+      ...(t.playerDead?{playerDead:copy(t.playerDead)}:{}),
+      ...(t.pendingDeathChoice?{pendingDeathChoice:copy(t.pendingDeathChoice)}:{}),
+      resources:copy(t.resources||[])
+    };
+    if(opts.clearCurrent!==false){
+      delete t.pending;
+      delete t.encounter;
+      delete t.ready;
+      delete t.history;
+      delete t.activeBindings;
+      delete t.enemyLethal;
+      t.uses=[];
+      t.once=[];
+      t.round=0;
+      t.hints=[];
+      t.sides=[];
+      t.skills=(t.skills||[]).filter(v=>!v.temporary);
+      t.locks=(t.locks||[]).filter(x=>x.scope==='永久');
+      t.statuses=(t.statuses||[]).filter(e=>e.life==='永久');
+      for(const id of Object.keys(s.角色状态||{})){
+        const rec=role(s,id);
+        if(rec?.即时状态?.原身空壳)delete rec.即时状态.原身空壳;
+      }
+      if(opts.clearDeath===true){
+        delete t.playerDead;
+        delete t.pendingDeathChoice;
+        t.statuses=t.statuses.filter(e=>!(e.owner==='玩家'&&e.name==='确认死亡'));
+      }
+      syncActiveBindings(s,t,opts.reg);
+      t.revision++;
+      (s.能力 ??= {}).战术=t;
+    }
+    return {ok:true,snapshot,tactics:t};
+  }
+  function restoreSuspendedFightScene(s,snap,opts={}) {
+    const src=snap?.snapshot&&typeof snap.snapshot==='object'?snap.snapshot:snap;
+    if(!src||typeof src!=='object')return {ok:false,reason:'无效的战场暂停快照'};
+    const t=get(s);
+    delete t.pending;
+    delete t.ready;
+    t.round=Number.isInteger(src.round)?src.round:0;
+    if(src.encounter)t.encounter=copy(src.encounter);else delete t.encounter;
+    if(typeof src.enemyLethal==='boolean')t.enemyLethal=src.enemyLethal;else delete t.enemyLethal;
+    t.statuses=copy(Array.isArray(src.statuses)?src.statuses:[]);
+    t.uses=copy(Array.isArray(src.uses)?src.uses:[]);
+    t.once=copy(Array.isArray(src.once)?src.once:[]);
+    if(Array.isArray(src.history)&&src.history.length)t.history=copy(src.history);else delete t.history;
+    t.sides=copy(Array.isArray(src.sides)?src.sides:[]);
+    t.hints=copy(Array.isArray(src.hints)?src.hints:[]);
+    if(Array.isArray(src.locks))t.locks=copy(src.locks);
+    if(Array.isArray(src.temporarySkills)&&src.temporarySkills.length){
+      const existingIds=new Set((t.skills||[]).map(x=>x.id));
+      for(const sk of src.temporarySkills)if(sk?.id&&!existingIds.has(sk.id))t.skills.push(copy(sk));
+    }
+    if(opts.restoreResources===true&&Array.isArray(src.resources))t.resources=copy(src.resources);
+    if(opts.clearDeath===true){
+      delete t.playerDead;
+      delete t.pendingDeathChoice;
+      t.statuses=t.statuses.filter(e=>!(e.owner==='玩家'&&e.name==='确认死亡'));
+    }else if(opts.restoreDeath===true){
+      if(src.playerDead)t.playerDead=copy(src.playerDead);
+      if(src.pendingDeathChoice)t.pendingDeathChoice=copy(src.pendingDeathChoice);
+    }
+    for(const e of t.statuses){
+      if(e.shellOf||e.shell===true||SHELL_RE.test(e.name||'')){
+        const rec=role(s,e.owner);
+        if(rec)(rec.即时状态??={}).原身空壳=true;
+      }
+    }
+    syncActiveBindings(s,t,opts.reg);
+    t.revision++;
+    (s.能力 ??= {}).战术=t;
+    return {ok:true,tactics:t};
+  }
+  function archiveAndResetScene(s,opts={}) {
+    if(opts.commitPending&&s?.能力?.战术?.pending){
+      const res=commitPendingForDeathChoice(s,opts.floor,opts.reg,opts);
+      if(!res.ok)return res;
+    }
+    const t=get(s);
+    delete t.pending;
+    endFight(s,t,opts.reg);
+    for(const e of [...t.statuses])if(e.life!=='永久')remove(t,s,e,{reg:opts.reg});
+    for(const id of Object.keys(s.角色状态||{})){
+      const rec=role(s,id);
+      if(rec?.即时状态?.原身空壳)delete rec.即时状态.原身空壳;
+    }
+    if(opts.clearDeath){
+      delete t.playerDead;
+      delete t.pendingDeathChoice;
+      for(const e of [...t.statuses])if(e.owner==='玩家'&&e.name==='确认死亡')remove(t,s,e,{reg:opts.reg});
+    }
+    syncActiveBindings(s,t,opts.reg);
+    t.revision++;
+    (s.能力 ??= {}).战术=t;
+    return t;
+  }
+  function resolveExitFatal(t,s,prev,b,owner,exiting,reg,syncSession) {
+    if(scale.rolePresence(s,owner,t).isDead)return;
+    const killer=prev.caster||owner;
+    const reason=b.key||'退场燃命代价';
+    const afterglow=b.afterglow||prev.afterglow||'';
+    const live=t.statuses.filter(e=>kit.active(s,t,e));
+    const {watch,lethalByActor,...frame}=frameOf(s,t,reg,owner,killer,{intent:'掩护',clock:'退场结算'},{id:(prev.uid||'exit')+'/onExit',name:prev.name||'退场结算',blocks:[],tags:''},[],live,[]);
+    const out=engine.run({
+      actor:owner,target:killer,intent:'掩护',clock:'退场结算',
+      blocks:[{op:'改骰子',key:'跳过检定'}],
+      exitFatal:{victim:owner,killer,reason,afterglow},
+      frame,watch,lethalByActor,
+      statuses:live,resources:t.resources||[],
+      day:dayOf(s),rest:t.rest
+    });
+    if(Array.isArray(out.resources))t.resources.splice(0,t.resources.length,...copy(out.resources));
+    for(const x of out.procs||[])charge(t,x.owner,x);
+    for(const x of out.changes||[]){
+      if(x.pool==='库存'){
+        const v=kit.inventory(s,x.owner,true).find(y=>y.ref===x.ref);
+        if(v)v.item.数量=Math.max(0,(v.item.数量??1)+x.delta);
+      }else{
+        let row=t.uses.find(v=>v.owner===x.owner&&v.id===x.key);
+        if(!row)t.uses.push(row={owner:x.owner,id:x.key,count:0,until:0});
+        if(x.pool==='冷却')row.until=Math.max(t.round||0,Math.max(row.until,t.round||0)+x.delta);
+        if(x.pool==='剩余次数')row.count=Math.max(0,row.count-x.delta);
+      }
+    }
+    for(const e of out.effects||[]){
+      if(e.cleanse){
+        for(const old of [...t.statuses])if(old.owner===e.owner&&old.name===e.name)remove(t,s,old,{_exiting:exiting,reg});
+      }else change(t,e,s,{_exiting:exiting,reg});
+    }
+    for(const [idx,h] of (out.hits||[]).entries()){
+      for(let i=0;i<h.n;i++){
+        if(h.grade==='恢复'){
+          const wound=t.statuses.find(e=>e.owner===h.owner&&['轻伤','重伤','溃败'].includes(e.name));
+          if(wound)remove(t,s,wound,{_exiting:exiting,reg});else break;
+        }else change(t,{owner:h.owner,caster:h.caster,name:h.grade,source:(prev.uid||'exit')+'/onExit/hit/'+idx+'/'+i},s,{_exiting:exiting,reg});
+      }
+    }
+    const deaths=out.deathInfos||out.confirmedDeaths||(out.deathInfo?[out.deathInfo]:[]);
+    if(out.confirmedDeath&&deaths.length){
+      for(const d of deaths){
+        if(d.victimId!=='玩家'){
+          const rec=role(s,d.victimId);
+          if(rec)rec.生死状态='死亡';
+          change(t,{owner:d.victimId,caster:d.killerId||killer,name:'确认死亡',life:'永久',source:(prev.uid||'exit')+'/onExit/death'},s,{_exiting:exiting,reg});
+        }else{
+          const aid=(prev.uid||'exit')+'/onExit';
+          t.playerDead={
+            actionId:aid,confirmedDeath:true,reason:d.reason||reason,
+            killerId:d.killerId||killer,killerName:d.killerName||name(s,d.killerId||killer),
+            afterglowSummary:d.afterglowSummary||afterglow,
+            worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||'',
+            floor:-1,diedAt:new Date().toISOString(),settled:true
+          };
+          t.pendingDeathChoice={
+            id:'death/'+aid,actionId:aid,trigger:'confirmedDeath',reason:d.reason||reason,
+            afterglowSummary:d.afterglowSummary||afterglow,
+            victimId:'玩家',victimName:name(s,'玩家'),
+            killerId:d.killerId||killer,killerName:d.killerName||name(s,d.killerId||killer),
+            worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||'',
+            settled:true
+          };
+        }
+      }
+    }
+    syncSession?.();
+  }
+  function applyExitBlocks(t,s,prev,blocks,exiting,reg=null) {
+    const resolveTarget=scope=>{
+      if(!scope||scope==='自身'||scope==='状态持有者'||scope==='肉身'||scope==='目标')return prev.owner;
+      if(scope==='施加者'||scope==='操控者')return resolveBindActor(prev.bind?.操控者,prev.caster,prev.owner);
+      return scope;
+    };
+    const ctrlId=resolveBindActor(prev.bind?.操控者,prev.caster,prev.owner);
+    const ids=[...new Set([prev.owner,prev.caster,ctrlId,'玩家'].filter(Boolean))];
+    let steps=0;
+    const step=(n=1)=>{if((steps+=n)>kit.safeSteps)throw Error('退出效果超过安全步数');};
+    const rf=buildReadFrame(s,t,reg,ids,t.statuses||[],{views:{[prev.owner]:{bodyId:prev.owner,controllerId:ctrlId}}});
+    const sess=engine.atoms.session({
+      actor:prev.owner,target:prev.caster||prev.owner,
+      frame:{levels:rf.levels,baseLevels:rf.baseLevels,losses:rf.losses,views:rf.views,book:rf.book},
+      statuses:t.statuses||[],
+      ...(rf.history?{history:rf.history}:{})
+    },t.resources||[],[],step);
+    const syncSession=()=>{
+      const fresh=buildReadFrame(s,t,reg,ids,t.statuses||[],{views:{[prev.owner]:{bodyId:prev.owner,controllerId:ctrlId}}});
+      Object.assign(rf.levels,fresh.levels);
+      Object.assign(rf.baseLevels,fresh.baseLevels);
+      Object.assign(rf.losses,fresh.losses);
+      sess.book.splice(0,sess.book.length,...fresh.book.map(v=>({...v})));
+      sess.statuses.splice(0,sess.statuses.length,...(t.statuses||[]).map(x=>({...x})));
+    };
+    const ctx={...sess.context(prev.owner,prev.caster||prev.owner,prev.source),holder:prev.owner,caster:prev.caster||prev.owner};
+    const evalAmount=b=>{
+      if(b.expr!==undefined){const v=Number(sess.evalExpr(b.expr,ctx));return Number.isFinite(v)?Math.trunc(v):0;}
+      if(b.read)return sess.amount(b,ctx);
+      const v=Number(b.value??1);
+      return Number.isFinite(v)?Math.trunc(v):0;
+    };
+    const runList=listBlocks=>{
+      for(const b of listBlocks||[]){
+        step();
+        if(!b||typeof b!=='object')continue;
+        if(b.op==='什么时候发动'){if(!sess.holds(b,ctx))return;continue;}
+        if(b.op==='如果…否则…'){runList(sess.holds(b,ctx)?b.then:b.else);continue;}
+        if(b.op==='重复与连招'){
+          const count=evalAmount(b);
+          for(let i=0;i<count;i++){step();runList(b.body);}
+          continue;
+        }
+        if(b.op==='附带代价'||b.op==='加减状态'){
+          const owner=b.op==='附带代价'?(b.target?resolveTarget(b.target):prev.owner):resolveTarget(b.target);
+          const layers=evalAmount(b);
+          if(layers<=0&&b.mode!=='移除'&&b.mode!=='解除同名')continue;
+          const isFatal=!!(b.fatalCost===true||b.燃命致死===true);
+          change(t,{
+            owner,caster:prev.caster||prev.owner,name:b.key,life:b.life||'本场',duration:b.duration,
+            stack:!!b.stack,cost:b.op==='附带代价',layers:Math.max(1,layers),
+            ...(isFatal?{fatalCost:true}:{}),
+            remove:b.mode==='移除',cleanse:b.mode==='解除同名',source:(prev.uid||prev.source||'exit')+'/onExit'
+          },s,{_exiting:exiting,reg});
+          syncSession();
+          if(isFatal&&!b.remove&&b.mode!=='移除'&&b.mode!=='解除同名'){
+            resolveExitFatal(t,s,prev,b,owner,exiting,reg,syncSession);
+          }
+        }else if(b.op==='计数与标记'){
+          const owner=resolveTarget(b.target), n=evalAmount(b);
+          if(!b.pool||b.pool==='计数'){
+            let r=t.resources.find(x=>x.owner===owner&&x.key===b.key);
+            if(!r)t.resources.push(r={owner,key:b.key,value:0,initial:0,refresh:b.refresh||'不刷新'});
+            r.value=b.mode==='清除'||b.mode==='耗尽'?0:b.mode==='设为'?n:b.mode==='标记'?1:b.mode==='消耗'?Math.max(0,r.value-Math.abs(n)):r.value+n;
+          }else if(b.pool==='库存'){
+            const v=kit.inventory(s,owner,true).find(x=>x.key===b.key||x.name===b.key||x.ref===b.key);
+            if(v){
+              const nextVal=Math.max(0,b.mode==='清除'||b.mode==='耗尽'?0:b.mode==='设为'?n:b.mode==='消耗'?(v.item.数量??1)-Math.abs(n):(v.item.数量??1)+n);
+              v.item.数量=nextVal;
+              for(const row of sess.book)if(row.pool==='库存'&&row.owner===owner&&(row.ref===v.ref||row.key===v.key||row.name===v.name))row.value=nextVal;
+            }
+          }else if(b.pool==='冷却'||b.pool==='剩余次数'){
+            let row=t.uses.find(x=>x.owner===owner&&x.id===b.key);
+            if(!row)t.uses.push(row={owner,id:b.key,count:0,until:0});
+            if(b.pool==='冷却')row.until=Math.max(t.round||0,(b.mode==='设为'?(t.round||0)+n:Math.max(row.until,t.round||0)+n));
+            if(b.pool==='剩余次数')row.count=Math.max(0,row.count-(b.mode==='消耗'?-Math.abs(n):n));
+            syncSession();
+          }
+        }else if(b.op==='改写结果'&&(b.extra==='追加伤害'||b.extra==='恢复')){
+          const owner=resolveTarget(b.target), cnt=evalAmount(b);
+          if(cnt<=0)continue;
+          for(let i=0;i<cnt;i++){
+            step();
+            if(b.extra==='恢复'){
+              const wound=t.statuses.find(e=>e.owner===owner&&['轻伤','重伤','溃败'].includes(e.name));
+              if(wound)remove(t,s,wound,{_exiting:exiting,reg});else break;
+            }else change(t,{owner,caster:prev.caster||prev.owner,name:b.grade||'重伤',source:(prev.uid||'exit')+'/onExit/hit/'+i},s,{_exiting:exiting,reg});
+          }
+          syncSession();
+        }
+      }
+    };
+    runList(blocks);
+  }
+  function change(t,e,s,opts={}) {
     if (e.owner==='战场' && !e.place) e={...e,place:place(s)};
-    const matches = v=>effectId(v)===effectId(e);
+    const matches = v=>(e.uid&&v.uid===e.uid)||effectId(v)===effectId(e);
     const prev = t.statuses.find(matches);
     const record = role(s,e.owner);
     const amount = ({轻伤:1,重伤:3,溃败:5})[e.name] || 0;
@@ -1807,22 +3309,91 @@ function createCombatState(engine,scale) {
       record._战斗力=scale.label(Math.max(0,Math.min(normal,scale.level(record.战力基准))-record.战力折损));
     }};
     if (e.remove) {
-      if (prev) update(-(prev.loss || 0));
-      t.statuses=t.statuses.filter(x=>!matches(x));
+      if (!prev) {syncActiveBindings(s,t);return;}
+      update(-(prev.loss || 0));
+      t.statuses=t.statuses.filter(x=>x!==prev);
+      if((prev.shellOf||prev.shell===true||SHELL_RE.test(prev.name||''))&&record?.即时状态?.原身空壳&&!t.statuses.some(x=>x.owner===prev.owner&&(x.shellOf||x.shell===true||SHELL_RE.test(x.name||'')))){
+        delete record.即时状态.原身空壳;
+      }
+      const exiting=opts._exiting||new Set();
+      const key=prev.uid||effectId(prev);
+      if(!exiting.has(key)){
+        exiting.add(key);
+        if(prev.bind?.组ID){
+          for(const peer of [...t.statuses])if(peer.bind?.组ID===prev.bind.组ID)change(t,{...peer,remove:true},s,{_exiting:exiting,reg:opts.reg});
+        }
+        if(prev.bind?.原身空壳){
+          for(const sh of [...t.statuses])if(sh.shellFor===prev.uid)change(t,{...sh,remove:true},s,{_exiting:exiting,reg:opts.reg});
+        }
+        const exitBlocks=[...(Array.isArray(prev.onExit)?prev.onExit:[]),...(Array.isArray(prev.bind?.战后反噬)?prev.bind.战后反噬:[])];
+        if(exitBlocks.length&&!prev._exitFired){
+          prev._exitFired=true;
+          applyExitBlocks(t,s,prev,exitBlocks,exiting,opts.reg);
+        }
+      }
+      syncActiveBindings(s,t);
     } else {
       const duration=Math.max(1,Math.trunc(Number(e.duration)||1));
       const turn=kit.minutes(s);
+      const next=e.bind?{...e,bind:copy(e.bind)}:e;
+      if(next.bind){
+        const resolvedCtrl=resolveBindActor(next.bind.操控者,next.caster,next.owner);
+        next.bind.操控者=resolvedCtrl;
+        for(const vk of ['发言人格','声口','人格']){
+          if(next.bind[vk]!==undefined)next.bind[vk]=resolveBindActor(next.bind[vk],next.caster,next.owner,resolvedCtrl);
+        }
+      }
+      if(next.bind?.取值时机==='发动时'&&!Number.isFinite(next.bind._powerSnapshot)){
+        const ctrlId=next.bind.操控者||next.caster||next.owner;
+        const bLv=actorLevel(s,t,next.owner), cLv=actorLevel(s,t,ctrlId);
+        if(next.bind.战力==='操控者')next.bind._powerSnapshot=cLv;
+        else if(next.bind.战力==='取高')next.bind._powerSnapshot=Math.max(bLv,cLv);
+        else if(next.bind.战力==='肉身'||next.bind.战力==='保持')next.bind._powerSnapshot=bLv;
+      }
       if (prev) {
-        const layers=prev.layers;
+        const layers=prev.layers, oldGroupId=prev.bind?.组ID, oldPaired=prev.bind?._paired;
         for (const k of ['focus','until','life','blocks','duration','stack']) delete prev[k];
-        Object.assign(prev,e,{layers:e.stack || e.cost?layers+(e.layers || 1):layers,remaining:duration});
-        if (e.life==='分钟' && turn!=null) prev.until=turn+duration;
+        if(next.bind&&oldGroupId){
+          next.bind={...next.bind,组ID:oldGroupId,_paired:!!oldPaired};
+        }
+        Object.assign(prev,next,{layers:next.stack || next.cost?layers+(next.layers || 1):layers,remaining:duration});
+        if (next.life==='分钟' && turn!=null) prev.until=turn+duration;
+        if(oldGroupId){
+          for(const peer of t.statuses)if(peer!==prev&&peer.bind?.组ID===oldGroupId){
+            peer.remaining=duration;peer.duration=next.duration;peer.life=next.life;
+            if(next.life==='分钟'&&turn!=null)peer.until=turn+duration;
+          }
+        }
+        syncActiveBindings(s,t);
         return;
       }
       const loss = record ? Math.min(amount,31-(record.战力折损 || 0)) : 0;
       const normal=record ? Math.min(scale.level(record.战力基准),scale.level(record._战斗力 || record.战力基准)+(record.战力折损||0)) : 0;
       update(loss);
-      t.statuses.push({...e,uid:e.uid||effectId(e),remaining:duration,until:e.life==='分钟' && turn!=null?turn+duration:null,layers:e.layers || 1,loss,normal});
+      const entry={...next,uid:next.uid||effectId(next),remaining:duration,until:next.life==='分钟' && turn!=null?turn+duration:null,layers:next.layers || 1,loss,normal};
+      let swapPair=null;
+      if(entry.bind?.双向互换&&entry.caster&&entry.owner&&entry.caster!==entry.owner&&!entry.bind._paired){
+        const groupId=entry.bind.组ID||('swap/'+uid());
+        entry.bind={...entry.bind,组ID:groupId,操控者:entry.bind.操控者||entry.caster,_paired:true};
+        const pairBind={...entry.bind,操控者:entry.owner,_paired:true};
+        delete pairBind.战后反噬;
+        swapPair={...next,uid:entry.uid+'/pair',owner:entry.caster,caster:entry.owner,bind:pairBind};
+        delete swapPair.onExit;
+      }
+      t.statuses.push(entry);
+      if(entry.name==='确认死亡'&&record&&!/死亡|已死|已故|阵亡|消亡|消逝/.test(record.生死状态||''))record.生死状态='死亡';
+      if((entry.shellOf||entry.shell===true||SHELL_RE.test(entry.name||''))&&record)(record.即时状态??={}).原身空壳=true;
+      if(swapPair)change(t,swapPair,s,opts);
+      if(entry.bind?.原身空壳&&entry.caster&&entry.owner&&entry.caster!==entry.owner&&!entry.shellOf){
+        const shUid=entry.uid+'/shell';
+        if(!t.statuses.some(x=>x.uid===shUid)){
+          t.statuses.push({owner:entry.caster,caster:entry.caster,name:'原身空壳',shellOf:entry.owner,shellFor:entry.uid,
+            life:entry.life,duration:entry.duration,remaining:duration,until:entry.until,source:entry.source,uid:shUid,layers:1,loss:0,normal:0});
+          const casterRec=role(s,entry.caster);
+          if(casterRec)(casterRec.即时状态??={}).原身空壳=true;
+        }
+      }
+      syncActiveBindings(s,t);
     }
   }
   function replyFloor(ctx) {
@@ -1880,8 +3451,8 @@ function createCombatState(engine,scale) {
       return {ticket,out};
     };
     let action=await simulate([]);
-    if(action.out.result.发动 && offensive(cfg.intent) && cfg.actor!==id && !stopped(s,t,id)) {
-      for(const skill of library(s,t,id,reg).filter(x=>kind(x)==='反应')) {
+    if(action.out.result.发动 && offensive(cfg.intent) && cfg.actor!==id && !stopped(s,t,id) && scale.rolePresence(s,id,t).canAct) {
+      for(const skill of viewLibrary(s,t,id,reg).filter(x=>kind(x)==='反应')) {
         // 同窗口里的独立护持仍可启动，依赖命中/破防的反应由事件条件自身拦下。
         if(!reactionFits(s,t,id,skill,action.out,action.ticket.input))continue;
         const next=[...accepted,skill.id];
@@ -1889,7 +3460,7 @@ function createCombatState(engine,scale) {
         const alt=await simulate(next,true);
         const preview=alt.out;
         if(preview.unfunded?.length)continue;
-        if(setting(t,id,skill.id).ask) {
+        if(setting(t,skillOwner(skill,id),skill.id).ask) {
           const choice=await ask(action.ticket,{title:skill.name,kind:'反应',roll:action.out.roll,dc:action.out.roll.dc,
             options:[{label:'发动 · '+skill.name,value:true,preview:preview.roll,previewResult:preview.result},
               {label:'跳过',value:false,preview:action.out.roll,previewResult:action.out.result}]});
@@ -1904,18 +3475,22 @@ function createCombatState(engine,scale) {
     }
     return action;
   }
-  function advanceClock(s,t,starting) {
-    for(const e of [...t.statuses])if(starting.has(e) && e.life==='回合' && --e.remaining<=0)remove(t,s,e);
+  function advanceClock(s,t,starting,reg) {
+    const ids=[...new Set(['玩家',...Object.keys(s.角色状态||{}).filter(id=>present(role(s,id)))])];
+    const histReq=collectHistoryReq(s,t,reg,ids);
+    if(histReq.used||t.history?.length)captureHistory(s,t,reg,ids,histReq);
+    for(const e of [...t.statuses])if(starting.has(e) && e.life==='回合' && --e.remaining<=0)remove(t,s,e,{reg});
     t.once=[];t.round=(t.round||0)+1;
+    syncActiveBindings(s,t,reg);
   }
-  function applyAction(s,t,{ticket,out},floor,roundId) {
+  function applyAction(s,t,{ticket,out},floor,roundId,reg=null) {
     const {actor,target}=ticket.input;
     t.resources=copy(out.resources);
     const apply=(owner,name)=>change(t,{owner,name,source:ticket.id},s);
     tick(s,t,ticket,out);
-    if(out.result.发动)charge(t,actor,ticket.skill);
+    if(out.result.发动)charge(t,skillOwner(ticket.skill,actor),ticket.skill);
     for(const x of out.procs||[])charge(t,x.owner,x);
-    if(out.reacted)for(const sk of ticket.counters || (ticket.counter?[ticket.counter]:[]))if(!out.unfunded?.includes(sk.id))charge(t,target,sk);
+    if(out.reacted)for(const sk of ticket.counters || (ticket.counter?[ticket.counter]:[]))if(!out.unfunded?.includes(sk.id))charge(t,skillOwner(sk,target),sk);
     if(out.injury){
       apply(target,out.injury);
       for(let i=1;i<(out.weight||1);i++)change(t,{owner:target,name:out.injury,source:ticket.id+'/weight/'+i},s);
@@ -1951,11 +3526,69 @@ function createCombatState(engine,scale) {
         }else change(t,{owner:h.owner,caster:h.caster,name:h.grade,source:ticket.id+'/hit/'+index+'/'+i},s);
       }
     }
+    const injuredIds=new Set();
+    if(out.injury)injuredIds.add(target);
+    if(out.result.我方挂彩)injuredIds.add(actor);
+    for(const h of out.hits||[])if(h.grade!=='恢复')injuredIds.add(h.owner);
+    for(const injuredId of injuredIds){
+      for(const bindStatus of [...t.statuses]){
+        if(bindStatus.bind?.原身空壳&&bindStatus.caster===injuredId&&bindStatus.owner!==injuredId&&bindStatus.bind.空壳受创断开!==false){
+          remove(t,s,bindStatus);
+        }
+      }
+    }
+    const deaths=out.deathInfos||out.confirmedDeaths||(out.deathInfo?[out.deathInfo]:[]);
+    if(out.confirmedDeath&&deaths.length){
+      for(const d of deaths){
+        if(d.victimId!=='玩家'){
+          const rec=role(s,d.victimId);
+          if(rec)rec.生死状态='死亡';
+          change(t,{owner:d.victimId,caster:d.killerId||actor,name:'确认死亡',life:'永久',source:ticket.id},s);
+          if(!t.statuses.some(e=>e.owner===d.victimId&&e.name==='溃败'))change(t,{owner:d.victimId,caster:d.killerId||actor,name:'溃败',source:ticket.id+'/death'},s);
+        }else{
+          const aid=roundId||ticket.id;
+          t.playerDead={
+            actionId:aid,confirmedDeath:true,
+            reason:d.reason||'致命击溃',
+            killerId:d.killerId||actor,killerName:d.killerName||name(s,d.killerId||actor),
+            afterglowSummary:d.afterglowSummary||out.afterglowSummary||'',
+            worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||'',
+            floor:Number.isInteger(floor)?floor:-1,diedAt:new Date().toISOString(),settled:true
+          };
+          t.pendingDeathChoice={
+            id:'death/'+aid,actionId:aid,trigger:'confirmedDeath',
+            reason:d.reason||'致命击溃',
+            afterglowSummary:d.afterglowSummary||out.afterglowSummary||'',
+            victimId:'玩家',victimName:name(s,'玩家'),
+            killerId:d.killerId||actor,killerName:d.killerName||name(s,d.killerId||actor),
+            worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||'',
+            settled:true
+          };
+        }
+      }
+    }
+    if(!t.pendingDeathChoice&&out.reentryTrigger?.owner==='玩家'){
+      const aid=roundId||ticket.id;
+      t.pendingDeathChoice={
+        id:'reentry/'+aid,actionId:aid,trigger:'skill',
+        reason:out.reentryTrigger.reason||out.reentryTrigger.skill||'特殊跨界技能',
+        afterglowSummary:out.afterglowSummary||'',
+        victimId:'玩家',victimName:name(s,'玩家'),
+        killerId:target||'',killerName:name(s,target||''),
+        worldId:s.世界?.作品ID||'',chapter:s.世界?.章节号??'',timePoint:s.世界?.时间点||'',
+        settled:true
+      };
+    }
+    syncActiveBindings(s,t);
     const response=out.reacted?(ticket.counters||[ticket.counter]).map(x=>x?.name).filter(Boolean).join('、'):'';
     t.log.push({id:ticket.id,roundId,floor,hits:out.hits,clock:ticket.input.clock,items:[...(out.changes||[]).filter(x=>x.ref).map(x=>x.ref),...(ticket.spend||[]).map(x=>x.ref),...(out.result.装备受损?(ticket.equipped||[]).slice(0,1):[])],
       title:ticket.title,actor:ticket.actor,target:ticket.target,intent:ticket.input.intent,direction:direction(ticket,out),
       roll:out.roll,checks:out.checks||[],learned:out.learned||[],tape:out.tape,choices:out.choices,result:out.result,bits:out.bits,
       ignored:out.ignored,trace:out.trace,force:out.force,injury:out.injury,morale:out.morale,effects:out.effects,concepts:out.concepts,
+      ...(out.lethal!==undefined?{lethal:out.lethal}:{}),...(out.confirmedDeath!==undefined?{confirmedDeath:out.confirmedDeath}:{}),
+      ...(out.deathInfo?{deathInfo:out.deathInfo}:{}),...(deaths.length?{deathInfos:deaths}:{}),
+      ...(out.revival?{revival:out.revival}:{}),...(out.revivals?.length?{revivals:out.revivals}:{}),
+      ...(out.afterglowSummary?{afterglowSummary:out.afterglowSummary}:{}),...(out.reentryTrigger?{reentryTrigger:out.reentryTrigger}:{}),
       reacted:out.reacted,response,causes:[...(ticket.causes||[]).filter(k=>!k.startsWith('武器 · ')||out.result.穿透 && out.bits.有杀伤 && !out.bits.装备损毁),...(out.procs||[]).map(x=>'被动 · '+x.name)],broken:out.broken});
   }
   function roundStamp(s) {
@@ -1965,18 +3598,21 @@ function createCombatState(engine,scale) {
       const r=role(s,id);return [r.信任度,r.敌对,r.同行,r.杂兵组,r.队伍成员,r.即时状态,r.战力基准];
     }),t.ready,t.sides,t.switches,t.skills,t.statuses,t.resources,t.profiles,t.hints,t.encounter,t.uses,t.locks,t.level,t.round,t.once]);
   }
-  async function planRound(source,reg,{chat,floor,show=id=>name(source,id),ask,rng,text=''}) {
+  async function planRound(source,reg,{chat,branch:branchKey='',floor,show=id=>name(source,id),ask,rng,text=''}) {
     const raw=source.能力?.战术;
-    if(!raw || raw.pending || !raw.ready && !raw.encounter)return null;
+    if(!raw || raw.pending || isPlayerDead(raw) || !raw.ready && !raw.encounter)return null;
     const stamp=roundStamp(source),s=copy(source),t=get(s);
     engine.refresh(t.resources,'每天',dayOf(s),rng);
     (s.能力??={}).战术=t;
     if(t.ready?.skill) {
-      const current=library(s,t,'玩家',reg).find(x=>x.id===t.ready.skill);
+      const current=viewLibrary(s,t,'玩家',reg).find(x=>x.id===t.ready.skill);
       if(!current || kind(current)!=='主动' || ['日常','制作'].includes(current.intent))throw Error('招式已变化，请重新选择');
       t.ready={...t.ready,intent:current.intent||'攻击'};
     }
     const actors=participants(s,t,reg,show);
+    const allIds=['玩家',...actors.map(a=>a.id)];
+    const histReq=collectHistoryReq(s,t,reg,allIds);
+    if(!t.history?.length&&histReq.used)captureHistory(s,t,reg,allIds,histReq);
     const foes=actors.filter(a=>a.enemy).map(a=>a.id);
     const actions=[];
     async function clock(event){
@@ -1998,7 +3634,7 @@ function createCombatState(engine,scale) {
           target=a.ticket.input.frame.members.find(v=>v.side===team&&!stopped(s,t,v.id))?.id;
           if(!target)continue;
         }
-        const sk=x.skill&&library(s,t,x.actor,reg).find(v=>v.id===x.skill||v.name===x.skill);
+        const sk=x.skill&&viewLibrary(s,t,x.actor,reg).find(v=>v.id===x.skill||v.name===x.skill);
         if(x.skill&&(!sk||!available(s,t,x.actor,sk)||kind(sk)!=='主动'))continue;
         const next=await act({actor:x.actor,target,skill:sk?.id,intent:sk?.intent||'攻击'},new Set([...path,token]));
         if(x.intercept&&next.out.result.命中){
@@ -2018,35 +3654,43 @@ function createCombatState(engine,scale) {
     }
     await clock('回合开始');
     if(t.ready) {
-      const {target,skill,items}=t.ready;
+      const {target,skill,items,lethalAttack,lethalOverride}=t.ready;
       if(!['玩家','对方'].includes(target)&&(!kit.visible(s,target)||!present(role(s,target))||!show(target)))throw Error('目标已不在场');
-      const sk=library(s,t,'玩家',reg).find(x=>x.id===skill);
+      const sk=viewLibrary(s,t,'玩家',reg).find(x=>x.id===skill);
       if(skill && (!sk || kind(sk)!=='主动' || !available(s,t,'玩家',sk)))throw Error('待发技能暂不可用，请重新选择');
       const intent=sk?.intent||t.ready.intent||'攻击';
-      if(!stopped(s,t,'玩家')&&!(offensive(intent)&&t.statuses.some(e=>e.owner===target&&['溃败','撤退','溃逃'].includes(e.name))))await act({actor:'玩家',target,skill,items,intent,enemy:t.level});
-    }else if(t.encounter && !stopped(s,t,'玩家')) {
+      const overrideVal=typeof lethalOverride==='boolean'?lethalOverride:typeof lethalAttack==='boolean'?lethalAttack:undefined;
+      if(!stopped(s,t,'玩家')&&!isPlayerDead(t)&&!resolveView(s,t,'玩家',reg).isShell&&!(offensive(intent)&&t.statuses.some(e=>e.owner===target&&['溃败','撤退','溃逃'].includes(e.name))))
+        await act({actor:'玩家',target,skill,items,intent,enemy:t.level,...(overrideVal!==undefined?{lethalOverride:overrideVal}:{})});
+    }else if(t.encounter && !stopped(s,t,'玩家') && !isPlayerDead(t) && !resolveView(s,t,'玩家',reg).isShell) {
       const cfg=automatic(s,reg,text,show);
       if(cfg && !stopped(s,t,cfg.input.target) && foes.includes(cfg.input.target) && (!cfg.skill.id || available(s,t,'玩家',cfg.skill)))
         await act({actor:'玩家',target:cfg.input.target,skill:cfg.skill.id,intent:cfg.input.intent});
     }
     const moved=new Set();
-    if(!actions.some(a=>a.out.result.脱离)) for(const unit of actors) {
+    if(!actions.some(a=>a.out.result.脱离)&&!isPlayerDead(t)&&!t.pendingDeathChoice) for(const unit of actors) {
       if(unit.group && moved.has(unit.group))continue;
       const cfg=selectNpc(s,t,reg,unit,actors);
       if(cfg){await act(cfg);if(unit.group)moved.add(unit.group);}
     }
-    await clock('回合结束');
-    const active=foes.filter(id=>!t.statuses.some(e=>e.owner===id&&['投降','溃败','溃逃','撤退'].includes(e.name)&&kit.active(s,t,e)));
-    const encounter=active.length && !actions.some(a=>a.ticket.input.actor==='玩家'&&a.out.result.脱离)?{foes:active}:null;
-    if(!actions.length)return {id:uid(),stamp,chat,origin:floor,scene:scene(s),idle:true,encounter,revision:t.revision,
+    if(!isPlayerDead(t)&&!t.pendingDeathChoice)await clock('回合结束');
+    const active=foes.filter(id=>!t.statuses.some(e=>e.owner===id&&['投降','溃败','溃逃','撤退','确认死亡'].includes(e.name)&&kit.active(s,t,e)));
+    const playerDead=isPlayerDead(t)||t.pendingDeathChoice?.trigger==='confirmedDeath';
+    const keepEnemyLethal=t.encounter?.enemyLethal!==undefined?{enemyLethal:t.encounter.enemyLethal}:{};
+    const encounter=!playerDead && active.length && !actions.some(a=>a.ticket.input.actor==='玩家'&&a.out.result.脱离)?{foes:active,...keepEnemyLethal}:null;
+    if(!actions.length)return {id:uid(),stamp,chat,chatId:chat||'',branch:branchKey||'',origin:floor,scene:scene(s),idle:true,encounter,revision:t.revision,
       direction:encounter?'交战双方暂未得手，只写戒备、观望与周旋。':'对峙暂告一段落。'};
     const first=actions[0];
-    return {id:first.ticket.id,stamp,chat,origin:floor,revision:t.revision,...first,actions,encounter,
+    const cleanActions=actions.map(a=>({ticket:stripTicketHistory(a.ticket),out:a.out}));
+    const summary=pendingSummary(s,cleanActions,first.ticket.id);
+    const deathChoice=t.pendingDeathChoice?{...copy(t.pendingDeathChoice),actionId:first.ticket.id,chatId:chat||'',branch:branchKey||'',settled:false}:summary.deathChoice;
+    return {id:first.ticket.id,actionId:first.ticket.id,stamp,chat,chatId:chat||'',branch:branchKey||'',origin:floor,revision:t.revision,...cleanActions[0],...summary,actions:cleanActions,encounter,
+      ...(deathChoice?{deathChoice}:{}),
       direction:actions.map(a=>direction(a.ticket,a.out)).join('\n')};
   }
   function stageRound(s,round) {
     const t=get(s);
-    if(!round || t.pending || round.revision!==t.revision || round.stamp!==roundStamp(s))return false;
+    if(!round || t.pending || isPlayerDead(t) || round.revision!==t.revision || round.stamp!==roundStamp(s))return false;
     if(round.idle){
       if(round.scene!==scene(s))return false;
       t.pending=copy(round);
@@ -2054,56 +3698,51 @@ function createCombatState(engine,scale) {
       if(round.ticket.scene!==scene(s)||t.log.some(x=>x.id===round.id))return false;
       t.pending=copy(round);
     }
+    t.pending.chatId=t.pending.chatId||t.pending.chat||'';
+    if(t.pending.deathChoice)t.pendingDeathChoice={...copy(t.pending.deathChoice),actionId:t.pending.actionId||t.pending.id,chatId:t.pending.chatId,branch:t.pending.branch||'',settled:false};
     delete t.pending.stamp;
     delete t.ready;
     (s.能力??={}).战术=t;
     return true;
   }
-  function settle(s,before,chat,floor) {
+  function settle(s,before,chat,floor,reg=null) {
     const prev=get(before),p=prev.pending;
-    if(!p || p.chat!==chat || floor<0 || floor<=(p.origin??-1) || get(s).log.some(x=>x.id===p.id))return false;
+    if(!p || p.chat!==chat || floor<0 || floor<=(p.origin??-1))return false;
+    if(p.idle&&floor!==p.origin+1)return false;
+    if(!p.idle&&p.actions&&floor!==p.origin+1)return false;
+    const check=validatePendingCommit(s,prev,reg,p,{before,liveLog:get(s).log,chatId:chat});
+    if(!check.ok)return false;
     if(p.idle){
-      if(floor!==p.origin+1 || p.scene!==scene(before) || s.能力?.战术?.lastIdle?.id===p.id)return false;
       const t=copy(prev);
       delete t.pending;delete t.hints;
-      advanceClock(s,t,new Set(t.statuses));
-      if(p.encounter)t.encounter=copy(p.encounter);else endFight(s,t);
+      advanceClock(s,t,new Set(t.statuses),reg);
+      if(p.encounter)t.encounter=copy(p.encounter);else endFight(s,t,reg);
       t.lastIdle={id:p.id,floor};t.revision++;
       (s.能力??={}).战术=t;
       return true;
     }
-    if(!p.ticket || p.ticket.scene!==scene(before))return false;
-    if(p.actions && floor!==p.origin+1)return false;
-    const checked=new Set();
-    for(const {ticket,out} of p.actions||[p])for(const change of out.changes||[]){
-      if(change.ref&&!checked.has(change.ref)){
-        checked.add(change.ref);
-        const v=kit.inventory(s,change.owner,true).find(x=>x.ref===change.ref);
-        const expected=ticket.input.frame?.book.find(x=>x.ref===change.ref);
-        if(!v||!expected||(v.item.数量??1)!==expected.value||v.item.损坏)return false;
-      }
-    }
     const t=copy(prev), starting=new Set(t.statuses.filter(e=>e.life==='回合'));
+    const pid=check.actionId;
     delete t.pending;
     for(const a of p.actions||[p]){
       for(const e of a.out.effects||[])for(const old of starting)if(effectId(old)===effectId(e))starting.delete(old);
-      applyAction(s,t,a,floor,p.id);
+      applyAction(s,t,a,floor,pid,reg);
     }
     // 只认正式回执中由仍在交战转为全体退场的敌方。预览、空过、撤退和手动结束都没有胜利记录。
     const actions=p.actions||[p];
     const foes=[...new Set(actions.flatMap(a=>(a.ticket.input.frame?.members||[]).filter(m=>m.side===1).map(m=>m.id)))].sort();
     const routed=(state,tactics,id)=>tactics.statuses.some(e=>e.owner===id&&['投降','溃败','溃逃','撤退'].includes(e.name)&&kit.active(state,tactics,e));
     if(!p.encounter && foes.some(id=>!routed(before,prev,id)) && foes.every(id=>routed(s,t,id))
-        && !routed(s,t,'玩家') && !kit.isOut(s,'玩家',t)
+        && !routed(s,t,'玩家') && !kit.isOut(s,'玩家',t) && !isPlayerDead(t)
         && !actions.some(a=>a.ticket.input.actor==='玩家'&&a.out.result.脱离)
         && actions.some(a=>!['日常','制作'].includes(a.ticket.input.intent))){
       t.log.at(-1).victory=foes;
     }
-    if(!['日常','制作'].includes(p.ticket.input.intent))advanceClock(s,t,starting);
+    if(!['日常','制作'].includes(p.ticket.input.intent))advanceClock(s,t,starting,reg);
     if(p.actions){
       t.hints=[];
       if(p.encounter)t.encounter=copy(p.encounter);
-      else if(prev.encounter || p.actions.some(a=>a.ticket.input.target!=='对方' && offensive(a.ticket.input.intent)))endFight(s,t);
+      else if(prev.encounter || p.actions.some(a=>a.ticket.input.target!=='对方' && offensive(a.ticket.input.intent)))endFight(s,t,reg);
     }
     t.revision++;
     (s.能力??={}).战术=t;
@@ -2112,8 +3751,8 @@ function createCombatState(engine,scale) {
   // 不读技能文案。日常闲聊和不明确的动作不触发。
   function automatic(s,reg,text,display=id=>name(s,id)) {
     const t=get(s);
-    if (t.pending || !text || /不打|没有攻击|停止战斗|别动手|假如/.test(text)) return null;
-    const skill=library(s,t,'玩家',reg).sort((a,b)=>String(b.name).length-String(a.name).length).find(x=>kind(x)==='主动' && x.name && text.includes('施放'+x.name));
+    if (t.pending || isPlayerDead(t) || !text || /不打|没有攻击|停止战斗|别动手|假如/.test(text)) return null;
+    const skill=viewLibrary(s,t,'玩家',reg).sort((a,b)=>String(b.name).length-String(a.name).length).find(x=>kind(x)==='主动' && x.name && text.includes('施放'+x.name));
     if (['日常','制作'].includes(skill?.intent)) return null;
     if (!skill && !/(?:我|立刻|直接|当即|马上|^)(?:挥剑|出拳|攻击|开枪|挥刀|进攻|斩向|刺向)/.test(text)) return null;
     const target=Object.keys(s.角色状态 || {}).find(id=>present(s.角色状态[id]) && s.角色状态[id].显示名 && display(id) && text.includes(display(id)));
@@ -2184,7 +3823,8 @@ function createCombatState(engine,scale) {
       if (b.op==='赋予能力' && !kit.attributes.includes(b.key)) throw Error();
       if (b.op==='加减状态' && (![...engine.atoms.scopes,'队伍','周身','战场'].includes(b.target)
         || !['增加','移除','解除同名'].includes(b.mode) || b.life && !['回合','分钟','按次','专注','永久','本场'].includes(b.life))) throw Error();
-      for (const k of ['then','else','body','blocks']) if (Array.isArray(b[k])) b[k]=b[k].map(normalizeBlock);
+      for (const k of ['then','else','body','blocks','onExit']) if (Array.isArray(b[k])) b[k]=b[k].map(normalizeBlock);
+      if (b.bind && Array.isArray(b.bind.战后反噬)) b.bind={...b.bind,战后反噬:b.bind.战后反噬.map(normalizeBlock)};
       engine.validate([b]);
       return b;
     } catch {return specialTerm(raw);}
@@ -2257,7 +3897,7 @@ function decide(s,t,reg,key,decision,edit) {
     t.decisions.push(key);
     return true;
   }
-  return {isUnavailableRole:scale.isUnavailableRole,normalizeBlock,sameSkill,standingTraits,kind,hasOmen,setting,toggle,limit,available,participants,selectNpc,readHints,stripHints,planRound,stageRound,skillRef,linkProposal,mirrorItems,proposalParts,receiveProposals,decide,learn,kit,library,inspect,recompile,saveSkill,maintain,endFight,sceneRange,replyFloor,chatKey,branch,modes,get,list,dayOf,actorLevel,equipment,present,name,uid,prepare,direction,stage,settle,change,automatic};
+  return {isUnavailableRole:scale.isUnavailableRole,rolePresence:scale.rolePresence,isPlayerDead,resolveLethalIntent,cancelPending,validatePendingCommit,commitPendingForDeathChoice,suspendFightScene,restoreSuspendedFightScene,archiveAndResetScene,resolveView,activeBindings,syncActiveBindings,viewLibrary,viewPassives,remove,normalizeBlock,sameSkill,standingTraits,kind,hasOmen,setting,toggle,limit,available,participants,selectNpc,readHints,stripHints,planRound,stageRound,skillRef,linkProposal,mirrorItems,proposalParts,receiveProposals,decide,learn,kit,library,inspect,recompile,saveSkill,maintain,endFight,sceneRange,replyFloor,chatKey,branch,modes,get,list,dayOf,actorLevel,equipment,present,name,uid,prepare,direction,stage,settle,change,automatic};
 }
 
 const KSTactics = createCombatState(KSCombat, KSScale);
@@ -5950,6 +7590,7 @@ const KS_ECONOMY_BENCHMARK = Object.freeze({
 });
 
 const KS_ECONOMY_MAX_BALANCE = 999999999;
+const KS_ECONOMY_MAX_SAFE_BALANCE = Number.MAX_SAFE_INTEGER;
 
 const _ksEconScale = 10000;
 const _ksEconScaleBig = 10000n;
@@ -6069,6 +7710,108 @@ function _ksEconResolveActiveWorld(registry, activeWorldId, worldCfg) {
     if (found) return found;
   }
   return worldCfg || null;
+}
+
+function _ksEconResolveWorldOrStub(registry, worldId, activeWorld = null) {
+  const targetId = String(worldId || '').trim();
+  if (!targetId) return activeWorld || null;
+  if (activeWorld && typeof activeWorld === 'object' && String(activeWorld.id || '').trim() === targetId) {
+    return activeWorld;
+  }
+  if (registry?.worlds && registry.worlds[targetId]) {
+    return registry.worlds[targetId];
+  }
+  if (Array.isArray(registry?.worldList)) {
+    const found = registry.worldList.find(w => w?.id === targetId);
+    if (found) return found;
+  }
+  return { id: targetId };
+}
+
+function _ksEconInferWorldFromPrimaryId(curId, registry = null) {
+  const raw = String(curId || '').trim();
+  const m = raw.match(/^primary[:_](.+)$/);
+  if (!m) return '';
+  const suffix = m[1].trim();
+  if (!suffix) return '';
+  const worlds = _ksEconExtractWorlds(registry, null);
+  for (const w of worlds) {
+    const wId = String(w?.id || '').trim();
+    if (wId && (wId === suffix || _ksEconWorldSlug(wId) === suffix)) return wId;
+  }
+  for (const wId of Object.keys(_ksEconFallbackWorldRates)) {
+    if (wId === suffix || _ksEconWorldSlug(wId) === suffix) return wId;
+  }
+  return '';
+}
+
+function _ksEconResolveEntityWorldId(entity, linkedAsset = null, fallbackWorldId = '', currencyId = '', registry = null) {
+  const direct = String(entity?.所属世界 || '').trim();
+  if (direct) return direct;
+  const fromAsset = String(linkedAsset?.所属世界 || '').trim();
+  if (fromAsset) return fromAsset;
+  const fromCur = _ksEconInferWorldFromPrimaryId(currencyId, registry);
+  if (fromCur) return fromCur;
+  return String(fallbackWorldId || '').trim();
+}
+
+function _ksEconResolveLinkedAsset(linkedTarget, assetsMap, targetWorldId = '') {
+  const ref = String(linkedTarget || '').trim();
+  if (!ref || !assetsMap || typeof assetsMap !== 'object' || Array.isArray(assetsMap)) return null;
+  const reqWorld = String(targetWorldId || '').trim();
+  if (Object.hasOwn(assetsMap, ref) && assetsMap[ref] && typeof assetsMap[ref] === 'object' && !Array.isArray(assetsMap[ref])) {
+    const assetWorld = String(assetsMap[ref].所属世界 || '').trim();
+    if (!reqWorld || !assetWorld || assetWorld === reqWorld) {
+      return { key: ref, asset: assetsMap[ref] };
+    }
+    return null;
+  }
+  const matches = [];
+  for (const [k, a] of Object.entries(assetsMap)) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) continue;
+    const dn = String(a.显示名 || '').trim();
+    if (!dn || dn !== ref) continue;
+    const assetWorld = String(a.所属世界 || '').trim();
+    if (reqWorld && assetWorld && assetWorld !== reqWorld) continue;
+    matches.push({ key: k, asset: a, explicitWorldMatch: Boolean(reqWorld && assetWorld === reqWorld) });
+  }
+  if (matches.length === 1) return { key: matches[0].key, asset: matches[0].asset };
+  if (matches.length > 1 && reqWorld) {
+    const exactWorldMatches = matches.filter(m => m.explicitWorldMatch);
+    if (exactWorldMatches.length === 1) return { key: exactWorldMatches[0].key, asset: exactWorldMatches[0].asset };
+  }
+  return null;
+}
+
+function _ksEconStampWorldOnUntaggedEntries(holding, worldId, registry = null) {
+  const wId = String(worldId || '').trim();
+  if (!holding || typeof holding !== 'object' || !wId) return;
+  const assetsMap = holding.资产 && typeof holding.资产 === 'object' && !Array.isArray(holding.资产)
+    ? holding.资产
+    : null;
+  if (assetsMap) {
+    for (const asset of Object.values(assetsMap)) {
+      if (!asset || typeof asset !== 'object' || Array.isArray(asset)) continue;
+      if (!String(asset.所属世界 || '').trim()) {
+        const inferred = _ksEconInferWorldFromPrimaryId(asset.估值币种 || asset.收益币种 || '', registry);
+        asset.所属世界 = inferred || wId;
+      }
+    }
+  }
+  const recurringMap = holding.固定收支 && typeof holding.固定收支 === 'object' && !Array.isArray(holding.固定收支)
+    ? holding.固定收支
+    : null;
+  if (recurringMap) {
+    for (const item of Object.values(recurringMap)) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (!String(item.所属世界 || '').trim()) {
+        const inferred = _ksEconInferWorldFromPrimaryId(item.币种 || '', registry);
+        const linked = _ksEconResolveLinkedAsset(item.关联对象, assetsMap, inferred || wId);
+        const linkedWorld = String(linked?.asset?.所属世界 || '').trim();
+        item.所属世界 = linkedWorld || inferred || wId;
+      }
+    }
+  }
 }
 
 function _ksEconCrossBeaconCredits(registry) {
@@ -6504,27 +8247,43 @@ function computePortfolioCredits(statData = {}, worldCfg = null, registry = null
   }
 
   let assetsCount = 0;
+  let ownedAssetsCount = 0;
+  let rentedBasesCount = 0;
   let assetsLocalValue = 0;
   let assetsCredits = 0;
   const assetsMap = holding.资产 && typeof holding.资产 === 'object' ? holding.资产 : {};
   for (const [assetKey, asset] of Object.entries(assetsMap)) {
     if (!asset || typeof asset !== 'object') continue;
     assetsCount += 1;
-    const val = Number.isFinite(Number(asset.估值)) && Number(asset.估值) > 0 ? Math.round(Number(asset.估值)) : 0;
+    const isRented = String(asset.持有方式 || '自有').trim() === '租住';
+    if (isRented) rentedBasesCount += 1;
+    else ownedAssetsCount += 1;
+    const val = isRented
+      ? 0
+      : (Number.isFinite(Number(asset.估值)) && Number(asset.估值) > 0 ? Math.round(Number(asset.估值)) : 0);
     const valCurId = String(asset.估值币种 || 'primary').trim() || 'primary';
-    const valRate = getCurrencyRate(valCurId, activeWorld, registry) || primaryRate;
+    const assetWorldId = _ksEconResolveEntityWorldId(asset, null, activeWorldId, valCurId, registry);
+    const assetWorld = _ksEconResolveWorldOrStub(registry, assetWorldId, activeWorld);
+    const assetPrimaryDef = _ksEconResolveCurrencyDef('primary', assetWorld, registry) || primaryDef;
+    const valCurDef = _ksEconResolveCurrencyDef(valCurId, assetWorld, registry) || assetPrimaryDef;
+    const valRate = _ksEconPositiveNumber(valCurDef?.creditRate, 0)
+      || _ksEconPositiveNumber(assetPrimaryDef?.creditRate, primaryRate);
     const credits = normalizeDecimalCredit(val * valRate);
     assetsLocalValue += val;
     assetsCredits = normalizeDecimalCredit(assetsCredits + credits);
     items.push({
-      kind: 'asset',
+      kind: isRented ? 'rented_base' : 'asset',
       id: assetKey,
       name: String(asset.显示名 || assetKey),
-      symbol: primaryDef?.symbol || '',
+      worldId: assetWorldId,
+      currencyId: valCurDef?.id || valCurId,
+      currencyName: valCurDef?.name || assetPrimaryDef?.name || '',
+      symbol: valCurDef?.symbol || assetPrimaryDef?.symbol || '',
       amount: val,
       creditRate: valRate,
       credits,
       allowDecimal: false,
+      ownership: isRented ? '租住' : '自有',
     });
   }
 
@@ -6551,6 +8310,8 @@ function computePortfolioCredits(statData = {}, worldCfg = null, registry = null
     crossBeaconAmount,
     crossBeaconCredits,
     assetsCount,
+    ownedAssetsCount,
+    rentedBasesCount,
     assetsLocalValue,
     assetsCredits,
     items,
@@ -6637,7 +8398,7 @@ function previewCurrencyExchange({
 
   const rawMax = Number(maxBalance);
   const effectiveMaxBalance = Number.isFinite(rawMax) && rawMax > 0
-    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawMax))
+    ? Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, Math.floor(rawMax))
     : KS_ECONOMY_MAX_BALANCE;
   const effectiveMaxBig = BigInt(effectiveMaxBalance);
 
@@ -6645,8 +8406,8 @@ function previewCurrencyExchange({
   if (!Number.isFinite(rawNum) || rawNum <= 0) {
     return fail('请输入大于 0 的兑换数量');
   }
-  if (rawNum > KS_ECONOMY_MAX_BALANCE) {
-    return fail(`单次兑换数量不能超过 ${KS_ECONOMY_MAX_BALANCE.toLocaleString('en-US')}`);
+  if (rawNum > effectiveMaxBalance) {
+    return fail(`单次兑换数量不能超过 ${effectiveMaxBalance.toLocaleString('en-US')}`);
   }
 
   const requestedInput = fromCurrency.allowDecimal
@@ -6661,8 +8422,8 @@ function previewCurrencyExchange({
     const availNum = Number(availableBalance);
     const avail = Number.isFinite(availNum) && availNum > 0
       ? (fromCurrency.allowDecimal
-        ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, availNum), KS_ECONOMY_BENCHMARK.maxDecimals)
-        : Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(availNum)))
+        ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, availNum), KS_ECONOMY_BENCHMARK.maxDecimals)
+        : Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, Math.floor(availNum)))
       : 0;
     if (requestedInput > avail) {
       return fail(`可用 ${fromCurrency.name} 余额不足（当前 ${formatCurrencyAmount(avail, fromCurrency)}）`);
@@ -6672,10 +8433,10 @@ function previewCurrencyExchange({
   const hasTargetBalance = targetBalance !== undefined && targetBalance !== null;
   const rawTargetNum = hasTargetBalance ? Number(targetBalance) : 0;
   const safeTargetInt = Number.isFinite(rawTargetNum) && rawTargetNum > 0
-    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawTargetNum))
+    ? Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, Math.floor(rawTargetNum))
     : 0;
   const safeTargetDec = Number.isFinite(rawTargetNum) && rawTargetNum > 0
-    ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawTargetNum), KS_ECONOMY_BENCHMARK.maxDecimals)
+    ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, rawTargetNum), KS_ECONOMY_BENCHMARK.maxDecimals)
     : 0;
 
   const isCrossWorld = Boolean(
@@ -6784,13 +8545,17 @@ const computeExchangeQuote = previewCurrencyExchange;
 function computeLegacyCreditCashout(legacyCredits, primaryRate, opts = {}) {
   const rawCredits = Number(typeof legacyCredits === 'string' ? legacyCredits.trim() : legacyCredits);
   const rate = _ksEconPositiveNumber(primaryRate, 0);
+  const rawMax = Number(opts?.maxBalance);
+  const effectiveMaxBalance = Number.isFinite(rawMax) && rawMax > 0
+    ? Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, Math.floor(rawMax))
+    : KS_ECONOMY_MAX_BALANCE;
   const fail = error => ({
     ok: false,
     error,
-    inputCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
+    inputCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
     debitCredits: 0,
     outputPrimary: 0,
-    remainderCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
+    remainderCredits: Number.isFinite(rawCredits) && rawCredits > 0 ? normalizeDecimalCredit(Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, rawCredits), KS_ECONOMY_BENCHMARK.maxDecimals) : 0,
     roundedUpBonusCredits: 0,
     creditValue: 0,
   });
@@ -6798,8 +8563,8 @@ function computeLegacyCreditCashout(legacyCredits, primaryRate, opts = {}) {
   if (!Number.isFinite(rawCredits) || rawCredits <= 0) {
     return fail('当前没有可折现的旧版留存信用点');
   }
-  if (rawCredits > KS_ECONOMY_MAX_BALANCE) {
-    return fail(`旧版留存信用点超出上限 ${KS_ECONOMY_MAX_BALANCE.toLocaleString('en-US')}`);
+  if (rawCredits > effectiveMaxBalance) {
+    return fail(`旧版留存信用点超出上限 ${effectiveMaxBalance.toLocaleString('en-US')}`);
   }
   const inputCredits = normalizeDecimalCredit(rawCredits, KS_ECONOMY_BENCHMARK.maxDecimals);
   if (inputCredits <= 0) {
@@ -6809,14 +8574,10 @@ function computeLegacyCreditCashout(legacyCredits, primaryRate, opts = {}) {
     return fail('主货币汇率配置无效');
   }
 
-  const rawMax = Number(opts?.maxBalance);
-  const effectiveMaxBalance = Number.isFinite(rawMax) && rawMax > 0
-    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(rawMax))
-    : KS_ECONOMY_MAX_BALANCE;
   const effectiveMaxBig = BigInt(effectiveMaxBalance);
   const hasTarget = opts?.targetBalance !== undefined && opts?.targetBalance !== null;
   const targetInt = hasTarget && Number.isFinite(Number(opts.targetBalance)) && Number(opts.targetBalance) > 0
-    ? Math.min(KS_ECONOMY_MAX_BALANCE, Math.floor(Number(opts.targetBalance)))
+    ? Math.min(KS_ECONOMY_MAX_SAFE_BALANCE, Math.floor(Number(opts.targetBalance)))
     : 0;
 
   const creditsU = BigInt(Math.round(inputCredits * _ksEconScale));
@@ -7080,7 +8841,125 @@ function parseGameTimeDays(timeStr) {
   return null;
 }
 
-function computeDueAssetIncome(asset, currentGameTimeStr) {
+function parseGameTimeMinutes(timeStr) {
+  const parsed = parseGameTimeDays(timeStr);
+  if (!parsed) return null;
+  const raw = String(parsed.raw || timeStr || '').trim();
+  const suffix = String(parsed.timeSuffix || '').trim();
+  const tm = suffix.match(/^(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?$/)
+    || raw.match(/(?:^|[\s·T-])(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?\s*$/);
+  if (tm) {
+    const hh = Number(tm[1]);
+    const mm = Number(tm[2]);
+    const ss = tm[3] !== undefined ? Number(tm[3]) : 0;
+    if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+      const timeOfDayMinutes = hh * 60 + mm + (ss / 60);
+      return {
+        ...parsed,
+        hasTimeOfDay: true,
+        hour: hh,
+        minute: mm,
+        second: ss,
+        timeOfDayMinutes,
+        totalMinutes: parsed.days * 1440 + timeOfDayMinutes,
+      };
+    }
+  }
+  return {
+    ...parsed,
+    hasTimeOfDay: false,
+    hour: null,
+    minute: null,
+    second: null,
+    timeOfDayMinutes: null,
+    totalMinutes: parsed.days * 1440,
+  };
+}
+
+function _ksEconReadSettledJumpList(raw) {
+  const out = [];
+  const seen = new Map();
+  const pushRec = (idRaw, rec) => {
+    const id = String(idRaw ?? '').trim();
+    if (!id) return;
+    const scopesRaw = rec?.scopes && typeof rec.scopes === 'object' ? rec.scopes : null;
+    const next = {
+      id,
+      worldId: String(rec?.worldId || '').trim(),
+      time: String(rec?.time || '').trim(),
+      elapsedDays: Number.isFinite(Number(rec?.elapsedDays)) ? Math.max(0, Math.floor(Number(rec.elapsedDays))) : 0,
+      scopes: {
+        assets: scopesRaw ? Boolean(scopesRaw.assets) : true,
+        recurring: scopesRaw ? Boolean(scopesRaw.recurring) : true,
+      },
+    };
+    if (seen.has(id)) {
+      const prev = seen.get(id);
+      prev.worldId = next.worldId || prev.worldId;
+      prev.time = next.time || prev.time;
+      prev.elapsedDays = next.elapsedDays || prev.elapsedDays;
+      prev.scopes.assets = Boolean(prev.scopes.assets || next.scopes.assets);
+      prev.scopes.recurring = Boolean(prev.scopes.recurring || next.scopes.recurring);
+    } else {
+      seen.set(id, next);
+      out.push(next);
+    }
+  };
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      pushRec(item.id, item);
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        pushRec(k, v);
+      } else if (v) {
+        pushRec(k, {});
+      }
+    }
+  }
+  return out;
+}
+
+function _ksEconFindSettledJump(list, jumpId) {
+  const target = String(jumpId ?? '').trim();
+  if (!target || !Array.isArray(list)) return null;
+  for (let i = 0; i < list.length; i += 1) {
+    const entry = list[i];
+    if (entry && typeof entry === 'object' && entry.id === target) return entry;
+  }
+  return null;
+}
+
+function _ksEconGetAssetChannelClock(asset, channel) {
+  const safeAsset = asset && typeof asset === 'object' ? asset : {};
+  if (channel === 'income') {
+    const hasSplit = Boolean(String(safeAsset.上次收益结算时间 || '').trim()) || Object.hasOwn(safeAsset, '收益余天');
+    if (hasSplit) {
+      const lastRaw = String(safeAsset.上次收益结算时间 || safeAsset.上次结算时间 || '').trim();
+      const remRaw = Object.hasOwn(safeAsset, '收益余天')
+        ? safeAsset.收益余天
+        : (String(safeAsset.上次收益结算时间 || '').trim() ? 0 : safeAsset.余天);
+      return { lastRaw, remDays: Number.isFinite(Number(remRaw)) && Number(remRaw) > 0 ? Math.trunc(Number(remRaw)) : 0 };
+    }
+  } else if (channel === 'maint') {
+    const hasSplit = Boolean(String(safeAsset.上次维护结算时间 || '').trim()) || Object.hasOwn(safeAsset, '维护余天');
+    if (hasSplit) {
+      const lastRaw = String(safeAsset.上次维护结算时间 || safeAsset.上次结算时间 || '').trim();
+      const remRaw = Object.hasOwn(safeAsset, '维护余天')
+        ? safeAsset.维护余天
+        : (String(safeAsset.上次维护结算时间 || '').trim() ? 0 : safeAsset.余天);
+      return { lastRaw, remDays: Number.isFinite(Number(remRaw)) && Number(remRaw) > 0 ? Math.trunc(Number(remRaw)) : 0 };
+    }
+  }
+  return {
+    lastRaw: String(safeAsset.上次结算时间 || '').trim(),
+    remDays: Number.isFinite(Number(safeAsset.余天)) && Number(safeAsset.余天) > 0 ? Math.trunc(Number(safeAsset.余天)) : 0,
+  };
+}
+
+function computeDueAssetIncome(asset, currentGameTimeStr, options = {}) {
   const safeAsset = asset && typeof asset === 'object' ? asset : {};
   const status = String(safeAsset.状态 || '').trim();
   const incomeCurrency = String(safeAsset.收益币种 || 'primary').trim() || 'primary';
@@ -7090,7 +8969,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const periodDays = Number.isFinite(Number(safeAsset.收益周期天数)) && Number(safeAsset.收益周期天数) >= 1
     ? Math.round(Number(safeAsset.收益周期天数))
     : 0;
-  const lastSettledRaw = String(safeAsset.上次结算时间 || '').trim();
+  const lastSettledRaw = _ksEconGetAssetChannelClock(safeAsset, 'income').lastRaw;
   const currRaw = String(currentGameTimeStr ?? '').trim();
 
   const emptyResult = (reason, extra = {}) => ({
@@ -7109,6 +8988,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     nextSettledTime: lastSettledRaw,
     ...extra,
   });
+
+  const activeWorldId = String(options?.activeWorldId || '').trim();
+  const assetWorldId = String(safeAsset.所属世界 || '').trim();
+  if (activeWorldId && assetWorldId && assetWorldId !== activeWorldId) {
+    return emptyResult('different_world', { ok: true });
+  }
 
   if (status !== '正常营业' && status !== '正常') {
     return emptyResult('status_not_operating');
@@ -7193,6 +9078,1508 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     nextSettledTime,
   };
 }
+
+// ============================================================================
+// Cross-World Primary Currency Save/Restore (P0-08) & Recurring Cashflow (§3.1)
+// ============================================================================
+function switchWorldPrimaryCurrency(statData, fromWorldId, toWorldId, registry = null) {
+  const fromId = String(fromWorldId || '').trim();
+  const toId = String(toWorldId || '').trim();
+  if (!statData || typeof statData !== 'object' || !fromId || !toId || fromId === toId) {
+    return {
+      ok: true,
+      changed: false,
+      switched: false,
+      fromWorldId: fromId,
+      toWorldId: toId,
+      savedFromKey: '',
+      savedFromAmount: 0,
+      restoredToKey: '',
+      restoredToAmount: 0,
+    };
+  }
+  const holding = statData.持有 && typeof statData.持有 === 'object' ? statData.持有 : (statData.持有 = {});
+  const multi = holding.多币种 && typeof holding.多币种 === 'object' && !Array.isArray(holding.多币种)
+    ? holding.多币种
+    : (holding.多币种 = {});
+
+  const fromKey = _ksEconForeignPrimaryId(fromId);
+  const toKey = _ksEconForeignPrimaryId(toId);
+  const maxSafeBig = BigInt(KS_ECONOMY_MAX_SAFE_BALANCE);
+
+  const failOverflow = reason => ({
+    ok: false,
+    changed: false,
+    switched: false,
+    overflow: true,
+    reason,
+    fromWorldId: fromId,
+    toWorldId: toId,
+    savedFromKey: fromKey,
+    savedFromAmount: 0,
+    restoredToKey: toKey,
+    restoredToAmount: 0,
+  });
+
+  const rawPrimary = Number(holding.金钱);
+  if (Number.isFinite(rawPrimary) && rawPrimary > KS_ECONOMY_MAX_SAFE_BALANCE) {
+    return failOverflow('当前主货币余额超出安全整数上限，已中止切世界以防资金截断');
+  }
+  const prevPrimary = Number.isFinite(rawPrimary) && rawPrimary > 0
+    ? Math.round(rawPrimary)
+    : 0;
+
+  let mergedFromAmount = 0;
+  if (fromKey && prevPrimary > 0) {
+    const rawExisting = Number(multi[fromKey]);
+    if (Number.isFinite(rawExisting) && rawExisting > KS_ECONOMY_MAX_SAFE_BALANCE) {
+      return failOverflow('已封存源世界主货币超出安全整数上限，已中止切世界以防资金截断');
+    }
+    const existingSaved = Number.isFinite(rawExisting) && rawExisting > 0
+      ? Math.round(rawExisting)
+      : 0;
+    const sumBig = BigInt(existingSaved) + BigInt(prevPrimary);
+    if (sumBig > maxSafeBig) {
+      return failOverflow('源世界主货币合并后超出安全整数上限，已中止切世界以防资金截断');
+    }
+    mergedFromAmount = Number(sumBig);
+  }
+
+  let restoredAmount = 0;
+  const hasToSaved = Boolean(toKey && Object.hasOwn(multi, toKey));
+  if (hasToSaved) {
+    const rawSaved = Number(multi[toKey]);
+    if (Number.isFinite(rawSaved) && rawSaved > KS_ECONOMY_MAX_SAFE_BALANCE) {
+      return failOverflow('目标世界封存主货币超出安全整数上限，已中止切世界以防资金截断');
+    }
+    restoredAmount = Number.isFinite(rawSaved) && rawSaved > 0 ? Math.round(rawSaved) : 0;
+  }
+
+  // Stamp any untagged assets & recurring cashflows to their origin world BEFORE switching!
+  _ksEconStampWorldOnUntaggedEntries(holding, fromId, registry);
+
+  // Commit atomically ONLY after all overflow checks pass:
+  if (fromKey && prevPrimary > 0) {
+    multi[fromKey] = mergedFromAmount;
+  }
+  if (hasToSaved) {
+    delete multi[toKey];
+  }
+  holding.金钱 = restoredAmount;
+
+  return {
+    ok: true,
+    changed: true,
+    switched: true,
+    fromWorldId: fromId,
+    toWorldId: toId,
+    savedFromKey: fromKey,
+    savedFromAmount: prevPrimary,
+    mergedFromBalance: fromKey && prevPrimary > 0 ? mergedFromAmount : (Number(multi[fromKey]) || 0),
+    restoredToKey: toKey,
+    restoredToAmount: restoredAmount,
+    registryUsed: Boolean(registry),
+  };
+}
+
+function computeRecurringCashflowSummary(statData = {}, worldCfg = null, registry = null) {
+  const holding = statData?.持有 && typeof statData.持有 === 'object' ? statData.持有 : {};
+  const activeWorldId = String(
+    worldCfg?.id || statData?.世界?.作品ID || registry?.meta?.defaultWorldId || 'silver-palace',
+  ).trim();
+  const activeWorld = _ksEconResolveActiveWorld(registry, activeWorldId, worldCfg);
+  const primaryDef = _ksEconResolveCurrencyDef('primary', activeWorld, registry);
+  const primaryRate = primaryDef?.creditRate > 0 ? primaryDef.creditRate : 1;
+
+  const assetsMap = holding.资产 && typeof holding.资产 === 'object' && !Array.isArray(holding.资产)
+    ? holding.资产
+    : {};
+  const ownedAssets = [];
+  const rentedBases = [];
+
+  for (const [key, asset] of Object.entries(assetsMap)) {
+    if (!key || !asset || typeof asset !== 'object' || Array.isArray(asset)) continue;
+    const isRented = String(asset.持有方式 || '自有').trim() === '租住';
+    const valCur = String(asset.估值币种 || 'primary').trim() || 'primary';
+    const assetWorldId = _ksEconResolveEntityWorldId(asset, null, activeWorldId, valCur, registry);
+    const entry = {
+      key,
+      displayName: String(asset.显示名 || key).trim(),
+      worldId: assetWorldId,
+      isCurrentWorld: !assetWorldId || assetWorldId === activeWorldId,
+      quality: String(asset.品质 || '').trim(),
+      type: String(asset.类型 || '').trim(),
+      category: String(asset.资产分类 || asset.类型 || '').trim(),
+      ownership: isRented ? '租住' : '自有',
+      status: String(asset.状态 || (isRented ? '正常租用' : '正常')).trim(),
+      location: String(asset.位置 || '').trim(),
+      description: String(asset.描述 || '').trim(),
+      valuation: Math.max(0, Math.round(Number(asset.估值) || 0)),
+      valuationCurrency: valCur,
+      landlord: String(asset.房东 || '').trim(),
+      monthlyRent: Math.max(0, Math.round(Number(asset.月租) || 0)),
+      buyoutPrice: Math.max(0, Math.round(Number(asset.买断参考价) || 0)),
+      layoutSummary: String(asset.格局摘要 || '').trim(),
+      maintenanceFee: Math.max(0, Math.round(Number(asset.周期维护费) || 0)),
+      periodicIncome: Math.max(0, Math.round(Number(asset.周期收益) || 0)),
+      periodDays: Math.max(1, Math.round(Number(asset.收益周期天数) || 30)),
+      incomeCurrency: String(asset.收益币种 || 'primary').trim() || 'primary',
+      lastSettledTime: String(asset.上次结算时间 || '').trim(),
+      arrears: Math.max(0, Math.round(Number(asset.欠缴余额) || 0)),
+      raw: asset,
+    };
+    if (isRented) rentedBases.push(entry);
+    else ownedAssets.push(entry);
+  }
+
+  const recurringMap = holding.固定收支 && typeof holding.固定收支 === 'object' && !Array.isArray(holding.固定收支)
+    ? holding.固定收支
+    : {};
+  const linkedRentAssetKeys = new Set();
+  const recurringItems = [];
+
+  const pushRecurring = ({
+    id, name, category, direction, amount, currency, periodDays, linkedTarget, note, lastSettledTime, enabled, worldId, arrears = 0, synthetic = false,
+  }) => {
+    const cleanAmt = Math.max(0, Math.round(Number(amount) || 0));
+    const cleanDays = Math.max(1, Math.round(Number(periodDays) || 30));
+    const curId = String(currency || 'primary').trim() || 'primary';
+    const itemWorldId = String(worldId || activeWorldId).trim() || activeWorldId;
+    const itemWorld = _ksEconResolveWorldOrStub(registry, itemWorldId, activeWorld);
+    const itemPrimaryDef = _ksEconResolveCurrencyDef('primary', itemWorld, registry) || primaryDef;
+    const curDef = _ksEconResolveCurrencyDef(curId, itemWorld, registry) || itemPrimaryDef;
+    const curRate = curDef?.creditRate > 0 ? curDef.creditRate : (itemPrimaryDef?.creditRate || primaryRate);
+    const monthlyUnits = cleanAmt * (30 / cleanDays);
+    const monthlyCredits = normalizeDecimalCredit(monthlyUnits * curRate);
+    const monthlyPrimary = Math.round((monthlyUnits * curRate) / primaryRate);
+    recurringItems.push({
+      id,
+      key: id,
+      source: synthetic ? 'synthetic' : 'recurring',
+      name: String(name || id).trim(),
+      worldId: itemWorldId,
+      isCurrentWorld: !itemWorldId || itemWorldId === activeWorldId,
+      category: String(category || '其他').trim(),
+      direction: direction === '收入' ? '收入' : '支出',
+      amount: cleanAmt,
+      currency: curId,
+      currencyId: curId,
+      currencyName: curDef?.name || curId,
+      currencySymbol: curDef?.symbol || '',
+      creditRate: curRate,
+      periodDays: cleanDays,
+      linkedTarget: String(linkedTarget || '').trim(),
+      note: String(note || '').trim(),
+      lastSettledTime: String(lastSettledTime || '').trim(),
+      arrears: Math.max(0, Math.round(Number(arrears) || 0)),
+      enabled: enabled !== false,
+      synthetic,
+      monthlyCredits,
+      monthlyPrimary,
+    });
+  };
+
+  for (const [id, rawItem] of Object.entries(recurringMap)) {
+    if (!id || !rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+    const cat = String(rawItem.分类 || '其他').trim();
+    const linked = String(rawItem.关联对象 || '').trim();
+    const itemCur = rawItem.币种 || 'primary';
+    const recWorldHint = String(rawItem.所属世界 || '').trim() || _ksEconInferWorldFromPrimaryId(itemCur, registry);
+    const resolvedLinked = _ksEconResolveLinkedAsset(linked, assetsMap, recWorldHint || activeWorldId);
+    const itemWorldId = _ksEconResolveEntityWorldId(rawItem, resolvedLinked?.asset, activeWorldId, itemCur, registry);
+    if (cat === '房租' && linked) {
+      if (resolvedLinked?.key) {
+        linkedRentAssetKeys.add(`key:${resolvedLinked.key}`);
+      } else {
+        linkedRentAssetKeys.add(`worldName:${itemWorldId}::${linked}`);
+      }
+    }
+    const boughtOutLinkedRent = Boolean(
+      cat === '房租'
+      && resolvedLinked?.asset
+      && String(resolvedLinked.asset.持有方式 || '自有').trim() !== '租住',
+    );
+    pushRecurring({
+      id,
+      name: rawItem.显示名 || id,
+      worldId: itemWorldId,
+      category: cat,
+      direction: rawItem.方向 === '收入' ? '收入' : '支出',
+      amount: rawItem.金额,
+      currency: itemCur,
+      periodDays: rawItem.周期天数 || 30,
+      linkedTarget: resolvedLinked?.key || linked,
+      note: rawItem.备注 || '',
+      lastSettledTime: rawItem.上次结算时间 || '',
+      arrears: rawItem.欠缴余额 || 0,
+      enabled: rawItem.启用 !== false && !boughtOutLinkedRent,
+      synthetic: false,
+    });
+  }
+
+  for (const base of rentedBases) {
+    if (base.monthlyRent > 0 && !linkedRentAssetKeys.has(`key:${base.key}`) && !linkedRentAssetKeys.has(`worldName:${base.worldId}::${base.displayName}`)) {
+      pushRecurring({
+        id: `__rent__::${base.key}`,
+        name: `${base.displayName}月租`,
+        worldId: base.worldId,
+        category: '房租',
+        direction: '支出',
+        amount: base.monthlyRent,
+        currency: base.valuationCurrency || 'primary',
+        periodDays: 30,
+        linkedTarget: base.key,
+        note: base.landlord ? `房东：${base.landlord}` : '',
+        lastSettledTime: base.lastSettledTime,
+        arrears: base.arrears,
+        enabled: base.status !== '停租' && base.status !== '已退租',
+        synthetic: true,
+      });
+    }
+  }
+
+  for (const own of ownedAssets) {
+    const isOperating = own.status === '正常营业' || own.status === '正常';
+    if (own.periodicIncome > 0 && isOperating) {
+      pushRecurring({
+        id: `__asset_income__::${own.key}`,
+        name: `${own.displayName}收益`,
+        worldId: own.worldId,
+        category: '委托分红',
+        direction: '收入',
+        amount: own.periodicIncome,
+        currency: own.incomeCurrency,
+        periodDays: own.periodDays,
+        linkedTarget: own.key,
+        note: '自有物业周期收益',
+        lastSettledTime: _ksEconGetAssetChannelClock(own.raw, 'income').lastRaw,
+        enabled: true,
+        synthetic: true,
+      });
+    }
+    if (own.maintenanceFee > 0) {
+      pushRecurring({
+        id: `__asset_maint__::${own.key}`,
+        name: `${own.displayName}维护费`,
+        worldId: own.worldId,
+        category: '其他',
+        direction: '支出',
+        amount: own.maintenanceFee,
+        currency: own.valuationCurrency || 'primary',
+        periodDays: own.periodDays,
+        linkedTarget: own.key,
+        note: '自有物业周期维护',
+        lastSettledTime: _ksEconGetAssetChannelClock(own.raw, 'maint').lastRaw,
+        arrears: own.arrears,
+        enabled: true,
+        synthetic: true,
+      });
+    }
+  }
+
+  let monthlyIncomeCredits = 0;
+  let monthlyExpenseCredits = 0;
+  let currentWorldMonthlyIncomeCredits = 0;
+  let currentWorldMonthlyExpenseCredits = 0;
+  let enabledCount = 0;
+  for (const item of recurringItems) {
+    if (!item.enabled) continue;
+    enabledCount += 1;
+    if (item.direction === '收入') {
+      monthlyIncomeCredits = normalizeDecimalCredit(monthlyIncomeCredits + item.monthlyCredits);
+      if (item.isCurrentWorld) {
+        currentWorldMonthlyIncomeCredits = normalizeDecimalCredit(currentWorldMonthlyIncomeCredits + item.monthlyCredits);
+      }
+    } else {
+      monthlyExpenseCredits = normalizeDecimalCredit(monthlyExpenseCredits + item.monthlyCredits);
+      if (item.isCurrentWorld) {
+        currentWorldMonthlyExpenseCredits = normalizeDecimalCredit(currentWorldMonthlyExpenseCredits + item.monthlyCredits);
+      }
+    }
+  }
+  const monthlyNetCredits = Math.round((monthlyIncomeCredits - monthlyExpenseCredits) * _ksEconScale) / _ksEconScale;
+  const monthlyIncomePrimary = Math.round(monthlyIncomeCredits / primaryRate);
+  const monthlyExpensePrimary = Math.round(monthlyExpenseCredits / primaryRate);
+  const monthlyNetPrimary = monthlyIncomePrimary - monthlyExpensePrimary;
+  const currentWorldMonthlyNetCredits = Math.round((currentWorldMonthlyIncomeCredits - currentWorldMonthlyExpenseCredits) * _ksEconScale) / _ksEconScale;
+
+  return {
+    ownedAssets,
+    rentedBases,
+    recurringItems,
+    items: recurringItems,
+    enabledCount,
+    totalCount: recurringItems.length,
+    monthlyIncomeCredits,
+    monthlyExpenseCredits,
+    monthlyNetCredits,
+    currentWorldMonthlyIncomeCredits,
+    currentWorldMonthlyExpenseCredits,
+    currentWorldMonthlyNetCredits,
+    monthlyIncomePrimary,
+    monthlyExpensePrimary,
+    monthlyNetPrimary,
+    primaryCurrencyName: primaryDef?.name || '货币',
+    primaryCurrencySymbol: primaryDef?.symbol || '',
+    primaryRate,
+  };
+}
+
+function _ksEconNormalizeBucket(curId, activeWorldId, activeWorld, registry, primaryDef) {
+  const curDef = _ksEconResolveCurrencyDef(curId, activeWorld, registry) || primaryDef;
+  if (curDef?.isStandardCredit) {
+    return { bucket: 'standard_credit', curDef, creditRate: 1 };
+  }
+  const activeForeignKey = _ksEconForeignPrimaryId(activeWorldId);
+  const resolvedId = String(curDef?.id || curId || 'primary').trim() || 'primary';
+  const bucket = (resolvedId === 'primary' || (activeForeignKey && resolvedId === activeForeignKey))
+    ? 'primary'
+    : resolvedId;
+  const creditRate = curDef?.creditRate > 0 ? curDef.creditRate : (primaryDef?.creditRate || 1);
+  return { bucket, curDef, creditRate };
+}
+
+function _ksEconEvaluateDueSchedule({
+  lastRaw,
+  baseRemainderDays,
+  periodDays,
+  currRaw,
+  parsedCurr,
+  explicitElapsedDays,
+}) {
+  const parsedLast = lastRaw ? parseGameTimeDays(lastRaw) : null;
+  const prevRem = Number.isFinite(Number(baseRemainderDays)) && Number(baseRemainderDays) > 0
+    ? Math.trunc(Number(baseRemainderDays))
+    : 0;
+
+  if (parsedCurr && parsedLast && _ksEconAreCalendarsComparable(parsedLast, parsedCurr)) {
+    const rawDays = parsedCurr.days - parsedLast.days;
+    if (rawDays < 0) {
+      return { status: 'time_reversed', duePeriods: 0, daysElapsed: 0, nextSettledTime: lastRaw, nextRemainderDays: prevRem, dueDays: [], usedExplicitJump: false };
+    }
+    const totalDays = rawDays + prevRem;
+    if (totalDays < periodDays) {
+      return { status: 'not_due_yet', duePeriods: 0, daysElapsed: totalDays, nextSettledTime: lastRaw, nextRemainderDays: prevRem, dueDays: [], usedExplicitJump: false };
+    }
+    const duePeriods = Math.floor(totalDays / periodDays);
+    const consumedFromCalendar = Math.max(0, duePeriods * periodDays - prevRem);
+    const calendarRemainder = Math.max(0, rawDays - consumedFromCalendar);
+    const nextSettledTime = parsedLast.calendar === parsedCurr.calendar
+      ? _ksEconFormatAdvancedTime(parsedLast, consumedFromCalendar)
+      : _ksEconFormatAdvancedTime(parsedCurr, -calendarRemainder);
+    const dueDays = [];
+    for (let p = 1; p <= duePeriods; p += 1) {
+      dueDays.push(parsedLast.days - prevRem + p * periodDays);
+    }
+    return {
+      status: 'due',
+      duePeriods,
+      daysElapsed: totalDays,
+      nextSettledTime,
+      nextRemainderDays: 0,
+      dueDays,
+      usedExplicitJump: false,
+    };
+  }
+
+  if (explicitElapsedDays > 0) {
+    const totalDays = prevRem + explicitElapsedDays;
+    const duePeriods = Math.floor(totalDays / periodDays);
+    const nextRemainderDays = totalDays - duePeriods * periodDays;
+    const nextSettledTime = currRaw || lastRaw;
+    const dueDays = [];
+    for (let p = 1; p <= duePeriods; p += 1) {
+      dueDays.push(p * periodDays - prevRem);
+    }
+    return {
+      status: duePeriods > 0 ? 'due' : 'remainder_only',
+      duePeriods,
+      daysElapsed: totalDays,
+      nextSettledTime,
+      nextRemainderDays,
+      dueDays,
+      usedExplicitJump: true,
+    };
+  }
+
+  if (currRaw && (!lastRaw || (parsedCurr && (!parsedLast || !_ksEconAreCalendarsComparable(parsedLast, parsedCurr))))) {
+    return {
+      status: 'needs_anchor',
+      duePeriods: 0,
+      daysElapsed: 0,
+      nextSettledTime: currRaw,
+      nextRemainderDays: prevRem,
+      dueDays: [],
+      usedExplicitJump: false,
+    };
+  }
+
+  return { status: 'not_due_yet', duePeriods: 0, daysElapsed: 0, nextSettledTime: lastRaw, nextRemainderDays: prevRem, dueDays: [], usedExplicitJump: false };
+}
+
+function _ksEconIsInActiveWorld(entity, linkedAsset, curId, activeWorldId, registry) {
+  const explicitWorld = _ksEconResolveEntityWorldId(entity, linkedAsset, '', curId, registry);
+  if (!explicitWorld) return true;
+  return explicitWorld === activeWorldId;
+}
+
+function computeDueRecurringCashflow(statData = {}, currentTimePoint = '', worldCfg = null, registry = null, options = {}) {
+  const holding = statData?.持有 && typeof statData.持有 === 'object' ? statData.持有 : {};
+  const activeWorldId = String(
+    worldCfg?.id || statData?.世界?.作品ID || registry?.meta?.defaultWorldId || 'silver-palace',
+  ).trim();
+  const activeWorld = _ksEconResolveActiveWorld(registry, activeWorldId, worldCfg);
+  const primaryDef = _ksEconResolveCurrencyDef('primary', activeWorld, registry);
+  const primaryRate = primaryDef?.creditRate > 0 ? primaryDef.creditRate : 1;
+  const currRaw = String(currentTimePoint || statData?.世界?.时间点 || '').trim();
+  const parsedCurr = parseGameTimeDays(currRaw);
+  const explicitElapsedDays = Number.isFinite(Number(options?.elapsedDays)) && Number(options.elapsedDays) > 0
+    ? Math.floor(Number(options.elapsedDays))
+    : (Number.isFinite(Number(options?.elapsedYears)) && Number(options.elapsedYears) > 0
+      ? Math.floor(Number(options.elapsedYears) * 365)
+      : 0);
+
+  const effectiveJumpId = explicitElapsedDays > 0
+    ? (String(options?.jumpId || '').trim() || `jump:${activeWorldId}:${currRaw || '_'}:d${explicitElapsedDays}`)
+    : '';
+  const settledJumpList = _ksEconReadSettledJumpList(holding._已结算跳时事件);
+  const existingJump = effectiveJumpId ? _ksEconFindSettledJump(settledJumpList, effectiveJumpId) : null;
+  if (effectiveJumpId && existingJump && existingJump.scopes?.recurring === true) {
+    return {
+      ok: true,
+      skippedDuplicateJump: true,
+      jumpId: effectiveJumpId,
+      dueItems: [],
+      anchoredItems: [],
+      anchorItems: [],
+      netByCurrency: {},
+      totalIncomeCredits: 0,
+      totalExpenseCredits: 0,
+      netCredits: 0,
+      summaryText: '',
+    };
+  }
+
+  const recurringMap = holding.固定收支 && typeof holding.固定收支 === 'object' && !Array.isArray(holding.固定收支)
+    ? holding.固定收支
+    : {};
+  const assetsMap = holding.资产 && typeof holding.资产 === 'object' && !Array.isArray(holding.资产)
+    ? holding.资产
+    : {};
+
+  const dueItems = [];
+  const anchoredItems = [];
+  const netByCurrency = {};
+  let totalIncomeCredits = 0;
+  let totalExpenseCredits = 0;
+
+  const evaluateItem = (key, spec, isAssetMaint = false) => {
+    if (!spec || spec.enabled === false) return;
+    const amount = Math.max(0, Math.round(Number(spec.amount) || 0));
+    const periodDays = Math.max(1, Math.round(Number(spec.periodDays) || 30));
+    if (amount <= 0) return;
+
+    const sched = _ksEconEvaluateDueSchedule({
+      lastRaw: String(spec.lastSettledTime || '').trim(),
+      baseRemainderDays: spec.remainderDays || 0,
+      periodDays,
+      currRaw,
+      parsedCurr,
+      explicitElapsedDays,
+    });
+    if (sched.status === 'needs_anchor') {
+      anchoredItems.push({ key, name: spec.name, anchorTime: currRaw, isAssetMaint });
+      return;
+    }
+    if (sched.status !== 'due' || sched.duePeriods < 1) return;
+
+    const duePeriods = sched.duePeriods;
+    const totalAmount = duePeriods * amount;
+    const sign = spec.direction === '收入' ? 1 : -1;
+    const signedDelta = sign * totalAmount;
+    const curId = String(spec.currency || 'primary').trim() || 'primary';
+    const { bucket, curDef, creditRate } = _ksEconNormalizeBucket(curId, activeWorldId, activeWorld, registry, primaryDef);
+    const credits = normalizeDecimalCredit(totalAmount * creditRate);
+    if (sign > 0) totalIncomeCredits = normalizeDecimalCredit(totalIncomeCredits + credits);
+    else totalExpenseCredits = normalizeDecimalCredit(totalExpenseCredits + credits);
+
+    netByCurrency[bucket] = (netByCurrency[bucket] || 0) + signedDelta;
+
+    dueItems.push({
+      key,
+      source: isAssetMaint ? 'asset_maintenance' : (spec.isAssetRent ? 'asset_rent' : 'recurring'),
+      assetKey: (isAssetMaint || spec.isAssetRent) ? key : '',
+      name: spec.name,
+      category: spec.category,
+      direction: spec.direction,
+      duePeriods,
+      amountPerPeriod: amount,
+      totalAmount,
+      signedDelta,
+      currency: bucket,
+      currencyId: bucket,
+      currencyName: curDef?.name || curId,
+      nextSettledTime: sched.nextSettledTime,
+      nextRemainderDays: sched.nextRemainderDays,
+      usedExplicitJump: sched.usedExplicitJump,
+      isAssetMaint,
+      isAssetRent: Boolean(spec.isAssetRent),
+    });
+  };
+
+  const linkedRentAssets = new Set();
+  for (const [key, item] of Object.entries(recurringMap)) {
+    if (!key || !item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const cat = String(item.分类 || '其他').trim();
+    const linked = String(item.关联对象 || '').trim();
+    const itemCur = item.币种 || 'primary';
+    const recWorldHint = String(item.所属世界 || '').trim() || _ksEconInferWorldFromPrimaryId(itemCur, registry);
+    const resolvedLinked = _ksEconResolveLinkedAsset(linked, assetsMap, recWorldHint || activeWorldId);
+    const itemWorldId = _ksEconResolveEntityWorldId(item, resolvedLinked?.asset, activeWorldId, itemCur, registry);
+    if (cat === '房租' && linked) {
+      if (resolvedLinked?.key) {
+        linkedRentAssets.add(`key:${resolvedLinked.key}`);
+      } else {
+        linkedRentAssets.add(`worldName:${itemWorldId}::${linked}`);
+      }
+    }
+    if (cat === '房租' && resolvedLinked?.asset && String(resolvedLinked.asset.持有方式 || '自有').trim() !== '租住') {
+      continue;
+    }
+    if (!_ksEconIsInActiveWorld(item, resolvedLinked?.asset, itemCur, activeWorldId, registry)) {
+      continue;
+    }
+    evaluateItem(key, {
+      name: String(item.显示名 || key).trim(),
+      category: cat,
+      direction: item.方向 === '收入' ? '收入' : '支出',
+      amount: item.金额,
+      currency: itemCur,
+      periodDays: item.周期天数 || 30,
+      lastSettledTime: item.上次结算时间 || '',
+      remainderDays: item.余天 || 0,
+      enabled: item.启用 !== false,
+    }, false);
+  }
+
+  for (const [assetKey, asset] of Object.entries(assetsMap)) {
+    if (!assetKey || !asset || typeof asset !== 'object' || Array.isArray(asset)) continue;
+    const assetCur = asset.估值币种 || 'primary';
+    if (!_ksEconIsInActiveWorld(asset, null, assetCur, activeWorldId, registry)) {
+      continue;
+    }
+    const isRented = String(asset.持有方式 || '自有').trim() === '租住';
+    const assetDisplayName = String(asset.显示名 || assetKey).trim();
+    const assetWorldId = _ksEconResolveEntityWorldId(asset, null, activeWorldId, assetCur, registry);
+    if (isRented) {
+      const rent = Math.max(0, Math.round(Number(asset.月租) || 0));
+      const stText = String(asset.状态 || '').trim();
+      const activeRent = !/停租|已退租|已买断/.test(stText);
+      if (rent > 0 && activeRent && !linkedRentAssets.has(`key:${assetKey}`) && !linkedRentAssets.has(`worldName:${assetWorldId}::${assetDisplayName}`)) {
+        evaluateItem(assetKey, {
+          name: `${assetDisplayName}月租`,
+          category: '房租',
+          direction: '支出',
+          amount: rent,
+          currency: assetCur,
+          periodDays: 30,
+          lastSettledTime: asset.上次结算时间 || '',
+          remainderDays: asset.余天 || 0,
+          enabled: true,
+          isAssetRent: true,
+        }, false);
+      }
+      continue;
+    }
+    const maint = Math.max(0, Math.round(Number(asset.周期维护费) || 0));
+    if (maint > 0) {
+      const maintClock = _ksEconGetAssetChannelClock(asset, 'maint');
+      evaluateItem(assetKey, {
+        name: `${assetDisplayName}维护费`,
+        category: '其他',
+        direction: '支出',
+        amount: maint,
+        currency: assetCur,
+        periodDays: asset.收益周期天数 || 30,
+        lastSettledTime: maintClock.lastRaw,
+        remainderDays: maintClock.remDays,
+        enabled: true,
+      }, true);
+    }
+  }
+
+  const netCredits = Math.round((totalIncomeCredits - totalExpenseCredits) * _ksEconScale) / _ksEconScale;
+  const summaryParts = dueItems.map(d => `${d.name}${d.signedDelta >= 0 ? '+' : '-'}${d.totalAmount} ${d.currencyName}（${d.duePeriods}期）`);
+
+  return {
+    ok: true,
+    jumpId: effectiveJumpId,
+    dueItems,
+    anchoredItems,
+    anchorItems: anchoredItems,
+    netByCurrency,
+    totalIncomeCredits,
+    totalExpenseCredits,
+    netCredits,
+    summaryText: summaryParts.join('；'),
+  };
+}
+
+// ============================================================================
+// Unified Chronological Order-Independent Settlement (B1 + B2 + B3 + B4 + B5 + A5)
+// ============================================================================
+function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg = null, registry = null, options = {}) {
+  const emptyOk = (extra = {}) => ({
+    ok: true,
+    changed: false,
+    settledCount: 0,
+    anchoredCount: 0,
+    totalPeriods: 0,
+    dueItems: [],
+    settledItems: [],
+    anchoredItems: [],
+    anchorItems: [],
+    netByCurrency: {},
+    arrearsByItem: {},
+    ledgerLines: [],
+    summaryText: '',
+    ...extra,
+  });
+
+  if (!statData || typeof statData !== 'object') return emptyOk();
+  const holding = statData.持有 && typeof statData.持有 === 'object' ? statData.持有 : (statData.持有 = {});
+  const activeWorldId = String(
+    worldCfg?.id || statData?.世界?.作品ID || registry?.meta?.defaultWorldId || 'silver-palace',
+  ).trim();
+  const activeWorld = _ksEconResolveActiveWorld(registry, activeWorldId, worldCfg);
+  const primaryDef = _ksEconResolveCurrencyDef('primary', activeWorld, registry);
+  const currRaw = String(currentTimePoint || statData?.世界?.时间点 || '').trim();
+  const parsedCurr = parseGameTimeDays(currRaw);
+  const explicitElapsedDays = Number.isFinite(Number(options?.elapsedDays)) && Number(options.elapsedDays) > 0
+    ? Math.floor(Number(options.elapsedDays))
+    : (Number.isFinite(Number(options?.elapsedYears)) && Number(options.elapsedYears) > 0
+      ? Math.floor(Number(options.elapsedYears) * 365)
+      : 0);
+
+  const settleAssets = options?.settleAssets !== false;
+  const settleRecurring = options?.settleRecurring !== false;
+  const effectiveJumpId = explicitElapsedDays > 0
+    ? (String(options?.jumpId || '').trim() || `jump:${activeWorldId}:${currRaw || '_'}:d${explicitElapsedDays}`)
+    : '';
+
+  // P0-07: Prototype-safe array storage & scope-aware jump completion (assets vs recurring)
+  const settledJumpList = _ksEconReadSettledJumpList(holding._已结算跳时事件);
+  const existingJump = effectiveJumpId ? _ksEconFindSettledJump(settledJumpList, effectiveJumpId) : null;
+  const allowExplicitAssets = settleAssets && !(existingJump && existingJump.scopes?.assets === true);
+  const allowExplicitRecurring = settleRecurring && !(existingJump && existingJump.scopes?.recurring === true);
+  if (effectiveJumpId && existingJump && (!settleAssets || !allowExplicitAssets) && (!settleRecurring || !allowExplicitRecurring)) {
+    return emptyOk({ skippedDuplicateJump: true, jumpId: effectiveJumpId });
+  }
+  const explicitDaysForAssets = allowExplicitAssets ? explicitElapsedDays : 0;
+  const explicitDaysForRecurring = allowExplicitRecurring ? explicitElapsedDays : 0;
+
+  const assetsMap = holding.资产 && typeof holding.资产 === 'object' && !Array.isArray(holding.资产)
+    ? holding.资产
+    : {};
+  const recurringMap = holding.固定收支 && typeof holding.固定收支 === 'object' && !Array.isArray(holding.固定收支)
+    ? holding.固定收支
+    : {};
+  const multiMap = holding.多币种 && typeof holding.多币种 === 'object' && !Array.isArray(holding.多币种)
+    ? holding.多币种
+    : {};
+
+  const maxSafeBig = BigInt(KS_ECONOMY_MAX_SAFE_BALANCE);
+  const maxCreditScaledBig = BigInt(Math.floor(KS_ECONOMY_MAX_SAFE_BALANCE / _ksEconScale)) * _ksEconScaleBig;
+
+  // P1-02: Build world-scoped linked rent set (zero cross-world displayName collision!)
+  const linkedRentAssets = new Set();
+  for (const [recKey, rawItem] of Object.entries(recurringMap)) {
+    if (!recKey || !rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+    const cat = String(rawItem.分类 || '其他').trim();
+    const linked = String(rawItem.关联对象 || '').trim();
+    if (cat === '房租' && linked) {
+      const recCur = String(rawItem.币种 || 'primary').trim() || 'primary';
+      const recWorldHint = String(rawItem.所属世界 || '').trim() || _ksEconInferWorldFromPrimaryId(recCur, registry);
+      const resolved = _ksEconResolveLinkedAsset(linked, assetsMap, recWorldHint || activeWorldId);
+      const recWorld = _ksEconResolveEntityWorldId(rawItem, resolved?.asset, activeWorldId, recCur, registry);
+      if (resolved?.key) {
+        linkedRentAssets.add(`key:${resolved.key}`);
+      } else {
+        linkedRentAssets.add(`worldName:${recWorld}::${linked}`);
+      }
+    }
+  }
+
+  const timelineEvents = [];
+  const specMetaById = new Map();
+  const recurringUpdates = new Map(); // recKey -> { nextSettledTime, nextRemainderDays, anchored }
+  const assetUpdates = new Map();     // assetKey -> { isRented, hasActiveInc, hasActiveMaint, rented?, income?, maint? }
+  const anchoredItems = [];
+  const workingArrears = new Map();   // arrearsKey -> { kind, key, name, bucket, currencyName, amountBig, initialBig, paidBig, addedBig }
+  let usedExplicitAssets = false;
+  let usedExplicitRecurring = false;
+
+  const ensureArrearsEntry = (arrearsKey, meta) => {
+    if (!workingArrears.has(arrearsKey)) {
+      const initAmt = Math.max(0, Math.round(Number(meta.initialAmount) || 0));
+      workingArrears.set(arrearsKey, {
+        arrearsKey,
+        kind: meta.kind,
+        key: meta.key,
+        name: meta.name,
+        bucket: meta.bucket,
+        currencyName: meta.currencyName,
+        amountBig: BigInt(initAmt),
+        initialBig: BigInt(initAmt),
+        paidBig: 0n,
+        addedBig: 0n,
+      });
+    }
+    return workingArrears.get(arrearsKey);
+  };
+
+  // 1. Evaluate active-world recurring entries (holding.固定收支)
+  if (settleRecurring) {
+    for (const [recKey, item] of Object.entries(recurringMap)) {
+      if (!recKey || !item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const cat = String(item.分类 || '其他').trim();
+      const itemCur = String(item.币种 || 'primary').trim() || 'primary';
+      const recWorldHint = String(item.所属世界 || '').trim() || _ksEconInferWorldFromPrimaryId(itemCur, registry);
+      const resolvedLinked = _ksEconResolveLinkedAsset(item.关联对象, assetsMap, recWorldHint || activeWorldId);
+      if (!_ksEconIsInActiveWorld(item, resolvedLinked?.asset, itemCur, activeWorldId, registry)) {
+        continue;
+      }
+      const { bucket, curDef } = _ksEconNormalizeBucket(itemCur, activeWorldId, activeWorld, registry, primaryDef);
+      const curName = curDef?.name || itemCur;
+      const name = String(item.显示名 || recKey).trim();
+      const existingArrears = Math.max(0, Math.round(Number(item.欠缴余额) || 0));
+      if (existingArrears > 0) {
+        ensureArrearsEntry(`rec::${recKey}`, {
+          kind: 'recurring',
+          key: recKey,
+          name,
+          bucket,
+          currencyName: curName,
+          initialAmount: existingArrears,
+        });
+      }
+      if (item.启用 === false) continue;
+      if (cat === '房租' && resolvedLinked?.asset && String(resolvedLinked.asset.持有方式 || '自有').trim() !== '租住') {
+        continue;
+      }
+      const amount = Math.max(0, Math.round(Number(item.金额) || 0));
+      const periodDays = Math.max(1, Math.round(Number(item.周期天数) || 30));
+      if (amount <= 0) continue;
+      const direction = item.方向 === '收入' ? '收入' : '支出';
+      const sched = _ksEconEvaluateDueSchedule({
+        lastRaw: String(item.上次结算时间 || '').trim(),
+        baseRemainderDays: item.余天 || 0,
+        periodDays,
+        currRaw,
+        parsedCurr,
+        explicitElapsedDays: explicitDaysForRecurring,
+      });
+      if (sched.status === 'needs_anchor') {
+        recurringUpdates.set(recKey, { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: true });
+        anchoredItems.push({ key: recKey, name, anchorTime: sched.nextSettledTime, isAssetMaint: false });
+        continue;
+      }
+      if (sched.status === 'remainder_only') {
+        usedExplicitRecurring = true;
+        recurringUpdates.set(recKey, { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: false });
+        continue;
+      }
+      if (sched.status !== 'due' || sched.duePeriods < 1) continue;
+      if (sched.usedExplicitJump) usedExplicitRecurring = true;
+
+      recurringUpdates.set(recKey, { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: false });
+      const specId = `rec::${recKey}`;
+      specMetaById.set(specId, {
+        specId,
+        key: recKey,
+        source: 'recurring',
+        assetKey: '',
+        name,
+        category: cat,
+        direction,
+        bucket,
+        currencyName: curName,
+        amountPerPeriod: amount,
+        duePeriods: sched.duePeriods,
+        nextSettledTime: sched.nextSettledTime,
+        nextRemainderDays: sched.nextRemainderDays,
+        arrearsKey: direction === '支出' ? `rec::${recKey}` : '',
+        creditedBig: 0n,
+        paidBig: 0n,
+        shortfallBig: 0n,
+      });
+      if (direction === '支出') {
+        ensureArrearsEntry(`rec::${recKey}`, {
+          kind: 'recurring',
+          key: recKey,
+          name,
+          bucket,
+          currencyName: curName,
+          initialAmount: existingArrears,
+        });
+      }
+      for (let i = 0; i < sched.dueDays.length; i += 1) {
+        timelineEvents.push({
+          dueDay: sched.dueDays[i],
+          directionOrder: direction === '收入' ? 0 : 1,
+          stableKey: `${specId}#${String(i).padStart(6, '0')}`,
+          specId,
+          direction,
+          amount,
+          bucket,
+          currencyName: curName,
+          arrearsKey: direction === '支出' ? `rec::${recKey}` : '',
+        });
+      }
+    }
+  }
+
+  // 2. Evaluate active-world assets (P0-06 split income vs maintenance clocks + P1-02 world-scoped rent)
+  for (const [assetKey, asset] of Object.entries(assetsMap)) {
+    if (!assetKey || !asset || typeof asset !== 'object' || Array.isArray(asset)) continue;
+    const valCur = String(asset.估值币种 || 'primary').trim() || 'primary';
+    const incCur = String(asset.收益币种 || 'primary').trim() || 'primary';
+    if (!_ksEconIsInActiveWorld(asset, null, valCur, activeWorldId, registry)) {
+      continue;
+    }
+    const isRented = String(asset.持有方式 || '自有').trim() === '租住';
+    const assetName = String(asset.显示名 || assetKey).trim();
+    const assetWorldId = _ksEconResolveEntityWorldId(asset, null, activeWorldId, valCur, registry);
+    const existingArrears = Math.max(0, Math.round(Number(asset.欠缴余额) || 0));
+    const valBucketInfo = _ksEconNormalizeBucket(valCur, activeWorldId, activeWorld, registry, primaryDef);
+    if (existingArrears > 0) {
+      ensureArrearsEntry(`asset::${assetKey}`, {
+        kind: 'asset',
+        key: assetKey,
+        name: assetName,
+        bucket: valBucketInfo.bucket,
+        currencyName: valBucketInfo.curDef?.name || valCur,
+        initialAmount: existingArrears,
+      });
+    }
+
+    if (isRented) {
+      if (!settleRecurring) continue;
+      const rent = Math.max(0, Math.round(Number(asset.月租) || 0));
+      const stText = String(asset.状态 || '').trim();
+      const activeRent = !/停租|已退租|已买断/.test(stText);
+      if (rent <= 0 || !activeRent || linkedRentAssets.has(`key:${assetKey}`) || linkedRentAssets.has(`worldName:${assetWorldId}::${assetName}`)) {
+        continue;
+      }
+      const sched = _ksEconEvaluateDueSchedule({
+        lastRaw: String(asset.上次结算时间 || '').trim(),
+        baseRemainderDays: Number(asset.余天) || 0,
+        periodDays: 30,
+        currRaw,
+        parsedCurr,
+        explicitElapsedDays: explicitDaysForRecurring,
+      });
+      if (sched.status === 'needs_anchor') {
+        assetUpdates.set(assetKey, { isRented: true, rented: { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: true } });
+        anchoredItems.push({ key: assetKey, name: `${assetName}月租`, anchorTime: sched.nextSettledTime, isAssetMaint: false });
+      } else if (sched.status === 'remainder_only') {
+        usedExplicitRecurring = true;
+        assetUpdates.set(assetKey, { isRented: true, rented: { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: false } });
+      } else if (sched.status === 'due' && sched.duePeriods >= 1) {
+        if (sched.usedExplicitJump) usedExplicitRecurring = true;
+        assetUpdates.set(assetKey, { isRented: true, rented: { nextSettledTime: sched.nextSettledTime, nextRemainderDays: sched.nextRemainderDays, anchored: false } });
+        const specId = `asset_rent::${assetKey}`;
+        const curName = valBucketInfo.curDef?.name || valCur;
+        specMetaById.set(specId, {
+          specId,
+          key: assetKey,
+          source: 'asset_rent',
+          assetKey,
+          name: `${assetName}月租`,
+          category: '房租',
+          direction: '支出',
+          bucket: valBucketInfo.bucket,
+          currencyName: curName,
+          amountPerPeriod: rent,
+          duePeriods: sched.duePeriods,
+          nextSettledTime: sched.nextSettledTime,
+          nextRemainderDays: sched.nextRemainderDays,
+          arrearsKey: `asset::${assetKey}`,
+          creditedBig: 0n,
+          paidBig: 0n,
+          shortfallBig: 0n,
+        });
+        ensureArrearsEntry(`asset::${assetKey}`, {
+          kind: 'asset',
+          key: assetKey,
+          name: `${assetName}月租`,
+          bucket: valBucketInfo.bucket,
+          currencyName: curName,
+          initialAmount: existingArrears,
+        });
+        for (let i = 0; i < sched.dueDays.length; i += 1) {
+          timelineEvents.push({
+            dueDay: sched.dueDays[i],
+            directionOrder: 1,
+            stableKey: `${specId}#${String(i).padStart(6, '0')}`,
+            specId,
+            direction: '支出',
+            amount: rent,
+            bucket: valBucketInfo.bucket,
+            currencyName: curName,
+            arrearsKey: `asset::${assetKey}`,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Owned asset: P0-06 independent channel clocks (income vs maintenance) so partial entrypoints NEVER advance the other channel's clock!
+    const periodDays = Math.max(1, Math.round(Number(asset.收益周期天数) || 30));
+    const statusText = String(asset.状态 || '').trim();
+    const isOperating = statusText === '正常营业' || statusText === '正常';
+    const hasActiveInc = isOperating && Number.isFinite(Number(asset.周期收益)) && Number(asset.周期收益) > 0;
+    const hasActiveMaint = Number.isFinite(Number(asset.周期维护费)) && Number(asset.周期维护费) > 0;
+    const periodIncome = settleAssets && hasActiveInc ? Math.round(Number(asset.周期收益)) : 0;
+    const maintFee = settleRecurring && hasActiveMaint ? Math.round(Number(asset.周期维护费)) : 0;
+
+    if (periodIncome <= 0 && maintFee <= 0) continue;
+
+    const ownedUpdate = {
+      isRented: false,
+      hasActiveInc,
+      hasActiveMaint,
+      income: null,
+      maint: null,
+    };
+
+    if (periodIncome > 0) {
+      const incClock = _ksEconGetAssetChannelClock(asset, 'income');
+      const incSched = _ksEconEvaluateDueSchedule({
+        lastRaw: incClock.lastRaw,
+        baseRemainderDays: incClock.remDays,
+        periodDays,
+        currRaw,
+        parsedCurr,
+        explicitElapsedDays: explicitDaysForAssets,
+      });
+      if (incSched.status === 'needs_anchor') {
+        ownedUpdate.income = { nextSettledTime: incSched.nextSettledTime, nextRemainderDays: incSched.nextRemainderDays, anchored: true };
+        anchoredItems.push({ key: assetKey, name: assetName, anchorTime: incSched.nextSettledTime, isAssetMaint: false });
+      } else if (incSched.status === 'remainder_only') {
+        usedExplicitAssets = true;
+        ownedUpdate.income = { nextSettledTime: incSched.nextSettledTime, nextRemainderDays: incSched.nextRemainderDays, anchored: false };
+      } else if (incSched.status === 'due' && incSched.duePeriods >= 1) {
+        if (incSched.usedExplicitJump) usedExplicitAssets = true;
+        ownedUpdate.income = { nextSettledTime: incSched.nextSettledTime, nextRemainderDays: incSched.nextRemainderDays, anchored: false };
+        const incBucketInfo = _ksEconNormalizeBucket(incCur, activeWorldId, activeWorld, registry, primaryDef);
+        const curName = incBucketInfo.curDef?.name || incCur;
+        const specId = `asset_inc::${assetKey}`;
+        specMetaById.set(specId, {
+          specId,
+          key: assetKey,
+          source: 'asset_income',
+          assetKey,
+          name: `${assetName}收益`,
+          category: '委托分红',
+          direction: '收入',
+          bucket: incBucketInfo.bucket,
+          currencyName: curName,
+          amountPerPeriod: periodIncome,
+          duePeriods: incSched.duePeriods,
+          nextSettledTime: incSched.nextSettledTime,
+          nextRemainderDays: incSched.nextRemainderDays,
+          arrearsKey: '',
+          creditedBig: 0n,
+          paidBig: 0n,
+          shortfallBig: 0n,
+        });
+        for (let i = 0; i < incSched.dueDays.length; i += 1) {
+          timelineEvents.push({
+            dueDay: incSched.dueDays[i],
+            directionOrder: 0,
+            stableKey: `${specId}#${String(i).padStart(6, '0')}`,
+            specId,
+            direction: '收入',
+            amount: periodIncome,
+            bucket: incBucketInfo.bucket,
+            currencyName: curName,
+            arrearsKey: '',
+          });
+        }
+      }
+    }
+
+    if (maintFee > 0) {
+      const maintClock = _ksEconGetAssetChannelClock(asset, 'maint');
+      const maintSched = _ksEconEvaluateDueSchedule({
+        lastRaw: maintClock.lastRaw,
+        baseRemainderDays: maintClock.remDays,
+        periodDays,
+        currRaw,
+        parsedCurr,
+        explicitElapsedDays: explicitDaysForRecurring,
+      });
+      if (maintSched.status === 'needs_anchor') {
+        ownedUpdate.maint = { nextSettledTime: maintSched.nextSettledTime, nextRemainderDays: maintSched.nextRemainderDays, anchored: true };
+        if (!ownedUpdate.income?.anchored) {
+          anchoredItems.push({ key: assetKey, name: assetName, anchorTime: maintSched.nextSettledTime, isAssetMaint: true });
+        }
+      } else if (maintSched.status === 'remainder_only') {
+        usedExplicitRecurring = true;
+        ownedUpdate.maint = { nextSettledTime: maintSched.nextSettledTime, nextRemainderDays: maintSched.nextRemainderDays, anchored: false };
+      } else if (maintSched.status === 'due' && maintSched.duePeriods >= 1) {
+        if (maintSched.usedExplicitJump) usedExplicitRecurring = true;
+        ownedUpdate.maint = { nextSettledTime: maintSched.nextSettledTime, nextRemainderDays: maintSched.nextRemainderDays, anchored: false };
+        const curName = valBucketInfo.curDef?.name || valCur;
+        const specId = `asset_maint::${assetKey}`;
+        specMetaById.set(specId, {
+          specId,
+          key: assetKey,
+          source: 'asset_maintenance',
+          assetKey,
+          name: `${assetName}维护费`,
+          category: '其他',
+          direction: '支出',
+          bucket: valBucketInfo.bucket,
+          currencyName: curName,
+          amountPerPeriod: maintFee,
+          duePeriods: maintSched.duePeriods,
+          nextSettledTime: maintSched.nextSettledTime,
+          nextRemainderDays: maintSched.nextRemainderDays,
+          arrearsKey: `asset::${assetKey}`,
+          creditedBig: 0n,
+          paidBig: 0n,
+          shortfallBig: 0n,
+        });
+        ensureArrearsEntry(`asset::${assetKey}`, {
+          kind: 'asset',
+          key: assetKey,
+          name: `${assetName}维护费`,
+          bucket: valBucketInfo.bucket,
+          currencyName: curName,
+          initialAmount: existingArrears,
+        });
+        for (let i = 0; i < maintSched.dueDays.length; i += 1) {
+          timelineEvents.push({
+            dueDay: maintSched.dueDays[i],
+            directionOrder: 1,
+            stableKey: `${specId}#${String(i).padStart(6, '0')}`,
+            specId,
+            direction: '支出',
+            amount: maintFee,
+            bucket: valBucketInfo.bucket,
+            currencyName: curName,
+            arrearsKey: `asset::${assetKey}`,
+          });
+        }
+      }
+    }
+
+    if (ownedUpdate.income || ownedUpdate.maint) {
+      assetUpdates.set(assetKey, ownedUpdate);
+    }
+  }
+
+  // Nothing due, nothing anchored, no pre-existing arrears, no explicit remainder update -> early return
+  const hasPreExistingArrears = [...workingArrears.values()].some(a => a.initialBig > 0n);
+  if (timelineEvents.length === 0 && recurringUpdates.size === 0 && assetUpdates.size === 0 && !hasPreExistingArrears) {
+    return emptyOk();
+  }
+
+  // 3. Snapshot working balances per currency bucket (ZERO mutation to statData until commit!)
+  const workingBalances = new Map();
+  const initialBalances = new Map();
+  const loadBucketBalance = bucket => {
+    if (workingBalances.has(bucket)) return workingBalances.get(bucket);
+    let rawVal = 0;
+    if (bucket === 'primary') {
+      rawVal = Number(holding.金钱);
+      const valBig = Number.isFinite(rawVal) && rawVal > 0 ? BigInt(Math.round(rawVal)) : 0n;
+      workingBalances.set(bucket, valBig);
+      initialBalances.set(bucket, valBig);
+      return valBig;
+    }
+    if (bucket === 'standard_credit') {
+      rawVal = normalizeDecimalCredit(holding.标准信用点);
+      const scaledBig = BigInt(Math.round(rawVal * _ksEconScale));
+      workingBalances.set(bucket, scaledBig);
+      initialBalances.set(bucket, scaledBig);
+      return scaledBig;
+    }
+    rawVal = Number(multiMap[bucket]);
+    const valBig = Number.isFinite(rawVal) && rawVal > 0 ? BigInt(Math.round(rawVal)) : 0n;
+    workingBalances.set(bucket, valBig);
+    initialBalances.set(bucket, valBig);
+    return valBig;
+  };
+
+  // Preload buckets touched by events or existing arrears
+  const touchedBuckets = new Set();
+  for (const ev of timelineEvents) touchedBuckets.add(ev.bucket);
+  for (const ar of workingArrears.values()) touchedBuckets.add(ar.bucket);
+  for (const b of touchedBuckets) loadBucketBalance(b);
+
+  const sortedArrearsKeys = [...workingArrears.keys()].sort((a, b) => a.localeCompare(b));
+  const payArrearsForBucket = bucket => {
+    let bal = loadBucketBalance(bucket);
+    if (bal <= 0n) return;
+    const scaleFactor = bucket === 'standard_credit' ? _ksEconScaleBig : 1n;
+    for (const aKey of sortedArrearsKeys) {
+      const ar = workingArrears.get(aKey);
+      if (!ar || ar.bucket !== bucket || ar.amountBig <= 0n) continue;
+      const owedUnits = ar.amountBig * scaleFactor;
+      const payUnits = bal >= owedUnits ? owedUnits : bal;
+      if (payUnits <= 0n) break;
+      const payAmount = payUnits / scaleFactor;
+      if (payAmount <= 0n) continue;
+      bal -= payAmount * scaleFactor;
+      ar.amountBig -= payAmount;
+      ar.paidBig += payAmount;
+      workingBalances.set(bucket, bal);
+      if (bal <= 0n) break;
+    }
+  };
+
+  // 4. Sweep any pre-existing arrears if funds already exist in that currency
+  if (hasPreExistingArrears) {
+    for (const b of [...touchedBuckets].sort((a, c) => a.localeCompare(c))) {
+      payArrearsForBucket(b);
+    }
+  }
+
+  // 5. Sort timeline events strictly by (dueDay ASC, directionOrder ASC [income before expense], stableKey ASC)
+  timelineEvents.sort((a, b) => (
+    (a.dueDay - b.dueDay)
+    || (a.directionOrder - b.directionOrder)
+    || a.stableKey.localeCompare(b.stableKey)
+  ));
+
+  const failOverflow = reason => ({
+    ok: false,
+    changed: false,
+    overflow: true,
+    reason,
+    settledCount: 0,
+    anchoredCount: 0,
+    totalPeriods: 0,
+    dueItems: [],
+    settledItems: [],
+    anchoredItems: [],
+    anchorItems: [],
+    netByCurrency: {},
+    arrearsByItem: {},
+    ledgerLines: [],
+    summaryText: '',
+  });
+
+  // Track cumulative asset income overflow check too
+  const assetIncomeTotals = new Map();
+  for (const ev of timelineEvents) {
+    const spec = specMetaById.get(ev.specId);
+    const scaleFactor = ev.bucket === 'standard_credit' ? _ksEconScaleBig : 1n;
+    const amtBig = BigInt(ev.amount);
+    const amtUnits = amtBig * scaleFactor;
+    const curBal = loadBucketBalance(ev.bucket);
+    const limitBig = ev.bucket === 'standard_credit' ? maxCreditScaledBig : maxSafeBig;
+
+    if (ev.direction === '收入') {
+      const nextBal = curBal + amtUnits;
+      if (nextBal > limitBig) {
+        return failOverflow(`${spec?.name || '定期收入'} 入账后将超过安全整数上限，已整笔中止以防资金截断`);
+      }
+      if (spec?.source === 'asset_income' && spec.assetKey) {
+        const prevAcc = BigInt(Math.max(0, Math.round(Number(assetsMap[spec.assetKey]?.累计收益) || 0)));
+        const addSoFar = (assetIncomeTotals.get(spec.assetKey) || 0n) + amtBig;
+        if (prevAcc + addSoFar > maxSafeBig) {
+          return failOverflow(`${spec.name} 累计收益超出安全整数上限，已整笔中止以防数值截断`);
+        }
+        assetIncomeTotals.set(spec.assetKey, addSoFar);
+      }
+      workingBalances.set(ev.bucket, nextBal);
+      if (spec) spec.creditedBig += amtBig;
+      // Immediately settle any unpaid arrears in the same currency bucket! (B2)
+      payArrearsForBucket(ev.bucket);
+    } else {
+      const paidUnits = curBal >= amtUnits ? amtUnits : curBal;
+      const paidBig = paidUnits / scaleFactor;
+      const shortfallBig = amtBig - paidBig;
+      workingBalances.set(ev.bucket, curBal - paidBig * scaleFactor);
+      if (spec) {
+        spec.paidBig += paidBig;
+        spec.shortfallBig += shortfallBig;
+      }
+      if (shortfallBig > 0n && ev.arrearsKey) {
+        const ar = workingArrears.get(ev.arrearsKey);
+        if (ar) {
+          if (ar.amountBig + shortfallBig > maxSafeBig) {
+            return failOverflow(`${spec?.name || '定期支出'} 欠缴总额超出安全整数上限，已整笔中止`);
+          }
+          ar.amountBig += shortfallBig;
+          ar.addedBig += shortfallBig;
+        }
+      }
+    }
+  }
+
+  // 6. Atomic Commit (ZERO overflows guaranteed!)
+  let changed = false;
+  const netByCurrency = {};
+  for (const [bucket, finalUnits] of workingBalances.entries()) {
+    const initUnits = initialBalances.get(bucket) ?? 0n;
+    if (finalUnits !== initUnits) changed = true;
+    if (bucket === 'primary') {
+      const finalNum = Number(finalUnits);
+      const initNum = Number(initUnits);
+      if (finalUnits !== initUnits) holding.金钱 = finalNum;
+      if (finalNum !== initNum) netByCurrency.primary = finalNum - initNum;
+    } else if (bucket === 'standard_credit') {
+      const finalCredit = _ksEconScaledBigIntToCredit(finalUnits);
+      const initCredit = _ksEconScaledBigIntToCredit(initUnits);
+      if (finalUnits !== initUnits) holding.标准信用点 = finalCredit;
+      if (finalCredit !== initCredit) {
+        netByCurrency.standard_credit = Math.round((finalCredit - initCredit) * _ksEconScale) / _ksEconScale;
+      }
+    } else {
+      const finalNum = Number(finalUnits);
+      const initNum = Number(initUnits);
+      if (finalUnits !== initUnits) {
+        if (!holding.多币种 || typeof holding.多币种 !== 'object' || Array.isArray(holding.多币种)) {
+          holding.多币种 = {};
+        }
+        holding.多币种[bucket] = finalNum;
+      }
+      if (finalNum !== initNum) netByCurrency[bucket] = finalNum - initNum;
+    }
+  }
+
+  for (const [recKey, upd] of recurringUpdates.entries()) {
+    const target = recurringMap[recKey];
+    if (!target || typeof target !== 'object') continue;
+    if (upd.nextSettledTime && target.上次结算时间 !== upd.nextSettledTime) {
+      target.上次结算时间 = upd.nextSettledTime;
+      changed = true;
+    }
+    if (upd.nextRemainderDays > 0) {
+      if (target.余天 !== upd.nextRemainderDays) {
+        target.余天 = upd.nextRemainderDays;
+        changed = true;
+      }
+    } else if (Object.hasOwn(target, '余天')) {
+      delete target.余天;
+      changed = true;
+    }
+  }
+
+  for (const [assetKey, upd] of assetUpdates.entries()) {
+    const target = assetsMap[assetKey];
+    if (!target || typeof target !== 'object') continue;
+    if (upd.isRented && upd.rented) {
+      if (upd.rented.nextSettledTime && target.上次结算时间 !== upd.rented.nextSettledTime) {
+        target.上次结算时间 = upd.rented.nextSettledTime;
+        changed = true;
+      }
+      if (upd.rented.nextRemainderDays > 0) {
+        if (target.余天 !== upd.rented.nextRemainderDays) {
+          target.余天 = upd.rented.nextRemainderDays;
+          changed = true;
+        }
+      } else if (Object.hasOwn(target, '余天')) {
+        delete target.余天;
+        changed = true;
+      }
+    } else if (!upd.isRented) {
+      const prevIncClock = _ksEconGetAssetChannelClock(target, 'income');
+      const prevMaintClock = _ksEconGetAssetChannelClock(target, 'maint');
+      const finalIncTime = upd.income ? upd.income.nextSettledTime : prevIncClock.lastRaw;
+      const finalIncRem = upd.income ? upd.income.nextRemainderDays : prevIncClock.remDays;
+      const finalMaintTime = upd.maint ? upd.maint.nextSettledTime : prevMaintClock.lastRaw;
+      const finalMaintRem = upd.maint ? upd.maint.nextRemainderDays : prevMaintClock.remDays;
+      const channelsDiverged = Boolean(
+        upd.hasActiveInc
+        && upd.hasActiveMaint
+        && (finalIncTime !== finalMaintTime || finalIncRem !== finalMaintRem),
+      );
+
+      if (channelsDiverged) {
+        if (target.上次收益结算时间 !== finalIncTime) {
+          target.上次收益结算时间 = finalIncTime;
+          changed = true;
+        }
+        if (finalIncRem > 0) {
+          if (target.收益余天 !== finalIncRem) {
+            target.收益余天 = finalIncRem;
+            changed = true;
+          }
+        } else if (Object.hasOwn(target, '收益余天')) {
+          delete target.收益余天;
+          changed = true;
+        }
+        if (target.上次维护结算时间 !== finalMaintTime) {
+          target.上次维护结算时间 = finalMaintTime;
+          changed = true;
+        }
+        if (finalMaintRem > 0) {
+          if (target.维护余天 !== finalMaintRem) {
+            target.维护余天 = finalMaintRem;
+            changed = true;
+          }
+        } else if (Object.hasOwn(target, '维护余天')) {
+          delete target.维护余天;
+          changed = true;
+        }
+      } else {
+        const chosenTime = upd.income?.nextSettledTime || upd.maint?.nextSettledTime || finalIncTime || finalMaintTime;
+        const chosenRem = upd.income
+          ? upd.income.nextRemainderDays
+          : (upd.maint ? upd.maint.nextRemainderDays : (upd.hasActiveInc ? finalIncRem : finalMaintRem));
+        if (chosenTime && target.上次结算时间 !== chosenTime) {
+          target.上次结算时间 = chosenTime;
+          changed = true;
+        }
+        if (chosenRem > 0) {
+          if (target.余天 !== chosenRem) {
+            target.余天 = chosenRem;
+            changed = true;
+          }
+        } else if (Object.hasOwn(target, '余天')) {
+          delete target.余天;
+          changed = true;
+        }
+        for (const splitKey of ['上次收益结算时间', '收益余天', '上次维护结算时间', '维护余天']) {
+          if (Object.hasOwn(target, splitKey)) {
+            delete target[splitKey];
+            changed = true;
+          }
+        }
+      }
+    }
+    const incAdd = assetIncomeTotals.get(assetKey) || 0n;
+    if (incAdd > 0n) {
+      const prevAcc = Math.max(0, Math.round(Number(target.累计收益) || 0));
+      target.累计收益 = prevAcc + Number(incAdd);
+      changed = true;
+    }
+  }
+
+  const arrearsByItem = {};
+  const ledgerLines = [];
+  for (const aKey of sortedArrearsKeys) {
+    const ar = workingArrears.get(aKey);
+    if (!ar) continue;
+    const target = ar.kind === 'recurring' ? recurringMap[ar.key] : assetsMap[ar.key];
+    if (target && typeof target === 'object') {
+      if (ar.amountBig > 0n) {
+        const nextVal = Number(ar.amountBig);
+        if (target.欠缴余额 !== nextVal) {
+          target.欠缴余额 = nextVal;
+          changed = true;
+        }
+        arrearsByItem[ar.key] = nextVal;
+      } else if (Object.hasOwn(target, '欠缴余额')) {
+        delete target.欠缴余额;
+        changed = true;
+      }
+    }
+    if (ar.paidBig > 0n) {
+      ledgerLines.push(`[补缴欠款] ${ar.name} -${Number(ar.paidBig)} ${ar.currencyName}`);
+    }
+  }
+
+  const usedAnyExplicitJump = usedExplicitAssets || usedExplicitRecurring;
+  if (usedAnyExplicitJump && effectiveJumpId) {
+    const nextJumpList = settledJumpList.map(rec => ({
+      ...rec,
+      scopes: { assets: Boolean(rec.scopes?.assets), recurring: Boolean(rec.scopes?.recurring) },
+    }));
+    const existingRec = _ksEconFindSettledJump(nextJumpList, effectiveJumpId);
+    const markAssets = Boolean(usedExplicitAssets || (allowExplicitAssets && usedAnyExplicitJump));
+    const markRecurring = Boolean(usedExplicitRecurring || (allowExplicitRecurring && usedAnyExplicitJump));
+    if (existingRec) {
+      existingRec.worldId = activeWorldId;
+      existingRec.time = currRaw;
+      existingRec.elapsedDays = explicitElapsedDays;
+      existingRec.scopes.assets = Boolean(existingRec.scopes.assets || markAssets);
+      existingRec.scopes.recurring = Boolean(existingRec.scopes.recurring || markRecurring);
+    } else {
+      nextJumpList.push({
+        id: effectiveJumpId,
+        worldId: activeWorldId,
+        time: currRaw,
+        elapsedDays: explicitElapsedDays,
+        scopes: {
+          assets: markAssets,
+          recurring: markRecurring,
+        },
+      });
+    }
+    holding._已结算跳时事件 = nextJumpList;
+    changed = true;
+  }
+
+  const dueItems = [];
+  let totalPeriods = 0;
+  for (const spec of specMetaById.values()) {
+    totalPeriods += spec.duePeriods;
+    const totalAmount = spec.duePeriods * spec.amountPerPeriod;
+    const signedDelta = spec.direction === '收入' ? Number(spec.creditedBig) : -Number(spec.paidBig);
+    const shortfall = Number(spec.shortfallBig);
+    dueItems.push({
+      key: spec.key,
+      source: spec.source,
+      assetKey: spec.assetKey,
+      name: spec.name,
+      category: spec.category,
+      direction: spec.direction,
+      duePeriods: spec.duePeriods,
+      amountPerPeriod: spec.amountPerPeriod,
+      totalAmount,
+      signedDelta,
+      shortfall,
+      currency: spec.bucket,
+      currencyId: spec.bucket,
+      currencyName: spec.currencyName,
+      nextSettledTime: spec.nextSettledTime,
+      nextRemainderDays: spec.nextRemainderDays,
+    });
+    if (spec.direction === '收入') {
+      const tag = spec.source === 'asset_income' ? '资产收益' : '定期收入';
+      ledgerLines.push(`[${tag}] ${spec.name} +${Number(spec.creditedBig)} ${spec.currencyName}（${spec.duePeriods}期）`);
+    } else {
+      const tag = spec.source === 'asset_maintenance' ? '物业维护' : '定期支出';
+      const remainingArrears = spec.arrearsKey ? Number(workingArrears.get(spec.arrearsKey)?.amountBig || 0n) : 0;
+      const arNote = remainingArrears > 0 ? `，当前欠缴 ${remainingArrears} ${spec.currencyName}` : '';
+      ledgerLines.push(`[${tag}] ${spec.name} -${Number(spec.paidBig)} ${spec.currencyName}（${spec.duePeriods}期${arNote}）`);
+    }
+  }
+
+  if (ledgerLines.length > 0) {
+    if (!Array.isArray(holding._收支账本)) holding._收支账本 = [];
+    holding._收支账本.push(...ledgerLines);
+    if (holding._收支账本.length > 60) {
+      holding._收支账本 = holding._收支账本.slice(-60);
+    }
+    changed = true;
+  }
+
+  const summaryParts = dueItems.map(d => `${d.name}${d.signedDelta >= 0 ? '+' : ''}${d.signedDelta} ${d.currencyName}（${d.duePeriods}期）`);
+  return {
+    ok: true,
+    changed,
+    settledCount: dueItems.length,
+    anchoredCount: anchoredItems.length,
+    totalPeriods,
+    jumpId: usedAnyExplicitJump ? effectiveJumpId : '',
+    dueItems,
+    settledItems: dueItems,
+    anchoredItems,
+    anchorItems: anchoredItems,
+    netByCurrency,
+    arrearsByItem,
+    ledgerLines,
+    summaryText: summaryParts.join('；'),
+  };
+}
   const KS_STATUS_SHELL_HTML = "<div class=\"ks-status-root\" data-ks-status=\"1\" data-ks-v=\"3\" data-ui-visible=\"true\" data-tab=\"overview\" data-ks-stage-mode=\"layout-a\" data-ks-has-portrait=\"false\" data-ks-has-custom-bg=\"false\" data-ks-safe-mode=\"false\" data-ks-readonly=\"false\" data-swipe-ignore=\"true\">\n  <div class=\"ks-status-topbar\" data-ks-status-action=\"toggle-collapse\" aria-expanded=\"true\">\n    <div class=\"ks-status-facts\">\n      <span class=\"ks-status-world-tag\" data-field=\"worldName\">当前世界</span>\n      <strong data-field=\"location\" data-ks-micro-edit=\"location\" title=\"编辑当前地点\">未记录地点</strong>\n      <span data-field=\"time\" data-ks-micro-edit=\"time\" title=\"编辑当前时间\">时间未知</span>\n    </div>\n    <button type=\"button\" data-ks-fold=\"1\" aria-label=\"折叠或展开状态栏\" aria-expanded=\"true\"><span class=\"ks-status-collapse-chevron\" aria-hidden=\"true\">▴</span></button>\n  </div>\n  <div class=\"ks-status-stage-body\" data-ks-stage-body=\"1\">\n    <div class=\"ks-status-portrait-stage\" data-field=\"portraitStage\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" role=\"button\" tabindex=\"0\" title=\"点击放大查看立绘\" aria-label=\"放大查看角色立绘\">\n      <img class=\"ks-status-portrait-image ks-portrait-layer-prev\" data-field=\"portraitPrev\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <img class=\"ks-status-portrait-image ks-portrait-layer-curr\" data-field=\"portrait\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <span class=\"ks-status-portrait-scrim\" aria-hidden=\"true\"></span>\n      <span class=\"ks-status-zoom-hint ks-status-portrait-zoom-hint\" data-field=\"portraitZoomHint\" aria-hidden=\"true\">🔍 点击放大</span>\n    </div>\n    <div class=\"ks-status-art-controls\">\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" aria-label=\"显示状态栏面板\">\n        <span data-field=\"uiToggleLabel\">显示面板</span>\n      </button>\n    </div>\n    <div class=\"ks-variant-stage-dock\" data-field=\"variantDock\" data-ks-variant-dock=\"stage\" hidden>\n      <div class=\"ks-variant-capsule\" data-field=\"variantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n        <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"variantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\">\n          <span class=\"ks-variant-label\" data-field=\"variantLabel\">默认常服</span>\n          <span class=\"ks-variant-counter\" data-field=\"variantCounter\">1/1</span>\n        </button>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n      </div>\n      <button type=\"button\" class=\"ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"maskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n    </div>\n    <div class=\"ks-variant-popover\" data-field=\"variantPopover\" data-ks-variant-popover=\"1\" role=\"dialog\" aria-label=\"立绘分组选单\" hidden>\n      <div class=\"ks-variant-popover-head\">\n        <div class=\"ks-variant-popover-title-wrap\">\n          <strong class=\"ks-variant-popover-title\" data-field=\"variantPopoverTitle\">立绘切换</strong>\n          <span class=\"ks-variant-mode-tag\" data-field=\"variantModeTag\">自动匹配</span>\n        </div>\n        <div class=\"ks-variant-popover-tools\">\n          <button type=\"button\" class=\"ks-variant-auto-btn\" data-ks-status-action=\"variant-reset-auto\" data-field=\"variantAutoBtn\" aria-pressed=\"true\" title=\"恢复按剧情与状态自动匹配立绘\" aria-label=\"恢复自动匹配\">恢复自动</button>\n          <button type=\"button\" class=\"ks-variant-close-btn\" data-ks-status-action=\"close-variant-menu\" title=\"关闭立绘选单\" aria-label=\"关闭立绘选单\">✕</button>\n        </div>\n      </div>\n      <div class=\"ks-variant-popover-body\" data-field=\"variantPopoverBody\"></div>\n    </div>\n  <div class=\"ks-status-scroll\">\n    <span class=\"ks-status-badge\" data-field=\"readonlyBadge\" hidden>历史记录 · 只读</span>\n    <div class=\"ks-status-panes\">\n      <section class=\"ks-status-pane\" data-ks-pane=\"overview\" role=\"tabpanel\">\n        <div class=\"ks-status-status-content\" data-field=\"overviewContent\">\n          <section class=\"ks-status-section\">\n            <h4>主角概览</h4>\n            <div class=\"ks-status-player-hero\">\n              <div class=\"ks-status-player-portrait-box\" data-ks-player-portrait-box=\"1\" data-action=\"open-lightbox\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-target=\"player\" data-ks-lightbox-source=\"player\" role=\"button\" tabindex=\"0\" title=\"点击放大查看主角立绘\" aria-label=\"点击放大查看主角立绘\">\n                <img class=\"ks-status-player-portrait-img\" data-field=\"playerPortrait\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n                <div class=\"ks-status-player-monogram\" data-field=\"playerMonogram\">?</div>\n                <span class=\"ks-status-player-portrait-tag\" data-field=\"playerPortraitTag\">上传立绘</span>\n              </div>\n              <div class=\"ks-status-detail-grid\">\n                <div class=\"ks-status-detail\"><span>姓名</span><strong data-field=\"playerName\">尚未创建身份</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerGender\"><span>性别与代词</span><strong data-field=\"playerGender\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerAge\"><span>年龄或外观年龄</span><strong data-field=\"playerAge\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerRaceOrigin\"><span>种族或出身</span><strong data-field=\"playerRaceOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerIdentityOrigin\"><span>身份来历</span><strong data-field=\"playerIdentityOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerLocation\" hidden><span>所在地点</span><strong data-field=\"playerLocation\">未记录</strong></div>\n                <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-micro-edit=\"goal\">\n                  <span>当前目标</span>\n                  <strong data-field=\"playerGoal\">未设置</strong>\n                </div>\n                <div class=\"ks-status-detail ks-status-detail--wide\"><span>身份档案</span><strong data-field=\"playerSummary\">未记录</strong></div>\n              </div>\n            </div>\n          </section>\n          <div data-field=\"playerBattle\"></div>\n        </div>\n        <details class=\"ks-pref\">\n          <summary>偏好设置</summary>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-safe-btn\" data-ks-status-action=\"toggle-safe-mode\" data-field=\"safeModeBtn\" aria-pressed=\"false\" title=\"安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服\" aria-label=\"切换安全模式（老板键）\"><span class=\"ks-safe-dot\" aria-hidden=\"true\"></span><span data-field=\"safeModeLabel\">安全模式</span></button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-visual-entry\" data-ks-status-action=\"open-visuals\" title=\"自定义头像、立绘与状态栏背景\" aria-label=\"自定义头像、立绘与状态栏背景\">视觉自定义</button>\n        </details>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"roles\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-relation-rail\"><div class=\"ks-status-rail-items\" data-field=\"relationRail\" data-swipe-ignore=\"true\"></div><button type=\"button\" class=\"ks-rail-more\" data-ks-rail-more=\"1\" aria-expanded=\"false\" aria-label=\"展开全部已结识角色\">▾</button></div>\n        <div class=\"ks-role-mobile-hero\" data-ks-mobile-hero=\"1\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"点击放大查看立绘\">\n          <div class=\"ks-role-mobile-hero-actions\">\n            <div class=\"ks-variant-capsule ks-variant-capsule--mobile\" data-field=\"mobileVariantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n              <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"mobileVariantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\"><span class=\"ks-variant-counter\" data-field=\"mobileVariantCounter\">1/1</span></button>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n            </div>\n            <button type=\"button\" class=\"ks-role-hero-pill ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"mobileMaskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，纯赏立绘\" aria-label=\"隐藏状态栏面板，纯赏立绘\">纯赏</button>\n          </div>\n        </div>\n        <div class=\"ks-status-status-content\" data-field=\"roleContent\">\n          <div class=\"ks-status-current\">\n            <div class=\"ks-status-monogram ks-status-avatar-frame\" data-field=\"avatarFrame\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"avatar\" role=\"button\" tabindex=\"0\" title=\"点击放大查看头像与立绘\" aria-label=\"放大查看角色头像与立绘\">\n              <img class=\"ks-status-avatar-image\" data-field=\"avatar\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n              <span data-field=\"monogram\">?</span>\n              <span class=\"ks-status-zoom-hint ks-status-avatar-zoom-hint\" aria-hidden=\"true\">🔍</span>\n            </div>\n            <div class=\"ks-status-identity-col\">\n              <div class=\"ks-status-name-row\">\n                <strong class=\"ks-status-name\" data-field=\"name\">尚未邂逅角色</strong>\n                <span class=\"ks-status-codename\" data-field=\"roleCodename\"></span>\n                <span class=\"ks-status-role\" data-field=\"characterRoles\">角色</span>\n              </div>\n              <div class=\"ks-status-subtitle\" data-field=\"characterSubtitle\">在对话中结识伙伴后将在此展示档案</div>\n              <div class=\"ks-status-form-bar\" data-field=\"roleFormBar\" hidden></div>\n            </div>\n            <div class=\"ks-status-affection\">\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"affection\">\n                <span class=\"ks-status-meter-label\">好感度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterAffection\">--</strong><span class=\"ks-status-affection-stage\" data-field=\"characterRelationshipStage\">阶段未记录</span></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"trust\">\n                <span class=\"ks-status-meter-label\">信任度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterTrust\">--</strong></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"desire\">\n                <span class=\"ks-status-meter-label\">情欲值</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterDesire\">--</strong></span>\n\n              </div>\n            </div>\n          </div>\n          <div data-field=\"roleWallet\" hidden></div>\n          <div class=\"ks-status-badges\">\n            <span class=\"ks-status-badge\" data-field=\"roleAge\" hidden></span>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-view-art=\"1\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\">纯赏</button>\n            <div class=\"ks-status-badge\" data-field=\"presence\">当前在场</div>\n            <div class=\"ks-status-badge\" data-field=\"intimacy\" hidden>非性爱状态</div>\n          </div>\n          <section class=\"ks-status-section\">\n            <h4>心里话</h4>\n            <blockquote class=\"ks-status-quote\" data-field=\"innerThought\">本轮心里话尚未更新</blockquote>\n          </section>\n          <section class=\"ks-status-section\" data-ks-micro-edit=\"attitude\">\n            <div class=\"ks-status-sec-head\">\n              <h4>当前态度</h4>\n\n            </div>\n            <div class=\"ks-status-attitude\" data-field=\"characterAttitude\">未记录</div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>战力与特征</h4>\n            <div data-field=\"roleBattle\"></div>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail\" data-ks-detail=\"combatPower\"><span>当前战斗力</span><strong data-field=\"combatPower\">未评定</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"bondAffinity\" hidden><span>羁绊契合度</span><strong data-field=\"affinity\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"signatureGear\" hidden><span>专属装配</span><strong data-field=\"exclusiveGear\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"specialMark\" hidden><span>特殊印记</span><strong data-field=\"specialMark\">—</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"extraTraits\" hidden>\n            <h4>扩展特征</h4>\n            <div class=\"ks-status-chips\" data-field=\"roleExtensions\" hidden></div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"appearanceOutfit\" data-ks-micro-edit=\"outfit\">\n            <div class=\"ks-status-sec-head\">\n              <div class=\"ks-status-sec-title-group\">\n                <h4>外貌与衣着</h4>\n                <span class=\"ks-outfit-variant-badge\" data-field=\"roleOutfitVariantBadge\" hidden></span>\n                <span class=\"ks-outfit-override-badge\" data-field=\"roleOutfitOverrideBadge\" hidden>已微调</span>\n              </div>\n\n            </div>\n            <div class=\"ks-status-outfit-grid\" data-field=\"roleOutfitGrid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"appearance\"><span>外貌</span><strong data-field=\"roleAppearance\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"top\"><span>上装</span><strong data-field=\"outfitTop\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"bottom\"><span>下装</span><strong data-field=\"outfitBottom\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"accessory\"><span>饰品</span><strong data-field=\"outfitAccessory\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"other\" hidden><span>其他</span><strong data-field=\"outfitOther\">未记录</strong></div>\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"fallbackOutfit\" hidden><span>服装</span><strong data-field=\"roleOutfitFallback\">未记录</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>能力与特长</h4>\n            <div class=\"ks-status-list\" data-field=\"roleAbilities\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>人际关系线索</h4>\n            <div class=\"ks-status-list\" data-field=\"roleRelationships\"></div>\n          </section>\n          <div data-field=\"roleLink\"></div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"inventory\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"inventoryContent\">\n          <div data-field=\"bagView\" class=\"ks-hub-row\"></div>\n          <section class=\"ks-status-section\">\n            <h4>技能与战前准备</h4>\n            <div data-field=\"inventorySkills\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备与背包</h4>\n            <div class=\"ks-inv-toolbar\">\n              <input type=\"search\" class=\"ks-inv-search\" data-ks-inv-search=\"1\" placeholder=\"搜索装备 / 背包 / 素材…\" aria-label=\"搜索物品\">\n              <div class=\"ks-inv-filters\" role=\"group\" aria-label=\"物品筛选\">\n                <button type=\"button\" class=\"ks-inv-chip is-active\" data-ks-inv-filter=\"all\" aria-pressed=\"true\">全部</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipped\" aria-pressed=\"false\">已装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"starred\" aria-pressed=\"false\">已标星</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipment\" aria-pressed=\"false\">装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"backpack\" aria-pressed=\"false\">背包</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"materials\" aria-pressed=\"false\">素材</button>\n              </div>\n            </div>\n            <div class=\"ks-status-list ks-inv-list\" data-field=\"inventoryItems\"></div>\n          </section>\n          <div data-field=\"playerWealth\">\n          <section class=\"ks-status-section\">\n            <h4 data-field=\"walletTitle\">我的钱包</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section ks-assets-section\" data-ks-assets-section=\"1\">\n            <div class=\"ks-status-sec-head\">\n              <h4 data-field=\"assetsSectionTitle\">名下资产与经营</h4>\n              <button type=\"button\" class=\"ks-status-quick-button ks-asset-settle-btn\" data-ks-action=\"settle-assets\" data-ks-status-action=\"settle-assets\" hidden>领取到期收益</button>\n            </div>\n            <div class=\"ks-assets-subtitle\" data-field=\"assetsSectionSubtitle\" hidden></div>\n            <div class=\"ks-assets-due-banner\" data-field=\"assetsDueBanner\" hidden></div>\n            <div class=\"ks-asset-groups\" data-field=\"assetGroups\"></div>\n          </section>\n          </div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"plot\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"plotContent\">\n          <section class=\"ks-status-section\">\n            <h4>当前世界与章节</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-kv=\"version\"><span>原著设定基准</span><strong data-field=\"version\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"chapter\"><span>当前章节</span><strong data-field=\"chapter\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyLocation\" hidden><span>当前地点</span><strong data-field=\"storyLocation\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyTime\" hidden><span>当前时间</span><strong data-field=\"storyTime\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyMode\" hidden><span>游玩模式</span><strong data-field=\"storyMode\">主线</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>剧情推进</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-micro-edit=\"goal\"><span>当前目标</span><div class=\"ks-status-inline-edit\"><strong data-field=\"goal\">未设置</strong></div></div>\n              <div class=\"ks-status-kv\"><span>当前事件</span><strong data-field=\"event\">暂无进行中事件</strong></div>\n              <div class=\"ks-status-kv\"><span>上一事件</span><strong data-field=\"lastEvent\">无</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>已激活暗线 / 关键节点</h4>\n            <div class=\"ks-status-list\" data-field=\"storyTriggers\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>世界线变化</h4>\n            <div class=\"ks-status-list\" data-field=\"worldlineChanges\"></div>\n          </section>\n        </div>\n      </section>\n    </div>\n  </div>\n  <nav class=\"ks-status-footer\" style=\"--ks-status-tab-count:5\" role=\"tablist\" aria-label=\"状态栏分区\">\n    <button type=\"button\" class=\"ks-status-tab is-active\" data-ks-tab=\"overview\" role=\"tab\" aria-selected=\"true\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◎</span><span>概览</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"roles\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◉</span><span>角色</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"inventory\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▣</span><span>持有</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-status-action=\"open-options-drawer\" aria-haspopup=\"dialog\" title=\"本轮行动选项\"><span>选项</span><span data-field=\"actionOptionsCount\">0</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"plot\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▤</span><span>剧情</span></button>\n  </nav>\n  </div>\n</div>\n<style>\n.ks-status-root,.custom-ks-status-root{position:relative;display:flex;flex-direction:column;width:100%;max-width:100%;margin:8px 0;border:1px solid #3c4448;border-radius:14px;background:#191e21;color:#e2e8f0;font:13px/1.5 \"Segoe UI\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif;white-space:normal;box-sizing:border-box;overflow:hidden}\n.custom-ks-status-root *,.custom-ks-status-root *::before,.custom-ks-status-root *::after,.ks-status-root *,.ks-status-root *::before,.ks-status-root *::after{box-sizing:border-box}\n.custom-ks-status-root [hidden],.ks-status-root [hidden]{display:none!important}\n.ks-status-stage-body,.custom-ks-status-stage-body{position:relative;overflow:hidden;flex:1 1 auto;display:flex;flex-direction:column;min-width:0;max-width:100%}\n.ks-status-portrait-stage,.custom-ks-status-portrait-stage{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;border-radius:inherit;background-size:cover;background-position:center;background-repeat:no-repeat}\n.ks-status-portrait-image,.custom-ks-status-portrait-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;opacity:0;transition:opacity .26s ease;will-change:opacity}\n.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev{z-index:1;pointer-events:none;transition:opacity .26s ease}\n.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr{z-index:2;transition:opacity .26s ease}\n.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim{position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(180deg,rgba(11,17,32,.62),rgba(11,17,32,.88));transition:opacity .22s ease}\n.ks-status-art-controls,.custom-ks-status-art-controls{display:none;position:relative;z-index:5;flex-wrap:wrap;align-items:center;gap:6px;padding:10px}\n.ks-status-topbar,.custom-ks-status-topbar,.ks-status-scroll,.custom-ks-status-scroll,.ks-status-footer,.custom-ks-status-footer{position:relative;z-index:4}\n.custom-ks-status-topbar,.ks-status-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,.18)}\n.custom-ks-status-location-wrap,.custom-ks-status-world-meta,.custom-ks-status-quick-actions,.custom-ks-status-sec-head,.custom-ks-status-affection-head,.custom-ks-status-meters,.ks-status-location-wrap,.ks-status-world-meta,.ks-status-quick-actions,.ks-status-sec-head,.ks-status-affection-head,.ks-status-meters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}\n.custom-ks-status-inline-edit,.ks-status-inline-edit{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0;max-width:100%}\n.custom-ks-status-inline-edit strong,.custom-ks-status-inline-edit span,.ks-status-inline-edit strong,.ks-status-inline-edit span{min-width:0;flex:1 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-status-inline-edit .custom-ks-micro-edit-btn,.custom-ks-status-inline-edit [data-ks-micro-edit],.ks-status-inline-edit .ks-micro-edit-btn,.ks-status-inline-edit [data-ks-micro-edit]{flex:0 0 auto}\n.ks-status-sec-head,.custom-ks-status-sec-head{display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:6px;min-width:0;max-width:100%;margin-bottom:6px}\n.ks-status-sec-head h4,.custom-ks-status-sec-head h4{margin:0}\n.ks-status-sec-head>.ks-micro-edit-btn,.ks-status-sec-head>[data-ks-micro-edit],.ks-status-sec-head>.ks-asset-settle-btn,.custom-ks-status-sec-head>.custom-ks-micro-edit-btn,.custom-ks-status-sec-head>[data-ks-micro-edit],.custom-ks-status-sec-head>.custom-ks-asset-settle-btn{flex:0 0 auto;margin-left:auto}\n.ks-status-sec-title-group,.custom-ks-status-sec-title-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;min-width:0;flex:1 1 0%}\n.ks-outfit-variant-badge,.custom-ks-outfit-variant-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.42);background:rgba(14,165,233,.16);color:#bae6fd;font-size:10.5px;line-height:1.25;max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-outfit-variant-badge:empty,.custom-ks-outfit-variant-badge:empty{display:none}\n.ks-outfit-override-badge,.custom-ks-outfit-override-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.46);background:rgba(245,158,11,.16);color:#fde68a;font-size:10px;font-weight:600;line-height:1.25;white-space:nowrap}\n.custom-ks-status-world-tag,.custom-ks-status-mode,.custom-ks-status-codename,.custom-ks-status-role,.custom-ks-status-badge,.ks-status-world-tag,.ks-status-mode,.ks-status-codename,.ks-status-role,.ks-status-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.32);background:rgba(30,41,59,.75);color:#bae6fd;font-size:11px}\n.custom-ks-status-readonly-badge,.ks-status-readonly-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid rgba(245,158,11,.5);background:rgba(120,53,15,.46);color:#fde68a;font-size:11px;font-weight:600;white-space:nowrap}\n.custom-ks-status-codename:empty,.custom-ks-status-role:empty,.custom-ks-status-subtitle:empty,.custom-ks-status-opt-badge:empty,.ks-status-codename:empty,.ks-status-role:empty,.ks-status-subtitle:empty,.ks-status-opt-badge:empty{display:none}\n.custom-ks-status-location-pair,.custom-ks-status-time-wrap,.ks-status-location-pair,.ks-status-time-wrap{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;flex-wrap:nowrap}\n.custom-ks-status-location-pair .custom-ks-status-pin,.custom-ks-status-location-pair .custom-ks-micro-edit-btn,.custom-ks-status-time-wrap .custom-ks-micro-edit-btn,.ks-status-location-pair .ks-status-pin,.ks-status-location-pair .ks-micro-edit-btn,.ks-status-time-wrap .ks-micro-edit-btn{flex:0 0 auto}\n.custom-ks-status-location,.ks-status-location{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-status-quick-button,.custom-ks-micro-edit-btn,.custom-ks-status-tab,.ks-status-quick-button,.ks-micro-edit-btn,.ks-status-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:1px solid rgba(148,163,184,.28);border-radius:8px;background:rgba(30,41,59,.78);color:#e2e8f0;font:inherit;font-size:12px;padding:4px 8px;cursor:pointer}\n.custom-ks-status-quick-button:focus-visible,.custom-ks-micro-edit-btn:focus-visible,.custom-ks-status-tab:focus-visible,.custom-ks-status-avatar-frame:focus-visible,.custom-ks-status-portrait-stage:focus-visible,.custom-ks-status-player-portrait-box:focus-visible,.custom-ks-inv-chip:focus-visible,.custom-ks-inv-btn:focus-visible,.custom-ks-inv-star-btn:focus-visible,.custom-ks-inv-equip-btn:focus-visible,.custom-ks-inv-gift-btn:focus-visible,.custom-ks-asset-toggle-btn:focus-visible,.custom-ks-asset-settle-btn:focus-visible,.ks-status-quick-button:focus-visible,.ks-micro-edit-btn:focus-visible,.ks-status-tab:focus-visible,.ks-status-avatar-frame:focus-visible,.ks-status-portrait-stage:focus-visible,.ks-status-player-portrait-box:focus-visible,.ks-inv-chip:focus-visible,.ks-inv-btn:focus-visible,.ks-inv-star-btn:focus-visible,.ks-inv-equip-btn:focus-visible,.ks-inv-gift-btn:focus-visible,.ks-asset-toggle-btn:focus-visible,.ks-asset-settle-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-scroll,.custom-ks-status-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;padding:12px 12px 16px;scroll-padding-top:44px}\n.ks-status-root[data-tab=\"roles\"] .ks-status-scroll,.custom-ks-status-root[data-tab=\"roles\"] .custom-ks-status-scroll{padding-top:0;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-tab=\"overview\"] .ks-status-scroll,.ks-status-root[data-tab=\"inventory\"] .ks-status-scroll,.ks-status-root[data-tab=\"plot\"] .ks-status-scroll,.custom-ks-status-root[data-tab=\"overview\"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab=\"inventory\"] .custom-ks-status-scroll,.custom-ks-status-root[data-tab=\"plot\"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}\n.custom-ks-status-player-hero,.ks-status-player-hero{display:flex;align-items:flex-start;gap:12px;min-width:0;max-width:100%}\n.custom-ks-status-player-hero .custom-ks-status-detail-grid,.ks-status-player-hero .ks-status-detail-grid{flex:1 1 220px;min-width:0}\n.custom-ks-status-player-portrait-box,.ks-status-player-portrait-box{position:relative;flex:0 0 auto;width:88px;height:116px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid rgba(56,189,248,.38);background:radial-gradient(circle at 50% 24%,rgba(56,189,248,.22),rgba(15,23,42,.94) 78%);box-shadow:0 6px 16px rgba(0,0,0,.32);cursor:pointer;transition:border-color .18s ease,box-shadow .18s ease}\n.custom-ks-status-player-portrait-box:hover,.custom-ks-status-player-portrait-box:focus-visible,.ks-status-player-portrait-box:hover,.ks-status-player-portrait-box:focus-visible{border-color:rgba(125,211,252,.78);box-shadow:0 8px 22px rgba(56,189,248,.24)}\n.custom-ks-status-player-portrait-img,.ks-status-player-portrait-img{width:100%;height:100%;object-fit:cover;object-position:center 15%;display:block;opacity:1}\n.custom-ks-status-player-portrait-img[data-ks-crop=\"fullbody\"],.ks-status-player-portrait-img[data-ks-crop=\"fullbody\"]{object-fit:contain;object-position:center top}\n.custom-ks-status-player-portrait-img[data-ks-crop=\"splash\"],.ks-status-player-portrait-img[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.custom-ks-status-player-monogram,.ks-status-player-monogram{font-size:28px;font-weight:800;letter-spacing:.04em;color:#bae6fd;text-shadow:0 2px 10px rgba(56,189,248,.35);user-select:none}\n.custom-ks-status-player-portrait-tag,.ks-status-player-portrait-tag{position:absolute;left:4px;right:4px;bottom:4px;padding:2px 4px;border-radius:6px;background:rgba(11,17,32,.84);border:1px solid rgba(56,189,248,.32);color:#e0f2fe;font-size:10px;line-height:1.25;text-align:center;pointer-events:none}\n.custom-ks-status-current,.ks-status-current{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin-bottom:10px}\n.custom-ks-status-identity-col,.ks-status-identity-col{flex:1 1 150px;min-width:0;max-width:100%}\n.custom-ks-status-avatar-frame,.ks-status-avatar-frame{position:relative;flex:0 0 auto;width:48px;height:48px;border-radius:12px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.35);font-weight:700;cursor:zoom-in}\n.custom-ks-status-avatar-image,.ks-status-avatar-image{width:100%;height:100%;object-fit:cover;object-position:center top}\n.custom-ks-status-avatar-image[data-ks-crop=\"fullbody\"],.ks-status-avatar-image[data-ks-crop=\"fullbody\"]{transform:scale(2.15);transform-origin:50% 14%}\n.ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.custom-ks-rail-avatar-img[data-ks-crop=\"fullbody\"],.ks-rail-avatar[data-ks-crop=\"fullbody\"] .ks-rail-avatar-img,.custom-ks-rail-avatar[data-ks-crop=\"fullbody\"] .custom-ks-rail-avatar-img,.ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-avatar-crop=\"fullbody\"],.ks-status-rail-avatar[data-ks-crop=\"fullbody\"],.custom-ks-status-rail-avatar[data-ks-crop=\"fullbody\"]{object-fit:cover;object-position:50% 10%;transform:scale(1.45);transform-origin:50% 12%}\n.custom-ks-status-avatar-image[data-ks-crop=\"splash\"],.ks-status-avatar-image[data-ks-crop=\"splash\"]{object-fit:cover;object-position:center 28%;transform:scale(1.62);transform-origin:50% 28%}\n.custom-ks-status-zoom-hint,.ks-status-zoom-hint{position:absolute;right:2px;bottom:2px;display:inline-flex;align-items:center;justify-content:center;padding:1px 4px;border-radius:5px;background:rgba(15,23,42,.84);border:1px solid rgba(56,189,248,.42);color:#e0f2fe;font-size:10px;line-height:1.2;opacity:0;pointer-events:none;transition:opacity .16s ease}\n.custom-ks-status-avatar-frame:hover .custom-ks-status-avatar-zoom-hint,.custom-ks-status-avatar-frame:focus-visible .custom-ks-status-avatar-zoom-hint,.ks-status-avatar-frame:hover .ks-status-avatar-zoom-hint,.ks-status-avatar-frame:focus-visible .ks-status-avatar-zoom-hint{opacity:1}\n.custom-ks-status-portrait-zoom-hint,.ks-status-portrait-zoom-hint{right:10px;bottom:10px;z-index:4;padding:3px 8px;border-radius:999px;font-size:11px;display:none}\n.custom-ks-status-affection,.ks-status-affection{min-width:0;max-width:100%}\n.custom-ks-status-meter,.ks-status-meter{white-space:nowrap;min-width:0;max-width:100%}\n.custom-ks-status-meter-label,.ks-status-meter-label{white-space:nowrap}\n.custom-ks-status-meter-val,.ks-status-meter-val{display:flex;flex-wrap:wrap;align-items:baseline;min-width:0;white-space:normal}\n.custom-ks-status-meter-val strong,.ks-status-meter-val strong{color:#f8fafc}\n.custom-ks-empty-compact,.ks-empty-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border:1px dashed rgba(148,163,184,.22);border-radius:8px;background:rgba(15,23,42,.48);color:#cbd5e1;font-size:11.5px;line-height:1.35}\n.custom-ks-status-section,.ks-status-section{margin:8px 0;padding:8px 10px;border:1px solid rgba(148,163,184,.15);border-radius:10px;background:rgba(15,23,42,.56);min-width:0;max-width:100%}\n.custom-ks-status-section[data-ks-empty=\"true\"],.ks-status-section[data-ks-empty=\"true\"]{padding:6px 10px;margin:5px 0}\n.custom-ks-status-section[data-ks-empty=\"true\"] h4,.ks-status-section[data-ks-empty=\"true\"] h4{margin-bottom:3px}\n.custom-ks-status-section h4,.ks-status-section h4{margin:0 0 6px;font-size:12px;color:#7dd3fc}\n.custom-ks-status-quote,.ks-status-quote{margin:0;padding:6px 10px;border-left:3px solid #38bdf8;background:rgba(30,41,59,.45);border-radius:0 8px 8px 0;color:#e2e8f0;overflow-wrap:anywhere}\n.custom-ks-status-attitude,.ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.14);border-radius:8px;background:rgba(15,23,42,.46);font-size:12.5px;color:#e2e8f0;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-status-detail-grid,.ks-status-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px}\n.ks-status-outfit-grid,.custom-ks-status-outfit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;max-width:100%}\n.custom-ks-status-detail,.ks-status-detail{min-width:0;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,.52)}\n.custom-ks-status-detail span,.ks-status-detail span{display:block;font-size:11px;color:#94a3b8}\n.custom-ks-status-detail strong,.ks-status-detail strong{display:block;font-size:12.5px;overflow-wrap:anywhere;word-break:break-word}\n.ks-status-detail--wide,.custom-ks-status-detail--wide,.ks-status-detail--span2,.custom-ks-status-detail--span2{grid-column:1/-1}\n.custom-ks-status-currencies,.custom-ks-status-chips,.custom-ks-status-badges,.custom-ks-status-form-bar,.custom-ks-status-name-row,.ks-status-currencies,.ks-status-chips,.ks-status-badges,.ks-status-form-bar,.ks-status-name-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}\n.ks-status-relation-rail,.custom-ks-status-relation-rail{position:sticky;top:-1px;z-index:16;display:flex;align-items:center;flex-wrap:nowrap;gap:4px;white-space:normal;width:auto;max-width:none;margin:0 -12px 8px;padding:8px 12px 6px;background:#2b363e;border-bottom:1px solid rgba(237,210,161,.46)}\n.ks-status-relation-rail::after,.custom-ks-status-relation-rail::after{content:\"\";position:absolute;inset:100% 0 auto;height:5px;pointer-events:none;background:#0b1120;opacity:.32;mask-image:linear-gradient(#000,transparent)}\n.ks-status-rail-items,.custom-ks-status-rail-items{display:flex;align-items:center;gap:6px;flex:1 1 100%;width:100%;min-width:0;overflow-x:auto;padding:0 18px 2px 0;max-width:100%;scrollbar-width:thin;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 calc(100% - 22px),transparent 100%)}\n.ks-status-rail-items:empty,.custom-ks-status-rail-items:empty{display:none;padding:0}\n.custom-ks-status-kv,.ks-status-kv{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px dashed rgba(148,163,184,.14)}\n.custom-ks-inv-toolbar,.ks-inv-toolbar{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;min-width:0;max-width:100%}\n.custom-ks-inv-search,.ks-inv-search{width:100%;max-width:100%;min-width:0;padding:6px 10px;border:1px solid rgba(148,163,184,.32);border-radius:8px;background:rgba(15,23,42,.82);color:#f1f5f9;font:inherit;font-size:12px}\n.custom-ks-inv-search::placeholder,.ks-inv-search::placeholder{color:#94a3b8}\n.custom-ks-inv-search:focus-visible,.ks-inv-search:focus-visible{outline:2px solid #38bdf8;outline-offset:1px;border-color:#38bdf8}\n.custom-ks-inv-filters,.ks-inv-filters{display:flex;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%}\n.custom-ks-inv-chip,.ks-inv-chip{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border:1px solid rgba(148,163,184,.28);border-radius:999px;background:rgba(30,41,59,.72);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.custom-ks-inv-item,.ks-inv-item{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 9px;margin-bottom:6px;border:1px solid rgba(148,163,184,.18);border-radius:9px;background:rgba(30,41,59,.48);min-width:0;max-width:100%}\n.custom-ks-inv-item[data-ks-starred=\"true\"],.ks-inv-item[data-ks-starred=\"true\"]{border-color:rgba(251,191,36,.42);background:rgba(45,35,16,.44)}\n.custom-ks-inv-item-main,.ks-inv-item-main{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-inv-item-actions,.ks-inv-item-actions{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;flex:0 0 auto;max-width:100%}\n.custom-ks-inv-btn,.custom-ks-inv-star-btn,.custom-ks-inv-equip-btn,.custom-ks-inv-gift-btn,.ks-inv-btn,.ks-inv-star-btn,.ks-inv-equip-btn,.ks-inv-gift-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(148,163,184,.3);border-radius:7px;background:rgba(15,23,42,.78);color:#cbd5e1;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.custom-ks-inv-star-btn,.ks-inv-star-btn{order:99;min-width:28px}\n.custom-ks-inv-gift-btn,.ks-inv-gift-btn{border-color:rgba(192,132,252,.44);background:rgba(59,28,92,.42);color:#e9d5ff}\n.custom-ks-portfolio-summary,.ks-portfolio-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:7px;padding:6px 9px;border:1px solid rgba(56,189,248,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px;min-width:0;max-width:100%}\n.custom-ks-portfolio-summary:empty,.ks-portfolio-summary:empty{display:none}\n.custom-ks-portfolio-summary strong,.ks-portfolio-summary strong{color:#fde68a;font-weight:700}\n.custom-ks-portfolio-summary .custom-ks-muted,.custom-ks-portfolio-summary span,.ks-portfolio-summary .ks-muted,.ks-portfolio-summary span{color:#cbd5e1}\n.custom-ks-assets-section,.ks-assets-section{border-color:rgba(245,158,11,.24)}\n.custom-ks-assets-subtitle,.ks-assets-subtitle{margin:-2px 0 6px;font-size:11.5px;color:#94a3b8;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-assets-due-banner,.ks-assets-due-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding:6px 9px;border:1px solid rgba(52,211,153,.45);border-radius:8px;background:rgba(16,185,129,.14);color:#a7f3d0;font-size:12px;min-width:0;max-width:100%}\n.custom-ks-asset-settle-btn,.ks-asset-settle-btn{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.22);color:#6ee7b7;font-size:11.5px;font-weight:700;padding:3px 9px;white-space:nowrap}\n.custom-ks-asset-groups,.ks-asset-groups{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}\n.custom-ks-asset-group,.ks-asset-group{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}\n.custom-ks-asset-group-title,.ks-asset-group-title{font-size:11.5px;font-weight:700;color:#fcd34d;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(245,158,11,.24)}\n.custom-ks-asset-card,.ks-asset-card{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(148,163,184,.2);border-radius:9px;background:rgba(30,41,59,.54);min-width:0;max-width:100%}\n.custom-ks-asset-card-main,.ks-asset-card-main{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;word-break:break-word}\n.custom-ks-asset-card-head,.ks-asset-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:3px;min-width:0}\n.custom-ks-asset-card-meta,.ks-asset-card-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:#94a3b8;min-width:0}\n.custom-ks-asset-card-actions,.ks-asset-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:0 0 auto;max-width:100%}\n.custom-ks-asset-toggle-btn,.ks-asset-toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 8px;border:1px solid rgba(56,189,248,.36);border-radius:7px;background:rgba(15,23,42,.82);color:#bae6fd;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}\n.custom-ks-asset-toggle-btn[aria-pressed=\"true\"],.ks-asset-toggle-btn[aria-pressed=\"true\"]{border-color:rgba(52,211,153,.62);background:rgba(16,185,129,.2);color:#6ee7b7;font-weight:600}\n.custom-ks-status-footer,.ks-status-footer{border-top:1px solid rgba(148,163,184,.18)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-avatar-frame,.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-avatar-frame,.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"avatarFrame\"]{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-has-portrait=\"true\"]:not([data-ks-has-custom-bg=\"true\"]):not(.has-custom-bg):not(.custom-has-custom-bg) [data-field=\"portraitStage\"]::before{content:\"\";position:absolute;inset:-24px;background:var(--ks-portrait-edge-bg,none) center/cover no-repeat;filter:blur(22px) brightness(.42) saturate(1.15);pointer-events:none;z-index:0;transition:background-image .26s ease,opacity .26s ease}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portrait\"]{opacity:1;z-index:2}\n.ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] [data-field=\"portraitPrev\"]{z-index:1;transition:opacity .26s ease}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"headshot\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"headshot\"]{object-fit:cover;object-position:50% 12%;padding-top:14px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"fullbody\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"fullbody\"]{object-fit:cover;object-position:50% 0%;padding-top:24px}\n.ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portrait\"][data-ks-portrait-crop=\"splash\"],.custom-ks-status-root [data-field=\"portraitPrev\"][data-ks-portrait-crop=\"splash\"]{object-fit:cover;object-position:50% 10%}\n.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portrait\"][data-ks-portrait-fit=\"feathered-contain\"],.custom-ks-status-root[data-ui-visible=\"true\"]:not([data-ks-stage-mode=\"cinema-wide\"]) [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"feathered-contain\"]{object-fit:contain;object-position:center top;width:auto;height:100%;max-width:100%;max-height:100%;padding:0;margin:0 auto;left:0;right:0;top:0;bottom:0;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 10%,#000 90%,transparent 100%)}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"cover\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"cover\"]{object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit=\"contain\"],.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit=\"contain\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-role-mobile-hero,.custom-ks-role-mobile-hero{display:none}\n.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;max-width:100%;z-index:2}\n.ks-role-hero-pill,.custom-ks-role-hero-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:3px 9px;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.64);color:#f1f5f9;font:inherit;font-size:11px;line-height:1.25;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);white-space:nowrap}\n.ks-role-hero-pill:focus-visible,.custom-ks-role-hero-pill:focus-visible,.ks-variant-nav-btn:focus-visible,.custom-ks-variant-nav-btn:focus-visible,.ks-variant-trigger-btn:focus-visible,.custom-ks-variant-trigger-btn:focus-visible,.ks-variant-mask-btn:focus-visible,.custom-ks-variant-mask-btn:focus-visible,.ks-variant-auto-btn:focus-visible,.custom-ks-variant-auto-btn:focus-visible,.ks-variant-close-btn:focus-visible,.custom-ks-variant-close-btn:focus-visible,.ks-variant-option:focus-visible,.custom-ks-variant-option:focus-visible,.ks-lightbox-safe-btn:focus-visible,.custom-ks-lightbox-safe-btn:focus-visible,.ks-lightbox-mask-btn:focus-visible,.custom-ks-lightbox-mask-btn:focus-visible,.ks-lightbox-thumb:focus-visible,.custom-ks-lightbox-thumb:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}\n.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-lightbox-safe-btn,.custom-ks-lightbox-safe-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid rgba(148,163,184,.32);border-radius:999px;background:rgba(30,41,59,.78);color:#cbd5e1;font:inherit;font-size:11.5px;line-height:1.25;padding:3px 9px;cursor:pointer;white-space:nowrap;transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-safe-dot,.custom-ks-safe-dot{width:6px;height:6px;border-radius:999px;background:rgba(148,163,184,.58);flex:0 0 auto;transition:background .16s ease,box-shadow .16s ease}\n.ks-status-safe-btn[aria-pressed=\"true\"],.ks-status-safe-btn.is-active,.custom-ks-status-safe-btn[aria-pressed=\"true\"],.custom-ks-status-safe-btn.is-active,.ks-lightbox-safe-btn[aria-pressed=\"true\"],.ks-lightbox-safe-btn.is-active,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"],.custom-ks-lightbox-safe-btn.is-active{border-color:rgba(52,211,153,.78);background:rgba(16,185,129,.24);color:#a7f3d0;font-weight:600;box-shadow:0 0 0 1px rgba(52,211,153,.28) inset}\n.ks-status-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-status-safe-btn.is-active .ks-safe-dot,.custom-ks-status-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-status-safe-btn.is-active .custom-ks-safe-dot,.ks-lightbox-safe-btn[aria-pressed=\"true\"] .ks-safe-dot,.ks-lightbox-safe-btn.is-active .ks-safe-dot,.custom-ks-lightbox-safe-btn[aria-pressed=\"true\"] .custom-ks-safe-dot,.custom-ks-lightbox-safe-btn.is-active .custom-ks-safe-dot{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.78)}\n.ks-variant-stage-dock,.custom-ks-variant-stage-dock{position:absolute;right:10px;bottom:54px;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:5px;max-width:calc(100% - 20px);pointer-events:auto}\n.ks-variant-capsule,.custom-ks-variant-capsule{display:inline-flex;align-items:center;gap:0;border:1px solid rgba(148,163,184,.38);border-radius:999px;background:rgba(9,14,26,.72);color:#f1f5f9;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(2,6,23,.42);overflow:hidden;max-width:100%}\n.ks-variant-nav-btn,.custom-ks-variant-nav-btn{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border:0;background:transparent;color:#e2e8f0;font:inherit;font-size:13px;line-height:1;cursor:pointer;transition:background .14s ease,color .14s ease}\n.ks-variant-nav-btn:hover,.custom-ks-variant-nav-btn:hover{background:rgba(56,189,248,.22);color:#f0f9ff}\n.ks-variant-trigger-btn,.custom-ks-variant-trigger-btn{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:168px;height:24px;padding:0 7px;border:0;border-left:1px solid rgba(148,163,184,.2);border-right:1px solid rgba(148,163,184,.2);background:transparent;color:#f1f5f9;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .14s ease}\n.ks-variant-trigger-btn:hover,.custom-ks-variant-trigger-btn:hover{background:rgba(56,189,248,.16)}\n.ks-variant-label,.custom-ks-variant-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:106px}\n.ks-variant-counter,.custom-ks-variant-counter{flex:0 0 auto;font-size:10.5px;color:#7dd3fc;font-variant-numeric:tabular-nums}\n.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{background:rgba(9,14,26,.68);box-shadow:none}\n.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:21px;height:22px;padding:0 5px;font-size:12px}\n.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn{height:22px;padding:0 6px;max-width:74px;font-size:10.5px}\n.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-lightbox-mask-btn,.custom-ks-lightbox-mask-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;padding:2px 9px;border:1px solid rgba(148,163,184,.4);border-radius:999px;background:rgba(9,14,26,.72);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:border-color .16s ease,background .16s ease,color .16s ease}\n.ks-variant-mask-btn[aria-pressed=\"true\"],.ks-variant-mask-btn.is-active,.custom-ks-variant-mask-btn[aria-pressed=\"true\"],.custom-ks-variant-mask-btn.is-active,.ks-lightbox-mask-btn[aria-pressed=\"true\"],.ks-lightbox-mask-btn.is-active,.custom-ks-lightbox-mask-btn[aria-pressed=\"true\"],.custom-ks-lightbox-mask-btn.is-active{border-color:rgba(56,189,248,.82);background:rgba(12,74,110,.78);color:#e0f2fe;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-variant-popover,.custom-ks-variant-popover{position:absolute;right:10px;bottom:88px;z-index:20;width:min(300px,calc(100% - 20px));max-height:min(320px,calc(100% - 100px));display:flex;flex-direction:column;border:1px solid rgba(56,189,248,.42);border-radius:12px;background:rgba(9,14,26,.95);color:#f1f5f9;box-shadow:0 16px 38px rgba(2,6,23,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}\n.ks-variant-popover-head,.custom-ks-variant-popover-head{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.2);background:rgba(15,23,42,.86);flex:0 0 auto;min-width:0}\n.ks-variant-popover-title-wrap,.custom-ks-variant-popover-title-wrap{display:inline-flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;overflow:hidden}\n.ks-variant-popover-tools,.custom-ks-variant-popover-tools{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;white-space:nowrap}\n.ks-variant-popover-title,.custom-ks-variant-popover-title{font-size:11.5px;color:#f8fafc;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-mode-tag,.custom-ks-variant-mode-tag{flex:0 0 auto;font-size:10px;padding:1px 6px;border-radius:999px;border:1px solid rgba(56,189,248,.34);background:rgba(14,165,233,.16);color:#bae6fd;white-space:nowrap}\n.ks-variant-auto-btn,.custom-ks-variant-auto-btn,.ks-variant-close-btn,.custom-ks-variant-close-btn{display:inline-flex;align-items:center;justify-content:center;padding:2px 7px;border:1px solid rgba(148,163,184,.32);border-radius:7px;background:rgba(30,41,59,.84);color:#e2e8f0;font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap}\n.ks-variant-auto-btn[aria-pressed=\"true\"],.ks-variant-auto-btn.is-active,.custom-ks-variant-auto-btn[aria-pressed=\"true\"],.custom-ks-variant-auto-btn.is-active{border-color:rgba(56,189,248,.76);background:rgba(14,165,233,.22);color:#e0f2fe;font-weight:600}\n.ks-variant-popover-body,.custom-ks-variant-popover-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px 9px 14px 9px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 12px),transparent 100%)}\n.ks-variant-group,.custom-ks-variant-group{display:flex;flex-direction:column;gap:5px;min-width:0}\n.ks-variant-group-head,.custom-ks-variant-group-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:#7dd3fc;letter-spacing:.02em;padding-bottom:2px;border-bottom:1px dashed rgba(148,163,184,.18)}\n.ks-variant-group[data-ks-variant-group=\"intimate\"] .ks-variant-group-head,.custom-ks-variant-group[data-ks-variant-group=\"intimate\"] .custom-ks-variant-group-head{color:#fda4af;border-bottom-color:rgba(244,114,182,.26)}\n.ks-variant-grid,.custom-ks-variant-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}\n.ks-variant-option,.custom-ks-variant-option{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;min-width:0;padding:5px 7px;border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.76);color:#e2e8f0;font:inherit;font-size:11px;line-height:1.25;text-align:left;cursor:pointer;transition:border-color .14s ease,background .14s ease}\n.ks-variant-option:hover,.custom-ks-variant-option:hover{border-color:rgba(125,211,252,.65);background:rgba(30,41,59,.88)}\n.ks-variant-option.is-active,.ks-variant-option[aria-pressed=\"true\"],.ks-variant-option[aria-selected=\"true\"],.custom-ks-variant-option.is-active,.custom-ks-variant-option[aria-pressed=\"true\"],.custom-ks-variant-option[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f0f9ff;font-weight:600;box-shadow:0 0 0 1px rgba(56,189,248,.24) inset}\n.ks-variant-option[data-ks-safe=\"false\"],.custom-ks-variant-option[data-ks-safe=\"false\"]{border-color:rgba(244,114,182,.36)}\n.ks-variant-option-label,.custom-ks-variant-option-label{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ks-variant-option-tag,.custom-ks-variant-option-tag{flex:0 0 auto;font-size:9.5px;line-height:1.2;padding:1px 4px;border-radius:4px;background:rgba(30,41,59,.86);color:#94a3b8}\n.ks-variant-option-tag.is-masked,.custom-ks-variant-option-tag.is-masked{background:rgba(12,74,110,.72);color:#bae6fd}\n.ks-variant-option-tag.is-intimate,.custom-ks-variant-option-tag.is-intimate{background:rgba(131,24,67,.66);color:#fbcfe8}\n.ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-status-root[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"],.custom-ks-lightbox-overlay[data-ks-safe-mode=\"true\"] [data-ks-safe=\"false\"]{display:none!important}\n.ks-status-root[data-tab=\"inventory\"] .ks-variant-stage-dock,.ks-status-root[data-tab=\"plot\"] .ks-variant-stage-dock,.ks-status-root[data-ks-has-portrait=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"inventory\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-tab=\"plot\"] .custom-ks-variant-stage-dock,.custom-ks-status-root[data-ks-has-portrait=\"false\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-lightbox-overlay [hidden],.custom-ks-lightbox-overlay [hidden],.ks-lightbox-mask-btn[hidden],.custom-ks-lightbox-mask-btn[hidden]{display:none!important}\n.ks-lightbox-nav-pair,.custom-ks-lightbox-nav-pair{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto}\n.ks-lightbox-nav-pair[hidden],.custom-ks-lightbox-nav-pair[hidden]{display:none!important}\n.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 14px 10px;background:rgba(7,11,22,.92);border-top:1px solid rgba(148,163,184,.2);max-width:100%;box-sizing:border-box}\n.ks-lightbox-filmstrip-track,.custom-ks-lightbox-filmstrip-track{display:flex;flex-wrap:nowrap;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.34) transparent;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar{height:5px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px}\n.ks-lightbox-filmstrip-track::-webkit-scrollbar-track,.custom-ks-lightbox-filmstrip-track::-webkit-scrollbar-track{background:transparent}\n.ks-lightbox-thumb,.custom-ks-lightbox-thumb{position:relative;flex:0 0 auto;width:76px;display:flex;flex-direction:column;gap:3px;padding:3px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.82);color:#cbd5e1;font:inherit;cursor:pointer;text-align:center;transition:border-color .16s ease,transform .16s ease,background .16s ease}\n.ks-lightbox-thumb:hover,.custom-ks-lightbox-thumb:hover{border-color:rgba(125,211,252,.78);background:rgba(30,41,59,.92);transform:translateY(-1px)}\n.ks-lightbox-thumb.is-active,.ks-lightbox-thumb[aria-current=\"true\"],.ks-lightbox-thumb[aria-pressed=\"true\"],.custom-ks-lightbox-thumb.is-active,.custom-ks-lightbox-thumb[aria-current=\"true\"],.custom-ks-lightbox-thumb[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(14,165,233,.24);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.42) inset,0 4px 14px rgba(14,165,233,.26)}\n.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{position:relative;width:100%;height:64px;border-radius:6px;overflow:hidden;background:rgba(9,14,26,.9)}\n.ks-lightbox-thumb-img,.custom-ks-lightbox-thumb-img{width:100%;height:100%;object-fit:cover;object-position:50% 14%;display:block}\n.ks-lightbox-thumb-badges,.custom-ks-lightbox-thumb-badges{position:absolute;top:3px;right:3px;left:3px;display:flex;align-items:center;justify-content:flex-end;gap:2px;pointer-events:none;z-index:2}\n.ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badge{position:absolute;top:3px;right:3px;padding:0 4px;border-radius:4px;font-size:9px;line-height:1.35;background:rgba(9,14,26,.82);border:1px solid rgba(148,163,184,.34);color:#e2e8f0;pointer-events:none}\n.ks-lightbox-thumb-badges .ks-lightbox-thumb-badge,.custom-ks-lightbox-thumb-badges .custom-ks-lightbox-thumb-badge{position:static}\n.ks-lightbox-thumb-badge.is-intimate+.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-intimate+.custom-ks-lightbox-thumb-badge.is-masked{left:3px;right:auto}\n.ks-lightbox-thumb-badge.is-intimate,.custom-ks-lightbox-thumb-badge.is-intimate{border-color:rgba(244,114,182,.65);background:rgba(131,24,67,.82);color:#fbcfe8}\n.ks-lightbox-thumb-badge.is-masked,.custom-ks-lightbox-thumb-badge.is-masked{border-color:rgba(56,189,248,.65);background:rgba(12,74,110,.82);color:#bae6fd}\n.ks-lightbox-thumb-label,.custom-ks-lightbox-thumb-label{font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px}\n.ks-cloud-sync-result,.custom-ks-cloud-sync-result{margin-top:6px;padding:6px 9px;border-radius:8px;border:1px solid rgba(94,234,212,.34);background:rgba(13,148,136,.14);color:#67e8f9;font-size:12px;line-height:1.45;font-weight:500;overflow-wrap:anywhere}\n.ks-cloud-sync-result.is-warn,.custom-ks-cloud-sync-result.is-warn{border-color:rgba(251,191,36,.46);background:rgba(245,158,11,.15);color:#fde68a}\n.ks-cloud-sync-result:empty,.custom-ks-cloud-sync-result:empty{display:none}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-portrait-scrim,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-portrait-scrim,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.46) 0%,rgba(8,12,24,.44) 38%,rgba(8,12,24,.50) 72%,rgba(8,12,24,.64) 100%);box-shadow:inset 0 0 54px 6px rgba(5,8,16,.32)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-topbar{background:rgba(11,17,32,.80);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-current,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-current{padding:8px 10px;border:1px solid rgba(148,163,184,.24);border-radius:10px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-section{background:rgba(11,17,32,.76);border-color:rgba(148,163,184,.24);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}\n.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-detail,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-detail,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-quote,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-quote,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-affection,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-affection,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-badge,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-badge,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-inv-item,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-inv-item,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-asset-card,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-asset-card,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-portfolio-summary,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-portfolio-summary,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-badge,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-attitude,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-attitude,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude{padding:6px 9px;border:1px solid rgba(148,163,184,.18);border-radius:8px;background:rgba(11,17,32,.76);color:#f1f5f9;text-shadow:0 1px 2px rgba(2,6,23,.72)}\n.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-detail span,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-detail span,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-asset-card-meta,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-asset-card-meta,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-portfolio-summary .custom-ks-muted,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-portfolio-summary .custom-ks-muted,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail span,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card-meta,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary .ks-muted,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary .ks-muted{color:#cbd5e1}\n.custom-ks-status-root .custom-ks-rail-item.is-active,.custom-ks-status-root .custom-ks-rail-item[aria-selected=\"true\"],.custom-ks-status-root .custom-ks-rail-item[aria-pressed=\"true\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-rail-item.is-active,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-rail-item.is-active,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-rail-item[aria-selected=\"true\"],.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-rail-item[aria-selected=\"true\"],.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-rail-item[aria-pressed=\"true\"],.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-rail-item[aria-pressed=\"true\"],.ks-status-root .ks-rail-item.is-active,.ks-status-root .ks-rail-item[aria-selected=\"true\"],.ks-status-root .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item.is-active,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-selected=\"true\"],.ks-status-root[data-ks-has-portrait=\"true\"] .ks-rail-item[aria-pressed=\"true\"],.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-rail-item[aria-pressed=\"true\"]{background:rgba(12,45,72,.86);border-color:rgba(56,189,248,.88);color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.28) inset}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-stage-body,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-stage-body,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-collapsed=\"true\"]):not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) [data-ks-stage-body=\"1\"]{min-height:min(440px, calc(100dvh - 390px));max-height:min(480px, calc(100dvh - 390px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitStage\"]::before{display:none!important;content:none!important}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-fit]{object-fit:cover;object-position:76% 16%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-portrait-scrim{background:linear-gradient(90deg,rgba(7,11,22,.86) 0%,rgba(7,11,22,.76) 38%,rgba(7,11,22,.42) 51%,rgba(7,11,22,.08) 63%,rgba(7,11,22,0) 74%);box-shadow:inset 0 0 44px 4px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"]) .custom-ks-status-scroll{width:53%;max-width:53%;flex:1 1 auto;min-height:0;max-height:min(480px, calc(100dvh - 390px));padding:12px 12px 16px;scroll-padding-top:44px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.16) transparent;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,#000 0%,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"])[data-tab=\"roles\"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"])[data-tab=\"roles\"] .custom-ks-status-scroll{padding-top:0}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"])[data-tab=\"overview\"] .ks-status-scroll,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"]:not([data-tab=\"inventory\"]):not([data-tab=\"plot\"])[data-tab=\"overview\"] .custom-ks-status-scroll{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 10px,#000 calc(100% - 14px),transparent 100%)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions{gap:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-quick-actions .custom-ks-status-quick-button{padding:3px 6.5px;font-size:11.5px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{max-width:calc(47% - 16px);right:10px;bottom:54px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{right:10px;bottom:88px;width:min(288px,calc(47% - 16px))}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar{width:4px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16);border-radius:999px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-thumb:hover,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,.42)}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-scroll::-webkit-scrollbar-track,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-scroll::-webkit-scrollbar-track{background:transparent}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-current,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-current{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px;padding:0;background:none;border:none}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-identity-col,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-identity-col{flex:0 0 auto;width:100%}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-player-hero,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-player-hero{flex-wrap:wrap;gap:8px}\n.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-section,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-section{background:none;border-color:var(--ks-rule)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portrait\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] [data-field=\"portraitPrev\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;max-width:100%;max-height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{display:flex;align-items:flex-end;justify-content:flex-end;position:relative;height:204px;min-height:196px;padding:8px;background:transparent;pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-tab=\"roles\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-status-portrait-scrim{background:linear-gradient(180deg,rgba(8,12,24,.18) 0%,rgba(8,12,24,.03) 24%,rgba(8,12,24,.12) 44%,rgba(8,12,24,.78) 62%,rgba(8,12,24,.94) 100%);box-shadow:inset 0 0 36px 2px rgba(5,8,16,.20)}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-stage-dock{display:none!important}\n.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .ks-variant-popover,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"true\"] .custom-ks-variant-popover{left:8px;right:8px;top:8px;bottom:auto;width:auto;max-height:calc(100% - 58px)}\n.custom-ks-status-root .custom-ks-status-ui-restore,.ks-status-root .ks-status-ui-restore{display:none;position:relative;z-index:5;margin:0}\n.custom-ks-status-root .custom-ks-status-art-zoom,.ks-status-root .ks-status-art-zoom{display:none;position:relative;z-index:5;margin:0}\n.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"]{min-height:480px;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,.92) 0%,rgba(11,17,32,.98) 65%,#070b14 100%)}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:480px}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-stage,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-stage,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitStage\"]{pointer-events:auto;cursor:zoom-in}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;opacity:1;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-crop],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-fit],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portrait\"][data-ks-portrait-kind],.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitPrev\"]{object-fit:contain;object-position:center center;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;inset:0;padding:12px 0;-webkit-mask-image:none;mask-image:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"cinema-wide\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .ks-status-portrait-scrim,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ui-visible=\"false\"] .custom-ks-status-portrait-scrim{opacity:0}\n.ks-status-root[data-ui-visible=\"false\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-mobile-hero=\"1\"]{display:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-portrait-zoom-hint,.ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-portrait-zoom-hint,.custom-ks-status-root[data-ui-visible=\"false\"] [data-field=\"portraitZoomHint\"]{display:none!important;opacity:0!important;pointer-events:none!important}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-topbar,.ks-status-root[data-ui-visible=\"false\"] .ks-status-scroll,.ks-status-root[data-ui-visible=\"false\"] .ks-status-footer,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-scroll,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-footer{display:none}\n.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-controls,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-art-controls{display:flex}\n.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-ui-restore,.ks-status-root[data-ui-visible=\"false\"] .ks-status-ui-restore{display:inline-flex}\n.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-art-zoom,.ks-status-root[data-ui-visible=\"false\"] .ks-status-art-zoom{display:inline-flex}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-stage-dock,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-stage-dock{bottom:10px;right:10px;max-width:calc(100% - 20px);opacity:.86}\n.ks-status-root[data-ui-visible=\"false\"] .ks-variant-popover,.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-variant-popover{right:10px;bottom:48px;width:min(300px,calc(100% - 20px));max-height:calc(100% - 64px)}\n.ks-status-root[data-collapsed=\"true\"] .ks-status-stage-body,.ks-status-root[data-collapsed=\"true\"] .ks-status-scroll,.ks-status-root[data-collapsed=\"true\"] .ks-status-footer,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-scroll,.custom-ks-status-root[data-collapsed=\"true\"] .custom-ks-status-footer{display:none}\n.custom-ks-status-root[data-ks-readonly=\"true\"] .custom-ks-micro-edit-btn,.custom-ks-status-root[data-ks-readonly=\"true\"] [data-ks-micro-edit],.custom-ks-status-root[data-ks-readonly=\"true\"] [data-ks-item-action],.custom-ks-status-root[data-ks-readonly=\"true\"] .custom-ks-inv-gift-btn,.custom-ks-status-root[data-ks-readonly=\"true\"] .custom-ks-asset-toggle-btn,.custom-ks-status-root[data-ks-readonly=\"true\"] .custom-ks-asset-settle-btn,.custom-ks-status-root[data-ks-readonly=\"true\"] [data-ks-action=\"settle-assets\"],.custom-ks-status-root[data-ks-readonly=\"true\"] [data-ks-asset-action],.custom-ks-status-root[data-ks-readonly=\"true\"] [data-ks-form-target],.ks-status-root[data-ks-readonly=\"true\"] .ks-micro-edit-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-micro-edit],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-item-action],.ks-status-root[data-ks-readonly=\"true\"] .ks-inv-gift-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-toggle-btn,.ks-status-root[data-ks-readonly=\"true\"] .ks-asset-settle-btn,.ks-status-root[data-ks-readonly=\"true\"] [data-ks-action=\"settle-assets\"],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-asset-action],.ks-status-root[data-ks-readonly=\"true\"] [data-ks-form-target]{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}\n.custom-ks-status-tab.is-active,.custom-ks-status-tab[aria-selected=\"true\"],.ks-status-tab.is-active,.ks-status-tab[aria-selected=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#f0f9ff}\n.custom-ks-inv-chip.is-active,.custom-ks-inv-chip[aria-pressed=\"true\"],.ks-inv-chip.is-active,.ks-inv-chip[aria-pressed=\"true\"]{border-color:#38bdf8;background:rgba(56,189,248,.22);color:#f0f9ff;font-weight:600}\n.custom-ks-inv-star-btn.is-active,.custom-ks-inv-star-btn[aria-pressed=\"true\"],.custom-ks-status-root [data-ks-item-action=\"toggle-star\"][aria-pressed=\"true\"],.ks-inv-star-btn.is-active,.ks-inv-star-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-star\"][aria-pressed=\"true\"]{border-color:rgba(251,191,36,.72);background:rgba(245,158,11,.22);color:#fde68a;font-weight:700}\n.custom-ks-inv-equip-btn.is-active,.custom-ks-inv-equip-btn[aria-pressed=\"true\"],.custom-ks-status-root [data-ks-item-action=\"toggle-equip\"][aria-pressed=\"true\"],.ks-inv-equip-btn.is-active,.ks-inv-equip-btn[aria-pressed=\"true\"],.ks-status-root [data-ks-item-action=\"toggle-equip\"][aria-pressed=\"true\"]{border-color:rgba(52,211,153,.65);background:rgba(16,185,129,.22);color:#6ee7b7;font-weight:700}\n@media (hover:none){.custom-ks-status-avatar-zoom-hint,.ks-status-avatar-zoom-hint{opacity:.78}}\n@media (max-width:720px){.ks-role-hero-pill,.custom-ks-role-hero-pill,.ks-variant-capsule,.custom-ks-variant-capsule,.ks-variant-mask-btn,.custom-ks-variant-mask-btn,.ks-variant-popover,.custom-ks-variant-popover{backdrop-filter:none;-webkit-backdrop-filter:none}.ks-role-hero-pill,.custom-ks-role-hero-pill{background:rgba(9,14,26,.76)}.ks-variant-popover,.custom-ks-variant-popover{background:rgba(9,14,26,.97)}.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-topbar,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-footer,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-footer,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-section,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-topbar,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-footer,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section{backdrop-filter:none;-webkit-backdrop-filter:none}.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-section,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-current,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-current,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-detail,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-detail,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-quote,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-quote,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-affection,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-affection,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-status-attitude,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-status-attitude,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-inv-item,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-inv-item,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-asset-card,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-asset-card,.custom-ks-status-root[data-ks-has-portrait=\"true\"] .custom-ks-portfolio-summary,.custom-ks-status-root[data-ks-has-custom-bg=\"true\"] .custom-ks-portfolio-summary,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-section,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-current,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-detail,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-quote,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-affection,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-status-attitude,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-inv-item,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-asset-card,.ks-status-root[data-ks-has-portrait=\"true\"] .ks-portfolio-summary,.ks-status-root[data-ks-has-custom-bg=\"true\"] .ks-portfolio-summary{background:rgba(11,17,32,.82)}}\n@media (max-width:640px){.ks-lightbox-filmstrip,.custom-ks-lightbox-filmstrip{padding:6px 8px 8px}.ks-lightbox-thumb,.custom-ks-lightbox-thumb{width:64px}.ks-lightbox-thumb-media,.custom-ks-lightbox-thumb-media{height:54px}.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portrait\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]),.custom-ks-status-root[data-ui-visible=\"true\"] [data-field=\"portraitPrev\"][data-ks-portrait-kind=\"standing\"]:not([data-ks-portrait-fit=\"feathered-contain\"]){object-fit:cover;object-position:50% 8%;width:100%;height:100%;padding:0;margin:0;inset:0;-webkit-mask-image:none;mask-image:none}.ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}}\n@media (max-width:600px){.custom-ks-status-pin,.ks-status-pin{display:none}}\n@media (max-width:559px){.ks-status-outfit-grid,.custom-ks-status-outfit-grid{grid-template-columns:minmax(0,1fr);gap:6px}}\n@media (max-width:480px){.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions{flex-wrap:nowrap;gap:3px;max-width:calc(100% - 10px)}.ks-role-hero-pill,.custom-ks-role-hero-pill{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-capsule--mobile,.custom-ks-variant-capsule--mobile{flex:0 0 auto}.ks-variant-capsule--mobile .ks-variant-nav-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-nav-btn{min-width:18px;height:21px;padding:0 3.5px;font-size:11px}.ks-variant-capsule--mobile .ks-variant-trigger-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-trigger-btn,.ks-variant-capsule--mobile .ks-variant-label-btn,.custom-ks-variant-capsule--mobile .custom-ks-variant-label-btn{height:21px;padding:0 3px;font-size:10px;max-width:56px}.ks-variant-capsule--mobile .ks-variant-counter,.custom-ks-variant-capsule--mobile .custom-ks-variant-counter{font-size:10px}.ks-variant-mask-btn,.custom-ks-variant-mask-btn{flex:0 0 auto;padding:2px 5px;font-size:10px;height:21px;white-space:nowrap}.ks-variant-grid,.custom-ks-variant-grid{grid-template-columns:minmax(0,1fr)}.ks-status-root[data-ui-visible=\"false\"],.ks-status-root[data-ui-visible=\"false\"] .ks-status-stage-body,.ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"],.custom-ks-status-root[data-ui-visible=\"false\"],.custom-ks-status-root[data-ui-visible=\"false\"] .custom-ks-status-stage-body,.custom-ks-status-root[data-ui-visible=\"false\"] [data-ks-stage-body=\"1\"]{min-height:380px}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-topbar,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-topbar{flex:0 0 auto}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-scroll,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-scroll{padding-block:7px 16px;scroll-padding-top:40px}.ks-status-root[data-tab=\"roles\"]:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-scroll,.custom-ks-status-root[data-tab=\"roles\"]:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-scroll{padding-top:0}.ks-status-rail-items,.custom-ks-status-rail-items{gap:4px;padding:0 16px 1px 0}.ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .ks-status-footer,.custom-ks-status-root:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) .custom-ks-status-footer{flex:0 0 auto}.ks-status-topbar,.custom-ks-status-topbar{padding:6px 8px;gap:4px}.ks-status-location-wrap,.custom-ks-status-location-wrap{flex-wrap:wrap;width:100%;gap:5px}.ks-status-world-tag,.custom-ks-status-world-tag{flex:0 0 auto;white-space:nowrap}.ks-status-location-pair,.custom-ks-status-location-pair{flex:1 1 auto;min-width:0;overflow:hidden}.ks-status-location,.custom-ks-status-location{white-space:normal;overflow-wrap:anywhere}.ks-status-world-meta,.custom-ks-status-world-meta{width:100%;gap:4px 6px}.ks-status-time-wrap,.custom-ks-status-time-wrap{flex:1 1 0%;min-width:0;overflow:hidden}.ks-status-time,.custom-ks-status-time{min-width:0;flex:0 1 auto;max-width:100%;overflow-wrap:anywhere;white-space:normal;font-size:12px}.ks-status-mode,.custom-ks-status-mode{flex:0 0 auto;white-space:nowrap}.ks-status-quick-actions,.custom-ks-status-quick-actions{width:100%;gap:4px}.ks-status-quick-actions .ks-status-quick-button,.custom-ks-status-quick-actions .custom-ks-status-quick-button{flex:0 0 auto;white-space:nowrap;padding:3px 6px;font-size:11px}.custom-ks-status-player-hero,.ks-status-player-hero{flex-direction:column;align-items:center;gap:8px}.custom-ks-status-player-hero .custom-ks-status-detail-grid,.ks-status-player-hero .ks-status-detail-grid{width:100%}.custom-ks-status-player-portrait-box,.ks-status-player-portrait-box{width:76px;height:100px}.custom-ks-status-detail-grid,.ks-status-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.custom-ks-status-quick-button,.ks-status-quick-button{padding:3px 6px;font-size:11px}.custom-ks-status-role,.ks-status-role{font-size:10.5px;padding:1px 6px}}\n@media (max-width:400px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:192px;min-height:186px}.custom-ks-status-footer,.ks-status-footer{padding:6px 6px;gap:4px}.custom-ks-status-tab,.ks-status-tab{padding:4px 3px;font-size:11px;gap:2px}.custom-ks-inv-chip,.ks-inv-chip{padding:3px 7px;font-size:11px}.custom-ks-asset-card,.ks-asset-card{padding:7px 8px;gap:6px}.custom-ks-asset-toggle-btn,.custom-ks-inv-gift-btn,.ks-asset-toggle-btn,.ks-inv-gift-btn{padding:3px 6px;font-size:11px}}\n@media (max-width:420px){.ks-status-affection-stage,.custom-ks-status-affection-stage{line-height:1.25}}\n@media (max-width:380px){.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .ks-role-mobile-hero,.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] .custom-ks-role-mobile-hero,.ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"],.custom-ks-status-root[data-ks-stage-mode=\"mobile-hero\"][data-ks-has-portrait=\"true\"][data-ui-visible=\"true\"] [data-ks-mobile-hero=\"1\"]{height:176px;min-height:170px;padding:6px 5px}}\n@media (prefers-reduced-motion:reduce){.custom-ks-status-zoom-hint,.custom-ks-status-player-portrait-box,.ks-status-portrait-image,.custom-ks-status-portrait-image,.ks-portrait-layer-prev,.custom-ks-portrait-layer-prev,.ks-portrait-layer-curr,.custom-ks-portrait-layer-curr,.ks-status-portrait-scrim,.custom-ks-status-portrait-scrim,.ks-status-zoom-hint,.ks-status-player-portrait-box,[data-field=\"portraitStage\"]::before,.ks-lightbox-thumb,.custom-ks-lightbox-thumb,.ks-status-safe-btn,.custom-ks-status-safe-btn,.ks-variant-mask-btn,.custom-ks-variant-mask-btn{transition:none!important}}\n\n/* 单行导航和信息头共用同一份宿主样式。 */\n[data-ks-status=\"1\"] :is(.ks-status-topbar,.custom-ks-status-topbar){display:grid!important;grid-template-columns:minmax(0,1fr) 36px;align-items:center;gap:8px;padding:8px 12px!important;cursor:pointer;flex:none}\n[data-ks-status] :is(.ks-status-facts,.custom-ks-status-facts){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}\n[data-ks-status][data-ks-readonly=\"false\"] :is([data-ks-micro-edit=\"location\"],[data-ks-micro-edit=\"time\"]){text-decoration:underline dotted #b4c7c362;text-underline-offset:4px}\n[data-ks-status] [data-field=\"location\"],[data-ks-status] [data-field=\"time\"]{display:block;width:fit-content;justify-self:start;white-space:normal!important;overflow-wrap:anywhere;max-width:100%;text-overflow:clip;line-height:1.55;min-width:0;letter-spacing:normal}\n[data-ks-status] [data-field=\"location\"]{color:#f1f7ff;font-weight:600;font-size:13px}\n[data-ks-status] [data-field=\"time\"]{color:#a6c5dc;font-size:12px;font-variant-numeric:tabular-nums}\n[data-ks-status] [data-field=\"worldName\"]{white-space:normal!important;overflow-wrap:anywhere;max-width:100%}\n[data-ks-status] [data-ks-fold]{display:grid;place-items:center;background:transparent;border:0;color:#b8dbed;font-size:17px;padding:0;width:36px;height:38px;cursor:pointer;margin:0}\n[data-ks-status][data-ks-readonly=\"false\"] [data-ks-micro-edit]{cursor:pointer;border-radius:7px;transition:background-color .15s}\n[data-ks-status][data-ks-readonly=\"false\"] [data-ks-micro-edit]:is(:hover,:active,:focus-visible){background-color:#5adbe51c!important;box-shadow:inset 0 0 0 1px #77dbeb42}\n[data-ks-status][data-ks-readonly=\"true\"] [data-ks-micro-edit]{cursor:default}\n[data-ks-status] :is(.ks-pref,.custom-ks-pref){margin-top:10px;border-top:1px solid #294256;color:#adcce2}\n[data-ks-status] :is(.ks-pref,.custom-ks-pref)>summary{line-height:42px;font-weight:600;cursor:pointer;font-size:13px}\n[data-ks-status] :is(.ks-pref,.custom-ks-pref) button{min-height:44px;margin:0 6px 6px 0}\n[data-ks-status=\"1\"]:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]) :is(.ks-status-footer,.custom-ks-status-footer){display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;flex:none;align-items:stretch;column-gap:4px;padding:4px var(--ks-nav-gutter,4px)!important}\n[data-ks-status=\"1\"] :is(.ks-status-footer,.custom-ks-status-footer)>button{position:relative;box-sizing:border-box;display:flex!important;align-items:center;justify-content:center;flex-flow:row nowrap!important;gap:4px;min-width:0;width:100%;margin:0!important;min-height:46px!important;padding:0!important;line-height:1.2;font-size:13px;white-space:nowrap}\n[data-ks-status] button[data-ks-ready=\"1\"]::after{content:\"\";width:8px;height:8px;border-radius:50%;position:absolute;top:4px;right:4px;background:#ffcc74;box-shadow:0 0 0 2px #22292b}\n[data-ks-status] [data-field=\"actionOptionsCount\"]{display:inline-grid;place-items:center;font-size:11px;min-width:15px;min-height:16px;border-radius:8px;background:#21475b;color:#a4f0ea}\n[data-ks-status=\"1\"][data-collapsed=\"true\"]>[data-ks-stage-body],[data-ks-status=\"1\"][data-collapsed=\"true\"]>nav{display:none!important}\n[data-ks-status] [data-ks-view-art]{display:none}\n[data-ks-status][data-ks-has-portrait=\"true\"]:not([data-ks-stage-mode=\"mobile-hero\"]) [data-ks-view-art]{display:inline-flex;align-items:center}\n@media(max-width:720px){\n[data-ks-status=\"1\"]:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"]){height:var(--ks-mobile-room,clamp(366px,74lvh,660px));overflow-y:auto;overscroll-behavior:auto}\n[data-ks-status=\"1\"]:not([data-collapsed=\"true\"]):not([data-ui-visible=\"false\"])>[data-ks-stage-body]{min-height:0}\n[data-ks-status=\"1\"] :is(.ks-status-scroll,.custom-ks-status-scroll){flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto}\n[data-ks-status=\"1\"] :is(.ks-status-topbar,.custom-ks-status-topbar){padding:8px 12px!important;gap:4px;grid-template-columns:minmax(0,1fr) 28px}\n[data-ks-status] [data-ks-fold]{width:28px;height:44px}\n[data-ks-status] :is(.ks-status-facts,.custom-ks-status-facts){display:grid;grid-template-columns:fit-content(42%) minmax(0,1fr);gap:4px 8px}\n[data-ks-status] [data-field=\"time\"]{grid-column:1/-1}\n[data-ks-status] [data-field=\"location\"]{text-wrap:balance}\n[data-ks-status] :is(.ks-inv-filters,.custom-ks-inv-filters){display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}\n[data-ks-status] [data-ks-inv-filter]{min-height:34px;padding-inline:3px}\n[data-ks-status] [data-field=\"bagView\"] :is(button,select){min-height:38px}\n[data-ks-status] [data-field=\"location\"],[data-ks-status] [data-field=\"time\"]{padding-block:0}\n[data-ks-status] :is(.ks-status-tab-icon,.custom-ks-status-tab-icon){display:none!important}\n}\n\n/* 同一层雾面底承载阅读内容。立绘舞台、头像与纯赏模式保留自己的图层。 */\n[data-ks-status][data-ks-v=\"3\"]{\n  --ks-paper:#1b2023;--ks-surface:#242a2e;--ks-rule:#ffffff1c;--ks-hint:#b7bfc1;--ks-ink:#eff1ef;--ks-brass:#edd2a1;\n  color:var(--ks-ink);font-variant-numeric:tabular-nums;\n  box-shadow:0 4px 12px #080d1029;text-shadow:none\n}\n[data-ks-status][data-ks-v] :is(button,select,input){font-variant-numeric:inherit}\n[data-ks-status][data-ks-v] :is(button,select,input[type=search]):not([data-ks-fold]){border-radius:6px;box-shadow:none}\n[data-ks-status][data-ks-v] :is(button,select,[data-ks-micro-edit]):focus-visible{outline:2px solid #ccdfdb;outline-offset:-2px}\n[data-ks-status][data-ks-v] :is(:is(.ks-status-topbar,.custom-ks-status-topbar),:is(.ks-status-footer,.custom-ks-status-footer)){background:var(--ks-paper)!important;border-color:var(--ks-rule);backdrop-filter:none!important}\n[data-ks-status][data-ks-v] [data-field=worldName]{color:var(--ks-brass);background:#e4c89612;border:none;border-radius:6px;padding:4px 8px;font-weight:600}\n[data-ks-status][data-ks-v] [data-field=time]{color:#bdc8c7}\n[data-ks-status][data-ks-v] [data-ks-fold]{color:#cfd7d8}\n[data-ks-status][data-ks-v] nav>button{color:#c4caca;border:0;background:none;font-weight:450}\n[data-ks-status][data-ks-v] nav>button[aria-selected=true]{background:#f4ca800f;color:var(--ks-brass);font-weight:650}\n[data-ks-status][data-ks-v] nav>button[aria-selected=true]::before{content:\"\";position:absolute;bottom:4px;left:30%;right:30%;height:2px;background:currentColor}\n[data-ks-status][data-ks-v] nav>button:hover{background:#ffffff0d}\n[data-ks-status][data-ks-v] [data-field=actionOptionsCount]{background:#374b48;color:#c6f0e2}\n[data-ks-status][data-ks-v][data-ui-visible=true]:not([data-tab=roles]) :is(.ks-status-scroll,.custom-ks-status-scroll){background:#191e21ed;mask-image:none!important}\n[data-ks-status] [data-field=\"roleContent\"]{position:relative;margin:0;background:#15191d;border:0;padding:12px;border-radius:10px}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(:is(.ks-status-section,.custom-ks-status-section),:is(.ks-status-current,.custom-ks-status-current),:is(.ks-status-affection,.custom-ks-status-affection),:is(.ks-status-detail,.custom-ks-status-detail),:is(.ks-status-attitude,.custom-ks-status-attitude),:is(.ks-status-quote,.custom-ks-status-quote)){\n  border:0;background:transparent;color:var(--ks-ink);border-radius:0;box-shadow:none;text-shadow:none;backdrop-filter:none;padding:0\n}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-section,.custom-ks-status-section){margin:0}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-section,.custom-ks-status-section)+:is(.ks-status-section,.custom-ks-status-section){border-top:1px solid var(--ks-rule);margin-top:16px;padding-top:12px}\n[data-ks-status][data-ks-v] :is(.ks-status-section,.custom-ks-status-section) h4{font-size:13px;letter-spacing:.04em;font-weight:600;color:var(--ks-brass);margin:0 0 8px}\n[data-ks-status][data-ks-v] :is(.ks-status-sec-head,.custom-ks-status-sec-head) h4{margin-bottom:0}\n[data-ks-status][data-ks-v] :is(.ks-status-detail-grid,.custom-ks-status-detail-grid){gap:12px 16px}\n[data-ks-status][data-ks-v] :is(.ks-status-detail,.custom-ks-status-detail)>span{font-size:12px;color:var(--ks-hint);line-height:1.6}\n[data-ks-status][data-ks-v] :is(.ks-status-detail,.custom-ks-status-detail)>strong{font-size:14px;font-weight:450;line-height:1.6;text-wrap:pretty}\n[data-ks-status][data-ks-v] :is(.ks-status-player-portrait-box,.custom-ks-status-player-portrait-box){background:#313937;border:0;border-radius:8px;box-shadow:none}\n[data-ks-status][data-ks-v] :is(.ks-status-player-monogram,.custom-ks-status-player-monogram){color:#f2dfc2;text-shadow:none;font-weight:500}\n[data-ks-status][data-ks-v] :is(.ks-status-player-portrait-tag,.custom-ks-status-player-portrait-tag){background:#161c1caa;border:none;padding:4px;color:#e1e8e7}\n[data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px}\n[data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail-grid,.custom-ks-status-detail-grid){grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),1fr))}\n[data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) [data-field=playerName]{font-weight:650}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv){gap:4px 12px;border-color:var(--ks-rule);border-bottom-style:solid;padding:8px 0}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv)>span{color:var(--ks-hint)}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv) strong{font-weight:500;line-height:1.6}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv):last-child{border:none;padding-bottom:0}\n[data-ks-status][data-ks-v] [data-field=portfolioSummary]{background:transparent;border:none;margin:8px 0 0;padding:0;gap:4px 12px;color:#cfd5d6}\n[data-ks-status][data-ks-v] [data-field=portfolioSummary] strong{color:var(--ks-brass);font-weight:600}\n[data-ks-status][data-ks-v] :is(.ks-status-currencies,.custom-ks-status-currencies){gap:8px}\n[data-ks-status][data-ks-v] :is(.ks-currency-pill,.custom-ks-currency-pill){border:none;background:#ffffff0d;color:#dbe3e5;padding:4px 8px}\n[data-ks-status][data-ks-v] :is(.ks-status-list,.custom-ks-status-list){gap:8px}\n[data-ks-status][data-ks-v] button[data-ks-item-key]{border:0;border-left:3px solid var(--rarity);background:var(--ks-surface);text-shadow:none;padding:8px 12px;gap:4px}\n[data-ks-status][data-ks-v] button[data-ks-item-key]:hover{background:#31383c}\n[data-ks-status][data-ks-v] :is(:is(.ks-inv-filters,.custom-ks-inv-filters),[data-field=bagView]){gap:4px;margin:8px 0}\n[data-ks-status][data-ks-v] :is([data-ks-inv-filter],[data-field=bagView] button){background:var(--ks-surface);border:0;color:#d4d9da;font-size:13px;padding:4px 8px}\n[data-ks-status][data-ks-v] :is([data-ks-inv-filter],[data-field=bagView] button)[aria-pressed=true]{background:#34433e;color:#bfe5d8;box-shadow:inset 0 -2px #9ccfbd;font-weight:600}\n[data-ks-status][data-ks-v] :is(.ks-inv-search,.custom-ks-inv-search){background:#14191c;border:1px solid #343d41;padding:8px 12px}\n[data-ks-status][data-ks-v] [data-field=relationRail] button{border:1px solid transparent;border-radius:8px;background:var(--ks-surface);padding:4px 8px;box-shadow:none;min-height:36px;gap:4px}\n[data-ks-status][data-ks-v] [data-field=relationRail] button:is([aria-pressed=true],.is-active,.custom-is-active){color:#f4dfba;border-color:#b49a70;background:#39342c;font-weight:600}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-current,.custom-ks-status-current){margin-bottom:8px;gap:8px}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-affection,.custom-ks-status-affection){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;align-items:start;gap:4px}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-meter,.custom-ks-status-meter){display:flex;align-items:flex-start;flex-direction:column;gap:4px;font-size:13px;padding:4px 0}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-meter-label,.custom-ks-status-meter-label){font-size:12px;color:var(--ks-hint)}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-meter-val,.custom-ks-status-meter-val){font-size:13px;line-height:1.5;max-width:100%;gap:2px 3px}\n[data-ks-status] :is(.ks-stat-delta,.custom-ks-stat-delta){color:#71e5b6;font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}\n[data-ks-status] [data-ks-delta=\"down\"]{color:#ff938a}\n[data-ks-status] [data-field=\"roleWallet\"] button{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-width:0;min-height:44px;padding:6px 8px;margin:0 0 8px;border:1px solid #edd2a138;border-radius:8px;background:#242b2e;color:#f1e2c7;cursor:pointer;font:inherit;text-align:left;overflow-wrap:anywhere}\n[data-ks-status] [data-field=\"roleWallet\"] button::after{content:\"›\";margin-left:auto;font-size:18px}\n[data-ks-status] [data-field=\"roleWallet\"] button:hover{background:#323c40}\n[data-ks-status] [data-field=\"playerWealth\"]{margin-top:16px;padding-top:12px;border-top:1px solid var(--ks-rule)}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-meter-val,.custom-ks-status-meter-val) strong{white-space:normal;overflow-wrap:anywhere;font-weight:550}\n[data-ks-status][data-ks-v] :is(:is(.ks-status-badge,.custom-ks-status-badge),:is(.ks-status-codename,.custom-ks-status-codename),:is(.ks-status-role,.custom-ks-status-role)){background:#ffffff0b;color:#c9d3d4;border:0;border-radius:6px;padding:4px 8px;line-height:1.4}\n[data-ks-status][data-ks-v] :is(.ks-status-badges,.custom-ks-status-badges){gap:4px;margin:0 0 12px}\n[data-ks-status][data-ks-v] [data-ks-pane] [data-field=innerThought]{padding:8px 12px;border-left:2px solid #b89c72;background:#e0bd820a;color:#ebddc8;line-height:1.7;font-size:14px;margin:0}\n@media(max-width:720px){\n  [data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero){grid-template-columns:76px minmax(0,1fr);gap:12px}\n  [data-ks-status][data-ks-v] :is(.ks-status-player-portrait-box,.custom-ks-status-player-portrait-box){width:76px;height:100px;grid-row:span 2}\n  [data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail-grid,.custom-ks-status-detail-grid){display:contents}\n\n  [data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail,.custom-ks-status-detail):not(:first-child):not([data-ks-detail=playerAge]){grid-column:1/-1}\n  [data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail,.custom-ks-status-detail)[data-ks-detail=playerAge]{grid-column:2;grid-row:2}\n  [data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail,.custom-ks-status-detail):first-child{grid-column:2;grid-row:1}\n}\n[data-ks-status][data-ks-v] :is(:is(.ks-status-scroll,.custom-ks-status-scroll),:is(.ks-status-rail-items,.custom-ks-status-rail-items)){scrollbar-width:thin;scrollbar-color:#606869 transparent}\n[data-ks-status][data-ks-v] [data-ks-pane] :is(.ks-status-sec-head,.custom-ks-status-sec-head) h4{color:var(--ks-brass);font-weight:600;font-size:13px}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv):not(:has(~:is(.ks-status-kv,.custom-ks-status-kv):not([hidden]))){border-bottom:none}\n[data-ks-status][data-ks-v] :is(.ks-status-rail-items,.custom-ks-status-rail-items){gap:4px;padding:0 12px 0 0}\n[data-ks-status][data-ks-v] :is(.ks-status-badges,.custom-ks-status-badges) :is(.ks-status-badge,.custom-ks-status-badge){font-size:12px;background:#ffffff0d;border:0;padding:4px 8px}\n[data-ks-status][data-ks-v] :is(.ks-status-name-row,.custom-ks-status-name-row){align-items:center;gap:4px 8px}\n[data-ks-status][data-ks-v] :is(.ks-status-name-row,.custom-ks-status-name-row) strong{font-size:16px;font-weight:650}\n[data-ks-status][data-ks-v] :is(.ks-status-attitude,.custom-ks-status-attitude){font-size:14px;line-height:1.65}\n[data-ks-status][data-ks-v] :is(:is(.ks-variant-capsule,.custom-ks-variant-capsule),:is(.ks-role-hero-pill,.custom-ks-role-hero-pill)){border-radius:8px;background:#171c20d9;box-shadow:none}\n[data-ks-status][data-ks-v] :is(.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions) button{min-height:32px;min-width:32px;padding:4px 8px;font-size:12px}\n[data-ks-status][data-ks-v] :is(.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions){gap:4px}\n[data-ks-status][data-ks-v] :is(.ks-role-mobile-hero-actions,.custom-ks-role-mobile-hero-actions) :is(.ks-variant-counter,.custom-ks-variant-counter){font-size:12px}\n[data-ks-status][data-ks-v] [data-ks-ready=\"1\"]{position:relative}\n/* 纵向档案按内容占高，不能把旧横排的列宽当成高度。 */\n[data-ks-status][data-ks-v] :is(.ks-status-current,.custom-ks-status-current){align-items:stretch;flex-direction:column}\n[data-ks-status][data-ks-v] :is(.ks-status-current,.custom-ks-status-current)>:is(:is(.ks-status-identity-col,.custom-ks-status-identity-col),:is(.ks-status-affection,.custom-ks-status-affection)){flex:0 0 auto;width:100%}\n[data-ks-status][data-ks-v] :is(.ks-status-name-row,.custom-ks-status-name-row) :is(:is(.ks-status-codename,.custom-ks-status-codename),:is(.ks-status-role,.custom-ks-status-role)){padding:4px;font-size:12px}\n[data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) :is(.ks-status-detail,.custom-ks-status-detail)>strong[data-field=playerGoal]{font-size:13px}\n[data-ks-status][data-ks-v] :is(.ks-status-player-hero,.custom-ks-status-player-hero) [data-field=playerSummary]{font-weight:400}\n[data-ks-status][data-ks-v] :is(.ks-status-affection-stage,.custom-ks-status-affection-stage){font-size:12px;color:#c5d1cf}\n[data-ks-status][data-ks-v] :is(.ks-empty-compact,.custom-ks-empty-compact){background:none;border:0;color:#c4ccce;padding:4px 0}\n[data-ks-status][data-ks-v] :is(.ks-status-kv,.custom-ks-status-kv) :is(.ks-status-inline-edit,.custom-ks-status-inline-edit){border:none;background:none;box-shadow:none;padding:0}\n@media(max-width:720px){\n  [data-ks-status][data-ks-v] :is(.ks-status-rail-items,.custom-ks-status-rail-items){scrollbar-width:none!important}\n  [data-ks-status][data-ks-v] :is(.ks-status-scroll,.custom-ks-status-scroll){padding-inline:12px}\n}\n@media(max-width:330px){\n  [data-ks-status][data-ks-v] nav>button{font-size:12px;gap:0}\n}\n</style>\n";
 
   // =========================================================================
@@ -7206,8 +10593,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.5.23';
-  const KS_CHANGELOG = {"schemaVersion":1,"releases":[{"version":"0.5.23","date":"2026-12-30","title":"云端更新中心与版本更新报告","highlights":["点「检查云端更新」就能看到当前版本、检查进度和同步结果。","一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"],"sections":{"新增与优化":["更新后可看本次亮点，选择继续对话或刷新页面。","断网时和离线备份卡上也能翻看历史日志。","世界书遇到冲突，可保留手改并打开世界书控制台。"],"问题修复":["同时核对多个来源，减少漏报刚发布的版本。","检查时再点一次，会回到进度窗口。"]}},{"version":"0.5.22","date":"2026-12-30","title":"四个世界的文风与角色对白精修","highlights":["新增可单独开关的「文风与去AI味规则」，按当前世界调整写法。","重写四个世界的部分设定与人物资料，减少套话，保留角色各自的脾气和说话习惯。"],"sections":{"新增与优化":["《明日方舟：终末地》24 份人物简介换回 37 句国服实录台词。","《想要成为影之实力者！》进一步区分希德在不同场合的口吻。《无职转生》调整了 11 位角色与玩家逐渐熟悉的过程。"],"问题修复":["修正《白银之城》四处可能提前透露后续案情的资料。","避免小手机把写作规则当成角色资料或剧情摘要。"]}},{"version":"0.5.21","date":"2026-12-29","title":"长对话里，发完消息跟住最新回复","highlights":["改善手机发送消息后画面突然往上跳、过一会儿又滑回来的问题。","回复还在生成时，想回看上文，直接往上翻就能停在阅读的位置。"],"sections":{"新增与优化":["最近四条状态栏提前排好，较早的记录滑到附近时再显示详情。","只有真正发出新消息才开始跟随回复。翻看旧消息不会触发自动滚底。"],"问题修复":["回复结束后才出现的状态栏也会计入页面高度，减少最后一段正文滑出视野的情况。"]}},{"version":"0.5.20","date":"2026-12-29","title":"打开长存档、切换页签和转账更顺手","highlights":["减少进入长对话、切换「角色」和「持有」时的卡顿。","小手机私聊和转账少了重复读取通讯录、保存聊天的等待。"],"sections":{"新增与优化":["先显示概览。点开人物档案或背包时，优先显示头像、基本信息和常用操作。","折叠的技能图第一次展开时再绘制，发送消息时也减少了旧状态栏的反复刷新。"],"问题修复":["打开转账核对单后切换回复，原来的操作不会再记到新分支。"]}},{"version":"0.5.19","date":"2026-12-29","title":"稳住发送消息前后的状态栏","highlights":["发送消息和逐段接收回复时，上一条状态栏尽量保持原来的高度和位置。","旧消息的状态栏会标明「只读」，仍能翻页查看当时的人物和物品。"],"sections":{"新增与优化":["状态栏转为只读时保留已打开的内容，停用微调、战前操作和旧选项。","缺少当时的存档会显示提示，避免把后来的人物状态算到之前的消息里。"],"问题修复":["修正较矮窗口里旧状态栏突然变高，以及翻页箭头移动时把聊天正文一起往上带的问题。"]}},{"version":"0.5.18","date":"2026-12-29","title":"两套抽卡演出与十连总览","highlights":["角色池点亮星门罗盘，武装与秘典池转动锻造星环，星轨颜色随抽到的奖励变化。","十连先结算再播放，可以随时跳过看总览，跳过不会重抽。"],"sections":{"新增与优化":["十连抽到 SSR 时可按顺序逐张看，没抽到时直接看十项奖励。手机总览分两列。","动效和提示音可分开设置。默认开启动效、关闭声音。"],"问题修复":["把新角色所需的世界书分开放到过场后加载，减少十连时的长时间卡顿。","切换聊天时隐藏上一档的抽卡结果，避免误操作。"]}},{"version":"0.5.17","date":"2026-12-29","title":"在线卡自动补齐旧存档的世界书","highlights":["重新导入在线卡后，进入旧对话会按当前作品和跨界角色补齐缺少的世界书。","进入或切换对话时，有更新才提醒。选「暂不更新」可以继续玩。"],"sections":{"新增与优化":["补齐资料后，按存档进度重新开启对应章节。下载失败可以重试。","《白银之城》第一章细化了角色在不同场景能亲眼看到的线索。"],"问题修复":["最后一条消息还没有状态时，会回看之前的有效记录。切换存档后，上一档的加载任务不会改动新档章节。"]}},{"version":"0.5.16","date":"2026-12-29","title":"双卡池、共鸣礼匣与技能工坊","highlights":["跨界角色与武装秘典分池抽取。抽到重复角色会得到共鸣礼匣，可选招、强化、领专武或换回抽卡券。","解锁新主线节点、完成角色事件、好感或信任首次达到指定数值、打赢正式战斗或领取委托奖励，都能获得跨界信标。"],"sections":{"新增与优化":["装备、技能和卷轴分为普通到传说五档。工坊会提示超出多少预算，也可开启自由编辑。","一次性卷轴在战斗中发动后消耗。永久秘典可以教给自己、在场角色或同行者。","抽卡页点「+ 获取」可查领券途径和记录。跨界信标单独列出，不再参与钱包换汇。","补充《白银之城》第一章线索，随调查进展逐步揭开。"],"问题修复":["学习目标已经会这招或已离开可选名单时，不会白白扣掉秘典。"]}},{"version":"0.5.15","date":"2026-12-29","title":"从角色页看钱包和关系变化","highlights":["点角色的钱包即可查看本人的现金、固定资产和总身家，抽卡券单独列出。","好感、信任和情欲会标出与上次记录相比涨了多少、降了多少。"],"sections":{"新增与优化":["首次见面或数值没变时不显示增减标记。手动微调后，差值也会跟着变。","头像栏换上独立底色。底栏依次为「概览、角色、持有、选项、剧情」，手机两侧给翻页箭头留出空间。"],"问题修复":["减少手机键盘弹出时状态栏被压矮的问题。","角色身份尚未揭晓时，钱包和搜索不会通过旧档代号泄露身份。"]}},{"version":"0.5.14","date":"2026-12-29","title":"装备效果、抽卡筛选与剧情来信","highlights":["装备穿上后生效，卸下或损坏后失效。技能和装备的效果可以在横向图里展开查看和编辑。","小手机来信会参考近期剧情和角色关系，每段会话都能单独设置背景。"],"sections":{"新增与优化":["点主角等级可以微调。查看持有物或选择技能归属时，可以按姓名、公开代号或作品搜索角色。","抽卡时可以把候选角色限定为女性，也可以单独屏蔽角色。所有角色都被屏蔽时不会扣券。","聊天背景可选角色立绘、图片链接或本地图片，也能调暗或恢复默认。"],"问题修复":["同步或重推聊天时保留完整消息，切换剧情分支后不再混入上一条分支迟到的来信。","修正部分衣物因描述里提到武器而被当成武器的问题。"]}}]};
+  const KS_CONSOLE_VERSION = '0.5.24';
+  const KS_CHANGELOG = {"schemaVersion":1,"releases":[{"version":"0.5.24","date":"2026-12-30","title":"待命名册、自由拼招与四世界身家房租重校","highlights":["小手机「结缘」有了专门的待命名册，抽到的同伴和奇物都长期记在账上，什么时候让他们露面、按「宿命结缘」「旧识挚友」还是「陌生初遇」开头，都由你自己挑。","战斗招式支持更自由的拼装玩法：能玩附身代打、灵魂互换、燃命爆发、有代价的复生，也能分别定下你和对手这回合要不要下死手。","真死了或跨去别的世界历练时，可以把眼前世界连同当时战局一并暂停冻住，去别处练完按需要带回成长再续上刚才那一幕；另外补齐了四个世界 149 位角色的身家，并加上租住据点和每月房租工资账本。"],"sections":{"新增与优化":["待命名册里能随时切换登场方式，重抽同行伙伴会持续累积共鸣层数（面板好感与信任仍按一百封顶）；奇物在安排和真正送到手前都会先核对背包里是不是还在手边。","技能工坊新添五套拿来就能改的示例招式，涵盖附身、互换、燃命和复生；状态栏、小手机与剧情提示同步统一判定谁在借体行动、谁此刻只是静止空壳。","「持有 → 资产」与小手机账本分开展示自有房产、租住据点和每月固定收支，房产估值、月租报价、买断扣款和房租结算均按各自所属世界的货币与时间分开算账；白银之城从事务所重开起步就会挂上莫格街三层带阁楼的租住洋楼和月租明细，跨越数月数年也会按到期顺序算清房租、收益、维护费与积蓄。","补全四个世界原本空钱包的 64 位角色并按各自身份重新校准全员身家与开局起步资金，同时给四个世界补齐了薪资、房租和整栋买断的参考物价。"],"问题修复":["修好了真死之后还能继续出手、原地冻结解冻就能复活、零库存或失败复生仍误扣道具和次数、冻结跨界与真结束战斗重复扣退场代价，以及切换世界时把不同货币当成同价或跨界错扣原世界房租的问题。","修好了渐进登场演完或跨界后反复提醒、阵亡角色与已消失奇物仍待演出、纯省略号占位回复提前消掉提醒、附身借招记错账、切模板串用每场次数限制、撤销跳章漏结战果，以及切换聊天或滑换回复时写错冻结存档的问题。"]}},{"version":"0.5.23","date":"2026-12-30","title":"云端更新中心与版本更新报告","highlights":["点「检查云端更新」就能看到当前版本、检查进度和同步结果。","一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"],"sections":{"新增与优化":["更新后可看本次亮点，选择继续对话或刷新页面。","断网时和离线备份卡上也能翻看历史日志。","世界书遇到冲突，可保留手改并打开世界书控制台。"],"问题修复":["同时核对多个来源，减少漏报刚发布的版本。","检查时再点一次，会回到进度窗口。"]}},{"version":"0.5.22","date":"2026-12-30","title":"四个世界的文风与角色对白精修","highlights":["新增可单独开关的「文风与去AI味规则」，按当前世界调整写法。","重写四个世界的部分设定与人物资料，减少套话，保留角色各自的脾气和说话习惯。"],"sections":{"新增与优化":["《明日方舟：终末地》24 份人物简介换回 37 句国服实录台词。","《想要成为影之实力者！》进一步区分希德在不同场合的口吻。《无职转生》调整了 11 位角色与玩家逐渐熟悉的过程。"],"问题修复":["修正《白银之城》四处可能提前透露后续案情的资料。","避免小手机把写作规则当成角色资料或剧情摘要。"]}},{"version":"0.5.21","date":"2026-12-29","title":"长对话里，发完消息跟住最新回复","highlights":["改善手机发送消息后画面突然往上跳、过一会儿又滑回来的问题。","回复还在生成时，想回看上文，直接往上翻就能停在阅读的位置。"],"sections":{"新增与优化":["最近四条状态栏提前排好，较早的记录滑到附近时再显示详情。","只有真正发出新消息才开始跟随回复。翻看旧消息不会触发自动滚底。"],"问题修复":["回复结束后才出现的状态栏也会计入页面高度，减少最后一段正文滑出视野的情况。"]}},{"version":"0.5.20","date":"2026-12-29","title":"打开长存档、切换页签和转账更顺手","highlights":["减少进入长对话、切换「角色」和「持有」时的卡顿。","小手机私聊和转账少了重复读取通讯录、保存聊天的等待。"],"sections":{"新增与优化":["先显示概览。点开人物档案或背包时，优先显示头像、基本信息和常用操作。","折叠的技能图第一次展开时再绘制，发送消息时也减少了旧状态栏的反复刷新。"],"问题修复":["打开转账核对单后切换回复，原来的操作不会再记到新分支。"]}},{"version":"0.5.19","date":"2026-12-29","title":"稳住发送消息前后的状态栏","highlights":["发送消息和逐段接收回复时，上一条状态栏尽量保持原来的高度和位置。","旧消息的状态栏会标明「只读」，仍能翻页查看当时的人物和物品。"],"sections":{"新增与优化":["状态栏转为只读时保留已打开的内容，停用微调、战前操作和旧选项。","缺少当时的存档会显示提示，避免把后来的人物状态算到之前的消息里。"],"问题修复":["修正较矮窗口里旧状态栏突然变高，以及翻页箭头移动时把聊天正文一起往上带的问题。"]}},{"version":"0.5.18","date":"2026-12-29","title":"两套抽卡演出与十连总览","highlights":["角色池点亮星门罗盘，武装与秘典池转动锻造星环，星轨颜色随抽到的奖励变化。","十连先结算再播放，可以随时跳过看总览，跳过不会重抽。"],"sections":{"新增与优化":["十连抽到 SSR 时可按顺序逐张看，没抽到时直接看十项奖励。手机总览分两列。","动效和提示音可分开设置。默认开启动效、关闭声音。"],"问题修复":["把新角色所需的世界书分开放到过场后加载，减少十连时的长时间卡顿。","切换聊天时隐藏上一档的抽卡结果，避免误操作。"]}},{"version":"0.5.17","date":"2026-12-29","title":"在线卡自动补齐旧存档的世界书","highlights":["重新导入在线卡后，进入旧对话会按当前作品和跨界角色补齐缺少的世界书。","进入或切换对话时，有更新才提醒。选「暂不更新」可以继续玩。"],"sections":{"新增与优化":["补齐资料后，按存档进度重新开启对应章节。下载失败可以重试。","《白银之城》第一章细化了角色在不同场景能亲眼看到的线索。"],"问题修复":["最后一条消息还没有状态时，会回看之前的有效记录。切换存档后，上一档的加载任务不会改动新档章节。"]}},{"version":"0.5.16","date":"2026-12-29","title":"双卡池、共鸣礼匣与技能工坊","highlights":["跨界角色与武装秘典分池抽取。抽到重复角色会得到共鸣礼匣，可选招、强化、领专武或换回抽卡券。","解锁新主线节点、完成角色事件、好感或信任首次达到指定数值、打赢正式战斗或领取委托奖励，都能获得跨界信标。"],"sections":{"新增与优化":["装备、技能和卷轴分为普通到传说五档。工坊会提示超出多少预算，也可开启自由编辑。","一次性卷轴在战斗中发动后消耗。永久秘典可以教给自己、在场角色或同行者。","抽卡页点「+ 获取」可查领券途径和记录。跨界信标单独列出，不再参与钱包换汇。","补充《白银之城》第一章线索，随调查进展逐步揭开。"],"问题修复":["学习目标已经会这招或已离开可选名单时，不会白白扣掉秘典。"]}},{"version":"0.5.15","date":"2026-12-29","title":"从角色页看钱包和关系变化","highlights":["点角色的钱包即可查看本人的现金、固定资产和总身家，抽卡券单独列出。","好感、信任和情欲会标出与上次记录相比涨了多少、降了多少。"],"sections":{"新增与优化":["首次见面或数值没变时不显示增减标记。手动微调后，差值也会跟着变。","头像栏换上独立底色。底栏依次为「概览、角色、持有、选项、剧情」，手机两侧给翻页箭头留出空间。"],"问题修复":["减少手机键盘弹出时状态栏被压矮的问题。","角色身份尚未揭晓时，钱包和搜索不会通过旧档代号泄露身份。"]}},{"version":"0.5.14","date":"2026-12-29","title":"装备效果、抽卡筛选与剧情来信","highlights":["装备穿上后生效，卸下或损坏后失效。技能和装备的效果可以在横向图里展开查看和编辑。","小手机来信会参考近期剧情和角色关系，每段会话都能单独设置背景。"],"sections":{"新增与优化":["点主角等级可以微调。查看持有物或选择技能归属时，可以按姓名、公开代号或作品搜索角色。","抽卡时可以把候选角色限定为女性，也可以单独屏蔽角色。所有角色都被屏蔽时不会扣券。","聊天背景可选角色立绘、图片链接或本地图片，也能调暗或恢复默认。"],"问题修复":["同步或重推聊天时保留完整消息，切换剧情分支后不再混入上一条分支迟到的来信。","修正部分衣物因描述里提到武器而被当成武器的问题。"]}}]};
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -7221,13 +10608,18 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   const PLOT_BACKUP_KEY = `${STORAGE_PREFIX}plot-backup:v1`;
   const TRANS_PROMPT_KEY = `${STORAGE_PREFIX}trans-prompt:v1`;
   const SAFE_MODE_STORAGE_KEY = `${STORAGE_PREFIX}safe-mode:v1`;
+  const FROZEN_WORLDS_KEY = `${STORAGE_PREFIX}frozen-worlds:v1`;
   const TRANS_PROMPT_INJECT_ID = '_ks_trans_prompt';
   const PENDING_CLIMAX_PREFIX = '高潮事件::';
   const PENDING_CHAR_EVENT_PREFIX = '角色事件::';
   const PENDING_SYNC_PREFIX = '终端同步::';
   const LEDGER_MAX_ENTRIES = 60;
+  const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
+  const MAX_SAFE_CREDIT = Math.floor(Number.MAX_SAFE_INTEGER / 10000);
   const VISUAL_IDB_NAME = 'ks_custom_visuals_db_v1';
   const VISUAL_IDB_STORE = 'images';
+  let worldStateVersion = 0;
+  let frozenStoreVersion = 0;
 
   const STYLE_ID = 'ks-console-style';
   const OVERLAY_ID = 'ks-console-overlay';
@@ -7318,6 +10710,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         primarySymbol: 'Oz',
         primaryCreditRate: 2,
         allowDecimal: false,
+        defaultMoney: 18000,
         specialCurrencies: [
           { id: 'cross_beacon', name: '跨界信标', defaultAmount: 10, creditRate: 1000, allowDecimal: false },
         ],
@@ -7334,7 +10727,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.5.23',
+        version: '0.5.24',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -7342,7 +10735,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         gachaAppTitle: '跨界结缘',
         defaultCurrencyName: '货币',
         defaultGachaTokenName: '跨界信标',
-        defaultMoney: 1500,
+        defaultMoney: 18000,
       },
       economyBenchmark: {
         id: 'standard_credit',
@@ -7837,9 +11230,22 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     mvuBridge = HOST.__KS_MVU_BRIDGE__ || globalThis.__KS_MVU_BRIDGE__ || createFallbackMvuBridge();
   }
 
-  function getWorldEntry(workId) {
+  function findExactWorldEntry(workId) {
+    const key = safeText(workId).trim();
+    if (!key) return null;
     const worlds = REG.worlds || {};
-    if (workId && worlds[workId]) return worlds[workId];
+    if (Object.prototype.hasOwnProperty.call(worlds, key) && worlds[key]) return worlds[key];
+    if (Array.isArray(REG.worldList)) {
+      const hit = REG.worldList.find(w => w && w.id === key);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function getWorldEntry(workId) {
+    const exact = findExactWorldEntry(workId);
+    if (exact) return exact;
+    const worlds = REG.worlds || {};
     const defaultId = safeText(REG?.meta?.defaultWorldId || '').trim();
     if (defaultId && worlds[defaultId]) return worlds[defaultId];
     const list = Array.isArray(REG.worldList) && REG.worldList.length ? REG.worldList : Object.values(worlds);
@@ -7851,9 +11257,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return Object.values(REG.worlds || {});
   }
 
-  function getDefaultMoney() {
+  function getDefaultMoney(workId = '') {
+    const world = workId ? findExactWorldEntry(workId) : getWorldEntry();
+    const wDef = Number(world?.currency?.defaultMoney ?? world?.defaultMoney);
+    if (Number.isFinite(wDef) && wDef >= 0) return Math.trunc(wDef);
     const n = Number(REG?.meta?.defaultMoney);
-    return Number.isFinite(n) ? n : 1500;
+    return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 18000;
   }
 
   function getWorldCurrencyConfig(workId) {
@@ -7938,7 +11347,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         作品ID: world.id,
         大版本: world.name,
         小版本: world.version || `${world.name} / v0.2`,
-        章节号: Number(defaultCh.num) || preferredChNum,
+        章节号: normalizeChapterNum(defaultCh.num, preferredChNum),
         章节名: defaultCh.title || '第一章',
         地点: { id: locObj.id || '', 显示名: locObj.name || '未记录地点' },
         时间点: resolvedTime,
@@ -7960,7 +11369,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       },
       角色状态: {},
       持有: {
-        金钱: getDefaultMoney(),
+        金钱: getDefaultMoney(world.id),
         标准信用点: 0,
         多币种: multiCurrencyDefaults,
         资产: {},
@@ -8177,6 +11586,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         if (!saved || !fresh()) return {ok:false,skipped:true,reason:'save'};
       }
       lastCommittedStatData = cloneJson(env.stat_data);
+      worldStateVersion += 1;
       dispatchHostEvent('ks:state-updated', { source: opts.source || 'console', stat_data: env.stat_data });
       return { ok: true, data: env };
     });
@@ -8231,8 +11641,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return text || safeText(fallback).trim();
   }
 
+  function normalizeChapterNum(value, fallback = 1) {
+    if (value === null || value === undefined) return fallback;
+    if (typeof value === 'string' && value.trim() === '') return fallback;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.trunc(n));
+  }
+
   function formatChapterDisplay(chapterNum, chapterTitle) {
-    const num = Math.max(1, Math.round(Number(chapterNum) || 1));
+    const num = normalizeChapterNum(chapterNum, 1);
     const title = safeText(chapterTitle).trim();
     if (!title) return `第${num}章`;
     if (/^(?:序章|终章|尾声|间章|番外|第\s*[0-9一二三四五六七八九十百]+\s*[章卷幕回节])/.test(title)) {
@@ -8342,7 +11760,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
     // Cross-world characters are not gated by the active world's mainline chapter progression
     if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return forms;
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     const cur = safeText(currentForm).trim();
 
     // V030-UI-01 / P2-UX-30-01: During an active mainline disguise/spoiler-mask chapter
@@ -8396,7 +11814,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const unlockMap = regChar?.formUnlockChapters || profile?.formUnlockChapters || null;
     const activeWorkId = safeText(state?.世界?.作品ID || '').trim();
     const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     const isLockedFormName = val => {
       if (!guarded || !unlockMap || !val) return false;
       if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return false;
@@ -8443,7 +11861,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = statData || currentState();
     if (!isMainlineSpoilerGuarded(state)) return false;
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
 
     if (id === 'SP-CHAR-CINDERELLA-001' && activeWorkId === 'silver-palace' && activeChapter <= 2) return true;
     if (id === 'EIS-CHAR-ROSE-001' && activeWorkId === 'eminence-in-shadow' && activeChapter <= 2) return true;
@@ -8481,7 +11899,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = statData || currentState();
     if (!isMainlineSpoilerGuarded(state)) return false;
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
 
     if (id === 'SP-CHAR-CINDERELLA-001' && activeWorkId === 'silver-palace' && activeChapter <= 2) return true;
     if (id === 'EIS-CHAR-ROSE-001' && activeWorkId === 'eminence-in-shadow' && activeChapter <= 2) return true;
@@ -8521,7 +11939,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = stateOverride || currentState();
     if (!isMainlineSpoilerGuarded(state)) return false;
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     return activeWorkId === 'mushoku-tensei' && activeChapter === 4;
   }
 
@@ -8530,7 +11948,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = stateOverride || currentState();
     if (!isMainlineSpoilerGuarded(state)) return false;
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     return activeWorkId === 'mushoku-tensei' && activeChapter <= 3;
   }
 
@@ -8539,7 +11957,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = stateOverride || currentState();
     if (!isMainlineSpoilerGuarded(state)) return false;
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     return activeWorkId === 'mushoku-tensei' && activeChapter <= 4;
   }
 
@@ -8671,7 +12089,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const state = stateOverride || currentState();
     const prof = profile || parsedCharactersById.get(id) || null;
     const regChar = REG.characters?.[id] || null;
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
     const byChapter = (regChar?.openingDisplayNameByChapter && typeof regChar.openingDisplayNameByChapter === 'object')
       ? regChar.openingDisplayNameByChapter
       : (prof?.openingDisplayNameByChapter && typeof prof.openingDisplayNameByChapter === 'object'
@@ -8895,6 +12313,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const enqueuedRoleEvents = [];
     const restoredDesireIds = [];
     const prunedKeys = [];
+    let reentryAnchorConsumed = false;
+
+    if (settleReceipts && consumeStaleReentryAnchorInPlace(targetStat, resolveLatestAiFloorIndex())) {
+      reentryAnchorConsumed = true;
+      changed = true;
+    }
 
     // -----------------------------------------------------------------------
     // Phase 1: Post-MVU Receipt Settlement + D-11 Same-Turn Departure Closure
@@ -9087,6 +12511,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       enqueuedRoleEvents,
       restoredDesireIds,
       prunedKeys,
+      reentryAnchorConsumed,
       statData: targetStat,
     };
   }
@@ -10739,7 +14164,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const overrides = control.世界书条目覆盖 && typeof control.世界书条目覆盖 === 'object' ? control.世界书条目覆盖 : {};
     const pinned = control.手动固定详细角色 && typeof control.手动固定详细角色 === 'object' ? control.手动固定详细角色 : {};
     const activeWorkId = safeText(state.世界?.作品ID || getWorldEntry().id).trim();
-    const activeChapter = Math.max(1, Math.round(Number(state.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state.世界?.章节号, 1);
     const isFree = control.自由模式 === true || state.世界?.模式 === '自由模式';
     const playedProtagId = state.世界线?.是否是原著主角 === true
       ? safeText(state.世界线?.扮演原著主角ID || '').trim()
@@ -11335,11 +14760,47 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return backup;
   }
 
-  function plotTransaction() {
-    const epoch=chatEpoch, branch=KSTactics.branch(liveContext()), msg=liveContext()?.chat?.at(-1);
-    return ()=>!destroyed&&epoch===chatEpoch&&branch===KSTactics.branch(liveContext())&&msg===liveContext()?.chat?.at(-1);
+  function plotTransaction(expectedWorldId = null, opts = {}) {
+    const epoch = chatEpoch;
+    const chatId = resolveChatId() || '__default__';
+    const ctx = liveContext();
+    const branch = KSTactics.branch(ctx);
+    const msg = ctx?.chat?.at(-1);
+    const initStat = currentState();
+    const strictVersion = opts?.strictVersion === true || expectedWorldId !== null;
+    const sourceWorldId = expectedWorldId !== null
+      ? safeText(expectedWorldId || initStat?.世界?.作品ID || '').trim()
+      : '';
+    const startVersion = worldStateVersion;
+    const startUpdated = strictVersion ? safeText(initStat?.元数据?.最后更新 || '').trim() : '';
+    let committed = false;
+    let postCommitVersion = -1;
+    const check = (statToCheck = null) => {
+      if (destroyed) return false;
+      if (epoch !== chatEpoch) return false;
+      if ((resolveChatId() || '__default__') !== chatId) return false;
+      const live = liveContext();
+      if (branch !== KSTactics.branch(live)) return false;
+      if (msg !== live?.chat?.at(-1)) return false;
+      if (strictVersion) {
+        if (!committed) {
+          if (worldStateVersion !== startVersion) return false;
+          const st = statToCheck || currentState();
+          if (sourceWorldId && safeText(st?.世界?.作品ID || '').trim() !== sourceWorldId) return false;
+          if (startUpdated && safeText(st?.元数据?.最后更新 || '').trim() !== startUpdated) return false;
+        } else if (worldStateVersion !== postCommitVersion) {
+          return false;
+        }
+      }
+      return true;
+    };
+    check.markCommitted = () => {
+      committed = true;
+      postCommitVersion = worldStateVersion;
+    };
+    return check;
   }
-  const plotAborted=()=>({ok:false,reason:'聊天或楼层已变化，未继续跳章操作'});
+  const plotAborted = () => ({ ok: false, aborted: true, reason: '聊天、状态或楼层已变化，未继续跳章操作' });
 
   async function jumpToChapter(arg0 = {}, arg1 = undefined, arg2 = undefined, arg3 = undefined) {
     let opts = {};
@@ -11358,8 +14819,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }
     const { workId, chapter, chapterTitle, location } = opts;
     const prevState = currentState();
+    // QA2-R4-P0-01B: Confirmed death lock MUST NOT be bypassed via jumpToChapter / advancePlotChapter / switchWorldCartridge!
+    if (isPlayerCurrentlyDead(prevState)) {
+      return {
+        ok: false,
+        deathLocked: true,
+        reason: '当前世界处于死亡锁定状态，请通过死亡再入面板选择重塑再入、冻结跨界或解冻他界',
+      };
+    }
     const targetWorld = getWorldEntry(workId || prevState.世界?.作品ID);
-    const current=plotTransaction();
+    const current = plotTransaction(prevState.世界?.作品ID);
     const cloudWb = HOST.__KS_CLOUD_WB__;
     if (cloudWb && typeof cloudWb.isCloudMode === 'function' && cloudWb.isCloudMode() && targetWorld?.id) {
       try {
@@ -11382,7 +14851,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
     }
     const chapters = Array.isArray(targetWorld.chapters) ? targetWorld.chapters : [];
-    const targetNum = Math.max(1, Math.round(Number(chapter) || 1));
+    const targetNum = normalizeChapterNum(chapter, normalizeChapterNum(targetWorld.defaultChapter, 1));
     const chObj = chapters.find(c => Number(c.num) === targetNum) || null;
     const resolvedTitle = safeText(chapterTitle || chObj?.title || `第${targetNum}章`).trim();
     const resolvedLoc = location
@@ -11396,7 +14865,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       savedAt: Date.now(),
       workId: safeText(prevState.世界?.作品ID || targetWorld.id),
       workName: safeText(prevState.世界?.大版本 || targetWorld.name),
-      chapter: Number(prevState.世界?.章节号) || 1,
+      chapter: normalizeChapterNum(prevState.世界?.章节号, 1),
       chapterTitle: safeText(prevState.世界?.章节名 || ''),
       ageSnapshot: captureAges(prevState),
       worldSnapshot: cloneJson(prevState.世界 || {}),
@@ -11406,21 +14875,81 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const fromLabel = `${backup.workName} · ${formatChapterDisplay(backup.chapter, backup.chapterTitle || '当前')}`;
     const toLabel = `${targetWorld.name} · ${formatChapterDisplay(targetNum, resolvedTitle)}`;
 
-    const jump=await commitUserChanges(stat => {
-      if(!current())return false;
+    let jumpFailureReason = '';
+    let jumpDeathLocked = false;
+    let escapedConfirmedDeath = false;
+    const jump = await commitUserChanges(stat => {
+      if (!current(stat)) {
+        jumpFailureReason = '聊天或世界状态已被并发修改，跳章已安全中止';
+        return false;
+      }
       stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
-      const prior=cloneJson(stat);
-      backup.worldSnapshot=prior.世界;
-      backup.ageSnapshot=captureAges(prior);
+      const prior = cloneJson(stat);
+      if (isPlayerCurrentlyDead(prior)) {
+        jumpDeathLocked = true;
+        jumpFailureReason = '当前世界处于死亡锁定状态，请通过死亡再入面板选择重塑再入、冻结跨界或解冻他界';
+        return false;
+      }
+      backup.worldSnapshot = prior.世界;
+      backup.ageSnapshot = captureAges(prior);
+      const fromWorldId = safeText(prior.世界?.作品ID || '').trim();
+      const switchingWorld = Boolean(fromWorldId && fromWorldId !== targetWorld.id);
+
+      // A3 + QA2-R4-P0-01B: Unified pending combat validation & commit BEFORE world/chapter transition (abort preserving scene on failure!)
+      if (stat.能力?.战术?.pending || switchingWorld) {
+        if (stat.能力?.战术?.pending) {
+          const commitRes = commitPendingBeforeTransitionInPlace(stat, prior);
+          if (!commitRes.ok) {
+            jumpFailureReason = commitRes.reason || '待演战果校验未通过，原现场已保留';
+            return false;
+          }
+        }
+        const deadAfterCommit = isPlayerCurrentlyDead(stat);
+        if (deadAfterCommit) {
+          if (!switchingWorld) {
+            jumpDeathLocked = true;
+            jumpFailureReason = '待演战果已触发确认死亡，请通过死亡再入面板选择重塑再入、冻结跨界或解冻他界';
+            return false;
+          }
+          escapedConfirmedDeath = true;
+          backup.sourcePlayerDead = true;
+        }
+        if (switchingWorld) {
+          const sceneRes = settleAndResetSceneForWorldTransitionInPlace(stat, prior, {
+            clearDeath: true,
+          });
+          if (sceneRes && sceneRes.ok === false) {
+            jumpFailureReason = sceneRes.reason || '战场收档校验未通过，原现场已保留';
+            return false;
+          }
+        }
+      }
+
+      if (switchingWorld) {
+        const swRes = resolveEconomyHelper().switchWorldPrimaryCurrency(stat, fromWorldId, targetWorld.id, REG);
+        if (swRes && swRes.ok === false) {
+          jumpFailureReason = swRes.reason || '主货币余额结转溢出，切换世界已中止';
+          return false;
+        }
+        delete stat.世界._纪年;
+      }
       stat.世界.作品ID = targetWorld.id;
       stat.世界.大版本 = targetWorld.name;
       stat.世界.小版本 = targetWorld.version || `${targetWorld.name} / v0.2`;
       stat.世界.章节号 = targetNum;
       stat.世界.章节名 = resolvedTitle;
       stat.世界.地点 = resolvedLoc;
-      if(prior.世界.作品ID!==targetWorld.id)delete stat.世界._纪年;
       stat.世界.时间点 = opts.time || chObj?.defaultTime || stat.世界.时间点;
-      syncTimeAges(stat,prior);
+      const yearsMoved = syncTimeAges(stat, prior);
+      if (!switchingWorld && stat.世界.时间点 && stat.世界.时间点 !== prior.世界?.时间点) {
+        const settleRes = settleDueAssetIncomesInPlace(stat, {
+          elapsedYears: yearsMoved > 0 ? yearsMoved : undefined,
+        });
+        if (settleRes && settleRes.ok === false) {
+          jumpFailureReason = settleRes.reason || '资产与固定收支结算溢出，章节跳转已中止';
+          return false;
+        }
+      }
       if (stat.世界.模式 !== '性爱场景') {
         stat.世界.模式 = stat.控制?.自由模式 ? '自由模式' : '主线';
       }
@@ -11432,20 +14961,30 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return true;
     }, { source: 'plot-jump-chapter' });
 
-    if(!current()||!jump.ok)return {ok:false,reason:'章节已变化，请重试'};
-    savePlotBackup(backup);
+    if (jumpFailureReason) return { ok: false, ...(jumpDeathLocked ? { deathLocked: true } : {}), reason: jumpFailureReason };
+    if (!jump.ok) return plotAborted();
+    current.markCommitted();
+    if (!current()) return plotAborted();
+    // QA2-R4-P0-01B: Never save an undo backup when escaping a confirmed death via pending commit!
+    if (escapedConfirmedDeath) {
+      savePlotBackup(null);
+    } else {
+      savePlotBackup(backup);
+    }
     const transPrompt = activateTransPrompt({ fromLabel, toLabel, turns: 3, firstTurn:gapDirection(prevState,jump.data.stat_data) });
     await syncWorldbook(true);
     if(!current())return plotAborted();
     refreshStatusBars();
-    return { ok: true, workId: targetWorld.id, chapter: targetNum, chapterTitle: resolvedTitle, backup, transPrompt };
+    return { ok: true, workId: targetWorld.id, chapter: targetNum, chapterTitle: resolvedTitle, backup: escapedConfirmedDeath ? null : backup, transPrompt };
   }
 
   async function advancePlotChapter(opts = {}) {
     const state = currentState();
     const world = getWorldEntry(opts.workId || state.世界?.作品ID);
-    const curCh = Math.max(1, Math.round(Number(state.世界?.章节号) || 1));
-    const nextCh = opts.chapter ? Number(opts.chapter) : curCh + 1;
+    const curCh = normalizeChapterNum(state.世界?.章节号, 1);
+    const nextCh = (opts.chapter !== undefined && opts.chapter !== null && opts.chapter !== '')
+      ? normalizeChapterNum(opts.chapter, curCh + 1)
+      : curCh + 1;
     const chapters = Array.isArray(world.chapters) ? world.chapters : [];
     const nextMeta = chapters.find(c => Number(c.num) === nextCh);
     const title = opts.chapterTitle || nextMeta?.title || `第${nextCh}章 续章`;
@@ -11459,9 +14998,24 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   }
 
   async function undoLastPlotJump() {
+    // QA2-R4-P0-01B: Ban undo-jump bypass when currently death-locked OR when backup was from a confirmed-death state!
+    if (isPlayerCurrentlyDead(currentState())) {
+      return {
+        ok: false,
+        deathLocked: true,
+        reason: '当前世界处于死亡锁定状态，禁止通过撤销跳章原地复活，请通过死亡再入面板抉择',
+      };
+    }
     const backup = loadPlotBackup();
     if (!backup || !backup.worldSnapshot) {
       return { ok: false, reason: '没有可撤销的章节跳转备份' };
+    }
+    if (backup.sourcePlayerDead === true) {
+      return {
+        ok: false,
+        deathLocked: true,
+        reason: '原回退点处于已确认死亡状态，禁止通过撤销跳章原地复活',
+      };
     }
     const current=plotTransaction();
     const cloudWb = HOST.__KS_CLOUD_WB__;
@@ -11485,10 +15039,50 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         return { ok: false, reason };
       }
     }
-    const undo=await commitUserChanges(stat => {
-      if(!current())return false;
+    let undoFailReason = '';
+    let undoDeathLocked = false;
+    const undo = await commitUserChanges(stat => {
+      if (!current(stat)) return false;
+      if (isPlayerCurrentlyDead(stat)) {
+        undoDeathLocked = true;
+        undoFailReason = '当前世界处于死亡锁定状态，禁止通过撤销跳章原地复活，请通过死亡再入面板抉择';
+        return false;
+      }
+      const prior = cloneJson(stat);
+      const curWorldId = safeText(stat.世界?.作品ID || '').trim();
+      const targetUndoWorldId = safeText(backup.worldSnapshot?.作品ID || backup.workId || '').trim();
+      const switchingWorld = Boolean(curWorldId && targetUndoWorldId && curWorldId !== targetUndoWorldId);
+      // P0-02 + QA2-R4-P0-01B: Validate & commit any pending combat action BEFORE undo; never clear a newly triggered death via undo!
+      if (stat.能力?.战术?.pending) {
+        const commitRes = commitPendingBeforeTransitionInPlace(stat, prior);
+        if (!commitRes.ok) {
+          undoFailReason = commitRes.reason || '待演战果校验未通过，撤销跳转已中止';
+          return false;
+        }
+        if (isPlayerCurrentlyDead(stat)) {
+          undoDeathLocked = true;
+          undoFailReason = '待演战果已触发确认死亡，禁止通过撤销跳章原地复活';
+          return false;
+        }
+      }
+      if (switchingWorld) {
+        const sceneRes = settleAndResetSceneForWorldTransitionInPlace(stat, prior, {
+          clearDeath: false,
+        });
+        if (sceneRes && sceneRes.ok === false) {
+          undoFailReason = sceneRes.reason || '战场收档校验未通过，撤销跳转已中止';
+          return false;
+        }
+      }
+      if (switchingWorld) {
+        const swRes = resolveEconomyHelper().switchWorldPrimaryCurrency(stat, curWorldId, targetUndoWorldId, REG);
+        if (swRes && swRes.ok === false) {
+          undoFailReason = swRes.reason || '主货币余额结转溢出，撤销跳转已中止';
+          return false;
+        }
+      }
       stat.世界 = cloneJson(backup.worldSnapshot);
-      restoreAges(stat,backup.ageSnapshot);
+      restoreAges(stat, backup.ageSnapshot);
       if (backup.plotSnapshot) stat.剧情状态 = cloneJson(backup.plotSnapshot);
       if (backup.controlSnapshot) stat.控制 = cloneJson(backup.controlSnapshot);
       if (stat.身份 && backup.worldSnapshot?.地点?.显示名) {
@@ -11497,7 +15091,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       syncUnlockedCharacterFormsInPlace(stat);
       return true;
     }, { source: 'plot-undo-jump' });
-    if(!current()||!undo.ok)return plotAborted();
+    if (undoFailReason) return { ok: false, ...(undoDeathLocked ? { deathLocked: true } : {}), reason: undoFailReason };
+    if (!undo.ok) return plotAborted();
+    current.markCommitted();
+    if (!current()) return plotAborted();
     savePlotBackup(null);
     saveTransPromptState(null);
     syncTransPromptInjection(null);
@@ -11579,7 +15176,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
   async function switchWorldCartridge(workId) {
     const world = getWorldEntry(workId);
     if (!world) return { ok: false, reason: '未找到目标世界卡带' };
-    return jumpToChapter({ workId: world.id, chapter: world.defaultChapter || 1 });
+    return jumpToChapter({ workId: world.id, chapter: normalizeChapterNum(world.defaultChapter, 1) });
   }
 
   async function setScatteredLocation(charIdOrName, siteText) {
@@ -11595,6 +15192,2149 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     }, { source: 'edit-scattered-location' });
     refreshStatusBars();
     return { ok: true, key, site: cleanSite };
+  }
+
+  // =========================================================================
+  // 8b. True-Death Re-entry, Frozen World (with Afterglow) & Thaw Engine
+  // =========================================================================
+  function createCrossWorldTransaction(expectedWorldId = null) {
+    const epoch = chatEpoch;
+    const chatId = resolveChatId() || '__default__';
+    const ctx = liveContext();
+    const branch = KSTactics.branch(ctx);
+    const lastMsg = ctx?.chat?.at(-1);
+    const initStat = currentState();
+    const sourceWorldId = safeText(expectedWorldId ?? initStat?.世界?.作品ID ?? '').trim();
+    const startStateVersion = worldStateVersion;
+    const startLastUpdated = safeText(initStat?.元数据?.最后更新 || '').trim();
+    const startFrozenVersion = frozenStoreVersion;
+    let committed = false;
+    let postCommitStateVersion = -1;
+    return {
+      epoch,
+      chatId,
+      branch,
+      lastMsg,
+      sourceWorldId,
+      startStateVersion,
+      markCommitted() {
+        committed = true;
+        postCommitStateVersion = worldStateVersion;
+      },
+      isValid(statToCheck = null) {
+        if (destroyed) return false;
+        if (epoch !== chatEpoch) return false;
+        const curChat = resolveChatId() || '__default__';
+        if (curChat !== chatId) return false;
+        const live = liveContext();
+        if (KSTactics.branch(live) !== branch) return false;
+        if (live?.chat?.at(-1) !== lastMsg) return false;
+        if (!committed) {
+          if (worldStateVersion !== startStateVersion) return false;
+          if (frozenStoreVersion !== startFrozenVersion) return false;
+          const st = statToCheck || currentState();
+          if (sourceWorldId && safeText(st?.世界?.作品ID || '').trim() !== sourceWorldId) return false;
+          if (startLastUpdated && safeText(st?.元数据?.最后更新 || '').trim() !== startLastUpdated) return false;
+        } else if (worldStateVersion !== postCommitStateVersion) {
+          return false;
+        }
+        return true;
+      },
+    };
+  }
+
+  const crossWorldAborted = () => ({ ok: false, aborted: true, stale: true, reason: '聊天、分支或世界状态已变化，跨界操作已安全中止' });
+
+  function stripNestedFrozenWorlds(value) {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(stripNestedFrozenWorlds);
+    const out = {};
+    Object.entries(value).forEach(([k, v]) => {
+      if (k === '冻结世界') return;
+      out[k] = (v && typeof v === 'object') ? stripNestedFrozenWorlds(v) : v;
+    });
+    return out;
+  }
+
+  let slotRevisionCounter = 0;
+  function createSlotRevision() {
+    slotRevisionCounter += 1;
+    return `rev-${Date.now().toString(36)}-${slotRevisionCounter.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function buildFrozenBranchScope(rec) {
+    if (!rec || typeof rec !== 'object') return '__legacy__';
+    if (rec.freezeFloor !== null && rec.freezeFloor !== undefined && Number.isInteger(Number(rec.freezeFloor))) {
+      const fl = Math.trunc(Number(rec.freezeFloor));
+      const sw = (rec.freezeSwipe !== null && rec.freezeSwipe !== undefined && Number.isFinite(Number(rec.freezeSwipe)))
+        ? Math.trunc(Number(rec.freezeSwipe))
+        : 0;
+      const sd = safeText(rec.freezeSendDate || '').trim();
+      return `${fl}:${sw}:${sd}`;
+    }
+    const br = safeText(rec.branch || '').trim();
+    return br ? `b:${br}` : '__legacy__';
+  }
+
+  function buildFrozenSlotKey(rec) {
+    const cid = safeText(rec?.chatId || '').trim() || '__default__';
+    const bScope = safeText(rec?.branchScope || '').trim() || buildFrozenBranchScope(rec);
+    const fid = safeText(rec?.freezeId || '').trim();
+    return `${cid}::${bScope}::${fid}`;
+  }
+
+  function normalizeFrozenRecord(raw, fallbackId = '', fallbackChatId = '') {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const cleaned = stripNestedFrozenWorlds(cloneJson(raw));
+    const freezeId = safeText(cleaned.freezeId || cleaned.id || fallbackId).trim();
+    const worldId = safeText(cleaned.worldId || cleaned.作品ID || '').trim();
+    if (!freezeId || !worldId) return null;
+    const worldMeta = findExactWorldEntry(worldId);
+    const chapter = normalizeChapterNum(cleaned.chapter ?? cleaned.章节号, normalizeChapterNum(worldMeta?.defaultChapter, 1));
+    const chObj = Array.isArray(worldMeta?.chapters) ? worldMeta.chapters.find(c => Number(c.num) === chapter) : null;
+    const locRaw = cleaned.location || cleaned.地点 || null;
+    const location = (locRaw && typeof locRaw === 'object')
+      ? { id: safeText(locRaw.id || ''), 显示名: safeText(locRaw.显示名 || locRaw.name || '') }
+      : { id: safeText(chObj?.defaultLocation?.id || worldMeta?.defaultLocation?.id || ''), 显示名: safeText(locRaw || chObj?.defaultLocation?.name || worldMeta?.defaultLocation?.name || '') };
+    const freezeFloor = (cleaned.freezeFloor !== null && cleaned.freezeFloor !== undefined && Number.isFinite(Number(cleaned.freezeFloor)))
+      ? Math.trunc(Number(cleaned.freezeFloor))
+      : null;
+    const freezeSwipe = (cleaned.freezeSwipe !== null && cleaned.freezeSwipe !== undefined && Number.isFinite(Number(cleaned.freezeSwipe)))
+      ? Math.trunc(Number(cleaned.freezeSwipe))
+      : null;
+    const freezeSendDate = safeText(cleaned.freezeSendDate || '').trim();
+    const chatId = safeText(cleaned.chatId || fallbackChatId || '').trim();
+    const branch = safeText(cleaned.branch || '').trim();
+    const branchScope = buildFrozenBranchScope({ freezeFloor, freezeSwipe, freezeSendDate, branch });
+    const slotKey = buildFrozenSlotKey({ chatId, branchScope, freezeId });
+    return {
+      freezeId,
+      chatId,
+      branch,
+      freezeFloor,
+      freezeSwipe,
+      freezeSendDate,
+      branchScope,
+      slotKey,
+      slotRevision: safeText(cleaned.slotRevision || '').trim(),
+      worldId,
+      worldName: safeText(cleaned.worldName || cleaned.大版本 || worldMeta?.name || worldId).trim(),
+      worldVersion: safeText(cleaned.worldVersion || cleaned.小版本 || worldMeta?.version || '').trim(),
+      chapter,
+      chapterTitle: safeText(cleaned.chapterTitle || cleaned.章节名 || chObj?.title || `第${chapter}章`).trim(),
+      timePoint: safeText(cleaned.timePoint || cleaned.时间点 || chObj?.defaultTime || worldMeta?.defaultTime || '').trim(),
+      location,
+      mode: safeText(cleaned.mode || cleaned.模式 || '主线').trim() || '主线',
+      controlModes: (cleaned.controlModes && typeof cleaned.controlModes === 'object')
+        ? {
+            自由模式: Boolean(cleaned.controlModes.自由模式),
+            自由探索模式: Boolean(cleaned.controlModes.自由探索模式),
+            后日谈模式: Boolean(cleaned.controlModes.后日谈模式),
+          }
+        : { 自由模式: false, 自由探索模式: false, 后日谈模式: false },
+      plotState: (cleaned.plotState && typeof cleaned.plotState === 'object' && !Array.isArray(cleaned.plotState)) ? cleaned.plotState : {},
+      worldlineSnapshot: (cleaned.worldlineSnapshot && typeof cleaned.worldlineSnapshot === 'object' && !Array.isArray(cleaned.worldlineSnapshot))
+        ? stripNestedFrozenWorlds(cleaned.worldlineSnapshot)
+        : {},
+      rolesSnapshot: (cleaned.rolesSnapshot && typeof cleaned.rolesSnapshot === 'object' && !Array.isArray(cleaned.rolesSnapshot))
+        ? cleaned.rolesSnapshot
+        : {},
+      tacticSceneSnapshot: (cleaned.tacticSceneSnapshot && typeof cleaned.tacticSceneSnapshot === 'object' && !Array.isArray(cleaned.tacticSceneSnapshot))
+        ? cleaned.tacticSceneSnapshot
+        : null,
+      inventorySnapshot: (cleaned.inventorySnapshot && typeof cleaned.inventorySnapshot === 'object' && !Array.isArray(cleaned.inventorySnapshot))
+        ? cleaned.inventorySnapshot
+        : null,
+      memoriesSnapshot: (cleaned.memoriesSnapshot && typeof cleaned.memoriesSnapshot === 'object' && !Array.isArray(cleaned.memoriesSnapshot))
+        ? cleaned.memoriesSnapshot
+        : null,
+      skillsSnapshot: (cleaned.skillsSnapshot && typeof cleaned.skillsSnapshot === 'object' && !Array.isArray(cleaned.skillsSnapshot))
+        ? cleaned.skillsSnapshot
+        : null,
+      afterglow: safeText(cleaned.afterglow ?? cleaned.余波 ?? '').trim(),
+      reason: safeText(cleaned.reason || 'manual').trim(),
+      frozenAt: Number.isFinite(Number(cleaned.frozenAt)) ? Number(cleaned.frozenAt) : Date.now(),
+    };
+  }
+
+  function verifyFrozenBranchMatchesLiveChat(snap, ctx = liveContext()) {
+    if (!snap || typeof snap !== 'object') return { ok: false, reason: '冻结快照无效' };
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : null;
+    if (snap.freezeFloor !== null && snap.freezeFloor !== undefined && Number.isInteger(snap.freezeFloor) && snap.freezeFloor >= 0) {
+      if (!chat || snap.freezeFloor >= chat.length || !chat[snap.freezeFloor]) {
+        return { ok: false, reason: '当前楼层分支已回退或删除原冻结楼层，无法解冻该分支槽位' };
+      }
+      const anchorMsg = chat[snap.freezeFloor];
+      const liveSwipe = Number.isFinite(Number(anchorMsg.swipe_id)) ? Math.trunc(Number(anchorMsg.swipe_id)) : 0;
+      if (snap.freezeSwipe !== null && snap.freezeSwipe !== undefined && liveSwipe !== snap.freezeSwipe) {
+        return { ok: false, reason: '当前楼层已切换至其他回复分支（swipe 不匹配），原分支冻结槽已隔离保护' };
+      }
+      const liveSendDate = safeText(anchorMsg.send_date || '').trim();
+      if (snap.freezeSendDate && liveSendDate && liveSendDate !== snap.freezeSendDate) {
+        return { ok: false, reason: '原冻结楼层时间戳已变化，当前分支无法消费该冻结槽' };
+      }
+    }
+    return { ok: true };
+  }
+
+  function rebuildByChatFromBySlot(bySlot) {
+    const byChat = {};
+    const ordered = Object.values(bySlot || {}).sort((a, b) => (Number(a?.frozenAt) || 0) - (Number(b?.frozenAt) || 0));
+    ordered.forEach(rec => {
+      if (!rec || !rec.freezeId) return;
+      const cKey = rec.chatId || '__default__';
+      if (!byChat[cKey]) byChat[cKey] = {};
+      byChat[cKey][rec.freezeId] = rec;
+    });
+    return byChat;
+  }
+
+  function readFrozenWorldStore() {
+    const raw = storageGet(FROZEN_WORLDS_KEY, null);
+    const bySlot = {};
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      if (raw.bySlot && typeof raw.bySlot === 'object' && !Array.isArray(raw.bySlot)) {
+        Object.values(raw.bySlot).forEach(rec => {
+          const norm = normalizeFrozenRecord(rec, rec?.freezeId || '', rec?.chatId || '');
+          if (norm) bySlot[norm.slotKey] = norm;
+        });
+      }
+      if (raw.byChat && typeof raw.byChat === 'object' && !Array.isArray(raw.byChat)) {
+        Object.entries(raw.byChat).forEach(([cKey, map]) => {
+          if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+          Object.entries(map).forEach(([fid, rec]) => {
+            const norm = normalizeFrozenRecord(rec, fid, cKey);
+            if (!norm) return;
+            const prev = bySlot[norm.slotKey];
+            if (!prev) {
+              bySlot[norm.slotKey] = norm;
+            } else if (norm.frozenAt > prev.frozenAt) {
+              // Only honor a strictly newer direct legacy edit on byChat; never let stale byChat mirror clobber authoritative bySlot!
+              bySlot[norm.slotKey] = norm;
+            }
+          });
+        });
+      }
+    }
+    const byChat = rebuildByChatFromBySlot(bySlot);
+    return { schemaVersion: 3, bySlot, byChat };
+  }
+
+  function writeFrozenWorldStore(store) {
+    const bySlot = {};
+    if (store && typeof store === 'object') {
+      if (store.bySlot && typeof store.bySlot === 'object' && !Array.isArray(store.bySlot)) {
+        Object.values(store.bySlot).forEach(rec => {
+          const norm = normalizeFrozenRecord(rec, rec?.freezeId || '', rec?.chatId || '');
+          if (norm) bySlot[norm.slotKey] = norm;
+        });
+      } else if (store.byChat && typeof store.byChat === 'object' && !Array.isArray(store.byChat)) {
+        Object.entries(store.byChat).forEach(([cKey, map]) => {
+          if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+          Object.entries(map).forEach(([fid, rec]) => {
+            const norm = normalizeFrozenRecord(rec, fid, cKey);
+            if (norm) bySlot[norm.slotKey] = norm;
+          });
+        });
+      }
+    }
+    const byChat = rebuildByChatFromBySlot(bySlot);
+    frozenStoreVersion += 1;
+    if (Object.keys(bySlot).length === 0) {
+      storageSet(FROZEN_WORLDS_KEY, null);
+      return true;
+    }
+    return storageSet(FROZEN_WORLDS_KEY, { schemaVersion: 3, bySlot, byChat });
+  }
+
+  function listFrozenWorlds(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const chatKey = resolveChatId() || '__default__';
+    const liveCtx = liveContext();
+    const merged = new Map();
+
+    // 1. Read from branch-scoped localStorage store (keyed by chatId::branchScope::freezeId so two swipes NEVER collide!)
+    const store = readFrozenWorldStore();
+    Object.values(store.bySlot || {}).forEach(rec => {
+      if (!rec || !rec.freezeId) return;
+      const cKey = rec.chatId || '__default__';
+      const isCur = cKey === chatKey;
+      if (opts.allChats !== true && !isCur) return;
+      const branchOk = !isCur || verifyFrozenBranchMatchesLiveChat(rec, liveCtx).ok;
+      merged.set(rec.slotKey, { ...rec, chatId: cKey, isCurrentChat: isCur, branchMatchesCurrent: branchOk });
+    });
+
+    // 2. Merge current MVU stat.世界线.冻结世界 (canonical object map ONLY; highest priority for matching branch slot)
+    const state = opts.state || currentState();
+    const mvuFrozen = state?.世界线?.冻结世界;
+    if (mvuFrozen && typeof mvuFrozen === 'object' && !Array.isArray(mvuFrozen)) {
+      Object.entries(mvuFrozen).forEach(([fid, rec]) => {
+        const norm = normalizeFrozenRecord(rec, fid, chatKey);
+        if (norm) {
+          const branchOk = verifyFrozenBranchMatchesLiveChat(norm, liveCtx).ok;
+          merged.set(norm.slotKey, { ...norm, chatId: chatKey, isCurrentChat: true, branchMatchesCurrent: branchOk });
+        }
+      });
+    }
+
+    return Array.from(merged.values()).sort((a, b) => (Number(b.frozenAt) || 0) - (Number(a.frozenAt) || 0));
+  }
+
+  function findFrozenWorldById(freezeId, options = {}) {
+    const targetId = safeText(freezeId).trim();
+    if (!targetId) return null;
+    const opts = options && typeof options === 'object' ? options : {};
+    const activeChatKey = resolveChatId() || '__default__';
+    const allowCrossChat = opts.allowCrossChatImport === true;
+    const sourceChatId = safeText(opts.sourceChatId || '').trim();
+    const sourceSlotKey = safeText(opts.sourceSlotKey || '').trim();
+    const sourceSendDate = safeText(opts.sourceFreezeSendDate || '').trim();
+    const hasExplicitSourceChat = Boolean(sourceChatId);
+
+    const matchEntry = list => {
+      const candidates = list.filter(item => {
+        if (sourceSlotKey && item.slotKey !== sourceSlotKey) return false;
+        if (item.freezeId !== targetId) return false;
+        if (opts.sourceFreezeFloor !== undefined && opts.sourceFreezeFloor !== null && item.freezeFloor !== null && item.freezeFloor !== Number(opts.sourceFreezeFloor)) {
+          return false;
+        }
+        if (opts.sourceFreezeSwipe !== undefined && opts.sourceFreezeSwipe !== null && item.freezeSwipe !== null && item.freezeSwipe !== Number(opts.sourceFreezeSwipe)) {
+          return false;
+        }
+        if (sourceSendDate && item.freezeSendDate && item.freezeSendDate !== sourceSendDate) {
+          return false;
+        }
+        return true;
+      });
+      if (!candidates.length) return null;
+      // P0-03: Prefer the exact current-branch slot when multiple swipes share the same freezeId!
+      return candidates.find(item => item.isCurrentChat && item.branchMatchesCurrent) || candidates[0];
+    };
+
+    // A6: Explicit sourceChatId MUST match ONLY that exact chat — NEVER silently fall back to another chat!
+    if (hasExplicitSourceChat) {
+      if (sourceChatId !== activeChatKey && !allowCrossChat) return null;
+      const scopedList = sourceChatId === activeChatKey
+        ? listFrozenWorlds({ allChats: false, state: opts.state })
+        : listFrozenWorlds({ allChats: true, state: opts.state }).filter(item => item.chatId === sourceChatId);
+      return matchEntry(scopedList);
+    }
+
+    const currentList = listFrozenWorlds({ allChats: false, state: opts.state });
+    const exactCurrent = matchEntry(currentList);
+    if (exactCurrent) return exactCurrent;
+    if (!allowCrossChat) return null;
+
+    const all = listFrozenWorlds({ allChats: true, state: opts.state });
+    return matchEntry(all);
+  }
+
+  function extractPendingAfterglow(stat) {
+    const t = stat?.能力?.战术;
+    if (!t || typeof t !== 'object') return '';
+    const p = t.pending && typeof t.pending === 'object' ? t.pending : null;
+    const pActs = Array.isArray(p?.actions) ? p.actions : [];
+    const actGlow = [...pActs].reverse().map(a => a?.out?.afterglowSummary).find(Boolean);
+    return safeText(
+      t.pendingDeathChoice?.afterglowSummary
+      ?? t.playerDead?.afterglowSummary
+      ?? p?.afterglowSummary
+      ?? p?.out?.afterglowSummary
+      ?? actGlow
+      ?? '',
+    ).trim();
+  }
+
+  function isValidNonPlaceholderAiReply(msg) {
+    if (!msg || msg.is_user || msg.is_system) return false;
+    const raw = safeText(msg.mes ?? msg.message ?? '').trim();
+    if (!raw) return false;
+    const stripped = raw
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+      .replace(/<StatusPlaceHolderImpl\s*\/?>/gi, '')
+      .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
+      .replace(/<JSONPatch>[\s\S]*?<\/JSONPatch>/gi, '')
+      .replace(/<ks_options>[\s\S]*?<\/ks_options>/gi, '')
+      .replace(/<selection>[\s\S]*?<\/selection>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\[(?:待生成|生成中|占位|loading|placeholder)\]/gi, '')
+      .trim();
+    if (!stripped) return false;
+    // P1-25: Reject pure ellipsis, punctuation, whitespace, or symbol-only placeholders (e.g. '...', '…', '……', '。')
+    const meaningful = stripped.replace(/[\s\p{P}\p{S}]/gu, '');
+    return meaningful.length > 0;
+  }
+
+  function captureReentryOriginMeta() {
+    const ctx = liveContext();
+    const originFloor = resolveLatestAiFloorIndex();
+    const originMsg = originFloor >= 0 ? ctx?.chat?.[originFloor] : null;
+    return {
+      chatId: resolveChatId() || '__default__',
+      originFloor,
+      originSwipeId: originMsg ? (originMsg.swipe_id ?? 0) : null,
+      originSendDate: originMsg ? safeText(originMsg.send_date || '') : '',
+    };
+  }
+
+  function extractPromptMessageText(content) {
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+      const parts = [];
+      for (let i = 0; i < content.length; i += 1) {
+        const part = content[i];
+        if (typeof part === 'string') {
+          parts.push(part);
+        } else if (part && typeof part === 'object') {
+          if (typeof part.text === 'string') parts.push(part.text);
+          else if (typeof part.content === 'string') parts.push(part.content);
+        }
+      }
+      return parts.join('\n');
+    }
+    return '';
+  }
+
+  function normalizePromptCompareText(text) {
+    return safeText(text).replace(/\r\n/g, '\n').trim();
+  }
+
+  function applyHistoryBoundaryToPromptMessages(promptMessages, stat = currentState(), ctx = liveContext()) {
+    if (!Array.isArray(promptMessages) || promptMessages.length === 0) {
+      return { trimmed: false, removedCount: 0, cutoffFloor: -1, messages: promptMessages };
+    }
+    const boundary = stat?.世界线?.历史边界 || stat?.世界线?.最近重返锚点?.historyBoundary || null;
+    if (!boundary || typeof boundary !== 'object' || boundary.active === false) {
+      return { trimmed: false, removedCount: 0, cutoffFloor: -1, messages: promptMessages };
+    }
+    const curChatId = resolveChatId() || '__default__';
+    if (boundary.chatId && boundary.chatId !== curChatId) {
+      return { trimmed: false, removedCount: 0, cutoffFloor: -1, messages: promptMessages };
+    }
+    const cutoffFloor = Number.isInteger(Number(boundary.cutoffFloor)) ? Math.trunc(Number(boundary.cutoffFloor)) : -1;
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    if (cutoffFloor < 0 || chat.length === 0) {
+      return { trimmed: false, removedCount: 0, cutoffFloor, messages: promptMessages };
+    }
+
+    // P1-03: Build O(1) exact (role, normalizedText) occurrence map for chat[0..cutoffFloor] — ZERO .includes()!
+    const preBoundaryCounts = new Map();
+    const limit = Math.min(cutoffFloor, chat.length - 1);
+    for (let i = 0; i <= limit; i += 1) {
+      const m = chat[i];
+      if (!m || m.is_system) continue;
+      const role = m.is_user ? 'user' : 'assistant';
+      const normText = normalizePromptCompareText(m.mes ?? m.message ?? '');
+      if (!normText) continue;
+      const key = `${role}\u0000${normText}`;
+      preBoundaryCounts.set(key, (preBoundaryCounts.get(key) || 0) + 1);
+    }
+    if (preBoundaryCounts.size === 0) {
+      return { trimmed: false, removedCount: 0, cutoffFloor, messages: promptMessages };
+    }
+
+    // Build ordered post-boundary messages from chat[cutoffFloor + 1 .. end] to tail-anchor protected suffix
+    const postBoundaryList = [];
+    for (let i = limit + 1; i < chat.length; i += 1) {
+      const m = chat[i];
+      if (!m || m.is_system) continue;
+      const role = m.is_user ? 'user' : 'assistant';
+      const normText = normalizePromptCompareText(m.mes ?? m.message ?? '');
+      if (!normText) continue;
+      postBoundaryList.push({ role, normText });
+    }
+
+    const protectedIndices = new Set();
+    let lastUserIdx = -1;
+    for (let i = promptMessages.length - 1; i >= 0; i -= 1) {
+      if (promptMessages[i]?.role === 'user') {
+        lastUserIdx = i;
+        break;
+      }
+    }
+    // Unconditionally protect the final user prompt (live user input!)
+    if (lastUserIdx >= 0) protectedIndices.add(lastUserIdx);
+
+    // Tail-anchor post-boundary chat history in reverse order by exact (role, normalizedText)
+    let postIdx = postBoundaryList.length - 1;
+    let earliestProtectedPostIdx = promptMessages.length;
+    for (let i = promptMessages.length - 1; i >= 0 && postIdx >= 0; i -= 1) {
+      const pm = promptMessages[i];
+      if (!pm || (pm.role !== 'user' && pm.role !== 'assistant')) continue;
+      const pmNorm = normalizePromptCompareText(extractPromptMessageText(pm.content));
+      if (!pmNorm) continue;
+      if (pm.role === postBoundaryList[postIdx].role && pmNorm === postBoundaryList[postIdx].normText) {
+        protectedIndices.add(i);
+        earliestProtectedPostIdx = i;
+        postIdx -= 1;
+      }
+    }
+
+    let removedCount = 0;
+    const kept = [];
+    for (let i = 0; i < promptMessages.length; i += 1) {
+      const pm = promptMessages[i];
+      if (!pm || pm.role === 'system' || (pm.role !== 'user' && pm.role !== 'assistant') || protectedIndices.has(i) || i >= earliestProtectedPostIdx) {
+        kept.push(pm);
+        continue;
+      }
+      const pmNorm = normalizePromptCompareText(extractPromptMessageText(pm.content));
+      if (!pmNorm) {
+        kept.push(pm);
+        continue;
+      }
+      const exactKey = `${pm.role}\u0000${pmNorm}`;
+      const remaining = preBoundaryCounts.get(exactKey) || 0;
+      if (remaining > 0) {
+        preBoundaryCounts.set(exactKey, remaining - 1);
+        removedCount += 1;
+      } else {
+        kept.push(pm);
+      }
+    }
+    if (removedCount > 0) {
+      promptMessages.length = 0;
+      kept.forEach(item => promptMessages.push(item));
+    }
+    return { trimmed: removedCount > 0, removedCount, cutoffFloor, messages: promptMessages };
+  }
+
+  function hasStaleReentryAnchor(stat, floorIdx = resolveLatestAiFloorIndex()) {
+    const anchor = stat?.世界线?.最近重返锚点;
+    if (!anchor || typeof anchor !== 'object') return false;
+    const curChat = resolveChatId() || '__default__';
+    if (anchor.chatId && anchor.chatId !== curChat) return false;
+    const origin = Number.isInteger(Number(anchor.originFloor)) ? Number(anchor.originFloor) : -1;
+    if (!Number.isInteger(floorIdx) || floorIdx < 0 || floorIdx <= origin) return false;
+    const ctx = liveContext();
+    if (origin >= 0 && ctx?.chat?.[origin]) {
+      const originMsg = ctx.chat[origin];
+      if (anchor.originSendDate && safeText(originMsg.send_date || '') !== anchor.originSendDate) return false;
+      if (anchor.originSwipeId !== undefined && anchor.originSwipeId !== null && (originMsg.swipe_id ?? 0) !== anchor.originSwipeId) return false;
+    }
+    const reply = ctx?.chat?.[floorIdx];
+    return isValidNonPlaceholderAiReply(reply);
+  }
+
+  function consumeStaleReentryAnchorInPlace(stat, floorIdx = resolveLatestAiFloorIndex()) {
+    if (!hasStaleReentryAnchor(stat, floorIdx)) return false;
+    delete stat.世界线.最近重返锚点;
+    return true;
+  }
+
+  function clearPlayerDeathFactInPlace(stat) {
+    if (!stat || typeof stat !== 'object') return;
+    stat.身份 = stat.身份 && typeof stat.身份 === 'object' ? stat.身份 : {};
+    stat.身份.生死状态 = '存活';
+    const t = stat.能力?.战术;
+    if (t && typeof t === 'object' && !Array.isArray(t)) {
+      delete t.playerDead;
+      delete t.pendingDeathChoice;
+      if (Array.isArray(t.statuses)) {
+        t.statuses = t.statuses.filter(e => !(e && e.owner === '玩家' && e.name === '确认死亡'));
+      }
+      if (typeof KSTactics.syncActiveBindings === 'function') {
+        try { KSTactics.syncActiveBindings(stat, t, REG); } catch {}
+      }
+    }
+  }
+  const clearPlayerDeathLockInPlace = clearPlayerDeathFactInPlace;
+
+  function isPlayerCurrentlyDead(stat) {
+    const t = stat?.能力?.战术;
+    if (t?.playerDead?.confirmedDeath === true) return true;
+    if (Array.isArray(t?.statuses) && t.statuses.some(e => e && e.owner === '玩家' && e.name === '确认死亡')) return true;
+    return /死亡|已死|已故|阵亡|消亡|消逝/.test(safeText(stat?.身份?.生死状态 || ''));
+  }
+
+  function detectThawActualCarryoverDiff(snap, liveStat) {
+    if (!snap || typeof snap !== 'object' || !liveStat || typeof liveStat !== 'object') {
+      return { hasNewSkills: false, hasNewInventory: false, hasNewMemories: false };
+    }
+    const stableJson = val => {
+      try { return JSON.stringify(val ?? null); } catch { return ''; }
+    };
+
+    // 1. Skills diff: 能力条目 additions/changes OR 战术.skills (player-owned) additions/changes
+    let hasNewSkills = false;
+    const baseAbilities = (snap.skillsSnapshot?.能力条目 && typeof snap.skillsSnapshot.能力条目 === 'object' && !Array.isArray(snap.skillsSnapshot.能力条目))
+      ? snap.skillsSnapshot.能力条目
+      : {};
+    const liveAbilities = (liveStat.能力?.能力条目 && typeof liveStat.能力.能力条目 === 'object' && !Array.isArray(liveStat.能力.能力条目))
+      ? liveStat.能力.能力条目
+      : {};
+    for (const [k, v] of Object.entries(liveAbilities)) {
+      if (!Object.hasOwn(baseAbilities, k) || stableJson(v) !== stableJson(baseAbilities[k])) {
+        hasNewSkills = true;
+        break;
+      }
+    }
+    if (!hasNewSkills) {
+      const basePlayerSkills = Array.isArray(snap.skillsSnapshot?.playerSkills) ? snap.skillsSnapshot.playerSkills : [];
+      const livePlayerSkills = Array.isArray(liveStat.能力?.战术?.skills)
+        ? liveStat.能力.战术.skills.filter(s => s && (!s.owner || s.owner === '玩家'))
+        : [];
+      const baseSkillById = new Map();
+      basePlayerSkills.forEach(s => {
+        if (!s || typeof s !== 'object') return;
+        const sid = safeText(s.id || s.name).trim();
+        if (sid) baseSkillById.set(sid, s);
+      });
+      for (const s of livePlayerSkills) {
+        const sid = safeText(s.id || s.name).trim();
+        if (!sid) continue;
+        if (!baseSkillById.has(sid) || stableJson(s) !== stableJson(baseSkillById.get(sid))) {
+          hasNewSkills = true;
+          break;
+        }
+      }
+    }
+
+    // 2. Inventory diff: 装备 / 背包 / 素材 additions, qty increases, or item property upgrades
+    let hasNewInventory = false;
+    const baseInv = snap.inventorySnapshot && typeof snap.inventorySnapshot === 'object' ? snap.inventorySnapshot : {};
+    for (const bucket of ['装备', '背包', '素材']) {
+      const baseMap = (baseInv[bucket] && typeof baseInv[bucket] === 'object' && !Array.isArray(baseInv[bucket])) ? baseInv[bucket] : {};
+      const liveMap = (liveStat.持有?.[bucket] && typeof liveStat.持有[bucket] === 'object' && !Array.isArray(liveStat.持有[bucket])) ? liveStat.持有[bucket] : {};
+      for (const [k, liveItem] of Object.entries(liveMap)) {
+        if (!liveItem || typeof liveItem !== 'object') continue;
+        if (!Object.hasOwn(baseMap, k) || !baseMap[k] || typeof baseMap[k] !== 'object') {
+          hasNewInventory = true;
+          break;
+        }
+        const baseItem = baseMap[k];
+        const liveQty = Number(liveItem.数量 ?? 1);
+        const baseQty = Number(baseItem.数量 ?? 1);
+        if (Number.isFinite(liveQty) && Number.isFinite(baseQty) && liveQty > baseQty) {
+          hasNewInventory = true;
+          break;
+        }
+        const stripQty = obj => {
+          const copyObj = { ...obj };
+          delete copyObj.数量;
+          return stableJson(copyObj);
+        };
+        if (stripQty(liveItem) !== stripQty(baseItem)) {
+          hasNewInventory = true;
+          break;
+        }
+      }
+      if (hasNewInventory) break;
+    }
+
+    // 3. Memories diff: 身份.已知信息 additions or updated values
+    let hasNewMemories = false;
+    const baseMem = (snap.memoriesSnapshot && typeof snap.memoriesSnapshot === 'object' && !Array.isArray(snap.memoriesSnapshot))
+      ? snap.memoriesSnapshot
+      : {};
+    const liveMem = (liveStat.身份?.已知信息 && typeof liveStat.身份.已知信息 === 'object' && !Array.isArray(liveStat.身份.已知信息))
+      ? liveStat.身份.已知信息
+      : {};
+    for (const [k, v] of Object.entries(liveMem)) {
+      if (!Object.hasOwn(baseMem, k) || safeText(v).trim() !== safeText(baseMem[k]).trim()) {
+        hasNewMemories = true;
+        break;
+      }
+    }
+
+    return { hasNewSkills, hasNewInventory, hasNewMemories };
+  }
+
+  function buildThawCarryoverSummary(keepSkills, keepInventory, keepMemories, actualDiff = null) {
+    const diff = actualDiff && typeof actualDiff === 'object' ? actualDiff : null;
+    const carriedSkills = Boolean(keepSkills) && (diff ? Boolean(diff.hasNewSkills) : true);
+    const carriedInventory = Boolean(keepInventory) && (diff ? Boolean(diff.hasNewInventory) : true);
+    const carriedMemories = Boolean(keepMemories) && (diff ? Boolean(diff.hasNewMemories) : true);
+
+    const excluded = [];
+    if (!keepSkills) excluded.push('技能');
+    if (!keepInventory) excluded.push('装备');
+    if (!keepMemories) excluded.push('记忆');
+
+    if (excluded.length === 3) {
+      return '按原冻结基线状态回归（未携入异界技能、装备与记忆）';
+    }
+
+    const kept = [];
+    if (carriedSkills) kept.push('异界新技能');
+    if (carriedInventory) kept.push('新获装备与背包');
+    if (carriedMemories) kept.push('异界新记忆');
+
+    if (kept.length === 0) {
+      if (excluded.length === 0) {
+        return '以冻结瞬间原有状态回归（此行未新增异界技能、装备与记忆）';
+      }
+      return `以冻结瞬间原有状态回归（${excluded.join('、')}已还原至冻结基线，未新增其他异界带回项）`;
+    }
+    if (kept.length === 3) {
+      return '携异界新技能、装备与记忆回归';
+    }
+    const keptText = kept.length === 2 ? `${kept[0]}与${kept[1]}` : kept[0];
+    if (excluded.length > 0) {
+      return `仅携${keptText}回归（${excluded.join('、')}已还原至冻结基线）`;
+    }
+    return `携${keptText}回归`;
+  }
+
+  function commitPendingBeforeTransitionInPlace(stat, prevState) {
+    if (!stat?.能力?.战术?.pending) return { ok: true, empty: true };
+    const ctx = liveContext();
+    const floor = resolveLatestAiFloorIndex();
+    const chatId = KSTactics.chatKey(ctx);
+    const branch = KSTactics.branch(ctx);
+    const p = stat.能力.战术.pending;
+    const pdc = stat.能力.战术.pendingDeathChoice;
+    const pChat = safeText(p.chatId || p.chat || '').trim();
+    if (pChat && chatId && pChat !== chatId) {
+      return { ok: false, reason: '所属聊天已变化，拒绝跨聊天提交待演行动' };
+    }
+    const pBranch = safeText(p.branch || p.ticket?.branch || '').trim();
+    if (pBranch && branch && pBranch !== branch) {
+      return { ok: false, reason: '来源分支已变化，拒绝跨分支提交待演行动' };
+    }
+    if (pdc && typeof pdc === 'object') {
+      const pdcAid = safeText(pdc.actionId || String(pdc.id || '').replace(/^(?:death|reentry)\//, '')).trim();
+      const pAid = safeText(p.actionId || p.id || '').trim();
+      if (pdcAid && pAid && pdcAid !== pAid) {
+        return { ok: false, reason: '死亡选择编号与待演行动编号不一致，原现场已保留' };
+      }
+    }
+    if (typeof KSTactics.commitPendingForDeathChoice === 'function') {
+      const res = KSTactics.commitPendingForDeathChoice(stat, floor, REG, { chatId, branch });
+      if (res === false || (res && typeof res === 'object' && res.ok === false)) {
+        return { ok: false, reason: safeText(res?.reason || '待演战果校验未通过，原现场已保留').trim() };
+      }
+      return { ok: true, committed: true };
+    }
+    if (typeof KSTactics.settle === 'function') {
+      const res = KSTactics.settle(stat, prevState || stat, chatId, floor, REG);
+      if (res === false || (res && typeof res === 'object' && res.ok === false)) {
+        return { ok: false, reason: safeText(res?.reason || '待演战果结算未通过，原现场已保留').trim() };
+      }
+      return { ok: true, committed: Boolean(res) };
+    }
+    return { ok: true };
+  }
+
+  function settleAndResetSceneForWorldTransitionInPlace(stat, prevState, opts = {}) {
+    if (!stat || typeof stat !== 'object') return { ok: true };
+    const clearDeath = opts.clearDeath !== false;
+    const ctx = liveContext();
+    const floor = resolveLatestAiFloorIndex();
+    const chatId = KSTactics.chatKey(ctx);
+    const branch = KSTactics.branch(ctx);
+    // A3 + P0-02: Unified pending combat validation & commit FIRST — abort preserving original scene on failure!
+    const commitRes = commitPendingBeforeTransitionInPlace(stat, prevState);
+    if (!commitRes.ok) return commitRes;
+
+    if (typeof KSTactics.archiveAndResetScene === 'function') {
+      const arcRes = KSTactics.archiveAndResetScene(stat, {
+        commitPending: false,
+        clearDeath,
+        floor,
+        chatId,
+        branch,
+        reg: REG,
+      });
+      if (arcRes && typeof arcRes === 'object' && arcRes.ok === false) {
+        return { ok: false, reason: safeText(arcRes.reason || '战场收档校验未通过').trim() };
+      }
+    } else {
+      const t = KSTactics.get(stat);
+      delete t.pending;
+      delete t.encounter;
+      delete t.ready;
+      delete t.hints;
+      if (Array.isArray(t.statuses)) {
+        t.statuses = t.statuses.filter(e => e && e.life === '永久');
+      }
+      (stat.能力 ??= {}).战术 = t;
+    }
+    if (stat.能力?.战术?.pending) delete stat.能力.战术.pending;
+    if (clearDeath) {
+      clearPlayerDeathFactInPlace(stat);
+    }
+    return { ok: true };
+  }
+
+  function suspendFightSceneInPlace(stat, opts = {}) {
+    const clearCurrent = opts.clearCurrent === true;
+    const clearDeath = opts.clearDeath === true;
+    const ctx = liveContext();
+    if (typeof KSTactics.suspendFightScene === 'function') {
+      return KSTactics.suspendFightScene(stat, {
+        commitPending: false,
+        floor: resolveLatestAiFloorIndex(),
+        reg: REG,
+        chatId: KSTactics.chatKey(ctx),
+        branch: KSTactics.branch(ctx),
+        clearCurrent,
+        clearDeath,
+      });
+    }
+    const rawT = stat?.能力?.战术 && typeof stat.能力.战术 === 'object' ? stat.能力.战术 : null;
+    if (!rawT) return { ok: true, snapshot: null };
+    const snap = {
+      version: 1,
+      suspended: true,
+      round: Number.isInteger(rawT.round) ? rawT.round : 0,
+      encounter: rawT.encounter ? cloneJson(rawT.encounter) : null,
+      ...(typeof rawT.enemyLethal === 'boolean' ? { enemyLethal: rawT.enemyLethal } : {}),
+      statuses: Array.isArray(rawT.statuses) ? cloneJson(rawT.statuses) : [],
+      uses: Array.isArray(rawT.uses) ? cloneJson(rawT.uses) : [],
+      once: Array.isArray(rawT.once) ? cloneJson(rawT.once) : [],
+      ...(Array.isArray(rawT.history) && rawT.history.length ? { history: cloneJson(rawT.history) } : {}),
+      ...(Array.isArray(rawT.activeBindings) && rawT.activeBindings.length ? { activeBindings: cloneJson(rawT.activeBindings) } : {}),
+      sides: Array.isArray(rawT.sides) ? cloneJson(rawT.sides) : [],
+      hints: Array.isArray(rawT.hints) ? cloneJson(rawT.hints) : [],
+      locks: Array.isArray(rawT.locks) ? cloneJson(rawT.locks) : [],
+      temporarySkills: Array.isArray(rawT.skills) ? cloneJson(rawT.skills.filter(v => v && v.temporary)) : [],
+      ...(rawT.playerDead ? { playerDead: cloneJson(rawT.playerDead) } : {}),
+      ...(rawT.pendingDeathChoice ? { pendingDeathChoice: cloneJson(rawT.pendingDeathChoice) } : {}),
+      resources: Array.isArray(rawT.resources) ? cloneJson(rawT.resources) : [],
+    };
+    if (clearCurrent) {
+      delete rawT.pending;
+      delete rawT.encounter;
+      delete rawT.ready;
+      delete rawT.history;
+      delete rawT.activeBindings;
+      delete rawT.enemyLethal;
+      rawT.uses = [];
+      rawT.once = [];
+      rawT.round = 0;
+      rawT.hints = [];
+      rawT.sides = [];
+      if (Array.isArray(rawT.skills)) rawT.skills = rawT.skills.filter(v => !v?.temporary);
+      if (Array.isArray(rawT.locks)) rawT.locks = rawT.locks.filter(x => x?.scope === '永久');
+      if (Array.isArray(rawT.statuses)) rawT.statuses = rawT.statuses.filter(e => e && e.life === '永久');
+      if (clearDeath) {
+        delete rawT.playerDead;
+        delete rawT.pendingDeathChoice;
+        if (Array.isArray(rawT.statuses)) rawT.statuses = rawT.statuses.filter(e => !(e && e.owner === '玩家' && e.name === '确认死亡'));
+      }
+      if (typeof KSTactics.syncActiveBindings === 'function') {
+        try { KSTactics.syncActiveBindings(stat, rawT, REG); } catch {}
+      }
+    }
+    return { ok: true, snapshot: snap, tactics: rawT };
+  }
+
+  function restoreSuspendedFightSceneInPlace(stat, tacticSnap, opts = {}) {
+    if (!tacticSnap || typeof tacticSnap !== 'object') return { ok: true };
+    const clearDeath = opts.clearDeath !== false;
+    if (tacticSnap.suspended === true && typeof KSTactics.restoreSuspendedFightScene === 'function') {
+      return KSTactics.restoreSuspendedFightScene(stat, tacticSnap, {
+        reg: REG,
+        clearDeath,
+        restoreDeath: false,
+      });
+    }
+    stat.能力 = stat.能力 && typeof stat.能力 === 'object' ? stat.能力 : {};
+    stat.能力.战术 = (stat.能力.战术 && typeof stat.能力.战术 === 'object') ? stat.能力.战术 : KSTactics.get(stat);
+    const t = stat.能力.战术;
+    if (Number.isInteger(tacticSnap.round)) t.round = tacticSnap.round;
+    if (tacticSnap.encounter) t.encounter = cloneJson(tacticSnap.encounter);
+    if (tacticSnap.enemyLethal !== undefined) t.enemyLethal = cloneJson(tacticSnap.enemyLethal);
+    if (Array.isArray(tacticSnap.uses)) t.uses = cloneJson(tacticSnap.uses);
+    if (Array.isArray(tacticSnap.once)) t.once = cloneJson(tacticSnap.once);
+    if (Array.isArray(tacticSnap.history) && tacticSnap.history.length) t.history = cloneJson(tacticSnap.history);
+    if (Array.isArray(tacticSnap.sides)) t.sides = cloneJson(tacticSnap.sides);
+    if (Array.isArray(tacticSnap.hints)) t.hints = cloneJson(tacticSnap.hints);
+    if (Array.isArray(tacticSnap.locks)) t.locks = cloneJson(tacticSnap.locks);
+    if (Array.isArray(tacticSnap.statuses)) {
+      t.statuses = cloneJson(tacticSnap.statuses);
+    } else if (Array.isArray(tacticSnap.sceneStatuses) && tacticSnap.sceneStatuses.length > 0) {
+      const baseStatuses = Array.isArray(t.statuses) ? t.statuses : [];
+      const seenUids = new Set(baseStatuses.map(e => e?.uid).filter(Boolean));
+      tacticSnap.sceneStatuses.forEach(e => {
+        if (e && (!e.uid || !seenUids.has(e.uid))) baseStatuses.push(cloneJson(e));
+      });
+      t.statuses = baseStatuses;
+    }
+    if (clearDeath) {
+      delete t.playerDead;
+      delete t.pendingDeathChoice;
+      if (Array.isArray(t.statuses)) t.statuses = t.statuses.filter(e => !(e && e.owner === '玩家' && e.name === '确认死亡'));
+    }
+    if (typeof KSTactics.syncActiveBindings === 'function') {
+      try { KSTactics.syncActiveBindings(stat, t, REG); } catch {}
+    }
+    return { ok: true, tactics: t };
+  }
+
+  async function ensureTargetWorldMountedForReentry(worldId, reason = 'reentry-world', tx = null) {
+    if (tx && !tx.isValid()) return crossWorldAborted();
+    const cloudWb = HOST.__KS_CLOUD_WB__;
+    if (!cloudWb || typeof cloudWb.isCloudMode !== 'function' || !cloudWb.isCloudMode() || !worldId) {
+      return { ok: true };
+    }
+    try {
+      const mountRes = await cloudWb.ensureWorldsMounted([worldId], { reason });
+      if (tx && !tx.isValid()) return crossWorldAborted();
+      if (mountRes && mountRes.ok === false) {
+        return { ok: false, reason: safeText(mountRes.reason || mountRes.error || '目标世界云端世界书挂载失败').trim() };
+      }
+      invalidateWorldbookCache();
+      await refreshParsedCharacters(true);
+      if (tx && !tx.isValid()) return crossWorldAborted();
+      return { ok: true };
+    } catch (err) {
+      if (tx && !tx.isValid()) return crossWorldAborted();
+      return { ok: false, reason: safeText(err?.message || err || '目标世界云端世界书挂载异常').trim() };
+    }
+  }
+
+  async function freezeCurrentWorld(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const prevState = currentState();
+    const curWorld = getWorldEntry(prevState.世界?.作品ID);
+    const tx = createCrossWorldTransaction(curWorld.id);
+    const chatKey = tx.chatId;
+    const curChapter = normalizeChapterNum(prevState.世界?.章节号, normalizeChapterNum(curWorld.defaultChapter, 1));
+    const curChObj = (curWorld.chapters || []).find(c => Number(c.num) === curChapter) || null;
+    const freezeId = safeText(opts.freezeId || `freeze-${curWorld.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`).trim();
+
+    let targetWorld = null;
+    if (opts.targetWorldId && opts.switchToTarget !== false) {
+      targetWorld = findExactWorldEntry(opts.targetWorldId);
+      if (!targetWorld) return { ok: false, reason: `未找到目标世界卡带：${safeText(opts.targetWorldId)}` };
+      // P0-01: Ban same-world freeze-switch (cannot bypass death lock by freezing & targeting current world!)
+      if (targetWorld.id === curWorld.id) {
+        return { ok: false, sameWorld: true, reason: '冻结跨界必须前往其他世界，不能以当前世界作为跨界目标' };
+      }
+      const mountCheck = await ensureTargetWorldMountedForReentry(targetWorld.id, 'freeze-cross-world', tx);
+      if (!mountCheck.ok) {
+        if (!mountCheck.aborted) showToast('warning', `穿越前挂载世界书失败：${mountCheck.reason}`);
+        return mountCheck;
+      }
+    }
+    if (!tx.isValid()) return crossWorldAborted();
+
+    const liveCtx = liveContext();
+    const freezeFloor = resolveLatestAiFloorIndex();
+    const freezeMsg = freezeFloor >= 0 ? liveCtx?.chat?.[freezeFloor] : null;
+    const freezeSwipe = freezeMsg ? (Number.isFinite(Number(freezeMsg.swipe_id)) ? Math.trunc(Number(freezeMsg.swipe_id)) : 0) : null;
+    const freezeSendDate = freezeMsg ? safeText(freezeMsg.send_date || '').trim() : '';
+    const slotRevision = createSlotRevision();
+
+    let snapshot = null;
+    let resolvedTargetChapter = null;
+    let resolvedTargetTime = '';
+    let failReason = '';
+    let failSameWorld = false;
+    const res = await commitUserChanges(stat => {
+      if (!tx.isValid(stat)) return false;
+      const liveWorldId = safeText(stat.世界?.作品ID || curWorld.id).trim();
+      if (targetWorld && liveWorldId === targetWorld.id) {
+        failSameWorld = true;
+        failReason = '冻结跨界必须前往其他世界，不能以当前世界作为跨界目标';
+        return false;
+      }
+      const rawAfterglow = opts.afterglow !== undefined
+        ? opts.afterglow
+        : extractPendingAfterglow(stat);
+      const freezeReason = safeText(opts.reason || stat.能力?.战术?.pendingDeathChoice?.trigger || (stat.能力?.战术?.playerDead?.confirmedDeath ? 'confirmedDeath' : 'manual')).trim();
+
+      // A3 + P0-02: Validate & commit any unsettled pending combat action BEFORE snapshotting — abort preserving scene on failure!
+      if (stat.能力?.战术?.pending) {
+        const pendingRes = commitPendingBeforeTransitionInPlace(stat, prevState);
+        if (!pendingRes.ok) {
+          failReason = pendingRes.reason || '待演战果校验未通过，冻结已中止';
+          return false;
+        }
+      }
+
+      // Capture all frozen-world snapshots BEFORE switching currency or suspending live scene!
+      const rawPlot = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? cloneJson(stat.剧情状态) : {};
+      const rawWorldline = stat.世界线 && typeof stat.世界线 === 'object' ? stripNestedFrozenWorlds(cloneJson(stat.世界线)) : {};
+      delete rawWorldline.冻结世界;
+      delete rawWorldline.最近重返锚点;
+      const rolesSnap = cloneJson(stat.角色状态 || {});
+      const inventorySnapshot = {
+        装备: cloneJson(stat.持有?.装备 || {}),
+        背包: cloneJson(stat.持有?.背包 || {}),
+        素材: cloneJson(stat.持有?.素材 || {}),
+      };
+      const memoriesSnapshot = cloneJson(stat.身份?.已知信息 || {});
+      const skillsSnapshot = {
+        能力条目: cloneJson(stat.能力?.能力条目 || {}),
+        playerSkills: Array.isArray(stat.能力?.战术?.skills)
+          ? cloneJson(stat.能力.战术.skills.filter(s => !s?.owner || s.owner === '玩家'))
+          : [],
+      };
+
+      // A5: Check currency switch overflow BEFORE mutating live combat scene!
+      if (targetWorld && liveWorldId !== targetWorld.id) {
+        const swRes = resolveEconomyHelper().switchWorldPrimaryCurrency(stat, liveWorldId, targetWorld.id, REG);
+        if (swRes && swRes.ok === false) {
+          failReason = swRes.reason || '主货币余额结转溢出，冻结跨界已中止';
+          return false;
+        }
+      }
+
+      // P0-08: Suspend active combat scene WITHOUT firing endFight / applyExitBlocks!
+      // Pure snapshot (!targetWorld) keeps current scene & death intact; cross-world switch clears transient combat fields cleanly without firing onExit costs!
+      const suspendRes = suspendFightSceneInPlace(stat, {
+        clearCurrent: Boolean(targetWorld),
+        clearDeath: Boolean(targetWorld) && opts.revivePlayer !== false,
+      });
+      if (suspendRes && suspendRes.ok === false) {
+        failReason = suspendRes.reason || '战局暂停快照生成失败';
+        return false;
+      }
+      const tSnap = suspendRes?.snapshot || null;
+
+      const builtSnap = normalizeFrozenRecord({
+        freezeId,
+        chatId: chatKey,
+        branch: tx.branch,
+        freezeFloor,
+        freezeSwipe,
+        freezeSendDate,
+        slotRevision,
+        worldId: liveWorldId || curWorld.id,
+        worldName: safeText(stat.世界?.大版本 || curWorld.name).trim(),
+        worldVersion: safeText(stat.世界?.小版本 || curWorld.version || '').trim(),
+        chapter: normalizeChapterNum(stat.世界?.章节号, curChapter),
+        chapterTitle: safeText(stat.世界?.章节名 || curChObj?.title || `第${curChapter}章`).trim(),
+        timePoint: safeText(stat.世界?.时间点 || curChObj?.defaultTime || curWorld.defaultTime || '').trim(),
+        location: stat.世界?.地点
+          ? cloneJson(stat.世界.地点)
+          : { id: curChObj?.defaultLocation?.id || curWorld.defaultLocation?.id || '', 显示名: safeText(stat.身份?.所在地点 || curWorld.defaultLocation?.name || '') },
+        mode: safeText(stat.世界?.模式 || '主线').trim(),
+        controlModes: {
+          自由模式: Boolean(stat.控制?.自由模式),
+          自由探索模式: Boolean(stat.控制?.自由探索模式),
+          后日谈模式: Boolean(stat.控制?.后日谈模式),
+        },
+        plotState: rawPlot,
+        worldlineSnapshot: rawWorldline,
+        rolesSnapshot: rolesSnap,
+        tacticSceneSnapshot: tSnap,
+        inventorySnapshot,
+        memoriesSnapshot,
+        skillsSnapshot,
+        afterglow: safeText(rawAfterglow).trim(),
+        reason: freezeReason,
+        frozenAt: Date.now(),
+      }, freezeId, chatKey);
+      if (!builtSnap) return false;
+      snapshot = builtSnap;
+
+      // Canonical object map ONLY (P0-09)
+      stat.世界线 = stat.世界线 && typeof stat.世界线 === 'object' ? stat.世界线 : {};
+      const existingMap = {};
+      if (stat.世界线.冻结世界 && typeof stat.世界线.冻结世界 === 'object' && !Array.isArray(stat.世界线.冻结世界)) {
+        Object.entries(stat.世界线.冻结世界).forEach(([k, entry]) => {
+          const norm = normalizeFrozenRecord(entry, k, chatKey);
+          if (norm) existingMap[norm.freezeId] = norm;
+        });
+      }
+      existingMap[snapshot.freezeId] = stripNestedFrozenWorlds(cloneJson(snapshot));
+      stat.世界线.冻结世界 = existingMap;
+
+      // A2 + P0-08: Pure snapshot freeze (!targetWorld) preserves player death fact & active combat scene untouched!
+      // Cross-world switch (Boolean(targetWorld)) already suspended the fight scene cleanly above (zero onExit firing!)
+      if (targetWorld) {
+        if (opts.revivePlayer !== false) {
+          clearPlayerDeathFactInPlace(stat);
+        }
+
+        const chapters = Array.isArray(targetWorld.chapters) ? targetWorld.chapters : [];
+        resolvedTargetChapter = normalizeChapterNum(opts.targetChapter, normalizeChapterNum(targetWorld.defaultChapter, 1));
+        const chObj = chapters.find(c => Number(c.num) === resolvedTargetChapter) || null;
+        const resolvedTitle = safeText(opts.targetChapterTitle || chObj?.title || `第${resolvedTargetChapter}章`).trim();
+        const resolvedLoc = opts.targetLocation
+          ? (typeof opts.targetLocation === 'string'
+            ? { id: chObj?.defaultLocation?.id || '', 显示名: opts.targetLocation }
+            : cloneJson(opts.targetLocation))
+          : {
+              id: chObj?.defaultLocation?.id || targetWorld.defaultLocation?.id || '',
+              显示名: chObj?.defaultLocation?.name || targetWorld.defaultLocation?.name || '初抵之地',
+            };
+        resolvedTargetTime = safeText(opts.targetTimePoint || chObj?.defaultTime || targetWorld.defaultTime || stat.世界?.时间点 || '').trim();
+
+        if (snapshot.worldId !== targetWorld.id) {
+          delete stat.世界?._纪年;
+          delete stat.世界线.历史边界;
+        }
+
+        stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
+        stat.世界.作品ID = targetWorld.id;
+        stat.世界.大版本 = targetWorld.name;
+        stat.世界.小版本 = targetWorld.version || `${targetWorld.name} / v0.2`;
+        stat.世界.章节号 = resolvedTargetChapter;
+        stat.世界.章节名 = resolvedTitle;
+        stat.世界.地点 = resolvedLoc;
+        stat.世界.时间点 = resolvedTargetTime;
+        if (stat.世界.模式 !== '性爱场景') {
+          stat.世界.模式 = stat.控制?.自由模式 ? '自由模式' : '主线';
+        }
+        stat.身份 = stat.身份 && typeof stat.身份 === 'object' ? stat.身份 : {};
+        stat.身份.所在地点 = resolvedLoc.显示名;
+
+        // C2: Isolate frozen-world worldline changes & non-target-world role presence / pending arrival markers!
+        if (snapshot.worldId !== targetWorld.id) {
+          stat.世界线.已发生世界线变化 = {};
+          if (stat.控制 && typeof stat.控制 === 'object') {
+            stat.控制.散落地点 = {};
+          }
+        }
+        if (stat.角色状态 && typeof stat.角色状态 === 'object') {
+          Object.entries(stat.角色状态).forEach(([rid, rRec]) => {
+            if (!rRec || typeof rRec !== 'object') return;
+            const charWorld = safeText(REG.characters?.[rid]?.worldId || REG.characters?.[rid]?.workId || '').trim();
+            if (!charWorld || charWorld === snapshot.worldId || charWorld !== targetWorld.id) {
+              rRec.当前在场 = false;
+              if (rRec.已知信息 && typeof rRec.已知信息 === 'object' && !Array.isArray(rRec.已知信息)) {
+                const targetW = safeText(rRec.已知信息.跨界目标世界 || '').trim();
+                if (!targetW || targetW !== targetWorld.id) {
+                  delete rRec.已知信息.跨界待演出;
+                  delete rRec.已知信息.跨界入场方式;
+                }
+              }
+            }
+          });
+        }
+
+        // P1-23: Strict world plot isolation — do NOT leak old-world 待处理事件 or 冻结余波 into the new training world!
+        stat.剧情状态 = {
+          长期目标: chObj?.summary || '',
+          当前事件: '',
+          当前节点: '',
+          下一节点: '',
+          上一事件: '',
+          上一节点: '',
+          终止条件: '',
+          章节可推进: false,
+          章节推进依据: '',
+          待处理事件: {
+            [`跨界抵临::${snapshot.freezeId}`]: `主角已跨界抵达「${targetWorld.name}」（${formatChapterDisplay(resolvedTargetChapter, resolvedTitle)}），随身保留个人技能、装备与记忆；原世界「${snapshot.worldName}」处于冻结槽位中`,
+          },
+          已完成角色事件: {},
+          剧情触发器: {},
+        };
+
+        const originMeta = captureReentryOriginMeta();
+        stat.世界线.最近重返锚点 = {
+          kind: 'cross-world',
+          freezeId: snapshot.freezeId,
+          fromWorldId: snapshot.worldId,
+          fromWorldName: snapshot.worldName,
+          worldId: targetWorld.id,
+          worldName: targetWorld.name,
+          chapter: resolvedTargetChapter,
+          timePoint: resolvedTargetTime,
+          afterglow: '',
+          ...originMeta,
+          active: true,
+          at: Date.now(),
+        };
+        syncUnlockedCharacterFormsInPlace(stat);
+      }
+      return true;
+    }, { source: 'freeze-current-world' });
+
+    if (failReason) return { ok: false, ...(failSameWorld ? { sameWorld: true } : {}), reason: failReason };
+    if (!res?.ok || !snapshot) return tx.isValid() ? { ok: false, reason: '冻结世界写入失败，请重试' } : crossWorldAborted();
+    tx.markCommitted();
+    if (!tx.isValid()) return crossWorldAborted();
+
+    const store = readFrozenWorldStore();
+    store.bySlot[snapshot.slotKey] = stripNestedFrozenWorlds(cloneJson(snapshot));
+    writeFrozenWorldStore(store);
+
+    if (targetWorld) {
+      activateTransPrompt({
+        fromLabel: `${snapshot.worldName}（已冻结）`,
+        toLabel: `${targetWorld.name} · ${formatChapterDisplay(resolvedTargetChapter, '')}`,
+        turns: 2,
+        firstTurn: `主角已跨界抵达「${targetWorld.name}」（${resolvedTargetTime}），仅携带允许继承的个人技能、装备与记忆；原世界已冻结，不将原世界待办或战斗余波带入当前世界。`,
+      });
+      await syncWorldbook(true);
+      if (!tx.isValid()) return crossWorldAborted();
+    }
+    refreshStatusBars();
+    dispatchHostEvent('ks:world-frozen', {
+      freezeId: snapshot.freezeId,
+      slotKey: snapshot.slotKey,
+      slotRevision: snapshot.slotRevision,
+      worldId: snapshot.worldId,
+      targetWorldId: targetWorld?.id || null,
+      snapshot,
+    });
+    return {
+      ok: true,
+      freezeId: snapshot.freezeId,
+      slotKey: snapshot.slotKey,
+      slotRevision: snapshot.slotRevision,
+      snapshot,
+      switched: Boolean(targetWorld),
+      targetWorldId: targetWorld?.id || null,
+      targetChapter: resolvedTargetChapter,
+      targetTimePoint: resolvedTargetTime,
+    };
+  }
+
+  async function thawFrozenWorld(freezeId, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const prevState = currentState();
+    const tx = createCrossWorldTransaction(prevState.世界?.作品ID);
+    const snap = findFrozenWorldById(freezeId, {
+      allowCrossChatImport: opts.allowCrossChatImport === true,
+      sourceChatId: opts.sourceChatId || '',
+      sourceFreezeFloor: opts.sourceFreezeFloor,
+      sourceFreezeSwipe: opts.sourceFreezeSwipe,
+      sourceFreezeSendDate: opts.sourceFreezeSendDate || '',
+      sourceSlotKey: opts.sourceSlotKey || '',
+    });
+    if (!snap) return { ok: false, reason: '未找到指定来源存档对应的已冻结世界记录' };
+
+    const isCrossChatImport = Boolean(snap.chatId && snap.chatId !== tx.chatId);
+    // A6: Same-chat branch isolation — reject swipe/branch mismatch WITHOUT deleting the slot!
+    if (!isCrossChatImport && opts.allowCrossBranchImport !== true) {
+      const branchCheck = verifyFrozenBranchMatchesLiveChat(snap, liveContext());
+      if (!branchCheck.ok) {
+        return { ok: false, branchMismatch: true, reason: branchCheck.reason };
+      }
+    }
+
+    // P0-09: Exact world lookup ONLY — never fall back to default world or consume slot when cartridge is missing!
+    const targetWorld = findExactWorldEntry(snap.worldId);
+    if (!targetWorld) return { ok: false, reason: `未找到世界卡带：${snap.worldId}` };
+
+    // P0-01: Reject same-world dead-player in-place thaw BEFORE async mount or mutation!
+    const initWorldId = safeText(prevState.世界?.作品ID || '').trim();
+    if (initWorldId && initWorldId === targetWorld.id && isPlayerCurrentlyDead(prevState)) {
+      return {
+        ok: false,
+        sameWorldDeathLock: true,
+        reason: '当前世界处于死亡锁定状态，无法通过解冻同世界槽位原地复活；请选择重塑再入或先跨界至其他世界历练后再解冻重返',
+      };
+    }
+
+    // P0-03: Capture exact source slot identity & revision BEFORE async mount!
+    const expectedSlotKey = snap.slotKey || buildFrozenSlotKey(snap);
+    const expectedRevision = safeText(opts.sourceSlotRevision || snap.slotRevision || '').trim();
+    const expectedFrozenAt = Number(snap.frozenAt) || 0;
+    const initialStoreSnapshot = readFrozenWorldStore();
+    const slotExistedInStoreAtStart = Boolean(initialStoreSnapshot.bySlot?.[expectedSlotKey]);
+    const verifySourceSlotUnchanged = (liveStatForCheck = null) => {
+      const liveStore = readFrozenWorldStore();
+      const storeSlot = liveStore.bySlot?.[expectedSlotKey] || null;
+      const mvuRaw = !isCrossChatImport ? liveStatForCheck?.世界线?.冻结世界?.[snap.freezeId] : null;
+      const mvuSlot = mvuRaw ? normalizeFrozenRecord(mvuRaw, snap.freezeId, tx.chatId) : null;
+      const mvuMatchesBranch = Boolean(mvuSlot && mvuSlot.slotKey === expectedSlotKey);
+      const matchesExpected = candidate => {
+        if (!candidate) return false;
+        if (expectedRevision && candidate.slotRevision !== expectedRevision) return false;
+        if (candidate.frozenAt !== expectedFrozenAt) return false;
+        if (candidate.worldId !== snap.worldId || candidate.timePoint !== snap.timePoint || candidate.afterglow !== snap.afterglow) {
+          return false;
+        }
+        return true;
+      };
+      if (slotExistedInStoreAtStart) {
+        if (!storeSlot || !matchesExpected(storeSlot)) return false;
+      } else if (storeSlot && !matchesExpected(storeSlot)) {
+        return false;
+      }
+      if (!isCrossChatImport && mvuMatchesBranch && !matchesExpected(mvuSlot)) return false;
+      if (!storeSlot && !mvuMatchesBranch) return false;
+      return true;
+    };
+
+    const mountCheck = await ensureTargetWorldMountedForReentry(targetWorld.id, 'thaw-frozen-world', tx);
+    if (!mountCheck.ok) {
+      if (!mountCheck.aborted) showToast('warning', `解冻重返前挂载世界书失败：${mountCheck.reason}`);
+      return mountCheck;
+    }
+    if (!tx.isValid()) return crossWorldAborted();
+    if (!verifySourceSlotUnchanged(currentState())) {
+      return {
+        ok: false,
+        aborted: true,
+        stale: true,
+        staleSlot: true,
+        reason: '冻结槽位在解冻准备期间已被外部更新或移除，本次解冻已安全中止，新槽位原样保留',
+      };
+    }
+
+    const chosenTimePoint = safeText(opts.timePoint || snap.timePoint || targetWorld.defaultTime || '').trim();
+    const effectiveAfterglow = safeText(opts.afterglow !== undefined ? opts.afterglow : snap.afterglow).trim();
+    const eventKey = `世界解冻重返::${snap.freezeId}`;
+    const keepSkills = opts.keepCurrentSkills !== false;
+    const keepInventory = opts.keepCurrentInventory !== false;
+    const keepMemories = opts.keepCurrentMemories !== false;
+    const consumeSlot = opts.consumeSlot !== false;
+    let carryoverSummary = buildThawCarryoverSummary(keepSkills, keepInventory, keepMemories, null);
+
+    let failReason = '';
+    let failMeta = null;
+    const res = await commitUserChanges(stat => {
+      if (!tx.isValid(stat)) return false;
+      if (!verifySourceSlotUnchanged(stat)) {
+        failMeta = { aborted: true, stale: true, staleSlot: true };
+        failReason = '冻结槽位在解冻写入前已被外部更新或移除，本次解冻已安全中止，新槽位原样保留';
+        return false;
+      }
+      const fromWorldId = safeText(stat.世界?.作品ID || '').trim();
+      const isSameWorldThaw = Boolean(fromWorldId && fromWorldId === targetWorld.id);
+
+      // P0-01: Double-check inside MVU transaction against same-world dead-player thaw!
+      if (isSameWorldThaw && isPlayerCurrentlyDead(stat)) {
+        failMeta = { sameWorldDeathLock: true };
+        failReason = '当前世界处于死亡锁定状态，无法通过解冻同世界槽位原地复活；请选择重塑再入或先跨界至其他世界历练后再解冻重返';
+        return false;
+      }
+
+      // A3 + P0-02 + P0-08: When leaving a DIFFERENT training world, settle/end that training fight cleanly;
+      // when restoring in the same world (alive), only validate/commit pending without prematurely firing suspended fight's onExit!
+      if (!isSameWorldThaw) {
+        const resetRes = settleAndResetSceneForWorldTransitionInPlace(stat, prevState, { clearDeath: true });
+        if (resetRes && resetRes.ok === false) {
+          failReason = resetRes.reason || '待演战果校验未通过，解冻已中止';
+          return false;
+        }
+      } else if (stat.能力?.战术?.pending) {
+        const pendRes = commitPendingBeforeTransitionInPlace(stat, prevState);
+        if (!pendRes.ok) {
+          failReason = pendRes.reason || '待演战果校验未通过，解冻已中止';
+          return false;
+        }
+      }
+
+      // A5: Check currency switch overflow BEFORE mutating state!
+      if (!isSameWorldThaw && fromWorldId) {
+        const swRes = resolveEconomyHelper().switchWorldPrimaryCurrency(stat, fromWorldId, targetWorld.id, REG);
+        if (swRes && swRes.ok === false) {
+          failReason = swRes.reason || '主货币余额结转溢出，解冻重返已中止';
+          return false;
+        }
+      }
+
+      // P1-05: Compare actual live state against frozen baseline BEFORE overwriting snapshots!
+      const actualDiff = detectThawActualCarryoverDiff(snap, stat);
+      carryoverSummary = buildThawCarryoverSummary(keepSkills, keepInventory, keepMemories, actualDiff);
+
+      const earnedTactics = (keepSkills && stat.能力?.战术 && typeof stat.能力.战术 === 'object') ? cloneJson(stat.能力.战术) : null;
+      const earnedAbilities = (keepSkills && stat.能力?.能力条目 && typeof stat.能力.能力条目 === 'object') ? cloneJson(stat.能力.能力条目) : null;
+      const earnedHold = (stat.持有 && typeof stat.持有 === 'object') ? cloneJson(stat.持有) : {};
+      const earnedMemories = (keepMemories && stat.身份?.已知信息 && typeof stat.身份.已知信息 === 'object') ? cloneJson(stat.身份.已知信息) : null;
+
+      stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
+      if (!isSameWorldThaw) delete stat.世界._纪年;
+      stat.世界.作品ID = targetWorld.id;
+      stat.世界.大版本 = snap.worldName || targetWorld.name;
+      stat.世界.小版本 = snap.worldVersion || targetWorld.version || stat.世界.小版本;
+      stat.世界.章节号 = normalizeChapterNum(snap.chapter, normalizeChapterNum(targetWorld.defaultChapter, 1));
+      stat.世界.章节名 = snap.chapterTitle;
+      stat.世界.地点 = cloneJson(snap.location || { id: targetWorld.defaultLocation?.id || '', 显示名: targetWorld.defaultLocation?.name || '' });
+      stat.世界.时间点 = chosenTimePoint;
+      stat.世界.模式 = snap.mode || '主线';
+
+      stat.控制 = stat.控制 && typeof stat.控制 === 'object' ? stat.控制 : {};
+      if (snap.controlModes) {
+        stat.控制.自由模式 = Boolean(snap.controlModes.自由模式);
+        stat.控制.自由探索模式 = Boolean(snap.controlModes.自由探索模式);
+        stat.控制.后日谈模式 = Boolean(snap.controlModes.后日谈模式);
+      }
+
+      // P1-23 + P1-05: Restore the frozen world's own plotState with truthful carryoverSummary!
+      const restoredPlot = (snap.plotState && typeof snap.plotState === 'object' && !Array.isArray(snap.plotState))
+        ? cloneJson(snap.plotState)
+        : {};
+      const restoredPending = (restoredPlot.待处理事件 && typeof restoredPlot.待处理事件 === 'object' && !Array.isArray(restoredPlot.待处理事件))
+        ? cloneJson(restoredPlot.待处理事件)
+        : {};
+      delete restoredPending[`冻结跨界::${snap.freezeId}`];
+      delete restoredPending[`跨界抵临::${snap.freezeId}`];
+      restoredPending[eventKey] = `已解冻重返「${snap.worldName}」· 时间点：${chosenTimePoint}${effectiveAfterglow ? ` · 未散余波：${effectiveAfterglow}` : ''}（当地人物感知为瞬间继续，主角${carryoverSummary}）`;
+      stat.剧情状态 = {
+        长期目标: '',
+        当前事件: '',
+        当前节点: '',
+        下一节点: '',
+        上一事件: '',
+        上一节点: '',
+        终止条件: '',
+        章节可推进: false,
+        章节推进依据: '',
+        已完成角色事件: {},
+        剧情触发器: {},
+        ...restoredPlot,
+        待处理事件: restoredPending,
+      };
+
+      const existingFrozen = (stat.世界线?.冻结世界 && typeof stat.世界线.冻结世界 === 'object' && !Array.isArray(stat.世界线.冻结世界))
+        ? cloneJson(stat.世界线.冻结世界)
+        : {};
+      // A6 + P0-03: Only remove from current chat's MVU 冻结世界 when thawing a slot belonging to the current chat & matching branch/revision!
+      if (consumeSlot && !isCrossChatImport && existingFrozen[snap.freezeId]) {
+        const mvuEntry = normalizeFrozenRecord(existingFrozen[snap.freezeId], snap.freezeId, tx.chatId);
+        if (!mvuEntry || (mvuEntry.slotKey === expectedSlotKey && (!expectedRevision || mvuEntry.slotRevision === expectedRevision))) {
+          delete existingFrozen[snap.freezeId];
+        }
+      }
+      const nextWorldline = {
+        ...(stat.世界线 && typeof stat.世界线 === 'object' ? stripNestedFrozenWorlds(cloneJson(stat.世界线)) : {}),
+        ...(snap.worldlineSnapshot && typeof snap.worldlineSnapshot === 'object' ? stripNestedFrozenWorlds(cloneJson(snap.worldlineSnapshot)) : {}),
+      };
+      // C2: Restore frozen world's own 已发生世界线变化 cleanly (never merge training world's changes!)
+      nextWorldline.已发生世界线变化 = cloneJson(snap.worldlineSnapshot?.已发生世界线变化 || {});
+      // P1-04: Preserve the frozen world's own 历史边界 across freeze -> thaw!
+      if (snap.worldlineSnapshot?.历史边界 && typeof snap.worldlineSnapshot.历史边界 === 'object' && !Array.isArray(snap.worldlineSnapshot.历史边界)) {
+        nextWorldline.历史边界 = cloneJson(snap.worldlineSnapshot.历史边界);
+      } else {
+        delete nextWorldline.历史边界;
+      }
+      if (Object.keys(existingFrozen).length > 0) {
+        nextWorldline.冻结世界 = existingFrozen;
+      } else {
+        delete nextWorldline.冻结世界;
+      }
+      const originMeta = captureReentryOriginMeta();
+      nextWorldline.最近重返锚点 = {
+        kind: 'thaw',
+        freezeId: snap.freezeId,
+        worldId: targetWorld.id,
+        worldName: snap.worldName || targetWorld.name,
+        chapter: stat.世界.章节号,
+        chapterTitle: snap.chapterTitle,
+        timePoint: chosenTimePoint,
+        frozenTimePoint: snap.timePoint,
+        afterglow: effectiveAfterglow,
+        keepCurrentSkills: keepSkills,
+        keepCurrentInventory: keepInventory,
+        keepCurrentMemories: keepMemories,
+        carryoverSummary,
+        ...originMeta,
+        active: true,
+        thawedAt: Date.now(),
+      };
+      stat.世界线 = nextWorldline;
+
+      // Restore frozen world characters verbatim while keeping non-frozen cross-world records out of active scene
+      const nextRoles = {};
+      if (stat.角色状态 && typeof stat.角色状态 === 'object') {
+        Object.entries(stat.角色状态).forEach(([rid, rRec]) => {
+          if (!rRec || typeof rRec !== 'object') return;
+          if (!Object.hasOwn(snap.rolesSnapshot || {}, rid)) {
+            nextRoles[rid] = { ...cloneJson(rRec), 当前在场: false };
+          }
+        });
+      }
+      Object.entries(snap.rolesSnapshot || {}).forEach(([rid, rRec]) => {
+        if (rRec && typeof rRec === 'object') nextRoles[rid] = cloneJson(rRec);
+      });
+      stat.角色状态 = nextRoles;
+
+      // C2: Honor keepCurrentSkills / keepCurrentInventory / keepCurrentMemories strictly!
+      stat.能力 = stat.能力 && typeof stat.能力 === 'object' ? stat.能力 : {};
+      if (keepSkills) {
+        if (earnedTactics) stat.能力.战术 = earnedTactics;
+        if (earnedAbilities) stat.能力.能力条目 = earnedAbilities;
+      } else {
+        stat.能力.能力条目 = cloneJson(snap.skillsSnapshot?.能力条目 || {});
+        const baseT = (stat.能力.战术 && typeof stat.能力.战术 === 'object') ? stat.能力.战术 : KSTactics.get(stat);
+        const nonPlayerSkills = Array.isArray(baseT.skills) ? baseT.skills.filter(s => s && s.owner && s.owner !== '玩家') : [];
+        const restoredPlayerSkills = Array.isArray(snap.skillsSnapshot?.playerSkills) ? cloneJson(snap.skillsSnapshot.playerSkills) : [];
+        baseT.skills = [...nonPlayerSkills, ...restoredPlayerSkills];
+        stat.能力.战术 = baseT;
+      }
+
+      // P0-08: Restore full suspended combat scene (round, uses, once, history, statuses, encounter, enemyLethal) WITHOUT triggering onExit!
+      if (snap.tacticSceneSnapshot && typeof snap.tacticSceneSnapshot === 'object') {
+        const extraPermanentStatuses = keepSkills && Array.isArray(earnedTactics?.statuses)
+          ? earnedTactics.statuses.filter(e => e && e.life === '永久' && !(e.owner === '玩家' && e.name === '确认死亡'))
+          : [];
+        restoreSuspendedFightSceneInPlace(stat, snap.tacticSceneSnapshot, { clearDeath: true });
+        if (extraPermanentStatuses.length && Array.isArray(stat.能力?.战术?.statuses)) {
+          const seen = new Set(stat.能力.战术.statuses.map(e => e?.uid).filter(Boolean));
+          extraPermanentStatuses.forEach(e => {
+            if (!e.uid || !seen.has(e.uid)) stat.能力.战术.statuses.push(cloneJson(e));
+          });
+        }
+      }
+
+      stat.持有 = earnedHold;
+      if (!keepInventory) {
+        stat.持有.装备 = cloneJson(snap.inventorySnapshot?.装备 || {});
+        stat.持有.背包 = cloneJson(snap.inventorySnapshot?.背包 || {});
+        stat.持有.素材 = cloneJson(snap.inventorySnapshot?.素材 || {});
+      }
+
+      stat.身份 = stat.身份 && typeof stat.身份 === 'object' ? stat.身份 : {};
+      if (keepMemories && earnedMemories) {
+        stat.身份.已知信息 = earnedMemories;
+      } else if (!keepMemories) {
+        stat.身份.已知信息 = cloneJson(snap.memoriesSnapshot || {});
+      }
+      stat.身份.所在地点 = safeText(stat.世界.地点?.显示名 || stat.身份.所在地点 || '').trim();
+      clearPlayerDeathFactInPlace(stat);
+      syncUnlockedCharacterFormsInPlace(stat);
+      return true;
+    }, { source: 'thaw-frozen-world' });
+
+    if (failReason) return { ok: false, ...(failMeta || {}), reason: failReason };
+    if (!res?.ok) return tx.isValid() ? { ok: false, reason: '解冻世界写入失败，请重试' } : crossWorldAborted();
+    tx.markCommitted();
+    if (!tx.isValid()) return crossWorldAborted();
+
+    // A6 + P0-03: Delete ONLY the exact matching (slotKey, slotRevision, frozenAt) slot — NEVER delete another swipe's or externally replaced slot!
+    if (consumeSlot) {
+      const store = readFrozenWorldStore();
+      const shouldDelete = isCrossChatImport
+        ? (opts.keepSourceChatSlot !== true && opts.consumeSourceChatSlot !== false)
+        : true;
+      const targetSlot = store.bySlot?.[expectedSlotKey] || null;
+      const revMatches = Boolean(
+        targetSlot
+        && (!expectedRevision || targetSlot.slotRevision === expectedRevision)
+        && targetSlot.frozenAt === expectedFrozenAt,
+      );
+      if (shouldDelete && revMatches) {
+        delete store.bySlot[expectedSlotKey];
+        writeFrozenWorldStore(store);
+      }
+    }
+
+    activateTransPrompt({
+      fromLabel: '异界修行归来',
+      toLabel: `${snap.worldName} · ${chosenTimePoint}`,
+      turns: 2,
+      firstTurn: `主角已解冻重返「${snap.worldName}」（时间点：${chosenTimePoint}）${effectiveAfterglow ? `，须无缝续接未散余波「${effectiveAfterglow}」` : ''}。当地人物感知为瞬间继续，主角${carryoverSummary}。`,
+    });
+    await syncWorldbook(true);
+    if (!tx.isValid()) return crossWorldAborted();
+    refreshStatusBars();
+    dispatchHostEvent('ks:world-thawed', {
+      freezeId: snap.freezeId,
+      slotKey: expectedSlotKey,
+      worldId: targetWorld.id,
+      timePoint: chosenTimePoint,
+      frozenTimePoint: snap.timePoint,
+      afterglow: effectiveAfterglow,
+      keepCurrentSkills: keepSkills,
+      keepCurrentInventory: keepInventory,
+      keepCurrentMemories: keepMemories,
+      carryoverSummary,
+      eventKey,
+    });
+    return {
+      ok: true,
+      freezeId: snap.freezeId,
+      slotKey: expectedSlotKey,
+      worldId: targetWorld.id,
+      worldName: snap.worldName || targetWorld.name,
+      chapter: normalizeChapterNum(snap.chapter, 1),
+      timePoint: chosenTimePoint,
+      frozenTimePoint: snap.timePoint,
+      afterglow: effectiveAfterglow,
+      keepCurrentSkills: keepSkills,
+      keepCurrentInventory: keepInventory,
+      keepCurrentMemories: keepMemories,
+      carryoverSummary,
+      eventKey,
+    };
+  }
+
+  async function recreateCharacterReentry(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const prevState = currentState();
+    const tx = createCrossWorldTransaction(prevState.世界?.作品ID);
+    const targetWorld = opts.worldId
+      ? findExactWorldEntry(opts.worldId)
+      : getWorldEntry(prevState.世界?.作品ID);
+    if (!targetWorld) return { ok: false, reason: '未找到目标世界卡带' };
+
+    if (targetWorld.id !== prevState.世界?.作品ID) {
+      const mountCheck = await ensureTargetWorldMountedForReentry(targetWorld.id, 'recreate-reentry', tx);
+      if (!mountCheck.ok) {
+        if (!mountCheck.aborted) showToast('warning', `再入前挂载世界书失败：${mountCheck.reason}`);
+        return mountCheck;
+      }
+    }
+    if (!tx.isValid()) return crossWorldAborted();
+
+    const chapters = Array.isArray(targetWorld.chapters) ? targetWorld.chapters : [];
+    const fallbackCh = normalizeChapterNum(prevState.世界?.章节号, normalizeChapterNum(targetWorld.defaultChapter, 1));
+    const targetChapter = normalizeChapterNum(opts.chapter, fallbackCh);
+    const chObj = chapters.find(c => Number(c.num) === targetChapter) || null;
+    const resolvedTitle = safeText(opts.chapterTitle || chObj?.title || `第${targetChapter}章`).trim();
+    const chosenTimePoint = safeText(opts.timePoint || chObj?.defaultTime || prevState.世界?.时间点 || targetWorld.defaultTime || '').trim();
+    const resolvedLoc = opts.location
+      ? (typeof opts.location === 'string'
+        ? { id: chObj?.defaultLocation?.id || '', 显示名: opts.location }
+        : cloneJson(opts.location))
+      : {
+          id: chObj?.defaultLocation?.id || targetWorld.defaultLocation?.id || prevState.世界?.地点?.id || '',
+          显示名: chObj?.defaultLocation?.name || targetWorld.defaultLocation?.name || prevState.世界?.地点?.显示名 || '起始地点',
+        };
+    const inheritSkills = opts.inheritSkills !== false;
+    const inheritInventory = opts.inheritInventory !== false;
+    const inheritMemories = opts.inheritMemories !== false;
+
+    let appliedName = '';
+    let failReason = '';
+    const res = await commitUserChanges(stat => {
+      if (!tx.isValid(stat)) return false;
+      const prevWorldId = safeText(stat.世界?.作品ID || '').trim();
+      const prevChapter = normalizeChapterNum(stat.世界?.章节号, 1);
+      const prevTimeStr = safeText(stat.世界?.时间点 || '').trim();
+
+      // A3: Atomically validate & settle any unsettled pending action & reset combat scene before recreating!
+      const resetRes = settleAndResetSceneForWorldTransitionInPlace(stat, prevState, { clearDeath: true });
+      if (resetRes && resetRes.ok === false) {
+        failReason = resetRes.reason || '待演战果校验未通过，重塑再入已中止';
+        return false;
+      }
+
+      const isWorldSwitch = Boolean(prevWorldId && prevWorldId !== targetWorld.id);
+      const econ = resolveEconomyHelper();
+      if (isWorldSwitch) {
+        // A5 + P0-08: Conserve 100% primary currency value across worlds (abort on overflow!)
+        const swRes = econ.switchWorldPrimaryCurrency(stat, prevWorldId, targetWorld.id, REG);
+        if (swRes && swRes.ok === false) {
+          failReason = swRes.reason || '主货币余额结转溢出，重塑再入已中止';
+          return false;
+        }
+        delete stat.世界?._纪年;
+      }
+
+      stat.身份 = stat.身份 && typeof stat.身份 === 'object' ? stat.身份 : {};
+      const nextName = safeText(opts.playerName ?? opts.姓名 ?? '').trim();
+      if (nextName) stat.身份.姓名 = nextName;
+      appliedName = safeText(stat.身份.姓名 || '').trim();
+      if (opts.gender || opts.性别与代词) stat.身份.性别与代词 = safeText(opts.gender || opts.性别与代词).trim();
+      if (opts.age !== undefined && Number.isFinite(Number(opts.age))) stat.身份.年龄或外观年龄 = Number(opts.age);
+      if (opts.personality !== undefined || opts.性格 !== undefined) stat.身份.性格 = safeText(opts.personality ?? opts.性格).trim();
+      if (opts.origin !== undefined || opts.种族或出身 !== undefined) stat.身份.种族或出身 = safeText(opts.origin ?? opts.种族或出身).trim();
+      if (opts.background !== undefined || opts.身份来历 !== undefined) stat.身份.身份来历 = safeText(opts.background ?? opts.身份来历).trim();
+      if (opts.faction !== undefined || opts.阵营 !== undefined) stat.身份.阵营 = safeText(opts.faction ?? opts.阵营).trim();
+      if (opts.appearance && typeof opts.appearance === 'object') {
+        stat.身份.外观与衣着 = { ...(stat.身份.外观与衣着 || {}), ...cloneJson(opts.appearance) };
+      } else if (typeof opts.appearance === 'string' && opts.appearance.trim()) {
+        stat.身份.外观与衣着 = { ...(stat.身份.外观与衣着 || {}), 外貌: opts.appearance.trim() };
+      }
+      stat.身份.所在地点 = resolvedLoc.显示名;
+
+      if (!inheritSkills) {
+        stat.能力 = stat.能力 && typeof stat.能力 === 'object' ? stat.能力 : {};
+        stat.能力.能力条目 = {};
+        if (stat.能力.战术 && typeof stat.能力.战术 === 'object' && Array.isArray(stat.能力.战术.skills)) {
+          stat.能力.战术.skills = stat.能力.战术.skills.filter(s => s && s.owner && s.owner !== '玩家');
+        }
+      }
+      if (!inheritInventory) {
+        stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
+        stat.持有.装备 = {};
+        stat.持有.背包 = {};
+        stat.持有.素材 = {};
+      }
+      if (!inheritMemories) {
+        stat.身份.已知信息 = {};
+      }
+
+      const prevParsed = prevTimeStr
+        ? (typeof econ.parseGameTimeMinutes === 'function' ? econ.parseGameTimeMinutes(prevTimeStr) : econ.parseGameTimeDays(prevTimeStr))
+        : null;
+      const nextParsed = chosenTimePoint
+        ? (typeof econ.parseGameTimeMinutes === 'function' ? econ.parseGameTimeMinutes(chosenTimePoint) : econ.parseGameTimeDays(chosenTimePoint))
+        : null;
+      const isTimeEarlier = Boolean(
+        prevParsed
+        && nextParsed
+        && prevParsed.calendar === nextParsed.calendar
+        && (
+          nextParsed.days < prevParsed.days
+          || (
+            nextParsed.days === prevParsed.days
+            && prevParsed.hasTimeOfDay
+            && nextParsed.hasTimeOfDay
+            && nextParsed.timeOfDayMinutes < prevParsed.timeOfDayMinutes
+          )
+        ),
+      );
+      const isPastTimepoint = Boolean(
+        !isWorldSwitch && (
+          opts.rewindHistory === true
+          || opts.isPastTimepoint === true
+          || targetChapter < prevChapter
+          || isTimeEarlier
+        ),
+      );
+
+      stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
+      stat.世界.作品ID = targetWorld.id;
+      stat.世界.大版本 = targetWorld.name;
+      stat.世界.小版本 = targetWorld.version || stat.世界.小版本;
+      stat.世界.章节号 = targetChapter;
+      stat.世界.章节名 = resolvedTitle;
+      stat.世界.地点 = resolvedLoc;
+      stat.世界.时间点 = chosenTimePoint;
+
+      stat.世界线 = stat.世界线 && typeof stat.世界线 === 'object' ? stat.世界线 : {};
+      if (isWorldSwitch || isPastTimepoint) {
+        // C2 / P1-24: Isolate past-timepoint / world-switch reentry from future worldline changes, future NPCs/clues, and old plot triggers!
+        stat.世界线.已发生世界线变化 = {};
+        delete stat.世界._纪年;
+        if (stat.控制 && typeof stat.控制 === 'object') {
+          stat.控制.散落地点 = {};
+        }
+        if (stat.角色状态 && typeof stat.角色状态 === 'object') {
+          Object.entries(stat.角色状态).forEach(([rid, rRec]) => {
+            if (!rRec || typeof rRec !== 'object') return;
+            const regChar = REG.characters?.[rid] || null;
+            const charWorld = safeText(regChar?.worldId || regChar?.workId || '').trim();
+            if (isWorldSwitch) {
+              if (!charWorld || charWorld !== targetWorld.id) rRec.当前在场 = false;
+              return;
+            }
+            // Same-world past-timepoint rewind (e.g. back to Ch0 or earlier chapter):
+            if (!charWorld || charWorld === targetWorld.id) {
+              const firstCh = parsePositiveChapterNum(regChar?.firstVisibleChapter ?? regChar?.firstChapter ?? regChar?.debutChapter);
+              if (targetChapter === 0 || (firstCh > 0 && targetChapter < firstCh)) {
+                delete stat.角色状态[rid];
+              } else {
+                rRec.当前在场 = false;
+                rRec.已知信息 = {};
+              }
+            }
+          });
+        }
+        stat.剧情状态 = {
+          长期目标: chObj?.summary || '',
+          当前事件: '',
+          当前节点: '',
+          下一节点: '',
+          上一事件: '',
+          上一节点: '',
+          终止条件: '',
+          章节可推进: false,
+          章节推进依据: '',
+          待处理事件: {
+            [`重塑再入::${targetWorld.id}`]: `主角已重塑身份再入「${targetWorld.name}」（${formatChapterDisplay(targetChapter, resolvedTitle)} · ${chosenTimePoint}），此前旧时间线未来事件已清空隔离`,
+          },
+          已完成角色事件: {},
+          剧情触发器: {},
+        };
+      } else {
+        stat.剧情状态 = stat.剧情状态 && typeof stat.剧情状态 === 'object' ? stat.剧情状态 : {};
+        stat.剧情状态.待处理事件 = stat.剧情状态.待处理事件 && typeof stat.剧情状态.待处理事件 === 'object' ? stat.剧情状态.待处理事件 : {};
+        stat.剧情状态.待处理事件[`重塑再入::${targetWorld.id}`] = `主角已重塑身份再入「${targetWorld.name}」（${formatChapterDisplay(targetChapter, resolvedTitle)} · ${chosenTimePoint}）`;
+      }
+
+      const originMeta = captureReentryOriginMeta();
+      const liveChatLen = Array.isArray(liveContext()?.chat) ? liveContext().chat.length : 0;
+      const effectiveCutoffFloor = Math.max(originMeta.originFloor, liveChatLen - 1);
+      const historyBoundary = (isWorldSwitch || isPastTimepoint)
+        ? {
+            worldId: targetWorld.id,
+            chapter: targetChapter,
+            timePoint: chosenTimePoint,
+            reason: isPastTimepoint ? 'past-timepoint-reentry' : 'world-switch-reentry',
+            cutoffFloor: effectiveCutoffFloor,
+            chatId: originMeta.chatId,
+            active: true,
+          }
+        : null;
+      if (historyBoundary) {
+        stat.世界线.历史边界 = cloneJson(historyBoundary);
+      }
+      stat.世界线.最近重返锚点 = {
+        kind: 'recreate',
+        worldId: targetWorld.id,
+        worldName: targetWorld.name,
+        chapter: targetChapter,
+        chapterTitle: resolvedTitle,
+        timePoint: chosenTimePoint,
+        inheritSkills,
+        inheritInventory,
+        inheritMemories,
+        ...(historyBoundary ? { historyBoundary } : {}),
+        ...originMeta,
+        active: true,
+        at: Date.now(),
+      };
+
+      clearPlayerDeathFactInPlace(stat);
+      syncUnlockedCharacterFormsInPlace(stat);
+      return true;
+    }, { source: 'recreate-character-reentry' });
+
+    if (failReason) return { ok: false, reason: failReason };
+    if (!res?.ok) return tx.isValid() ? { ok: false, reason: '重塑再入写入失败，请重试' } : crossWorldAborted();
+    tx.markCommitted();
+    if (!tx.isValid()) return crossWorldAborted();
+
+    activateTransPrompt({
+      fromLabel: '重塑再入',
+      toLabel: `${targetWorld.name} · ${formatChapterDisplay(targetChapter, resolvedTitle)}`,
+      turns: 2,
+      firstTurn: `玩家已重新配置身份并在「${chosenTimePoint}」再入「${targetWorld.name}」${chObj?.summary ? `（${chObj.summary}）` : ''}。仅按新时间线边界承接局势，不沿用旧线未来剧情。`,
+    });
+    await syncWorldbook(true);
+    if (!tx.isValid()) return crossWorldAborted();
+    refreshStatusBars();
+    dispatchHostEvent('ks:character-reentered', {
+      worldId: targetWorld.id,
+      chapter: targetChapter,
+      timePoint: chosenTimePoint,
+      playerName: appliedName,
+      inheritSkills,
+      inheritInventory,
+      inheritMemories,
+    });
+    if (opts.openOpeningEditor === true && typeof HOST.__KS_OPENING__?.openReentryEditor === 'function') {
+      try {
+        HOST.__KS_OPENING__.openReentryEditor({
+          worldId: targetWorld.id,
+          chapter: targetChapter,
+          timePoint: chosenTimePoint,
+          playerName: appliedName || undefined,
+          origin: safeText(opts.origin ?? opts.种族或出身 ?? '').trim() || undefined,
+          appearance: opts.appearance,
+          inheritSkills,
+          inheritInventory,
+          inheritMemories,
+        });
+      } catch {}
+    }
+    return {
+      ok: true,
+      worldId: targetWorld.id,
+      worldName: targetWorld.name,
+      chapter: targetChapter,
+      chapterTitle: resolvedTitle,
+      timePoint: chosenTimePoint,
+      playerName: appliedName,
+      inheritSkills,
+      inheritInventory,
+      inheritMemories,
+    };
+  }
+
+  function openDeathReentryModal(payload = {}) {
+    const state = currentState();
+    const pendingDeath = state.能力?.战术?.pendingDeathChoice && typeof state.能力.战术.pendingDeathChoice === 'object'
+      ? state.能力.战术.pendingDeathChoice
+      : {};
+    const info = {
+      ...pendingDeath,
+      ...(payload && typeof payload === 'object' ? payload : {}),
+    };
+    const trigger = safeText(info.trigger || 'manual').trim();
+    const curWorld = getWorldEntry(info.worldId || state.世界?.作品ID);
+    const curChapter = normalizeChapterNum(info.chapter ?? state.世界?.章节号, normalizeChapterNum(curWorld.defaultChapter, 1));
+    const curTime = safeText(info.timePoint || state.世界?.时间点 || curWorld.defaultTime || '').trim();
+    const initAfterglow = safeText(info.afterglowSummary || info.afterglow || extractPendingAfterglow(state)).trim();
+    const modalTitle = trigger === 'confirmedDeath'
+      ? '死亡结算与再入抉择'
+      : (trigger === 'skill' ? '跨界与时间冻结再入' : '世界冻结与再入管理');
+    const modalSubtitle = trigger === 'confirmedDeath'
+      ? '本次致命结局已成定局。你可以自由选择就地重塑再入、冻结当前世界去他界修行，或解冻返回任意已冻结的世界。'
+      : '随时冻结当前世界（连同未散战局与余波）、前往其他世界修行，或挑选时间点解冻重返。';
+
+    activeOverlayKind = 'death-reentry';
+    return openOverlay(modalTitle, modalSubtitle, body => {
+      if (trigger === 'confirmedDeath' || trigger === 'skill') {
+        const summaryParts = [];
+        if (info.reason) summaryParts.push(`触发原因：${safeText(info.reason)}`);
+        if (info.killerName) summaryParts.push(`致死来源：${safeText(info.killerName)}`);
+        summaryParts.push(`当前坐标：${curWorld.name} · ${formatChapterDisplay(curChapter, '')} · ${curTime || '当前时刻'}`);
+        if (initAfterglow) summaryParts.push(`未散余波：${initAfterglow}`);
+        body.appendChild(el('div', {
+          className: `ks-banner ${trigger === 'confirmedDeath' ? 'ks-banner-warn' : 'ks-banner-info'}`,
+          dataset: { ksDeathSummary: trigger },
+        }, [
+          el('div', { className: 'ks-reentry-summary-lines' }, summaryParts.map(line => el('div', { text: line }))),
+        ]));
+      }
+
+      // --- Choice 1: Recreate / Re-enter current world ---
+      const nameInput = el('input', {
+        className: 'ks-input',
+        value: safeText(state.身份?.姓名 || ''),
+        placeholder: '新角色姓名（留空沿用当前姓名）',
+        dataset: { ksReentryField: 'playerName' },
+      });
+      const originInput = el('input', {
+        className: 'ks-input',
+        value: safeText(state.身份?.种族或出身 || ''),
+        placeholder: '出身或来历（选填）',
+        dataset: { ksReentryField: 'origin' },
+      });
+      const appearanceInput = el('input', {
+        className: 'ks-input',
+        value: safeText(state.身份?.外观与衣着?.外貌 || ''),
+        placeholder: '外貌特征（选填）',
+        dataset: { ksReentryField: 'appearance' },
+      });
+      const reChapterSelect = el('select', { className: 'ks-input', dataset: { ksReentryField: 'chapter' }, attrs: { 'aria-label': '再入章节' } });
+      const curWorldChapters = Array.isArray(curWorld.chapters) ? curWorld.chapters : [];
+      curWorldChapters.forEach(ch => {
+        const opt = el('option', { value: String(ch.num), text: formatChapterDisplay(ch.num, ch.title) });
+        if (Number(ch.num) === curChapter) opt.selected = true;
+        reChapterSelect.appendChild(opt);
+      });
+      if (!curWorldChapters.some(ch => Number(ch.num) === curChapter)) {
+        const customOpt = el('option', { value: String(curChapter), text: formatChapterDisplay(curChapter, '自定义') });
+        customOpt.selected = true;
+        reChapterSelect.appendChild(customOpt);
+      }
+      const reTimeInput = el('input', {
+        className: 'ks-input',
+        value: curTime,
+        placeholder: '自定义再入时间点',
+        dataset: { ksReentryField: 'timePoint' },
+      });
+      reChapterSelect.addEventListener('change', () => {
+        const chMeta = curWorldChapters.find(c => Number(c.num) === normalizeChapterNum(reChapterSelect.value, curChapter));
+        if (chMeta?.defaultTime) reTimeInput.value = chMeta.defaultTime;
+      });
+
+      const makeCheck = (key, label, checked = true) => {
+        const input = el('input', { type: 'checkbox', dataset: { ksReentryCheck: key } });
+        input.checked = checked;
+        const wrap = el('label', { className: 'ks-reentry-check' }, [input, el('span', { text: label })]);
+        return { wrap, input };
+      };
+      const chkSkills = makeCheck('inheritSkills', '保留已有技能', true);
+      const chkInv = makeCheck('inheritInventory', '保留已有装备与背包', true);
+      const chkMem = makeCheck('inheritMemories', '保留已有记忆', true);
+
+      const recreateBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-primary',
+        text: '确认重塑并再入当前世界',
+        dataset: { ksReentryAction: 'confirm-recreate' },
+      });
+      recreateBtn.addEventListener('click', withButtonLock(recreateBtn, async () => {
+        const appText = appearanceInput.value.trim();
+        const res = await recreateCharacterReentry({
+          worldId: curWorld.id,
+          chapter: normalizeChapterNum(reChapterSelect.value, curChapter),
+          timePoint: reTimeInput.value.trim() || curTime,
+          playerName: nameInput.value.trim() || undefined,
+          origin: originInput.value.trim() || undefined,
+          appearance: appText ? { 外貌: appText } : undefined,
+          inheritSkills: chkSkills.input.checked,
+          inheritInventory: chkInv.input.checked,
+          inheritMemories: chkMem.input.checked,
+        });
+        if (res.ok) {
+          showToast('success', `已于「${res.timePoint}」重塑再入 ${res.worldName}`);
+          closeOverlay();
+        } else {
+          showToast('warning', res.reason);
+        }
+      }));
+
+      const recreateBtns = [recreateBtn];
+      if (typeof HOST.__KS_OPENING__?.openReentryEditor === 'function') {
+        const openEditorBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn',
+          text: '打开完整捏人面板',
+          dataset: { ksReentryAction: 'open-opening-editor' },
+        });
+        openEditorBtn.addEventListener('click', () => {
+          closeOverlay();
+          try {
+            HOST.__KS_OPENING__.openReentryEditor({
+              worldId: curWorld.id,
+              chapter: normalizeChapterNum(reChapterSelect.value, curChapter),
+              timePoint: reTimeInput.value.trim() || curTime,
+              playerName: nameInput.value.trim() || undefined,
+              origin: originInput.value.trim() || undefined,
+              appearance: appearanceInput.value.trim() || undefined,
+              inheritSkills: chkSkills.input.checked,
+              inheritInventory: chkInv.input.checked,
+              inheritMemories: chkMem.input.checked,
+            });
+          } catch {}
+        });
+        recreateBtns.push(openEditorBtn);
+      }
+
+      body.appendChild(el('div', { className: 'ks-section-box ks-reentry-card', dataset: { ksReentryChoice: 'recreate' } }, [
+        el('h4', { text: '一、就地重塑 / 重新捏人再入当前世界' }),
+        el('div', { className: 'ks-hint-text', text: '重新设定身份、外貌并挑选任意章节与时间点再次进入当前世界；技能、装备与记忆均可按需勾选继承。' }),
+        el('div', { className: 'ks-form-row' }, [nameInput, originInput]),
+        el('div', { className: 'ks-form-row' }, [appearanceInput]),
+        el('div', { className: 'ks-form-row' }, [reChapterSelect, reTimeInput]),
+        el('div', { className: 'ks-reentry-checks' }, [chkSkills.wrap, chkInv.wrap, chkMem.wrap]),
+        el('div', { className: 'ks-btn-row' }, recreateBtns),
+      ]));
+
+      // --- Choice 2: Freeze current world (with afterglow) -> Cross to another world ---
+      const afterglowInput = el('textarea', {
+        className: 'ks-input ks-reentry-textarea',
+        rows: 3,
+        value: initAfterglow,
+        placeholder: '记录冻结瞬间的未散战局、大招余波或当下情景（解冻重返时将无缝续接）',
+        dataset: { ksReentryField: 'afterglow' },
+      });
+      const worlds = getWorldList();
+      const otherWorlds = worlds.filter(w => w.id !== curWorld.id);
+      const defaultCrossWorld = otherWorlds[0] || null;
+      const targetWorldSelect = el('select', { className: 'ks-input', dataset: { ksReentryField: 'targetWorldId' }, attrs: { 'aria-label': '穿越目标世界' } });
+      if (otherWorlds.length === 0) {
+        const emptyOpt = el('option', { value: '', text: '暂无其他可穿越的世界卡带' });
+        emptyOpt.disabled = true;
+        emptyOpt.selected = true;
+        targetWorldSelect.appendChild(emptyOpt);
+        targetWorldSelect.disabled = true;
+      } else {
+        otherWorlds.forEach(w => {
+          const opt = el('option', { value: w.id, text: w.name });
+          if (w.id === defaultCrossWorld.id) opt.selected = true;
+          targetWorldSelect.appendChild(opt);
+        });
+      }
+      const targetChSelect = el('select', { className: 'ks-input', dataset: { ksReentryField: 'targetChapter' }, attrs: { 'aria-label': '穿越目标章节' } });
+      const targetTimeInput = el('input', {
+        className: 'ks-input',
+        placeholder: '抵达时间点（留空取该章节默认时间）',
+        dataset: { ksReentryField: 'targetTimePoint' },
+      });
+      const syncTargetChapters = wid => {
+        clearNode(targetChSelect);
+        if (!wid) {
+          targetChSelect.disabled = true;
+          targetTimeInput.value = '';
+          return;
+        }
+        targetChSelect.disabled = false;
+        const w = getWorldEntry(wid);
+        const defCh = normalizeChapterNum(w.defaultChapter, 1);
+        (w.chapters || []).forEach(ch => {
+          const opt = el('option', { value: String(ch.num), text: formatChapterDisplay(ch.num, ch.title) });
+          if (Number(ch.num) === defCh) opt.selected = true;
+          targetChSelect.appendChild(opt);
+        });
+        const defObj = (w.chapters || []).find(c => Number(c.num) === defCh);
+        targetTimeInput.value = safeText(defObj?.defaultTime || w.defaultTime || '');
+      };
+      syncTargetChapters(defaultCrossWorld?.id || '');
+      targetWorldSelect.addEventListener('change', () => syncTargetChapters(targetWorldSelect.value));
+      targetChSelect.addEventListener('change', () => {
+        if (!targetWorldSelect.value) return;
+        const w = getWorldEntry(targetWorldSelect.value);
+        const chObj = (w.chapters || []).find(c => Number(c.num) === normalizeChapterNum(targetChSelect.value, 1));
+        if (chObj?.defaultTime) targetTimeInput.value = chObj.defaultTime;
+      });
+
+      const freezeBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-primary',
+        text: otherWorlds.length === 0 ? '暂无其他世界可穿越' : '冻结当前世界并穿越修行',
+        disabled: otherWorlds.length === 0,
+        dataset: { ksReentryAction: 'confirm-freeze' },
+        attrs: { 'aria-disabled': otherWorlds.length === 0 ? 'true' : 'false' },
+      });
+      freezeBtn.addEventListener('click', withButtonLock(freezeBtn, async () => {
+        const res = await freezeCurrentWorld({
+          afterglow: afterglowInput.value,
+          reason: trigger,
+          targetWorldId: targetWorldSelect.value,
+          targetChapter: normalizeChapterNum(targetChSelect.value, 1),
+          targetTimePoint: targetTimeInput.value.trim() || undefined,
+          switchToTarget: true,
+        });
+        if (res.ok) {
+          showToast('success', `已冻结「${res.snapshot.worldName}」并携现有技能装备前往目标世界`);
+          closeOverlay();
+        } else {
+          showToast('warning', res.reason);
+        }
+      }));
+
+      body.appendChild(el('div', { className: 'ks-section-box ks-reentry-card', dataset: { ksReentryChoice: 'freeze' } }, [
+        el('h4', { text: '二、冻结当前世界 → 穿越其他世界修行' }),
+        el('div', { className: 'ks-hint-text', text: '把当前世界的时间、人物状态与未散余波定格保存，带着全部已有技能、装备和记忆去其他世界历练，随时可解冻返回。' }),
+        afterglowInput,
+        el('div', { className: 'ks-form-row' }, [targetWorldSelect, targetChSelect]),
+        el('div', { className: 'ks-form-row' }, [targetTimeInput]),
+        el('div', { className: 'ks-btn-row' }, [freezeBtn]),
+      ]));
+
+      // --- Choice 3: Thaw & re-enter any frozen world ---
+      const frozenList = listFrozenWorlds({ allChats: true });
+      const thawListEl = el('div', { className: 'ks-frozen-list', dataset: { ksFrozenList: '1' } });
+      if (frozenList.length === 0) {
+        thawListEl.appendChild(el('div', {
+          className: 'ks-empty-compact',
+          text: '当前尚无已冻结的世界，在上方冻结当前世界后，可随时从这里、剧情控制台或开局大厅解冻返回。',
+        }));
+      } else {
+        frozenList.forEach(snap => {
+          const customTimeInput = el('input', {
+            className: 'ks-input',
+            value: snap.timePoint,
+            placeholder: '再入时间点（默认精确接回冻结瞬间）',
+            dataset: { ksThawTimeInput: snap.freezeId },
+          });
+          const makeThawChk = (key, label) => {
+            const input = el('input', { type: 'checkbox', dataset: { ksThawCheck: key, ksFreezeId: snap.freezeId } });
+            input.checked = true;
+            const wrap = el('label', { className: 'ks-reentry-check' }, [input, el('span', { text: label })]);
+            return { wrap, input };
+          };
+          const thawChkSkills = makeThawChk('keepCurrentSkills', '保留当前技能');
+          const thawChkInv = makeThawChk('keepCurrentInventory', '保留当前装备与背包');
+          const thawChkMem = makeThawChk('keepCurrentMemories', '保留异界记忆');
+          const thawBtn = el('button', {
+            type: 'button',
+            className: 'ks-btn ks-btn-sm ks-btn-primary',
+            text: snap.isCurrentChat === false ? '跨档导入并重返' : '解冻并重返',
+            dataset: { ksReentryAction: 'thaw', ksFreezeId: snap.freezeId },
+          });
+          thawBtn.addEventListener('click', withButtonLock(thawBtn, async () => {
+            const chosenTime = customTimeInput.value.trim() || snap.timePoint;
+            const res = await thawFrozenWorld(snap.freezeId, {
+              timePoint: chosenTime,
+              sourceChatId: snap.chatId || '',
+              sourceFreezeFloor: snap.freezeFloor,
+              sourceFreezeSwipe: snap.freezeSwipe,
+              sourceFreezeSendDate: snap.freezeSendDate || '',
+              sourceSlotKey: snap.slotKey || '',
+              sourceSlotRevision: snap.slotRevision || '',
+              allowCrossChatImport: snap.isCurrentChat === false,
+              keepCurrentSkills: thawChkSkills.input.checked,
+              keepCurrentInventory: thawChkInv.input.checked,
+              keepCurrentMemories: thawChkMem.input.checked,
+            });
+            if (res.ok) {
+              showToast('success', `已解冻重返「${res.worldName}」· ${res.timePoint}`);
+              closeOverlay();
+            } else {
+              showToast('warning', res.reason);
+            }
+          }));
+          const metaTags = [
+            el('strong', { text: `${snap.worldName} · ${formatChapterDisplay(snap.chapter, snap.chapterTitle)}` }),
+            snap.isCurrentChat === false ? el('span', { className: 'ks-tag', text: '跨存档' }) : null,
+          ];
+          thawListEl.appendChild(el('div', { className: 'ks-frozen-item', dataset: { ksFrozenItem: snap.freezeId } }, [
+            el('div', { className: 'ks-frozen-head' }, metaTags),
+            el('div', { className: 'ks-hint-text', text: `冻结时刻：${snap.timePoint || '未记录'} · 地点：${snap.location?.显示名 || '原冻结地点'}` }),
+            snap.afterglow ? el('div', { className: 'ks-frozen-afterglow', text: `未散余波：${snap.afterglow}` }) : null,
+            el('div', { className: 'ks-reentry-checks' }, [thawChkSkills.wrap, thawChkInv.wrap, thawChkMem.wrap]),
+            el('div', { className: 'ks-form-row' }, [customTimeInput, thawBtn]),
+          ]));
+        });
+      }
+
+      body.appendChild(el('div', { className: 'ks-section-box ks-reentry-card', dataset: { ksReentryChoice: 'thaw' } }, [
+        el('h4', { text: `三、解冻并重返已冻结的世界（共 ${frozenList.length} 个）` }),
+        el('div', { className: 'ks-hint-text', text: '默认精准接回冻结瞬间并续接未散余波，也可手动改写目标时间点并按需勾选保留异界技能、装备与记忆。' }),
+        thawListEl,
+      ]));
+    });
   }
 
   // =========================================================================
@@ -11626,7 +17366,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
       const sameWorld = !activeWorkId || !charWorkId || charWorkId === activeWorkId;
       if (sameWorld) {
-        const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+        const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
         const unlockMap = (regChar?.formUnlockChapters && typeof regChar.formUnlockChapters === 'object')
           ? regChar.formUnlockChapters
           : (profile?.formUnlockChapters && typeof profile.formUnlockChapters === 'object' ? profile.formUnlockChapters : null);
@@ -11876,6 +17616,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const econ = resolveEconomyHelper();
       const current=plotTransaction();
       let transition=null;
+      let timeFailReason = '';
+      let timeOverflow = false;
       const res = await commitUserChanges(stat => {
         if(!current())return false;
         stat.世界 = stat.世界 && typeof stat.世界 === 'object' ? stat.世界 : {};
@@ -11895,7 +17637,9 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
             const periodDays = Math.max(0, Math.round(Number(asset.收益周期天数) || 0));
             if (periodInc <= 0 || periodDays <= 0) return;
             const lastRaw = safeText(asset.上次结算时间).trim();
-            const probeNext = econ.computeDueAssetIncome(asset, clean);
+            const activeWId = safeText(stat.世界?.作品ID || '').trim();
+            const probeNext = econ.computeDueAssetIncome(asset, clean, { activeWorldId: activeWId });
+            if (probeNext?.reason === 'different_world') return;
             const needsAnchor = typeof probeNext?.needsTimeAnchor === 'boolean'
               ? probeNext.needsTimeAnchor
               : (!lastRaw || !econ.parseGameTimeDays(lastRaw));
@@ -11903,7 +17647,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
               const prevCanAnchor = Boolean(
                 prevTime
                 && prevParsed
-                && (!nextParsed || econ.computeDueAssetIncome({ ...asset, 上次结算时间: prevTime }, clean)?.needsTimeAnchor === false),
+                && (!nextParsed || econ.computeDueAssetIncome({ ...asset, 上次结算时间: prevTime }, clean, { activeWorldId: activeWId })?.needsTimeAnchor === false),
               );
               if (prevCanAnchor) {
                 asset.上次结算时间 = prevTime;
@@ -11915,14 +17659,44 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         }
         const prior=cloneJson(stat);
         stat.世界.时间点 = clean;
-        syncTimeAges(stat,prior);
+        const yearsMoved = syncTimeAges(stat,prior);
         const a=parseEraTime(prevTime),b=parseEraTime(clean);
         const years=elapsedYears(prevTime,clean);
-        if(years>0 || (years===0 && a?.month && b?.month && (b.year-a.year)*12+b.month-a.month>1)){
+        const isLongTimeSkip = Boolean(
+          years > 0
+          || yearsMoved > 0
+          || (years === 0 && a?.month && b?.month && (b.year - a.year) * 12 + b.month - a.month > 1),
+        );
+        // P0-04: Always dry-run full economy settlement for overflow guard (assets + recurring);
+        // commit full settlement on multi-month/year skips and recurring settlement on short day edits (preserving S31 manual asset-claim button on short edits!).
+        if (clean !== prevTime) {
+          const settleOpts = {
+            currentTime: clean,
+            elapsedYears: yearsMoved > 0 ? yearsMoved : undefined,
+          };
+          const overflowProbe = settleDueAssetIncomesInPlace(cloneJson(stat), settleOpts);
+          if (overflowProbe && overflowProbe.ok === false) {
+            timeOverflow = Boolean(overflowProbe.overflow);
+            timeFailReason = overflowProbe.reason || '经济结算失败，已中止时间推进';
+            return false;
+          }
+          const settleRes = isLongTimeSkip
+            ? settleDueAssetIncomesInPlace(stat, settleOpts)
+            : settleDueRecurringCashflowInPlace(stat, settleOpts);
+          if (settleRes && settleRes.ok === false) {
+            timeOverflow = Boolean(settleRes.overflow);
+            timeFailReason = settleRes.reason || '经济结算失败，已中止时间推进';
+            return false;
+          }
+        }
+        if(isLongTimeSkip){
           transition=prior;
         }
         return true;
       }, { source: 'micro-edit-time' });
+      if (timeFailReason) {
+        return { ok: false, overflow: timeOverflow, reason: timeFailReason };
+      }
       if(!res.ok||!current())return plotAborted();
       if(transition)activateTransPrompt({fromLabel:transition.世界.时间点,toLabel:clean,turns:1,firstTurn:gapDirection(transition,res.data.stat_data)});
       refreshStatusBars(res?.data?.stat_data || null);
@@ -11950,8 +17724,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const isStandardCredit = curKey === 'standard_credit' || curKey === '标准信用点';
     const econ = resolveEconomyHelper();
     const safeVal = isStandardCredit
-      ? econ.normalizeDecimalCredit(clampNumber(num, 0, 999999999, 0))
-      : Math.round(clampNumber(num, 0, 999999999, 0));
+      ? econ.normalizeDecimalCredit(clampNumber(num, 0, MAX_SAFE_CREDIT, 0))
+      : Math.round(clampNumber(num, 0, MAX_SAFE_MONEY, 0));
     const res = await commitUserChanges(stat => {
       stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
       if (isStandardCredit) {
@@ -12709,7 +18483,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
 
     const activeWorkId = safeText(state?.世界?.作品ID || getWorldEntry().id).trim();
     const charWorkId = safeText(regChar?.worldId || regChar?.workId || profile?.workId || '').trim();
-    const activeChapter = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+    const activeChapter = normalizeChapterNum(state?.世界?.章节号, 1);
 
     const byChMap = (regChar?.defaultFormByChapter && typeof regChar.defaultFormByChapter === 'object')
       ? regChar.defaultFormByChapter
@@ -15955,7 +21729,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (d === 0) return Math.round(n);
       const f = 10 ** d;
       const r = Math.round(n * f + 1e-9) / f;
-      return r <= 0 ? 0 : Math.min(999999999, r);
+      return r <= 0 ? 0 : Math.min(MAX_SAFE_CREDIT, r);
     };
     const fmtDec = (val, maxDec = 4) => {
       const n = normDec(val, maxDec);
@@ -15964,6 +21738,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return d === 0 ? String(Math.round(n)) : n.toFixed(d).replace(/\.?0+$/, '');
     };
     const MAX_BAL = 999999999;
+    const MAX_SAFE = MAX_SAFE_MONEY;
     const SCALE = 10000;
     const SCALE_BIG = 10000n;
     const gcdBig = (a, b) => {
@@ -16118,9 +21893,16 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       });
       let aCred = 0;
       let aCnt = 0;
+      let ownedCnt = 0;
+      let rentedCnt = 0;
       Object.values(h.资产 || h.不动产资产 || {}).forEach(asset => {
         if (!asset || typeof asset !== 'object') return;
         aCnt += 1;
+        if (safeText(asset.持有方式).trim() === '租住') {
+          rentedCnt += 1;
+          return;
+        }
+        ownedCnt += 1;
         const val = Math.max(0, Math.round(Number(asset.估值) || 0));
         const r = getRate(asset.估值币种 || 'primary', w, registry) || pRate;
         aCred = normDec(aCred + normDec(val * r));
@@ -16142,6 +21924,8 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         crossBeaconAmount,
         crossBeaconCredits,
         assetsCount: aCnt,
+        ownedAssetsCount: ownedCnt,
+        rentedBasesCount: rentedCnt,
         assetsCredits: aCred,
         items: [],
       };
@@ -16369,9 +22153,192 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
       return { ok: true, reason: 'due', duePeriods, totalIncome: duePeriods * inc, daysElapsed: diff, remainderDays: diff - adv, incomeCurrency: curId, periodIncome: inc, periodDays: pDays, lastSettledTime: lastRaw, nextSettledTime: nextTime, needsTimeAnchor: false, anchorTime: '' };
     };
+    const switchWorldPrimaryCurrencyFb = (statData, fromWorldId, toWorldId, registry = REG) => {
+      const fromId = safeText(fromWorldId).trim();
+      const toId = safeText(toWorldId).trim();
+      if (!statData || typeof statData !== 'object' || !fromId || !toId || fromId === toId) {
+        return { ok: true, changed: false, switched: false, fromWorldId: fromId, toWorldId: toId, savedAmount: 0, restoredAmount: 0, savedKey: '', restoredKey: '' };
+      }
+      const slug = wid => safeText(wid).trim().replace(/[^a-zA-Z0-9_]/g, '_');
+      const savedKey = `primary_${slug(fromId)}`;
+      const restoredKey = `primary_${slug(toId)}`;
+      statData.持有 = statData.持有 && typeof statData.持有 === 'object' ? statData.持有 : {};
+      statData.持有.多币种 = statData.持有.多币种 && typeof statData.持有.多币种 === 'object' ? statData.持有.多币种 : {};
+      const maxSafeBig = BigInt(MAX_SAFE);
+      const rawCur = Number(statData.持有.金钱);
+      if (Number.isFinite(rawCur) && rawCur > MAX_SAFE) {
+        return { ok: false, changed: false, switched: false, overflow: true, reason: '当前主货币余额超出安全整数上限' };
+      }
+      const curMoney = Number.isFinite(rawCur) && rawCur > 0 ? Math.round(rawCur) : 0;
+      const prevSaved = Number.isFinite(Number(statData.持有.多币种[savedKey])) && Number(statData.持有.多币种[savedKey]) > 0
+        ? Math.round(Number(statData.持有.多币种[savedKey]))
+        : 0;
+      const sumBig = BigInt(prevSaved) + BigInt(curMoney);
+      if (curMoney > 0 && sumBig > maxSafeBig) {
+        return { ok: false, changed: false, switched: false, overflow: true, reason: '主货币合并超出安全整数上限' };
+      }
+      const rawRest = Number(statData.持有.多币种[restoredKey]);
+      if (Number.isFinite(rawRest) && rawRest > MAX_SAFE) {
+        return { ok: false, changed: false, switched: false, overflow: true, reason: '目标世界主货币超出安全整数上限' };
+      }
+      const restoredAmount = Number.isFinite(rawRest) && rawRest > 0 ? Math.round(rawRest) : 0;
+      if (curMoney > 0) statData.持有.多币种[savedKey] = Number(sumBig);
+      statData.持有.金钱 = restoredAmount;
+      if (Object.prototype.hasOwnProperty.call(statData.持有.多币种, restoredKey)) {
+        delete statData.持有.多币种[restoredKey];
+      }
+      return { ok: true, changed: true, switched: true, fromWorldId: fromId, toWorldId: toId, savedAmount: curMoney, restoredAmount, savedKey, restoredKey };
+    };
+    const computeRecurringSummaryFb = (statData = {}, worldCfg = null, registry = REG) => {
+      const h = statData?.持有 || {};
+      const w = worldCfg || getWorldEntry(statData?.世界?.作品ID);
+      const pRate = getRate('primary', w, registry) || 1;
+      const assetsMap = h.资产 || h.不动产资产 || {};
+      const cfMap = h.固定收支 && typeof h.固定收支 === 'object' && !Array.isArray(h.固定收支) ? h.固定收支 : {};
+      const ownedAssets = [];
+      const rentedBases = [];
+      const linkedRentIds = new Set();
+      const items = [];
+      let monthlyIncomeCredits = 0;
+      let monthlyExpenseCredits = 0;
+      Object.entries(cfMap).forEach(([key, cf]) => {
+        if (!key || !cf || typeof cf !== 'object' || Array.isArray(cf)) return;
+        const enabled = cf.启用 !== false;
+        const direction = safeText(cf.方向).trim() === '收入' ? '收入' : '支出';
+        const amount = Math.max(0, Math.round(Number(cf.金额) || 0));
+        const periodDays = Math.max(1, Math.round(Number(cf.周期天数) || 30));
+        const currencyId = safeText(cf.币种 || 'primary').trim() || 'primary';
+        const linked = safeText(cf.关联对象 || '').trim();
+        if (linked && direction === '支出' && safeText(cf.分类).trim() === '房租') linkedRentIds.add(linked);
+        const monthlyAmount = amount * (30 / periodDays);
+        const rate = getRate(currencyId, w, registry) || pRate;
+        const monthlyCredits = normDec(monthlyAmount * rate);
+        items.push({
+          key, source: 'recurring', name: safeText(cf.显示名 || key).trim(),
+          category: safeText(cf.分类 || (direction === '收入' ? '津贴' : '房租')).trim(),
+          direction, amount, currencyId, periodDays, linkedTarget: linked,
+          note: safeText(cf.备注 || '').trim(), lastSettledTime: safeText(cf.上次结算时间 || '').trim(),
+          enabled, monthlyAmount: normDec(monthlyAmount), monthlyCredits,
+        });
+        if (enabled && amount > 0) {
+          if (direction === '收入') monthlyIncomeCredits = normDec(monthlyIncomeCredits + monthlyCredits);
+          else monthlyExpenseCredits = normDec(monthlyExpenseCredits + monthlyCredits);
+        }
+      });
+      Object.entries(assetsMap).forEach(([key, asset]) => {
+        if (!key || !asset || typeof asset !== 'object' || Array.isArray(asset)) return;
+        const ownership = safeText(asset.持有方式).trim() === '租住' ? '租住' : '自有';
+        const row = { key, name: safeText(asset.显示名 || key).trim(), ownership, asset };
+        if (ownership === '租住') {
+          rentedBases.push(row);
+          const rent = Math.max(0, Math.round(Number(asset.月租) || 0));
+          const status = safeText(asset.状态).trim();
+          const activeRent = !/退租|停用|已买断/.test(status);
+          if (rent > 0 && !linkedRentIds.has(key)) {
+            const curId = safeText(asset.估值币种 || 'primary').trim() || 'primary';
+            const monthlyCredits = normDec(rent * (getRate(curId, w, registry) || pRate));
+            items.push({
+              key: `asset-rent::${key}`, source: 'asset_rent', assetKey: key,
+              name: `${row.name}月租`, category: '房租', direction: '支出',
+              amount: rent, currencyId: curId, periodDays: 30, linkedTarget: key,
+              note: safeText(asset.房东 ? `房东：${asset.房东}` : '').trim(),
+              lastSettledTime: safeText(asset.上次结算时间 || '').trim(),
+              enabled: activeRent, monthlyAmount: rent, monthlyCredits,
+            });
+            if (activeRent) monthlyExpenseCredits = normDec(monthlyExpenseCredits + monthlyCredits);
+          }
+        } else {
+          ownedAssets.push(row);
+          const pInc = Math.max(0, Math.round(Number(asset.周期收益) || 0));
+          const pDays = Math.max(1, Math.round(Number(asset.收益周期天数) || 30));
+          const status = safeText(asset.状态).trim();
+          const operating = status === '正常营业' || status === '正常';
+          if (pInc > 0 && operating) {
+            const curId = safeText(asset.收益币种 || 'primary').trim() || 'primary';
+            const mCred = normDec(pInc * (30 / pDays) * (getRate(curId, w, registry) || pRate));
+            monthlyIncomeCredits = normDec(monthlyIncomeCredits + mCred);
+          }
+          const maint = Math.max(0, Math.round(Number(asset.周期维护费) || 0));
+          if (maint > 0) {
+            const curId = safeText(asset.估值币种 || 'primary').trim() || 'primary';
+            const mCred = normDec(maint * (30 / pDays) * (getRate(curId, w, registry) || pRate));
+            items.push({
+              key: `asset-maint::${key}`, source: 'asset_maintenance', assetKey: key,
+              name: `${row.name}维护费`, category: '维护费', direction: '支出',
+              amount: maint, currencyId: curId, periodDays: pDays, linkedTarget: key,
+              note: '', lastSettledTime: safeText(asset.上次结算时间 || '').trim(),
+              enabled: true, monthlyAmount: normDec(maint * (30 / pDays)), monthlyCredits: mCred,
+            });
+            monthlyExpenseCredits = normDec(monthlyExpenseCredits + mCred);
+          }
+        }
+      });
+      const monthlyNetCredits = normDec(monthlyIncomeCredits - monthlyExpenseCredits);
+      return {
+        ownedAssets, rentedBases, items,
+        monthlyIncomeCredits, monthlyExpenseCredits, monthlyNetCredits,
+        monthlyIncomePrimary: pRate > 0 ? Math.round(monthlyIncomeCredits / pRate) : 0,
+        monthlyExpensePrimary: pRate > 0 ? Math.round(monthlyExpenseCredits / pRate) : 0,
+        monthlyNetPrimary: pRate > 0 ? Math.round(monthlyNetCredits / pRate) : 0,
+      };
+    };
+    const computeDueRecurringFb = (statData = {}, currTimeStr = '', worldCfg = null, registry = REG, options = {}) => {
+      const summary = computeRecurringSummaryFb(statData, worldCfg, registry);
+      const pC = parseTime(currTimeStr);
+      const explicitDays = Number.isFinite(Number(options?.elapsedDays)) && Number(options.elapsedDays) > 0
+        ? Math.floor(Number(options.elapsedDays))
+        : (Number.isFinite(Number(options?.elapsedYears)) && Number(options.elapsedYears) > 0
+          ? Math.floor(Number(options.elapsedYears) * 365)
+          : 0);
+      const dueItems = [];
+      const anchorItems = [];
+      summary.items.forEach(item => {
+        if (!item.enabled || item.amount <= 0 || item.periodDays <= 0) return;
+        const lastRaw = safeText(item.lastSettledTime).trim();
+        const pL = lastRaw ? parseTime(lastRaw) : null;
+        let diffDays = 0;
+        let useExplicit = false;
+        if (pC && pL && pC.calendar === pL.calendar) {
+          diffDays = pC.days - pL.days;
+        } else if (explicitDays > 0) {
+          diffDays = explicitDays;
+          useExplicit = true;
+        } else if (pC && (!pL || pL.calendar !== pC.calendar)) {
+          anchorItems.push({ ...item, anchorTime: safeText(currTimeStr).trim() });
+          return;
+        } else {
+          return;
+        }
+        if (diffDays < item.periodDays) return;
+        const duePeriods = Math.floor(diffDays / item.periodDays);
+        if (duePeriods < 1) return;
+        let nextTime = safeText(currTimeStr).trim() || lastRaw;
+        if (!useExplicit && pL) {
+          const adv = duePeriods * item.periodDays;
+          const suffix = pL.timeSuffix ? ` ${pL.timeSuffix}` : '';
+          if (pL.format === 'day') {
+            nextTime = `${pL.dayPrefix || ''}第${pL.days + adv}${pL.dayUnit || '天'}${suffix}`;
+          } else {
+            const ymd = daysToYmd(pL.days + adv);
+            if (pL.format === 'iso') nextTime = `${String(ymd.year).padStart(pL.yearWidth || 4, '0')}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}${suffix}`;
+            else if (pL.format === 'cn') nextTime = `${ymd.year}年${ymd.month}月${ymd.day}日${suffix}`;
+            else nextTime = `${pL.era || ''}${pL.eraYearPrefix || ''}${ymd.year}年${ymd.month}月${ymd.day}日${suffix}`;
+          }
+        }
+        dueItems.push({
+          ...item,
+          duePeriods,
+          totalAmount: duePeriods * item.amount,
+          daysElapsed: diffDays,
+          nextSettledTime: nextTime,
+        });
+      });
+      return { ok: true, dueItems, anchorItems, summary };
+    };
     return {
       KS_ECONOMY_BENCHMARK: FALLBACK_ECON_BENCHMARK,
       KS_ECONOMY_MAX_BALANCE: MAX_BAL,
+      KS_ECONOMY_MAX_SAFE_BALANCE: MAX_SAFE,
       normalizeDecimalCredit: normDec,
       formatCreditDisplay: fmtDec,
       formatCurrencyAmount: fmtAmt,
@@ -16383,7 +22350,24 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       computeExchangeQuote: previewExchange,
       computeLegacyCreditCashout: legacyCashout,
       parseGameTimeDays: parseTime,
+      parseGameTimeMinutes: timeStr => {
+        const p = parseTime(timeStr);
+        if (!p) return null;
+        const m = safeText(timeStr).match(/(?:^|[\s·T-])(\d{1,2})[:：](\d{2})(?:[:：](\d{2}))?\s*$/);
+        if (m) {
+          const hh = Number(m[1]), mm = Number(m[2]), ss = m[3] !== undefined ? Number(m[3]) : 0;
+          if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+            const timeOfDayMinutes = hh * 60 + mm + (ss / 60);
+            return { ...p, hasTimeOfDay: true, hour: hh, minute: mm, second: ss, timeOfDayMinutes, totalMinutes: p.days * 1440 + timeOfDayMinutes };
+          }
+        }
+        return { ...p, hasTimeOfDay: false, hour: null, minute: null, second: null, timeOfDayMinutes: null, totalMinutes: p.days * 1440 };
+      },
       computeDueAssetIncome: computeDue,
+      switchWorldPrimaryCurrency: switchWorldPrimaryCurrencyFb,
+      computeRecurringCashflowSummary: computeRecurringSummaryFb,
+      computeDueRecurringCashflow: computeDueRecurringFb,
+      settleUnifiedEconomyInPlace: null,
     };
   }
 
@@ -16402,6 +22386,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       return {
         KS_ECONOMY_BENCHMARK: typeof KS_ECONOMY_BENCHMARK !== 'undefined' ? KS_ECONOMY_BENCHMARK : FALLBACK_ECON_BENCHMARK,
         KS_ECONOMY_MAX_BALANCE: typeof KS_ECONOMY_MAX_BALANCE !== 'undefined' ? KS_ECONOMY_MAX_BALANCE : 999999999,
+        KS_ECONOMY_MAX_SAFE_BALANCE: typeof KS_ECONOMY_MAX_SAFE_BALANCE !== 'undefined' ? KS_ECONOMY_MAX_SAFE_BALANCE : MAX_SAFE_MONEY,
         normalizeDecimalCredit,
         formatCreditDisplay,
         formatCurrencyAmount: typeof formatCurrencyAmount === 'function' ? formatCurrencyAmount : fb().formatCurrencyAmount,
@@ -16413,7 +22398,12 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         computeExchangeQuote: typeof computeExchangeQuote === 'function' ? computeExchangeQuote : previewCurrencyExchange,
         computeLegacyCreditCashout: typeof computeLegacyCreditCashout === 'function' ? computeLegacyCreditCashout : fb().computeLegacyCreditCashout,
         parseGameTimeDays: typeof parseGameTimeDays === 'function' ? parseGameTimeDays : fb().parseGameTimeDays,
+        parseGameTimeMinutes: typeof parseGameTimeMinutes === 'function' ? parseGameTimeMinutes : fb().parseGameTimeMinutes,
         computeDueAssetIncome,
+        switchWorldPrimaryCurrency: typeof switchWorldPrimaryCurrency === 'function' ? switchWorldPrimaryCurrency : fb().switchWorldPrimaryCurrency,
+        computeRecurringCashflowSummary: typeof computeRecurringCashflowSummary === 'function' ? computeRecurringCashflowSummary : fb().computeRecurringCashflowSummary,
+        computeDueRecurringCashflow: typeof computeDueRecurringCashflow === 'function' ? computeDueRecurringCashflow : fb().computeDueRecurringCashflow,
+        settleUnifiedEconomyInPlace: typeof settleUnifiedEconomyInPlace === 'function' ? settleUnifiedEconomyInPlace : null,
       };
     }
     if (!fallbackEconomyHelperInstance) fallbackEconomyHelperInstance = createFallbackEconomyHelper();
@@ -16458,127 +22448,407 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     return all.find(c => c.id === id || c.name === id) || { id, name: id, symbol: '', allowDecimal: false };
   }
 
+  function settleDueRecurringCashflowInPlace(statData, options = {}) {
+    const target = statData && typeof statData === 'object' ? statData : null;
+    if (!target) return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], netByCurrency: {} };
+    const holding = target.持有 && typeof target.持有 === 'object' ? target.持有 : null;
+    if (!holding) return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], netByCurrency: {} };
+    const econ = resolveEconomyHelper();
+    const worldCfg = getWorldEntry(target.世界?.作品ID);
+    const currentTime = safeText(options.currentTime || target.世界?.时间点 || '').trim();
+    if (typeof econ.settleUnifiedEconomyInPlace === 'function') {
+      const uni = econ.settleUnifiedEconomyInPlace(target, currentTime, worldCfg, REG, {
+        elapsedDays: options.elapsedDays,
+        elapsedYears: options.elapsedYears,
+        jumpId: options.jumpId,
+        settleAssets: false,
+        settleRecurring: true,
+      });
+      return {
+        ok: uni?.ok !== false,
+        overflow: Boolean(uni?.overflow),
+        reason: safeText(uni?.reason || ''),
+        skippedDuplicateJump: Boolean(uni?.skippedDuplicateJump),
+        jumpId: safeText(uni?.jumpId || ''),
+        changed: Boolean(uni?.changed),
+        settledCount: uni?.settledCount || 0,
+        settledItems: uni?.settledItems || [],
+        anchoredItems: uni?.anchoredItems || [],
+        netByCurrency: uni?.netByCurrency || {},
+        arrearsByItem: uni?.arrearsByItem || {},
+      };
+    }
+    return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], netByCurrency: {} };
+  }
+
   function settleDueAssetIncomesInPlace(statData, options = {}) {
     const target = statData && typeof statData === 'object' ? statData : null;
-    if (!target) return { changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {} };
+    if (!target) return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {}, recurringReport: null };
     const holding = target.持有 && typeof target.持有 === 'object' ? target.持有 : null;
-    if (!holding) return { changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {} };
-    const assetsMap = holding.资产 && typeof holding.资产 === 'object' && !Array.isArray(holding.资产)
-      ? holding.资产
-      : (holding.不动产资产 && typeof holding.不动产资产 === 'object' && !Array.isArray(holding.不动产资产) ? holding.不动产资产 : null);
-    if (!assetsMap) return { changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {} };
+    if (!holding) return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {}, recurringReport: null };
 
     const econ = resolveEconomyHelper();
     const worldCfg = getWorldEntry(target.世界?.作品ID);
-    const currentTime = safeText(target.世界?.时间点 || '').trim();
-    const curParsed = currentTime ? econ.parseGameTimeDays(currentTime) : null;
-    const settledItems = [];
-    const anchoredItems = [];
-    const totalsByCurrency = {};
-    let changed = false;
-
-    Object.entries(assetsMap).forEach(([assetKey, asset]) => {
-      if (!isSafeKey(assetKey) || !asset || typeof asset !== 'object' || Array.isArray(asset)) return;
-      const due = econ.computeDueAssetIncome(asset, currentTime);
-      const status = safeText(asset.状态).trim();
-      const isOperating = status === '正常营业' || status === '正常';
-      const periodInc = Math.max(0, Math.round(Number(asset.周期收益) || 0));
-      const periodDays = Math.max(0, Math.round(Number(asset.收益周期天数) || 0));
-      const lastRaw = safeText(asset.上次结算时间).trim();
-      const lastParsed = lastRaw ? econ.parseGameTimeDays(lastRaw) : null;
-
-      // S31-P0-ASSET-TIME-ANCHOR: Anchor unparseable / mismatched-calendar 上次结算时间 to parseable baseline WITHOUT premature payout!
-      // Trust economy-helper.js explicit boolean needsTimeAnchor (preserves Era↔ISO comparability); fall back only if absent.
-      const hasExplicitAnchorFlag = typeof due?.needsTimeAnchor === 'boolean';
-      const explicitAnchor = due?.needsTimeAnchor === true;
-      const fallbackAnchor = Boolean(
-        !hasExplicitAnchorFlag
-        && !(due?.duePeriods >= 1)
-        && isOperating
-        && periodInc > 0
-        && periodDays > 0
-        && curParsed
-        && (!lastParsed || lastParsed.calendar !== curParsed.calendar),
-      );
-      if (explicitAnchor || fallbackAnchor) {
-        const anchorTarget = safeText(options.fallbackAnchorTime || due?.anchorTime || currentTime).trim();
-        if (anchorTarget && anchorTarget !== lastRaw) {
-          asset.上次结算时间 = anchorTarget;
-          anchoredItems.push({
-            assetKey,
-            assetName: safeText(asset.显示名 || assetKey).trim(),
-            anchorTime: anchorTarget,
-          });
-          changed = true;
-        }
-        return;
-      }
-
-      if (!due || due.duePeriods < 1 || !(due.totalIncome > 0)) return;
-
-      const curMeta = resolveCurrencyDisplayMeta(due.incomeCurrency, worldCfg);
-      const isStd = curMeta.isStandardCredit || curMeta.id === 'standard_credit';
-      const isPrimary = curMeta.id === 'primary';
-      if (isStd) {
-        holding.标准信用点 = econ.normalizeDecimalCredit((Number(holding.标准信用点) || 0) + due.totalIncome);
-      } else if (isPrimary) {
-        holding.金钱 = Math.min(999999999, Math.max(0, Math.round((Number(holding.金钱) || 0) + due.totalIncome)));
-      } else if (isSafeKey(curMeta.id)) {
-        holding.多币种 = holding.多币种 && typeof holding.多币种 === 'object' ? holding.多币种 : {};
-        holding.多币种[curMeta.id] = Math.min(999999999, Math.max(0, Math.round((Number(holding.多币种[curMeta.id]) || 0) + due.totalIncome)));
-      }
-
-      asset.上次结算时间 = due.nextSettledTime;
-      asset.累计收益 = Math.min(999999999, Math.max(0, Math.round((Number(asset.累计收益) || 0) + due.totalIncome)));
-
-      const assetName = safeText(asset.显示名 || assetKey).trim();
-      const amtText = econ.formatCurrencyAmount(due.totalIncome, curMeta);
-      const unitLabel = isStd ? '◈' : curMeta.name;
-      appendLedgerEntry(target, `[资产收益] ${assetName} +${amtText} ${unitLabel}（${due.duePeriods}周期，结至 ${due.nextSettledTime}）`);
-
-      const curBucketKey = isStd ? 'standard_credit' : curMeta.id;
-      totalsByCurrency[curBucketKey] = isStd
-        ? econ.normalizeDecimalCredit((totalsByCurrency[curBucketKey] || 0) + due.totalIncome)
-        : (totalsByCurrency[curBucketKey] || 0) + due.totalIncome;
-
-      settledItems.push({
-        assetKey,
-        assetName,
-        duePeriods: due.duePeriods,
-        totalIncome: due.totalIncome,
-        incomeCurrency: curBucketKey,
-        currencyName: curMeta.name,
-        nextSettledTime: due.nextSettledTime,
+    const currentTime = safeText(options.currentTime || target.世界?.时间点 || '').trim();
+    if (typeof econ.settleUnifiedEconomyInPlace === 'function') {
+      // B1 + B2 + B3 + B4 + A5: Single atomic chronological pass reading shared asset clock ONCE for BOTH income & maintenance!
+      const uni = econ.settleUnifiedEconomyInPlace(target, currentTime, worldCfg, REG, {
+        elapsedDays: options.elapsedDays,
+        elapsedYears: options.elapsedYears,
+        jumpId: options.jumpId,
+        settleAssets: true,
+        settleRecurring: options.skipRecurring !== true,
       });
-      changed = true;
-    });
+      const allSettled = Array.isArray(uni?.settledItems) ? uni.settledItems : [];
+      const assetSettled = allSettled.filter(it => it.source === 'asset_income').map(it => ({
+        assetKey: it.assetKey || it.key,
+        assetName: it.name,
+        duePeriods: it.duePeriods,
+        totalIncome: it.totalAmount,
+        incomeCurrency: it.currencyId || it.currency,
+        currencyName: it.currencyName,
+        nextSettledTime: it.nextSettledTime,
+      }));
+      const recurringSettled = allSettled.filter(it => it.source !== 'asset_income');
+      const totalsByCurrency = {};
+      assetSettled.forEach(it => {
+        totalsByCurrency[it.incomeCurrency] = (totalsByCurrency[it.incomeCurrency] || 0) + it.totalIncome;
+      });
+      const recurringReport = {
+        ok: uni?.ok !== false,
+        overflow: Boolean(uni?.overflow),
+        reason: safeText(uni?.reason || ''),
+        changed: recurringSettled.length > 0 || Boolean(uni?.changed && assetSettled.length === 0),
+        settledCount: recurringSettled.length,
+        settledItems: recurringSettled,
+        anchoredItems: uni?.anchoredItems || [],
+        netByCurrency: uni?.netByCurrency || {},
+        arrearsByItem: uni?.arrearsByItem || {},
+      };
+      return {
+        ok: uni?.ok !== false,
+        overflow: Boolean(uni?.overflow),
+        reason: safeText(uni?.reason || ''),
+        skippedDuplicateJump: Boolean(uni?.skippedDuplicateJump),
+        jumpId: safeText(uni?.jumpId || ''),
+        changed: Boolean(uni?.changed),
+        settledCount: uni?.settledCount || 0,
+        settledItems: assetSettled,
+        allSettledItems: allSettled,
+        anchoredItems: uni?.anchoredItems || [],
+        totalsByCurrency,
+        netByCurrency: uni?.netByCurrency || {},
+        arrearsByItem: uni?.arrearsByItem || {},
+        recurringReport,
+      };
+    }
+    return { ok: true, changed: false, settledCount: 0, settledItems: [], anchoredItems: [], totalsByCurrency: {}, recurringReport: null };
+  }
 
+  async function settleDueRecurringCashflow(options = {}) {
+    let report = null;
+    const res = await commitMvuChanges(stat => {
+      report = settleDueRecurringCashflowInPlace(stat, options);
+      if (report && report.ok === false) return false;
+      return Boolean(report?.changed);
+    }, { source: options.source || 'recurring-cashflow-settle' });
+    const finalStat = res?.data?.stat_data || currentState();
+    if (report && report.ok === false) {
+      return {
+        ok: false,
+        overflow: Boolean(report.overflow),
+        reason: report.reason || '定期收支结算失败',
+        changed: false,
+        settledCount: 0,
+        settledItems: [],
+        anchoredItems: [],
+        netByCurrency: {},
+        statData: finalStat,
+      };
+    }
+    if (report?.changed) refreshStatusBars(finalStat);
     return {
-      changed,
-      settledCount: settledItems.length,
-      settledItems,
-      anchoredItems,
-      totalsByCurrency,
+      ok: true,
+      changed: Boolean(report?.changed),
+      skippedDuplicateJump: Boolean(report?.skippedDuplicateJump),
+      jumpId: report?.jumpId || '',
+      settledCount: report?.settledCount || 0,
+      settledItems: report?.settledItems || [],
+      anchoredItems: report?.anchoredItems || [],
+      netByCurrency: report?.netByCurrency || {},
+      arrearsByItem: report?.arrearsByItem || {},
+      statData: finalStat,
     };
+  }
+
+  async function buyoutRentedAsset(assetKey, options = {}) {
+    const key = safeText(assetKey).trim();
+    if (!isSafeKey(key)) return { ok: false, reason: '无效资产键名' };
+    const opts = options && typeof options === 'object' ? options : {};
+    let failureReason = '';
+    let crossWorldRejected = false;
+    let boughtName = '';
+    let paidPrice = 0;
+    let paidUnit = '';
+    const res = await commitUserChanges(stat => {
+      const holding = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : null;
+      const assetsMap = holding?.资产 && typeof holding.资产 === 'object'
+        ? holding.资产
+        : (holding?.不动产资产 && typeof holding.不动产资产 === 'object' ? holding.不动产资产 : null);
+      if (!assetsMap || !assetsMap[key] || typeof assetsMap[key] !== 'object') {
+        failureReason = '未找到目标租住据点';
+        return false;
+      }
+      const asset = assetsMap[key];
+      if (safeText(asset.持有方式).trim() !== '租住') {
+        failureReason = '该资产已是自有物业';
+        return false;
+      }
+      const activeWorldId = safeText(stat.世界?.作品ID || '').trim();
+      const assetWorldId = safeText(asset.所属世界 || activeWorldId).trim() || activeWorldId;
+      const assetWorldCfg = getWorldEntry(assetWorldId);
+      // P0-05: Reject cross-world buyout — player must return to asset's own world!
+      if (activeWorldId && assetWorldId && assetWorldId !== activeWorldId) {
+        crossWorldRejected = true;
+        failureReason = `该租住据点位于「${assetWorldCfg?.name || assetWorldId}」，请返回该世界后再办理买断`;
+        return false;
+      }
+      // B5: Real buyout ALWAYS requires a positive price and real balance deduction — zero free-buyout backdoor!
+      const price = Math.max(0, Math.round(Number(opts.price ?? asset.买断参考价) || 0));
+      if (price <= 0) {
+        failureReason = '该租住据点未配置有效买断价格';
+        return false;
+      }
+      const rawCurId = safeText(opts.currencyId || asset.估值币种 || 'primary').trim() || 'primary';
+      const curMeta = resolveCurrencyDisplayMeta(rawCurId, assetWorldCfg);
+      const isStd = curMeta.isStandardCredit || curMeta.id === 'standard_credit';
+      const isAssetPrimary = curMeta.id === 'primary';
+      const isCurrentWorldPrimary = isAssetPrimary && (!activeWorldId || assetWorldId === activeWorldId);
+      const foreignPrimaryKey = `primary_${assetWorldId.replace(/[^a-zA-Z0-9_]/g, '_')}`;
+      const actualMultiKey = isAssetPrimary ? foreignPrimaryKey : curMeta.id;
+
+      if (isCurrentWorldPrimary) {
+        const bal = Math.max(0, Math.round(Number(holding.金钱) || 0));
+        if (bal < price) {
+          failureReason = `${curMeta.name}不足（需 ${formatGroupedInt(price)}，当前 ${formatGroupedInt(bal)}）`;
+          return false;
+        }
+        holding.金钱 = bal - price;
+      } else if (isStd) {
+        const bal = Number(holding.标准信用点) || 0;
+        if (bal < price) {
+          failureReason = `标准信用点不足（需 ${price} ◈）`;
+          return false;
+        }
+        holding.标准信用点 = resolveEconomyHelper().normalizeDecimalCredit(bal - price);
+      } else if (isSafeKey(actualMultiKey)) {
+        holding.多币种 = holding.多币种 && typeof holding.多币种 === 'object' ? holding.多币种 : {};
+        const bal = Math.max(0, Math.round(Number(holding.多币种[actualMultiKey]) || 0));
+        if (bal < price) {
+          failureReason = `${curMeta.name}不足（需 ${formatGroupedInt(price)}，当前 ${formatGroupedInt(bal)}）`;
+          return false;
+        }
+        holding.多币种[actualMultiKey] = bal - price;
+      } else {
+        failureReason = '无效的买断结算币种';
+        return false;
+      }
+
+      const rawName = safeText(asset.显示名 || key).trim();
+      const ownedName = rawName.replace(/[（(]租住[）)]/g, '（自有）');
+      asset.显示名 = ownedName;
+      asset.所属世界 = assetWorldId;
+      asset.持有方式 = '自有';
+      asset.状态 = safeText(opts.nextStatus || '自住').trim() || '自住';
+      asset.估值 = price;
+      asset.估值币种 = rawCurId;
+      delete asset.月租;
+      delete asset.买断参考价;
+      if (Array.isArray(asset.标签)) {
+        asset.标签 = asset.标签.map(t => (t === '租住据点' ? '自有物业' : t));
+      }
+      // B5 + P1-02: Disable linked rent entries STRICTLY within the same world (never disable another world's same-name rent!)
+      if (holding.固定收支 && typeof holding.固定收支 === 'object' && !Array.isArray(holding.固定收支)) {
+        const sameWorldNameMatches = Object.entries(assetsMap).filter(([, a]) => (
+          a && typeof a === 'object'
+          && safeText(a.显示名 || '').trim() === rawName
+          && (safeText(a.所属世界 || assetWorldId).trim() || assetWorldId) === assetWorldId
+        ));
+        const allowNameMatch = Boolean(rawName) && sameWorldNameMatches.length <= 1;
+        Object.values(holding.固定收支).forEach(cf => {
+          if (!cf || typeof cf !== 'object') return;
+          if (safeText(cf.分类).trim() !== '房租') return;
+          const cfWorld = safeText(cf.所属世界 || '').trim();
+          if (cfWorld && cfWorld !== assetWorldId) return;
+          const ref = safeText(cf.关联对象).trim();
+          const matchedByKey = ref === key;
+          const matchedByName = !matchedByKey && allowNameMatch && ((rawName && ref === rawName) || (ownedName && ref === ownedName));
+          if (matchedByKey || matchedByName) {
+            cf.关联对象 = key;
+            cf.启用 = false;
+            cf.备注 = `${safeText(cf.备注).trim()}${cf.备注 ? '；' : ''}已买断转为自有物业，自动停缴房租`;
+          }
+        });
+      }
+      boughtName = ownedName;
+      paidPrice = price;
+      paidUnit = isStd ? '◈' : curMeta.name;
+      appendLedgerEntry(stat, `[物业买断] ${ownedName} -${formatGroupedInt(price)} ${paidUnit}（转为自有物业并停缴月租）`);
+      return true;
+    }, { source: 'buyout-rented-asset' });
+    if (failureReason || !res?.ok) {
+      return { ok: false, ...(crossWorldRejected ? { crossWorld: true } : {}), reason: failureReason || '买断写入失败' };
+    }
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, assetKey: key, name: boughtName, price: paidPrice, currencyUnit: paidUnit, statData: res?.data?.stat_data || null };
+  }
+
+  async function upsertRecurringCashflow(keyOrItem, itemData = null) {
+    let cfKey = '';
+    let payload = null;
+    if (typeof keyOrItem === 'string') {
+      cfKey = keyOrItem.trim();
+      payload = itemData && typeof itemData === 'object' ? itemData : {};
+    } else if (keyOrItem && typeof keyOrItem === 'object') {
+      payload = keyOrItem;
+      cfKey = safeText(keyOrItem.key || keyOrItem.id || `CF-${Date.now().toString(36)}`).trim();
+    }
+    if (!cfKey || !isSafeKey(cfKey) || !payload) return { ok: false, reason: '无效的固定收支条目参数' };
+    const name = safeText(payload.显示名 ?? payload.name ?? cfKey).trim();
+    const amount = Math.max(0, Math.round(Number(payload.金额 ?? payload.amount) || 0));
+    if (!name || amount <= 0) return { ok: false, reason: '请填写有效的收支名称与正整数金额' };
+    const direction = safeText(payload.方向 ?? payload.direction).trim() === '收入' ? '收入' : '支出';
+    const category = safeText(payload.分类 ?? payload.category ?? (direction === '收入' ? '职业进账' : '房租')).trim() || (direction === '收入' ? '职业进账' : '房租');
+    const currencyId = safeText(payload.币种 ?? payload.currencyId ?? 'primary').trim() || 'primary';
+    const periodDays = Math.max(1, Math.round(Number(payload.周期天数 ?? payload.periodDays) || 30));
+    const linkedRaw = safeText(payload.关联对象 ?? payload.linkedTarget ?? '').trim();
+    const note = safeText(payload.备注 ?? payload.note ?? '').trim();
+    const enabled = payload.启用 !== false && payload.enabled !== false;
+
+    const res = await commitUserChanges(stat => {
+      stat.持有 = stat.持有 && typeof stat.持有 === 'object' ? stat.持有 : {};
+      stat.持有.固定收支 = stat.持有.固定收支 && typeof stat.持有.固定收支 === 'object' && !Array.isArray(stat.持有.固定收支)
+        ? stat.持有.固定收支
+        : {};
+      const prev = stat.持有.固定收支[cfKey] || {};
+      const assetsMap = stat.持有.资产 && typeof stat.持有.资产 === 'object' && !Array.isArray(stat.持有.资产)
+        ? stat.持有.资产
+        : {};
+      let canonicalLinked = linkedRaw;
+      let linkedAssetWorld = '';
+      const explicitPayloadWorld = safeText(payload.所属世界 ?? payload.worldId ?? prev.所属世界 ?? stat.世界?.作品ID ?? '').trim();
+      if (linkedRaw) {
+        if (assetsMap[linkedRaw]) {
+          linkedAssetWorld = safeText(assetsMap[linkedRaw].所属世界 || '').trim();
+        } else {
+          const sameWorldMatches = Object.entries(assetsMap).filter(([, a]) => {
+            if (!a || safeText(a.显示名).trim() !== linkedRaw) return false;
+            const aw = safeText(a.所属世界 || '').trim();
+            return !explicitPayloadWorld || !aw || aw === explicitPayloadWorld;
+          });
+          if (sameWorldMatches.length === 1) {
+            canonicalLinked = sameWorldMatches[0][0];
+            linkedAssetWorld = safeText(sameWorldMatches[0][1]?.所属世界 || '').trim();
+          }
+        }
+      }
+      const itemWorld = safeText(payload.所属世界 ?? payload.worldId ?? prev.所属世界 ?? linkedAssetWorld ?? stat.世界?.作品ID ?? '').trim();
+      const lastTime = safeText(payload.上次结算时间 ?? payload.lastSettledTime ?? prev.上次结算时间 ?? stat.世界?.时间点 ?? '').trim();
+      stat.持有.固定收支[cfKey] = {
+        显示名: name,
+        ...(itemWorld ? { 所属世界: itemWorld } : {}),
+        分类: category,
+        方向: direction,
+        金额: amount,
+        币种: currencyId,
+        周期天数: periodDays,
+        ...(canonicalLinked ? { 关联对象: canonicalLinked } : {}),
+        ...(note ? { 备注: note } : {}),
+        上次结算时间: lastTime,
+        启用: enabled,
+      };
+      return true;
+    }, { source: 'upsert-recurring-cashflow' });
+    if (!res?.ok) return { ok: false, reason: '写入固定收支条目失败' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, key: cfKey, statData: res?.data?.stat_data || null };
+  }
+
+  async function toggleRecurringCashflow(cfKey, nextEnabled = null) {
+    const key = safeText(cfKey).trim();
+    if (!isSafeKey(key)) return { ok: false, reason: '无效固定收支键名' };
+    let applied = false;
+    let found = false;
+    const res = await commitUserChanges(stat => {
+      const cfMap = stat.持有?.固定收支;
+      if (!cfMap || typeof cfMap !== 'object' || !cfMap[key]) return false;
+      found = true;
+      applied = typeof nextEnabled === 'boolean' ? nextEnabled : cfMap[key].启用 === false;
+      cfMap[key].启用 = applied;
+      if (applied && !safeText(cfMap[key].上次结算时间).trim()) {
+        cfMap[key].上次结算时间 = safeText(stat.世界?.时间点 || '').trim();
+      }
+      return true;
+    }, { source: 'toggle-recurring-cashflow' });
+    if (!found || !res?.ok) return { ok: false, reason: '未找到目标固定收支条目' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, key, enabled: applied, statData: res?.data?.stat_data || null };
+  }
+
+  async function removeRecurringCashflow(cfKey) {
+    const key = safeText(cfKey).trim();
+    if (!isSafeKey(key)) return { ok: false, reason: '无效固定收支键名' };
+    let found = false;
+    const res = await commitUserChanges(stat => {
+      const cfMap = stat.持有?.固定收支;
+      if (!cfMap || typeof cfMap !== 'object' || !Object.prototype.hasOwnProperty.call(cfMap, key)) return false;
+      found = true;
+      delete cfMap[key];
+      if (Object.keys(cfMap).length === 0) delete stat.持有.固定收支;
+      return true;
+    }, { source: 'remove-recurring-cashflow' });
+    if (!found || !res?.ok) return { ok: false, reason: '未找到目标固定收支条目' };
+    refreshStatusBars(res?.data?.stat_data || null);
+    return { ok: true, key, statData: res?.data?.stat_data || null };
   }
 
   async function settleDueAssetIncomes(options = {}) {
     let report = null;
     const res = await commitMvuChanges(stat => {
       report = settleDueAssetIncomesInPlace(stat, options);
-      return report.changed;
+      if (report && report.ok === false) return false;
+      return Boolean(report?.changed);
     }, { source: options.source || 'asset-income-settle' });
     const finalStat = res?.data?.stat_data || currentState();
+    if (report && report.ok === false) {
+      return {
+        ok: false,
+        overflow: Boolean(report.overflow),
+        reason: report.reason || '资产与固定收支结算失败',
+        changed: false,
+        settledCount: 0,
+        settledItems: [],
+        anchoredItems: [],
+        totalsByCurrency: {},
+        statData: finalStat,
+      };
+    }
     if (report?.changed) {
       refreshStatusBars(finalStat);
     }
     return {
       ok: true,
       changed: Boolean(report?.changed),
+      skippedDuplicateJump: Boolean(report?.skippedDuplicateJump),
+      jumpId: report?.jumpId || '',
       settledCount: report?.settledCount || 0,
       settledItems: report?.settledItems || [],
+      allSettledItems: report?.allSettledItems || [],
       anchoredItems: report?.anchoredItems || [],
       totalsByCurrency: report?.totalsByCurrency || {},
+      netByCurrency: report?.netByCurrency || {},
+      arrearsByItem: report?.arrearsByItem || {},
+      recurringReport: report?.recurringReport || null,
       statData: finalStat,
     };
   }
@@ -16774,7 +23044,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       if (!regChar?.id) return;
       const charWorkId = safeText(regChar.worldId || regChar.workId || '').trim();
       if (activeWorkId && charWorkId && charWorkId !== activeWorkId) return;
-      const activeCh = Math.max(1, Math.round(Number(state?.世界?.章节号) || 1));
+      const activeCh = normalizeChapterNum(state?.世界?.章节号, 1);
       const deadCh = parsePositiveChapterNum(regChar.deadFromChapter);
       if (isMainlineSpoilerGuarded(state) && deadCh > 0 && activeCh >= deadCh && !isDeadFromChapterExempt(regChar.id, state)) {
         return;
@@ -16932,14 +23202,13 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         stat.剧情状态.待处理事件 = {};
       }
       const slug = safeText(roleId).replace(/[^A-Za-z0-9_-]/g, '').slice(-18).toLowerCase() || 'role';
-      const eventKey = `${PENDING_SYNC_PREFIX}gift_${slug}_${Date.now()}`;
-      stat.剧情状态.待处理事件[eventKey] = `[赠礼] 玩家赠予 ${targetDisplayName}「${itemDisplayName}」×${qty}${noteSuffix}，请在下一轮正文中自然演出对方收到礼物时的反应与好感变化。`;
-      const syncKeys = Object.keys(stat.剧情状态.待处理事件).filter(k => k.startsWith(PENDING_SYNC_PREFIX));
-      if (syncKeys.length > 6) {
-        syncKeys.slice(0, syncKeys.length - 6).forEach(oldKey => {
-          delete stat.剧情状态.待处理事件[oldKey];
-        });
+      const baseEventKey = `${PENDING_SYNC_PREFIX}gift_${slug}_${Date.now()}`;
+      let eventKey = baseEventKey;
+      let suffix = 1;
+      while (Object.prototype.hasOwnProperty.call(stat.剧情状态.待处理事件, eventKey)) {
+        eventKey = `${baseEventKey}_${++suffix}`;
       }
+      stat.剧情状态.待处理事件[eventKey] = `[赠礼] 玩家赠予 ${targetDisplayName}「${itemDisplayName}」×${qty}${noteSuffix}，请在下一轮正文中自然演出对方收到礼物时的反应与好感变化。`;
 
       resultInfo = {
         itemKey: key,
@@ -17115,9 +23384,20 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
 
     const entries = Object.entries(assetsMap).filter(([k, v]) => isSafeKey(k) && v && typeof v === 'object' && !Array.isArray(v));
+    const ownedEntries = entries.filter(([, a]) => safeText(a.持有方式).trim() !== '租住');
+    const rentedEntries = entries.filter(([, a]) => safeText(a.持有方式).trim() === '租住');
+    const cashflowSummary = !companion && typeof econ.computeRecurringCashflowSummary === 'function'
+      ? econ.computeRecurringCashflowSummary(state, worldCfg, REG)
+      : { ownedAssets: [], rentedBases: [], recurringItems: [], items: [], monthlyIncomeCredits: 0, monthlyExpenseCredits: 0, monthlyNetCredits: 0, monthlyIncomePrimary: 0, monthlyExpensePrimary: 0, monthlyNetPrimary: 0 };
+    const recurringList = Array.isArray(cashflowSummary?.recurringItems)
+      ? cashflowSummary.recurringItems
+      : (Array.isArray(cashflowSummary?.items) ? cashflowSummary.items : []);
+    const dueRecurring = !companion && typeof econ.computeDueRecurringCashflow === 'function'
+      ? econ.computeDueRecurringCashflow(state, worldTime, worldCfg, REG)
+      : { dueItems: [], anchoredItems: [], anchorItems: [] };
     const dueSummary = [];
     const dueMap = new Map();
-    entries.forEach(([key, asset]) => {
+    ownedEntries.forEach(([key, asset]) => {
       if (companion) return;
       const due = econ.computeDueAssetIncome(asset, worldTime);
       if (due && due.duePeriods >= 1 && due.totalIncome > 0) {
@@ -17127,20 +23407,26 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         dueSummary.push(`${safeText(asset.显示名 || key)} +${econ.formatCurrencyAmount(due.totalIncome, curMeta)} ${unit}`);
       }
     });
+    (dueRecurring.dueItems || []).forEach(it => {
+      const curMeta = resolveCurrencyDisplayMeta(it.currencyId || it.currency || 'primary', worldCfg);
+      const unit = curMeta.isStandardCredit ? '◈' : curMeta.name;
+      const sign = it.direction === '收入' ? '+' : '-';
+      dueSummary.push(`${it.name} ${sign}${econ.formatCurrencyAmount(it.totalAmount, curMeta)} ${unit}`);
+    });
 
     queryAll(root, '[data-ks-action="settle-assets"], [data-ks-status-action="settle-assets"]').forEach(btn => {
       const hasDue = dueSummary.length > 0;
       btn.hidden = !hasDue || readOnly;
       btn.disabled = !hasDue || readOnly;
       btn.setAttribute?.('aria-disabled', (!hasDue || readOnly) ? 'true' : 'false');
-      if (hasDue) btn.textContent = `领取到期收益 (${dueSummary.length})`;
+      if (hasDue) btn.textContent = `一键结算到期账目 (${dueSummary.length})`;
     });
     queryAll(root, '[data-field="assetsDueBanner"]').forEach(banner => {
       if (!dueSummary.length || readOnly) {
         banner.textContent = '';
         banner.hidden = true;
       } else {
-        banner.textContent = `待领取周期收益：${dueSummary.join('；')}`;
+        banner.textContent = `待结算周期收支：${dueSummary.join('；')}`;
         banner.hidden = false;
       }
     });
@@ -17149,113 +23435,349 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     if (!groupContainers.length) return;
 
     const configuredCats = Array.isArray(assetCfg.categories) ? assetCfg.categories.map(c => safeText(c).trim()).filter(Boolean) : [];
-    const grouped = new Map();
-    configuredCats.forEach(c => grouped.set(c, []));
-    entries.forEach(([key, asset]) => {
+    const groupedOwned = new Map();
+    configuredCats.forEach(c => groupedOwned.set(c, []));
+    ownedEntries.forEach(([key, asset]) => {
       const cat = safeText(asset.资产分类 || asset.类型 || configuredCats[0] || '其他资产').trim() || '其他资产';
-      if (!grouped.has(cat)) grouped.set(cat, []);
-      grouped.get(cat).push([key, asset]);
+      if (!groupedOwned.has(cat)) groupedOwned.set(cat, []);
+      groupedOwned.get(cat).push([key, asset]);
     });
+    const primaryMeta = resolveCurrencyDisplayMeta('primary', worldCfg);
 
     groupContainers.forEach(box => {
       clearNode(box);
+      const hasAnyContent = entries.length > 0 || (!companion && (recurringList.length > 0 || !readOnly));
       const secNode = findAncestor(box, n => readDataAttr(n, 'data-ks-assets-section', 'ksAssetsSection') === '1');
       if (secNode) {
         secNode.hidden = companion && !entries.length;
-        writeDataAttr(secNode, 'data-ks-empty', 'ksEmpty', entries.length ? 'false' : 'true');
+        writeDataAttr(secNode, 'data-ks-empty', 'ksEmpty', hasAnyContent ? 'false' : 'true');
       }
       if (masked || (companion && !entries.length)) {
         if (entries.length) box.appendChild(el('span', { text: entries.length + ' 项资产 · 详情尚未公开' }));
         return;
       }
-      if (!entries.length) {
-        box.appendChild(el('div', { className: 'ks-empty-compact', text: '尚未购置或配置名下资产' }));
-        return;
+
+      // 1. 自有物业
+      const ownedBucket = el('div', { className: 'ks-asset-bucket', dataset: { ksAssetBucket: 'owned' } });
+      if (ownedEntries.length || rentedEntries.length) {
+        ownedBucket.appendChild(el('div', { className: 'ks-asset-subsection-head', text: `自有物业（${ownedEntries.length}）` }));
       }
-      grouped.forEach((items, catName) => {
-        if (!items.length) return;
-        const groupEl = el('div', { className: 'ks-asset-group', dataset: { ksAssetCategory: catName } }, [
-          el('div', { className: 'ks-asset-group-title', text: `${catName} (${items.length})` }),
+      if (!ownedEntries.length) {
+        ownedBucket.appendChild(el('div', { className: 'ks-empty-compact', text: '名下暂无自有不动产或商铺' }));
+      } else {
+        groupedOwned.forEach((items, catName) => {
+          if (!items.length) return;
+          const groupEl = el('div', { className: 'ks-asset-group', dataset: { ksAssetCategory: catName } }, [
+            el('div', { className: 'ks-asset-group-title', text: `${catName} (${items.length})` }),
+          ]);
+          items.forEach(([key, asset]) => {
+            const displayName = safeText(asset.显示名 || asset.名称 || key).trim();
+            const quality = safeText(asset.品质 || '').trim();
+            const status = safeText(asset.状态 || '正常').trim();
+            const isOperating = status === '正常营业' || status === '正常';
+            const location = safeText(asset.位置 || '').trim();
+            const layout = safeText(asset.格局摘要 || '').trim();
+            const desc = safeText(asset.描述 || '').trim();
+            const activeWorldId = safeText(state?.世界?.作品ID || worldCfg?.id || '').trim();
+            const assetWorldId = safeText(asset.所属世界 || activeWorldId).trim() || activeWorldId;
+            const assetWorldCfg = getWorldEntry(assetWorldId) || worldCfg;
+            const isForeignWorld = Boolean(activeWorldId && assetWorldId && assetWorldId !== activeWorldId);
+            const val = Math.max(0, Math.round(Number(asset.估值) || 0));
+            const currency = safeText(asset.估值币种 || 'primary').trim() || 'primary';
+            const known = econ.getCurrencyRate(currency, assetWorldCfg, REG) > 0;
+            const valCredits = econ.convertToCredits(val, known ? currency : 'primary', assetWorldCfg, REG);
+            const unit = known ? resolveCurrencyDisplayMeta(currency, assetWorldCfg).name : currency + '（按主币估算）';
+            const periodIncome = Math.max(0, Math.round(Number(asset.周期收益) || 0));
+            const periodDays = Math.max(1, Math.round(Number(asset.收益周期天数) || 7));
+            const cumIncome = Math.max(0, Math.round(Number(asset.累计收益) || 0));
+            const incMeta = resolveCurrencyDisplayMeta(asset.收益币种 || 'primary', assetWorldCfg);
+            const incUnit = incMeta.isStandardCredit ? '◈' : incMeta.name;
+            const maint = Math.max(0, Math.round(Number(asset.周期维护费) || 0));
+            const due = dueMap.get(key) || null;
+
+            const metaParts = [];
+            if (location) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `位置：${location}` }));
+            if (layout) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `格局：${layout}` }));
+            if (val > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `估值：${formatGroupedInt(val)} ${unit}（≈ ${formatGroupedCredit(valCredits, econ)} ◈）` }));
+            if (periodIncome > 0) {
+              metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `周期收益：每 ${periodDays} 天 +${econ.formatCurrencyAmount(periodIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
+            }
+            if (maint > 0) {
+              metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `周期维护费：每 ${periodDays} 天 -${formatGroupedInt(maint)} ${unit}` }));
+            }
+            if (cumIncome > 0 || periodIncome > 0) {
+              metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `累计收益：${econ.formatCurrencyAmount(cumIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
+            }
+
+            const showOperatingToggle = periodIncome > 0 || status === '正常营业' || status === '停业修缮';
+            let toggleBtn = null;
+            if (!companion && showOperatingToggle) {
+              toggleBtn = el('button', {
+                type: 'button',
+                className: 'ks-asset-toggle-btn',
+                text: isOperating ? '暂停营业' : '恢复营业',
+                title: readOnly ? '历史楼层只读' : (isOperating ? '切换为停业修缮' : '切换为正常营业'),
+                disabled: readOnly,
+                dataset: { ksAssetAction: 'toggle-status', ksAssetKey: key },
+                attrs: {
+                  'aria-pressed': isOperating ? 'true' : 'false',
+                  'aria-disabled': readOnly ? 'true' : 'false',
+                },
+              });
+              toggleBtn.addEventListener('click', withButtonLock(toggleBtn, async ev => {
+                if (destroyed) return;
+                ev.stopPropagation?.();
+                if (isHistoricalFloor(root)) {
+                  showToast('info', '历史楼层只读，无法变更资产状态。');
+                  return;
+                }
+                const nextStatus = isOperating ? '停业修缮' : '正常营业';
+                const r = await toggleAssetStatus(key, nextStatus);
+                if (r.ok) showToast('success', `${displayName} 已切换为「${r.status}」`);
+              }));
+            }
+
+            const headChildren = [
+              el('strong', { text: quality ? `[${quality}]${displayName}` : displayName }),
+              el('span', { className: `ks-tag${isOperating ? ' ks-tag-accent' : ''}`, text: status }),
+              isForeignWorld ? el('span', { className: 'ks-tag', text: `外域 · ${assetWorldCfg?.name || assetWorldId}` }) : null,
+              due ? el('span', { className: 'ks-tag ks-tag-star', text: `可领 +${econ.formatCurrencyAmount(due.totalIncome, incMeta, { useGrouping: true })}` }) : null,
+            ];
+
+            groupEl.appendChild(el('div', {
+              className: 'ks-asset-card',
+              dataset: {
+                ksAssetKey: key,
+                ksAssetStatus: status,
+                ksAssetOwnership: '自有',
+                ksAssetWorld: assetWorldId,
+                ksAssetForeign: isForeignWorld ? 'true' : 'false',
+              },
+            }, [
+              el('div', { className: 'ks-asset-card-main' }, [
+                el('div', { className: 'ks-asset-card-head' }, headChildren),
+                metaParts.length ? el('div', { className: 'ks-asset-card-meta' }, metaParts) : null,
+                desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
+              ]),
+              toggleBtn ? el('div', { className: 'ks-asset-card-actions' }, [toggleBtn]) : null,
+            ]));
+          });
+          ownedBucket.appendChild(groupEl);
+        });
+      }
+      box.appendChild(ownedBucket);
+
+      // 2. 租住据点（不计入自有总身家，按资产所属世界原币展示房东/月租/买断价/格局，仅本世界支持买断）
+      if (rentedEntries.length) {
+        const rentedBucket = el('div', { className: 'ks-asset-bucket', dataset: { ksAssetBucket: 'rented' } }, [
+          el('div', { className: 'ks-asset-subsection-head', text: `租住据点（${rentedEntries.length} · 不计入自有身家）` }),
         ]);
-        items.forEach(([key, asset]) => {
+        rentedEntries.forEach(([key, asset]) => {
           const displayName = safeText(asset.显示名 || asset.名称 || key).trim();
-          const quality = safeText(asset.品质 || '').trim();
-          const status = safeText(asset.状态 || '正常').trim();
-          const isOperating = status === '正常营业' || status === '正常';
+          const status = safeText(asset.状态 || '正常租用').trim();
+          const landlord = safeText(asset.房东 || '').trim();
+          const monthlyRent = Math.max(0, Math.round(Number(asset.月租) || 0));
+          const buyoutPrice = Math.max(0, Math.round(Number(asset.买断参考价) || 0));
+          const layout = safeText(asset.格局摘要 || '').trim();
           const location = safeText(asset.位置 || '').trim();
           const desc = safeText(asset.描述 || '').trim();
-          const val = Math.max(0, Math.round(Number(asset.估值) || 0));
-          // 旧档中无法识别的估值币种与组合估值一样回退主币，并明确显示折算口径。
-          const currency = safeText(asset.估值币种 || 'primary').trim() || 'primary';
-          const known = econ.getCurrencyRate(currency, worldCfg, REG) > 0;
-          const valCredits = econ.convertToCredits(val, known ? currency : 'primary', worldCfg, REG);
-          const unit = known ? resolveCurrencyDisplayMeta(currency, worldCfg).name : currency + '（按主币估算）';
-          const periodIncome = Math.max(0, Math.round(Number(asset.周期收益) || 0));
-          const periodDays = Math.max(1, Math.round(Number(asset.收益周期天数) || 7));
-          const cumIncome = Math.max(0, Math.round(Number(asset.累计收益) || 0));
-          const incMeta = resolveCurrencyDisplayMeta(asset.收益币种 || 'primary', worldCfg);
-          const incUnit = incMeta.isStandardCredit ? '◈' : incMeta.name;
-          const due = dueMap.get(key) || null;
+          const activeWorldId = safeText(state?.世界?.作品ID || worldCfg?.id || '').trim();
+          const assetWorldId = safeText(asset.所属世界 || activeWorldId).trim() || activeWorldId;
+          const assetWorldCfg = getWorldEntry(assetWorldId) || worldCfg;
+          const isForeignWorld = Boolean(activeWorldId && assetWorldId && assetWorldId !== activeWorldId);
+          const curId = safeText(asset.估值币种 || 'primary').trim() || 'primary';
+          const unitMeta = resolveCurrencyDisplayMeta(curId, assetWorldCfg);
+          const unit = unitMeta.isStandardCredit ? '◈' : unitMeta.name;
 
           const metaParts = [];
+          if (landlord) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `房东：${landlord}` }));
+          if (monthlyRent > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `月租：${formatGroupedInt(monthlyRent)} ${unit}/月` }));
+          if (buyoutPrice > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `买断参考价：${formatGroupedInt(buyoutPrice)} ${unit}` }));
           if (location) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `位置：${location}` }));
-          if (val > 0) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `估值：${formatGroupedInt(val)} ${unit}（≈ ${formatGroupedCredit(valCredits, econ)} ◈）` }));
-          if (periodIncome > 0) {
-            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `周期收益：每 ${periodDays} 天 +${econ.formatCurrencyAmount(periodIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
-          }
-          if (cumIncome > 0 || periodIncome > 0) {
-            metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `累计收益：${econ.formatCurrencyAmount(cumIncome, incMeta, { useGrouping: true })} ${incUnit}` }));
-          }
+          if (layout) metaParts.push(el('span', { className: 'ks-asset-meta-item', text: `格局：${layout}` }));
 
-          // P1-UX-31-01: Only show operating toggle (暂停营业/恢复营业) for income-bearing or explicitly operating/closed business assets!
-          const showOperatingToggle = periodIncome > 0 || status === '正常营业' || status === '停业修缮';
-          let toggleBtn = null;
-          if (!companion && showOperatingToggle) {
-            toggleBtn = el('button', {
+          let buyoutBtn = null;
+          if (!companion && buyoutPrice > 0) {
+            const buyoutDisabled = readOnly || isForeignWorld;
+            const foreignWorldName = assetWorldCfg?.name || assetWorldId;
+            buyoutBtn = el('button', {
               type: 'button',
-              className: 'ks-asset-toggle-btn',
-              text: isOperating ? '暂停营业' : '恢复营业',
-              title: readOnly ? '历史楼层只读' : (isOperating ? '切换为停业修缮' : '切换为正常营业'),
-              disabled: readOnly,
-              dataset: { ksAssetAction: 'toggle-status', ksAssetKey: key },
-              attrs: {
-                'aria-pressed': isOperating ? 'true' : 'false',
-                'aria-disabled': readOnly ? 'true' : 'false',
-              },
+              className: 'ks-asset-buyout-btn',
+              text: isForeignWorld
+                ? `需回「${foreignWorldName}」买断 (${formatGroupedInt(buyoutPrice)} ${unit})`
+                : `买断转为自有 (${formatGroupedInt(buyoutPrice)} ${unit})`,
+              title: readOnly
+                ? '历史楼层只读'
+                : (isForeignWorld
+                  ? `该租住据点位于「${foreignWorldName}」，请返回该世界后再使用 ${unit} 办理买断`
+                  : `支付 ${formatGroupedInt(buyoutPrice)} ${unit} 买断并停缴月租`),
+              disabled: buyoutDisabled,
+              dataset: { ksAssetAction: 'buyout', ksAssetKey: key, ksAssetWorld: assetWorldId },
+              attrs: { 'aria-disabled': buyoutDisabled ? 'true' : 'false' },
             });
-            toggleBtn.addEventListener('click', withButtonLock(toggleBtn, async ev => {
+            buyoutBtn.addEventListener('click', withButtonLock(buyoutBtn, async ev => {
               if (destroyed) return;
               ev.stopPropagation?.();
               if (isHistoricalFloor(root)) {
-                showToast('info', '历史楼层只读，无法变更资产状态。');
+                showToast('info', '历史楼层只读，无法办理物业买断。');
                 return;
               }
-              const nextStatus = isOperating ? '停业修缮' : '正常营业';
-              const r = await toggleAssetStatus(key, nextStatus);
-              if (r.ok) showToast('success', `${displayName} 已切换为「${r.status}」`);
+              if (isForeignWorld) {
+                showToast('warning', `该租住据点位于「${foreignWorldName}」，请返回该世界后再办理买断`);
+                return;
+              }
+              const r = await buyoutRentedAsset(key);
+              if (r.ok) showToast('success', `已买断「${r.name}」转为自有物业并停缴房租`);
+              else showToast('warning', r.reason || '买断失败');
             }));
           }
 
-          const headChildren = [
-            el('strong', { text: quality ? `[${quality}]${displayName}` : displayName }),
-            el('span', { className: `ks-tag${isOperating ? ' ks-tag-accent' : ''}`, text: status }),
-            due ? el('span', { className: 'ks-tag ks-tag-star', text: `可领 +${econ.formatCurrencyAmount(due.totalIncome, incMeta, { useGrouping: true })}` }) : null,
-          ];
-
-          groupEl.appendChild(el('div', {
-            className: 'ks-asset-card',
-            dataset: { ksAssetKey: key, ksAssetStatus: status },
+          rentedBucket.appendChild(el('div', {
+            className: 'ks-asset-card ks-asset-card-rented',
+            dataset: {
+              ksAssetKey: key,
+              ksAssetStatus: status,
+              ksAssetOwnership: '租住',
+              ksAssetWorld: assetWorldId,
+              ksAssetForeign: isForeignWorld ? 'true' : 'false',
+            },
           }, [
             el('div', { className: 'ks-asset-card-main' }, [
-              el('div', { className: 'ks-asset-card-head' }, headChildren),
+              el('div', { className: 'ks-asset-card-head' }, [
+                el('strong', { text: displayName }),
+                el('span', { className: 'ks-tag ks-tag-rented', text: '租住' }),
+                isForeignWorld ? el('span', { className: 'ks-tag', text: `外域 · ${assetWorldCfg?.name || assetWorldId}` }) : null,
+                el('span', { className: 'ks-tag', text: status }),
+              ]),
               metaParts.length ? el('div', { className: 'ks-asset-card-meta' }, metaParts) : null,
               desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
             ]),
-            toggleBtn ? el('div', { className: 'ks-asset-card-actions' }, [toggleBtn]) : null,
+            buyoutBtn ? el('div', { className: 'ks-asset-card-actions' }, [buyoutBtn]) : null,
           ]));
         });
-        box.appendChild(groupEl);
-      });
+        box.appendChild(rentedBucket);
+      }
+
+      // 3. 固定收支账本（房租/薪资/津贴/债务/维护费 + 月度净现金流 + 增删改启停）
+      if (!companion) {
+        const netPrimary = cashflowSummary.monthlyNetPrimary;
+        const netCredits = cashflowSummary.monthlyNetCredits;
+        const netSign = netPrimary >= 0 ? '+' : '-';
+        const netCredSign = netCredits >= 0 ? '+' : '-';
+        const ledgerBox = el('div', { className: 'ks-recurring-ledger', dataset: { ksRecurringLedger: '1' } }, [
+          el('div', { className: 'ks-asset-subsection-head', text: `固定收支账本（${recurringList.length}）` }),
+          el('div', { className: 'ks-recurring-summary', dataset: { ksRecurringSummary: '1' } }, [
+            el('span', { text: `月入 +${formatGroupedInt(cashflowSummary.monthlyIncomePrimary)} ${primaryMeta.name}` }),
+            el('span', { text: `月支 -${formatGroupedInt(cashflowSummary.monthlyExpensePrimary)} ${primaryMeta.name}` }),
+            el('strong', {
+              className: netCredits >= 0 ? 'ks-net-pos' : 'ks-net-neg',
+              text: `月度净现金流 ${netSign}${formatGroupedInt(Math.abs(netPrimary))} ${primaryMeta.name}（≈ ${netCredSign}${formatGroupedCredit(Math.abs(netCredits), econ)} ◈）`,
+            }),
+          ]),
+        ]);
+
+        if (!recurringList.length) {
+          ledgerBox.appendChild(el('div', { className: 'ks-empty-compact', text: '暂无固定周期收支条目' }));
+        } else {
+          recurringList.forEach(item => {
+            const itemKey = safeText(item.key || item.id).trim();
+            const curMeta = resolveCurrencyDisplayMeta(item.currencyId || item.currency || 'primary', worldCfg);
+            const unit = curMeta.isStandardCredit ? '◈' : curMeta.name;
+            const sign = item.direction === '收入' ? '+' : '-';
+            const isEditableRecurring = !item.synthetic && item.source !== 'asset_rent' && item.source !== 'asset_maintenance' && item.source !== 'synthetic';
+            const rowActions = [];
+            if (isEditableRecurring && itemKey) {
+              const toggleBtn = el('button', {
+                type: 'button',
+                className: 'ks-asset-toggle-btn',
+                text: item.enabled ? '停用' : '启用',
+                disabled: readOnly,
+                dataset: { ksRecurringAction: 'toggle', ksRecurringKey: itemKey },
+                attrs: { 'aria-disabled': readOnly ? 'true' : 'false' },
+              });
+              toggleBtn.addEventListener('click', withButtonLock(toggleBtn, async ev => {
+                ev.stopPropagation?.();
+                if (destroyed || isHistoricalFloor(root)) return;
+                const r = await toggleRecurringCashflow(itemKey);
+                if (r.ok) showToast('success', `${item.name} 已${r.enabled ? '启用' : '停用'}`);
+              }));
+              const delBtn = el('button', {
+                type: 'button',
+                className: 'ks-asset-toggle-btn',
+                text: '删除',
+                disabled: readOnly,
+                dataset: { ksRecurringAction: 'delete', ksRecurringKey: itemKey },
+                attrs: { 'aria-disabled': readOnly ? 'true' : 'false' },
+              });
+              delBtn.addEventListener('click', withButtonLock(delBtn, async ev => {
+                ev.stopPropagation?.();
+                if (destroyed || isHistoricalFloor(root)) return;
+                const r = await removeRecurringCashflow(itemKey);
+                if (r.ok) showToast('success', `已删除固定收支「${item.name}」`);
+              }));
+              rowActions.push(toggleBtn, delBtn);
+            }
+            ledgerBox.appendChild(el('div', {
+              className: `ks-recurring-row${item.enabled ? '' : ' is-disabled'}`,
+              dataset: { ksRecurringItem: itemKey, ksRecurringDirection: item.direction },
+            }, [
+              el('div', { className: 'ks-asset-card-main' }, [
+                el('div', { className: 'ks-asset-card-head' }, [
+                  el('strong', { text: item.name }),
+                  el('span', { className: 'ks-tag', text: item.category }),
+                  el('span', {
+                    className: `ks-tag ${item.direction === '收入' ? 'ks-tag-accent' : 'ks-tag-expense'}`,
+                    text: `${sign}${formatGroupedInt(item.amount)} ${unit} / ${item.periodDays}天`,
+                  }),
+                  !item.enabled ? el('span', { className: 'ks-tag', text: '已停用' }) : null,
+                ]),
+                item.note ? el('div', { className: 'ks-list-row-desc', text: item.note }) : null,
+              ]),
+              rowActions.length ? el('div', { className: 'ks-asset-card-actions' }, rowActions) : null,
+            ]));
+          });
+        }
+
+        if (!readOnly) {
+          const nameIn = el('input', { className: 'ks-input', placeholder: '条目名（如事务所俸禄/分红）', dataset: { ksRecurringField: 'name' } });
+          const dirSel = el('select', { className: 'ks-input', dataset: { ksRecurringField: 'direction' }, attrs: { 'aria-label': '收支方向' } }, [
+            el('option', { value: '支出', text: '支出' }),
+            el('option', { value: '收入', text: '收入' }),
+          ]);
+          const amtIn = el('input', { className: 'ks-input', type: 'number', placeholder: `金额(${primaryMeta.name})`, dataset: { ksRecurringField: 'amount' } });
+          const daysIn = el('input', { className: 'ks-input', type: 'number', value: '30', placeholder: '周期天数', dataset: { ksRecurringField: 'periodDays' } });
+          const addBtn = el('button', {
+            type: 'button',
+            className: 'ks-asset-toggle-btn',
+            text: '新增条目',
+            dataset: { ksRecurringAction: 'add' },
+          });
+          addBtn.addEventListener('click', withButtonLock(addBtn, async ev => {
+            ev.stopPropagation?.();
+            if (destroyed || isHistoricalFloor(root)) return;
+            const r = await upsertRecurringCashflow({
+              显示名: nameIn.value.trim(),
+              方向: dirSel.value,
+              分类: dirSel.value === '收入' ? '薪资' : '固定支出',
+              金额: Number(amtIn.value),
+              币种: 'primary',
+              周期天数: Number(daysIn.value) || 30,
+            });
+            if (r.ok) {
+              nameIn.value = '';
+              amtIn.value = '';
+              showToast('success', '已添加固定收支条目');
+            } else {
+              showToast('warning', r.reason || '添加失败');
+            }
+          }));
+          ledgerBox.appendChild(el('div', { className: 'ks-recurring-add-form', dataset: { ksRecurringAddForm: '1' } }, [
+            nameIn, dirSel, amtIn, daysIn, addBtn,
+          ]));
+        }
+
+        box.appendChild(ledgerBox);
+      }
     });
   }
 
@@ -19195,7 +25717,119 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     const rawInnerThought = safeText(activeRole.innerThought || '').trim();
     const maskedInnerThought = rawInnerThought ? maskFieldText(rawInnerThought) : '本轮心里话尚未更新';
 
-    {const t=KSTactics.get(state),v=KSTactics.inspect(state,t,activeRole.id,REG);const known=KSKit.profile(t,activeRole.id).byPlayer||t.knowledge.some(x=>x.viewer==='玩家'&&x.target===activeRole.id&&x.key==='识破');setFieldText(root,'combatPower',(v.hidden?'外显 ':'')+'Lv.'+v.level+' · '+KSScale.caption(KSScale.label(v.level))+(v.hidden&&known?'（真实 Lv.'+v.real+' · '+KSScale.caption(KSScale.label(v.real))+'）':''));}
+    {
+      const t = KSTactics.get(state);
+      const v = KSTactics.inspect(state, t, activeRole.id, REG);
+      const known = KSKit.profile(t, activeRole.id).byPlayer || t.knowledge.some(x => x.viewer === '玩家' && x.target === activeRole.id && x.key === '识破');
+      // P1-17 & P2-06: Single-pass authoritative presence/possession check via KSScale.rolePresence
+      const presence = typeof KSScale?.rolePresence === 'function'
+        ? KSScale.rolePresence(state, activeRole.id, t)
+        : null;
+      const rawBindings = Array.isArray(t?.activeBindings) ? t.activeBindings : [];
+      const activeBind = rawBindings.find(b => b && (b.bodyId === activeRole.id || b.targetId === activeRole.id || b.id === activeRole.id)) || null;
+      const isPureBoost = Boolean(activeBind && !activeBind.isShell && (
+        activeBind.kind === 'powerBoost'
+        || activeBind.mode === 'powerBoost'
+        || activeBind.type === 'powerBoost'
+        || (activeBind.controllerId && activeBind.controllerId === activeRole.id)
+      ));
+      const isShell = Boolean(presence ? presence.isShell : (
+        activeBind?.isShell
+        || activeBind?.mode === 'shell'
+        || activeBind?.kind === 'shell'
+        || activeRole.record?.即时状态?.原身空壳 === true
+        || activeRole.record?.即时状态?.意识空壳 === true
+        || activeRole.record?.即时状态?.离魂空壳 === true
+      ));
+      const isPossessed = Boolean(!isShell && (presence ? presence.isPossessed : (activeBind && !isPureBoost)));
+      const ctrlId = safeText(presence?.controllerId || (!isPureBoost ? (activeBind?.controllerId || activeBind?.操控者) : '') || '').trim();
+      const rawCtrlName = safeText(presence?.controllerName || (!isPureBoost ? activeBind?.controllerName : '') || '').trim();
+      const ctrlName = safeText(
+        (ctrlId === '玩家' || rawCtrlName === '玩家')
+          ? (state.身份?.姓名 || '玩家')
+          : (rawCtrlName || state.角色状态?.[ctrlId]?.显示名 || ctrlId || (!isPureBoost ? (activeBind?.label || activeBind?.name) : '') || ''),
+      ).trim();
+      const basePowerText = (v.hidden ? '外显 ' : '') + 'Lv.' + v.level + ' · ' + KSScale.caption(KSScale.label(v.level))
+        + (v.hidden && known ? '（真实 Lv.' + v.real + ' · ' + KSScale.caption(KSScale.label(v.real)) + '）' : '');
+      const roleView = (isPossessed && typeof KSTactics.resolveView === 'function')
+        ? KSTactics.resolveView(state, t, activeRole.id, REG)
+        : null;
+      const tempLv = (isPossessed && Number.isFinite(Number(roleView?.powerLevel))) ? Number(roleView.powerLevel) : null;
+      setFieldText(
+        root,
+        'combatPower',
+        tempLv !== null && tempLv !== v.level
+          ? `接管 Lv.${tempLv} · ${KSScale.caption(KSScale.label(tempLv))}（原身 ${basePowerText}）`
+          : basePowerText,
+      );
+
+      // Render temporary consciousness / possession / empty-shell status strip without mutating permanent role attributes
+      const bindHost = queryOne(root, '[data-field="roleFormBar"], [data-field="formSwitchSlot"]')?.parentNode
+        || queryOne(root, '[data-field="presence"]')?.parentNode
+        || null;
+      let bindBar = queryOne(root, '[data-ks-role-binding-bar="1"]');
+      if (isPossessed || isShell) {
+        if (!bindBar && bindHost) {
+          bindBar = el('div', { className: 'ks-role-binding-bar', dataset: { ksRoleBindingBar: '1' } });
+          bindHost.appendChild(bindBar);
+        }
+        if (bindBar) {
+          clearNode(bindBar);
+          bindBar.hidden = false;
+          const bindTag = safeText(activeBind?.label || activeBind?.name || '').trim();
+          const labelSuffix = bindTag ? `（${bindTag}）` : '';
+          const statusMsg = isShell
+            ? '意识状态：原身空壳（意识暂离，肉身处于现场）'
+            : `当前由【${ctrlName || '外在意识'}】接管行动${labelSuffix}`;
+          bindBar.appendChild(el('span', { className: 'ks-role-binding-text', text: statusMsg }));
+          if (!roleReadOnly) {
+            const releaseBtn = el('button', {
+              type: 'button',
+              className: 'ks-btn ks-btn-sm ks-role-binding-release',
+              text: '解除控制',
+              dataset: { ksAction: 'release-role-binding', ksRoleId: activeRole.id },
+            });
+            releaseBtn.addEventListener('click', withButtonLock(releaseBtn, async ev => {
+              ev.stopPropagation?.();
+              if (destroyed || isHistoricalFloor(root)) return;
+              await commitUserChanges(s => {
+                const tac = KSTactics.get(s);
+                if (Array.isArray(tac?.statuses) && typeof KSTactics.remove === 'function') {
+                  const toDrop = tac.statuses.filter(e => e && (
+                    (e.owner === activeRole.id && (e.bind || e.shellOf))
+                    || (e.bind?.原身空壳 && e.caster === activeRole.id)
+                  ));
+                  toDrop.forEach(e => {
+                    try { KSTactics.remove(tac, s, e); } catch {}
+                  });
+                }
+                if (typeof KSTactics.syncActiveBindings === 'function') {
+                  KSTactics.syncActiveBindings(s, tac, getLiveRegistry());
+                }
+                if (Array.isArray(tac?.activeBindings)) {
+                  tac.activeBindings = tac.activeBindings.filter(b => b && b.bodyId !== activeRole.id && b.targetId !== activeRole.id && b.id !== activeRole.id);
+                  if (tac.activeBindings.length === 0) delete tac.activeBindings;
+                }
+                const rec = s.角色状态?.[activeRole.id];
+                if (rec?.即时状态) {
+                  delete rec.即时状态.附身控制;
+                  delete rec.即时状态.原身空壳;
+                  delete rec.即时状态.意识空壳;
+                  delete rec.即时状态.离魂空壳;
+                }
+                if (s.能力 && tac) s.能力.战术 = tac;
+                return true;
+              }, { source: 'release-role-binding' });
+              refreshStatusBars();
+            }));
+            bindBar.appendChild(releaseBtn);
+          }
+        }
+      } else if (bindBar) {
+        clearNode(bindBar);
+        bindBar.hidden = true;
+      }
+    }
     setFieldText(root, 'affinity', activeRole.bondAffinity || '');
     setFieldText(root, 'exclusiveGear', gearDisplay || '无');
     setFieldText(root, 'specialMark', markDisplay || '无');
@@ -20138,7 +26772,7 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
     });
     if (!readOnly) return;
     restoredView.delete(root);
-    for (const btn of queryAll(root, '[data-ks-form-target], [data-ks-asset-action], [data-ks-action="settle-assets"], [data-ks-status-action="settle-assets"], [data-ks-battle-edit], .ks-hub-check input, .custom-ks-hub-check input, .ks-hub-select, .custom-ks-hub-select')) {
+    for (const btn of queryAll(root, '[data-ks-form-target], [data-ks-asset-action], [data-ks-recurring-action], [data-ks-action="settle-assets"], [data-ks-status-action="settle-assets"], [data-ks-battle-edit], .ks-hub-check input, .custom-ks-hub-check input, .ks-hub-select, .custom-ks-hub-select')) {
       btn.disabled = true;
       btn.setAttribute('aria-disabled', 'true');
     }
@@ -22224,9 +28858,10 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const world = state.世界 || {};
       const control = state.控制 || {};
       const activeWorld = getWorldEntry(world.作品ID);
-      const curCh = Math.max(1, Math.round(Number(world.章节号) || 1));
+      const curCh = normalizeChapterNum(world.章节号, 1);
       const backup = loadPlotBackup();
       const trans = loadTransPromptState();
+      const deathLocked = isPlayerCurrentlyDead(state);
 
       // Summary grid
       body.appendChild(el('div', { className: 'ks-stat-grid' }, [
@@ -22235,13 +28870,30 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
         el('div', { className: 'ks-stat-card' }, [el('span', { text: '当前模式' }), el('strong', { text: safeText(world.模式 || '主线') })]),
       ]));
 
+      if (deathLocked) {
+        const openDeathModalBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm ks-btn-primary',
+          text: '打开死亡再入面板',
+          dataset: { ksPlotAction: 'open-death-reentry-banner' },
+          on: { click: () => openDeathReentryModal({ trigger: 'confirmedDeath' }) },
+        });
+        body.appendChild(el('div', { className: 'ks-banner ks-banner-warn', dataset: { ksPlotDeathLock: '1' } }, [
+          el('span', { text: '当前世界处于死亡锁定状态：推章、跳章与撤销已锁定，请通过死亡再入面板选择重塑再入、冻结跨界或解冻他界。' }),
+          openDeathModalBtn,
+        ]));
+      }
+
       // Undo banner (A-P1-08: always visible — active when backup exists, muted disabled state when none)
       if (backup) {
+        const undoBlocked = deathLocked || backup.sourcePlayerDead === true;
         const undoBtn = el('button', {
           type: 'button',
           className: 'ks-btn ks-btn-sm ks-btn-primary',
-          text: '撤销上次推进',
+          text: undoBlocked ? '撤销已锁定（死亡态）' : '撤销上次推进',
+          disabled: undoBlocked,
           dataset: { ksPlotAction: 'undo' },
+          attrs: { 'aria-disabled': undoBlocked ? 'true' : 'false' },
         });
         undoBtn.addEventListener('click', withButtonLock(undoBtn, async () => {
           const res = await undoLastPlotJump();
@@ -22289,25 +28941,31 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       }
 
       // World switcher & Chapter selector
-      const worldSelect = el('select', { className: 'ks-input', attrs: { 'aria-label': '选择世界' } });
+      const worldSelect = el('select', { className: 'ks-input', disabled: deathLocked, attrs: { 'aria-label': '选择世界' } });
       getWorldList().forEach(w => {
         const opt = el('option', { value: w.id, text: w.name });
         if (w.id === activeWorld.id) opt.selected = true;
         worldSelect.appendChild(opt);
       });
 
-      const chapterSelect = el('select', { className: 'ks-input', attrs: { 'aria-label': '选择章节' } });
+      const chapterSelect = el('select', { className: 'ks-input', disabled: deathLocked, attrs: { 'aria-label': '选择章节' } });
       const fillChapters = wId => {
         clearNode(chapterSelect);
         const w = getWorldEntry(wId);
         const targetDefaultCh = w.id === activeWorld.id
           ? curCh
-          : Math.max(1, Math.round(Number(w.defaultChapter) || 1));
-        (w.chapters || []).forEach(ch => {
+          : normalizeChapterNum(w.defaultChapter, 1);
+        const chList = Array.isArray(w.chapters) ? w.chapters : [];
+        chList.forEach(ch => {
           const opt = el('option', { value: String(ch.num), text: formatChapterDisplay(ch.num, ch.title) });
           if (Number(ch.num) === targetDefaultCh) opt.selected = true;
           chapterSelect.appendChild(opt);
         });
+        if (!chList.some(ch => Number(ch.num) === targetDefaultCh)) {
+          const customOpt = el('option', { value: String(targetDefaultCh), text: formatChapterDisplay(targetDefaultCh, '自定义') });
+          customOpt.selected = true;
+          chapterSelect.appendChild(customOpt);
+        }
       };
       fillChapters(activeWorld.id);
       worldSelect.addEventListener('change', () => fillChapters(worldSelect.value));
@@ -22315,31 +28973,114 @@ function computeDueAssetIncome(asset, currentGameTimeStr) {
       const advanceBtn = el('button', {
         type: 'button',
         className: 'ks-btn ks-btn-primary',
-        text: '推进至下一章',
+        text: deathLocked ? '推进已锁定（死亡态）' : '推进至下一章',
+        disabled: deathLocked,
         dataset: { ksPlotAction: 'advance' },
+        attrs: { 'aria-disabled': deathLocked ? 'true' : 'false' },
       });
       advanceBtn.addEventListener('click', withButtonLock(advanceBtn, async () => {
-        await advancePlotChapter({ workId: activeWorld.id });
-        showToast('success', '已推进章节');
-        openPlotConsole();
+        const advRes = await advancePlotChapter({ workId: activeWorld.id });
+        if (advRes?.ok) {
+          showToast('success', '已推进章节');
+          openPlotConsole();
+        } else {
+          showToast('warning', advRes?.reason || '推进章节失败');
+        }
       }));
 
       const jumpBtn = el('button', {
         type: 'button',
         className: 'ks-btn',
-        text: '跳转到所选世界/章节',
+        text: deathLocked ? '跳转已锁定（死亡态）' : '跳转到所选世界/章节',
+        disabled: deathLocked,
         dataset: { ksPlotAction: 'jump' },
+        attrs: { 'aria-disabled': deathLocked ? 'true' : 'false' },
       });
       jumpBtn.addEventListener('click', withButtonLock(jumpBtn, async () => {
-        await jumpToChapter({ workId: worldSelect.value, chapter: Number(chapterSelect.value) || 1 });
-        showToast('success', '已切换章节并注入过渡提示');
-        openPlotConsole();
+        const targetWorldObj = getWorldEntry(worldSelect.value);
+        const jumpRes = await jumpToChapter({
+          workId: worldSelect.value,
+          chapter: normalizeChapterNum(chapterSelect.value, normalizeChapterNum(targetWorldObj?.defaultChapter, 1)),
+        });
+        if (jumpRes?.ok) {
+          showToast('success', '已切换章节并注入过渡提示');
+          openPlotConsole();
+        } else {
+          showToast('warning', jumpRes?.reason || '切换章节失败');
+        }
       }));
 
       body.appendChild(el('div', { className: 'ks-section-box' }, [
         el('h4', { text: '世界切换与章节推进' }),
         el('div', { className: 'ks-form-row' }, [worldSelect, chapterSelect]),
         el('div', { className: 'ks-btn-row' }, [advanceBtn, jumpBtn]),
+      ]));
+
+      // Frozen Worlds & Death Re-entry Management (v0.5.24)
+      const frozenWorlds = listFrozenWorlds({ allChats: true });
+      const openReentryBtn = el('button', {
+        type: 'button',
+        className: 'ks-btn ks-btn-sm ks-btn-primary',
+        text: frozenWorlds.length > 0 ? `打开冻结世界 / 再入面板（${frozenWorlds.length}）` : '打开冻结世界 / 再入面板',
+        dataset: { ksPlotAction: 'open-death-reentry' },
+        on: { click: () => openDeathReentryModal({ trigger: 'manual' }) },
+      });
+      const plotFrozenRows = frozenWorlds.map(snap => {
+        const makePlotThawChk = (key, label) => {
+          const input = el('input', { type: 'checkbox', dataset: { ksThawCheck: key, ksPlotThawCheck: key, ksFreezeId: snap.freezeId } });
+          input.checked = true;
+          const wrap = el('label', { className: 'ks-reentry-check' }, [input, el('span', { text: label })]);
+          return { wrap, input };
+        };
+        const pChkSkills = makePlotThawChk('keepCurrentSkills', '保留当前技能');
+        const pChkInv = makePlotThawChk('keepCurrentInventory', '保留当前装备与背包');
+        const pChkMem = makePlotThawChk('keepCurrentMemories', '保留异界记忆');
+        const quickThawBtn = el('button', {
+          type: 'button',
+          className: 'ks-btn ks-btn-sm',
+          text: '解冻重返',
+          dataset: { ksPlotAction: 'thaw-frozen', ksFreezeId: snap.freezeId },
+        });
+        quickThawBtn.addEventListener('click', withButtonLock(quickThawBtn, async () => {
+          const res = await thawFrozenWorld(snap.freezeId, {
+            sourceChatId: snap.chatId || '',
+            sourceFreezeFloor: snap.freezeFloor,
+            sourceFreezeSwipe: snap.freezeSwipe,
+            sourceFreezeSendDate: snap.freezeSendDate || '',
+            sourceSlotKey: snap.slotKey || '',
+            sourceSlotRevision: snap.slotRevision || '',
+            allowCrossChatImport: snap.isCurrentChat === false,
+            keepCurrentSkills: pChkSkills.input.checked,
+            keepCurrentInventory: pChkInv.input.checked,
+            keepCurrentMemories: pChkMem.input.checked,
+          });
+          if (res.ok) {
+            showToast('success', `已解冻重返「${res.worldName}」· ${res.timePoint}`);
+            openPlotConsole();
+          } else {
+            showToast('warning', res.reason);
+          }
+        }));
+        return el('div', { className: 'ks-frozen-item', dataset: { ksPlotFrozenItem: snap.freezeId } }, [
+          el('div', { className: 'ks-row-between' }, [
+            el('div', {}, [
+              el('strong', { text: `${snap.worldName} · ${formatChapterDisplay(snap.chapter, snap.chapterTitle)}（${snap.timePoint || '原冻结时刻'}）` }),
+              snap.afterglow ? el('div', { className: 'ks-hint-text', text: `未散余波：${snap.afterglow}` }) : null,
+            ]),
+            quickThawBtn,
+          ]),
+          el('div', { className: 'ks-reentry-checks' }, [pChkSkills.wrap, pChkInv.wrap, pChkMem.wrap]),
+        ]);
+      });
+      body.appendChild(el('div', { className: 'ks-section-box', dataset: { ksPlotFrozenSection: '1' } }, [
+        el('div', { className: 'ks-row-between' }, [
+          el('h4', { text: '冻结世界与再入抉择' }),
+          openReentryBtn,
+        ]),
+        el('div', { className: 'ks-hint-text', text: '可将当前世界连同未散战局余波冻结后前往他界修行，或自选时间点解冻重返、就地重塑再入。' }),
+        plotFrozenRows.length > 0
+          ? el('div', { className: 'ks-list' }, plotFrozenRows)
+          : el('div', { className: 'ks-empty-compact', text: '暂无已冻结世界' }),
       ]));
 
       // Mode toggles with 1-line explanations distinguishing Free / Free Explore / Epilogue (A-P1-08)
@@ -23961,7 +30702,22 @@ select.custom-ks-input,select.custom-ks-select,select.ks-input,select.ks-select{
 .ks-asset-toggle-btn,.custom-ks-asset-toggle-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 11px;border:1px solid rgba(148,163,184,.48);border-radius:999px;background:rgba(30,41,59,.94);color:#e2e8f0;font:inherit;font-size:11.5px;font-weight:600;line-height:1.25;cursor:pointer;white-space:nowrap}
 .ks-asset-toggle-btn:hover:not(:disabled),.custom-ks-asset-toggle-btn:hover:not(:disabled){border-color:#7dd3fc;background:rgba(51,65,85,.96);color:#f8fafc}
 .ks-asset-toggle-btn[aria-pressed="true"],.custom-ks-asset-toggle-btn[aria-pressed="true"]{border-color:rgba(52,211,153,.68);background:rgba(16,185,129,.22);color:#6ee7b7}
-[data-ks-readonly="true"] .ks-inv-gift-btn,[data-ks-readonly="true"] .custom-ks-inv-gift-btn,[data-ks-readonly="true"] .ks-asset-toggle-btn,[data-ks-readonly="true"] .custom-ks-asset-toggle-btn,[data-ks-readonly="true"] .ks-asset-settle-btn,[data-ks-readonly="true"] .custom-ks-asset-settle-btn{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
+.ks-asset-bucket,.custom-ks-asset-bucket{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%}
+.ks-asset-subsection-head,.custom-ks-asset-subsection-head{font-size:12px;font-weight:700;color:#bae6fd;letter-spacing:.02em;padding:2px 0 4px;border-bottom:1px solid rgba(56,189,248,.22)}
+.ks-asset-card-rented,.custom-ks-asset-card-rented{border-color:rgba(56,189,248,.34);background:rgba(15,23,42,.78)}
+.ks-tag-rented,.custom-ks-tag-rented{border-color:rgba(56,189,248,.58);background:rgba(14,165,233,.20);color:#7dd3fc}
+.ks-tag-expense,.custom-ks-tag-expense{border-color:rgba(248,113,113,.52);background:rgba(239,68,68,.18);color:#fca5a5}
+.ks-asset-buyout-btn,.custom-ks-asset-buyout-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 11px;border:1px solid rgba(251,191,36,.68);border-radius:999px;background:rgba(245,158,11,.22);color:#fde68a;font:inherit;font-size:11.5px;font-weight:700;line-height:1.25;cursor:pointer;white-space:nowrap}
+.ks-asset-buyout-btn:hover:not(:disabled),.custom-ks-asset-buyout-btn:hover:not(:disabled){border-color:#fde68a;background:rgba(245,158,11,.34);color:#fffbeb}
+.ks-recurring-ledger,.custom-ks-recurring-ledger{display:flex;flex-direction:column;gap:7px;margin-top:4px;min-width:0;max-width:100%}
+.ks-recurring-summary,.custom-ks-recurring-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 9px;border-radius:8px;border:1px solid rgba(56,189,248,.24);background:rgba(15,23,42,.76);color:#cbd5e1;font-size:11.5px}
+.ks-net-pos,.custom-ks-net-pos{color:#6ee7b7}
+.ks-net-neg,.custom-ks-net-neg{color:#fca5a5}
+.ks-recurring-row,.custom-ks-recurring-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.22);background:rgba(15,23,42,.70)}
+.ks-recurring-row.is-disabled,.custom-ks-recurring-row.is-disabled,.ks-recurring-row.custom-is-disabled,.custom-ks-recurring-row.custom-is-disabled{opacity:.56}
+.ks-recurring-add-form,.custom-ks-recurring-add-form{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px}
+.ks-recurring-add-form .ks-input,.custom-ks-recurring-add-form .custom-ks-input,.ks-recurring-add-form .custom-ks-input,.custom-ks-recurring-add-form .ks-input{flex:1 1 92px;min-width:0;padding:4px 8px;font-size:11.5px}
+[data-ks-readonly="true"] .ks-inv-gift-btn,[data-ks-readonly="true"] .custom-ks-inv-gift-btn,[data-ks-readonly="true"] .ks-asset-toggle-btn,[data-ks-readonly="true"] .custom-ks-asset-toggle-btn,[data-ks-readonly="true"] .ks-asset-buyout-btn,[data-ks-readonly="true"] .custom-ks-asset-buyout-btn,[data-ks-readonly="true"] .ks-asset-settle-btn,[data-ks-readonly="true"] .custom-ks-asset-settle-btn{opacity:.42;cursor:not-allowed;filter:grayscale(.45)}
 .ks-micro-edit-btn,.custom-ks-micro-edit-btn{border:none;background:transparent;color:#94a3b8;cursor:pointer;padding:0 4px;font-size:12px}
 .ks-micro-edit-btn:hover,.custom-ks-micro-edit-btn:hover{color:#38bdf8}
 /* Stage v0.3.6 Layout A (DOMPurify-immune triple-insurance mirror of status-bar-shell.html!) */
@@ -24293,6 +31049,21 @@ button:is(.ks-inv-item,.custom-ks-inv-item)[data-ks-item-key]:hover,:is(.ks-opti
 [data-ks-detail-mode="split"]{position:sticky!important;inset:auto!important;top:0!important;width:auto!important;height:var(--ks-detail-height)!important;min-height:0!important;max-height:var(--ks-detail-height)!important;display:block!important;padding:0!important;background:transparent!important;z-index:1!important;min-width:0;border-left:1px solid #ffffff26;border-radius:0!important}
 [data-ks-detail-mode="split"] > :is(.ks-modal,.custom-ks-modal){width:100%!important;max-width:none!important;height:100%!important;min-height:0!important;max-height:100%!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
 :is(.ks-status-root,.custom-ks-status-root) [data-field="combatPower"]{font-variant-numeric:tabular-nums}
+:is(.ks-role-binding-bar,.custom-ks-role-binding-bar){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,.14);border:1px solid rgba(251,191,36,.36);color:#fef3c7;font-size:12px;line-height:1.45}
+:is(.ks-role-binding-bar,.custom-ks-role-binding-bar)[hidden]{display:none!important}
+.ks-reentry-card,.custom-ks-reentry-card{display:flex;flex-direction:column;gap:8px}
+.ks-reentry-summary-lines,.custom-ks-reentry-summary-lines{display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.5}
+.ks-reentry-textarea,.custom-ks-reentry-textarea{width:100%;min-height:68px;resize:vertical;box-sizing:border-box;font-family:inherit;line-height:1.5}
+.ks-reentry-checks,.custom-ks-reentry-checks{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.ks-reentry-check,.custom-ks-reentry-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#e2e8f0;cursor:pointer}
+.ks-frozen-list,.custom-ks-frozen-list{display:flex;flex-direction:column;gap:8px}
+.ks-frozen-item,.custom-ks-frozen-item{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:rgba(15,23,42,.66);border:1px solid rgba(148,163,184,.22)}
+.ks-frozen-head,.custom-ks-frozen-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:#f8fafc}
+.ks-frozen-afterglow,.custom-ks-frozen-afterglow{font-size:12px;color:#fde68a;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:420px){
+.ks-reentry-checks,.custom-ks-reentry-checks{flex-direction:column;align-items:flex-start}
+.ks-frozen-item .ks-form-row,.custom-ks-frozen-item .custom-ks-form-row{flex-direction:column;align-items:stretch}
+}
 
 `;
     // 酒馆将消息内的类名改成 custom-*，且把消息样式限制在 .mes_text 内。
@@ -24327,6 +31098,7 @@ button:is(.ks-inv-item,.custom-ks-inv-item)[data-ks-item-key]:hover,:is(.ks-opti
       ['ks-worldbook-console', makeForwarder('openWorldbookConsole'), '打开多世界世界书控制'],
       ['ks-quick-options', makeForwarder('openQuickOptions'), '打开快捷行动选项抽屉'],
       ['ks-visuals', makeForwarder('openVisualsConsole'), '打开自定义立绘与背景管理'],
+      ['ks-reentry', makeForwarder('openDeathReentryModal'), '打开冻结世界与死亡再入面板'],
       ['ks-cloud-update', makeForwarder('checkCloudUpdates'), '检查并同步云端脚本与注册表更新'],
     ];
     defs.forEach(([cmd, handler, desc]) => {
@@ -25090,9 +31862,9 @@ const KSGraph = (() => {
   const outputs = {
     '如果…否则…':['then','else'], '重复与连招':['body'], '加减状态':['blocks']
   };
-  const branches = b => b.event?['body']:Object.hasOwn(outputs,b.op) ? outputs[b.op] : [];
+  const branches = b => b.event?['body']:b.op==='加减状态'&&Array.isArray(b.onExit)?['blocks','onExit']:Object.hasOwn(outputs,b.op) ? outputs[b.op] : [];
   const ports = b => [...branches(b),'next'];
-  const names = {then:'成立（是）',else:'不成立（否）',body:'连招体',blocks:'状态生效时',next:'下一步'};
+  const names = {then:'成立（是）',else:'不成立（否）',body:'连招体',blocks:'状态生效时',onExit:'退出时',next:'下一步'};
   const colors = {
     '什么时候发动':'#ffb866','无视限制':'#7ce2be','加减状态':'#64cfff','赋予能力':'#5de0d1',
     '改写结果':'#ff8198','自由特例':'#ffd37a','附带代价':'#ff9c79','改骰子':'#bd9aff',
@@ -25239,14 +32011,32 @@ const KSGraph = (() => {
     if(b!=null)n.links.then=b;
     if(a!=null)n.links.else=a;
   }
+  function describeExpr(expr){
+    if(typeof expr==='number'||typeof expr==='boolean')return String(expr);
+    if(typeof expr==='string')return expr;
+    if(!Array.isArray(expr)||!expr.length)return '0';
+    const [op,...args]=expr;
+    if(op==='读'){
+      const [who,dim,k]=args;
+      return who+(k?'「'+k+'」':'')+dim;
+    }
+    if(op==='过去')return args[0]+'轮前的'+describeExpr(args[1]);
+    if(op==='not'||op==='非')return '非('+describeExpr(args[0])+')';
+    if(op==='if'||op==='如果')return '若('+describeExpr(args[0])+')则'+describeExpr(args[1])+'否则'+describeExpr(args[2]);
+    if(op==='clamp')return '区间('+args.map(describeExpr).join(', ')+')';
+    if(['min','max','abs','floor','ceil','合并','计数'].includes(op))return op+'('+args.map(describeExpr).join(', ')+')';
+    if(args.length===1&&op==='-')return '-'+describeExpr(args[0]);
+    return '('+args.map(describeExpr).join(' '+op+' ')+')';
+  }
   const when=b=>{
     const w=b.when||'总是', key=b.check||b.key||'未命名';
     const cmp=(b.compare||'≥')+(b.threshold??b.value??0);
-    const txt=({'读数':(b.subject||'自身')+'的'+key+(b.pool||'计数')+cmp,'来招性质':'来招含'+key,'布尔位':key==='来招为魔术'?'来招为魔术':key+'成立','计数':(b.subject||'自身')+key+'的层数'+cmp,'骰点':'骰点'+cmp,'有状态':(b.subject||'自身')+'有「'+key+'」状态','标记':'已标记「'+key+'」','总是':'无条件'})[w] || w;
+    const txt=({'读数':(b.subject||'自身')+'的'+key+(b.pool||'计数')+cmp,'来招性质':'来招含'+key,'布尔位':key==='来招为魔术'?'来招为魔术':key+'成立','计数':(b.subject||'自身')+key+'的层数'+cmp,'骰点':'骰点'+cmp,'有状态':(b.subject||'自身')+'有「'+key+'」状态','标记':'已标记「'+key+'」','表达式':describeExpr(b.expr),'总是':'无条件'})[w] || w;
     return b.not?'不满足「'+txt+'」':txt;
   };
   function describe(b) {
-    const k=String(b.key||'未命名'), target=b.target||'目标',v=b.read?(b.subject||'自身')+'的「'+(b.readKey||k)+'」'+b.read+(b.math?' '+b.math+' '+(b.factor??1):''):b.value??1;
+    const k=String(b.key||'未命名'), target=b.target||'目标';
+    const v=b.expr!==undefined?describeExpr(b.expr):b.read?(b.subject||'自身')+'的「'+(b.readKey||k)+'」'+b.read+(b.math?' '+b.math+' '+(b.factor??1):''):b.value??1;
     const side=b.side&&b.side!=='双方'?'作为'+b.side+'时，':'';
     if(b.event){
       const threshold=(b.compare||'≥')==='≥'?'达到 ':b.compare==='≤'?'降至 ':b.compare==='=='?'等于 ':'变为'+b.compare;
@@ -25258,21 +32048,37 @@ const KSGraph = (() => {
       const what=b.reject==='技能'?'技能受保护，拒绝'+(b.ops||'所有技能操作'):'拦截'+(b.reject==='躯体'?'躯体受到的影响':b.reject);
       return (match?match+' · ':'')+what+(b.once?'（仅一次）':'');
     }
-    if(b.extra)return b.extra==='通知联动'?'触发「'+(b.title||k)+'」':b.extra==='取消来招'?b.extra:
-      b.extra==='追加行动'||b.extra==='拦截脱离'?b.extra+' · '+(b.skill||'普通攻击'):'对'+target+(b.extra==='恢复'?'恢复':(b.title||'追加')+' · '+(b.grade||'重伤'))+' × '+v;
+    if(b.extra){
+      if(b.extra==='通知联动')return '触发「'+(b.title||k)+'」';
+      if(b.extra==='取消来招')return b.extra;
+      if(b.extra==='复活'||b.extra==='复生')return '拦截致死并复生'+(b.title?'（'+b.title+'）':'');
+      if(b.extra==='跨界再入')return '触发跨界再入'+(b.title?'（'+b.title+'）':'');
+      if(b.extra==='追加行动'||b.extra==='拦截脱离')return b.extra+' · '+(b.skill||'普通攻击');
+      return '对'+target+(b.extra==='恢复'?'恢复':(b.title||'追加')+' · '+(b.grade||'重伤'))+' × '+v;
+    }
     switch(b.op) {
       case '如果…否则…':return when(b);
       case '什么时候发动':return when(b)+'时发动';
       case '无视限制':return '无视'+k;
-      case '加减状态':return b.mode==='移除'||b.mode==='解除同名'?'为'+target+(b.mode==='移除'?'移除同源':'解除同名')+k:
-        '给'+target+'施加'+k+(b.read||v!==1?' × '+v:'')+(b.life?'（'+(['回合','按次','分钟'].includes(b.life)?(b.duration??1)+(b.life==='按次'?'次':b.life):b.life)+'）':'');
-      case '赋予能力':return '获得'+k+(k==='专注位上限'?' +'+v:'');
+      case '加减状态':{
+        if(b.mode==='移除'||b.mode==='解除同名')return '为'+target+(b.mode==='移除'?'移除同源':'解除同名')+k;
+        const extras=[];
+        if(b.bind){
+          const who=b.bind.操控者||'施加者';
+          extras.push(b.bind.双向互换?'双向灵魂互换':'由「'+who+'」接管'+(b.bind.原身空壳?'（原身空壳）':''));
+        }
+        const boost=b.powerBoost!==undefined?b.powerBoost:b.临时战力;
+        if(boost!==undefined)extras.push('临时战力 '+describeExpr(boost));
+        if(b.afterglow||b.余波延续)extras.push('余波延续');
+        return '给'+target+'施加'+k+(b.expr!==undefined||b.read||v!==1?' × '+v:'')+(b.life?'（'+(['回合','按次','分钟'].includes(b.life)?(b.duration??1)+(b.life==='按次'?'次':b.life):b.life)+'）':'')+(extras.length?' · '+extras.join('，'):'');
+      }
+      case '赋予能力':return '获得'+k+(b.归属?'（'+b.归属+'）':'')+(k==='专注位上限'?' +'+v:'');
       case '改写结果':return (b.yes===false?'取消':'确保')+k;
       case '自由特例':return target+'：'+(b.key||'填写特例');
-      case '附带代价':return '承受'+v+'层'+k;
+      case '附带代价':return '承受'+v+'层'+k+(b.timing==='爆发后结算'||b.结算时机==='爆发后结算'?'（爆发后结算）':'')+(b.fatalCost||b.燃命致死?' · 致死代价':'');
       case '改骰子':return side+(['重投','预兆换骰'].includes(k)&&b.when&&b.when!=='总是'?when(b)+'时':'')+k+
-        ((k.endsWith('阈值')||['命中门槛','破防力度','重创份量'].includes(k))?(v>0?'+':'')+v:k==='预兆换骰'?'（'+(b.timing||'投后')+'，'+(b.policy||'手动')+'）':'');
-      case '重复与连招':return '重复'+(!b.read&&b.check?'「'+b.check+'」层数对应的':v)+'次';
+        ((k.endsWith('阈值')||['命中门槛','破防力度','重创份量'].includes(k))?(typeof v==='number'&&v>0?'+':'')+v:k==='预兆换骰'?'（'+(b.timing||'投后')+'，'+(b.policy||'手动')+'）':'');
+      case '重复与连招':return '重复'+(b.expr===undefined&&!b.read&&b.check?'「'+b.check+'」层数对应的':v)+'次';
       case '计数与标记':return b.mode==='预存骰子袋'?'往'+k+'预存'+v+'枚骰子':(b.target||'自身')+'的'+k+(b.pool||'')+(b.mode||'增加')+(['标记','清除','耗尽'].includes(b.mode)?'':v);
       case '操作对方技能':case '改写对方积木':return b.mode+(['复制技能','剥夺技能'].includes(b.mode)?'（'+(b.scope||(b.mode==='剥夺技能'?'本回合':'本场'))+'）':' · 对方第'+v+'个「'+k+'」');
       default:return String(b.op);
@@ -25284,7 +32090,13 @@ const KSGraph = (() => {
       if(b.event)return line+'时「'+(narrate(b.body)||'待接效果')+'」';
       if(b.op==='如果…否则…')return '如果'+line+'，就'+(narrate(b.then)||'不做额外处理')+(b.else.length?'，否则'+narrate(b.else):'');
       if(b.op==='重复与连招')return line+'「'+(narrate(b.body)||'待接招式')+'」';
-      if(b.op==='加减状态'&&b.blocks?.length&&(!b.mode||b.mode==='增加'))return line+'，持续期间「'+narrate(b.blocks)+'」';
+      if(b.op==='加减状态'&&(!b.mode||b.mode==='增加')){
+        const parts=[line];
+        if(b.blocks?.length)parts.push('持续期间「'+narrate(b.blocks)+'」');
+        if(b.onExit?.length)parts.push('退出时「'+narrate(b.onExit)+'」');
+        if(b.bind?.战后反噬?.length)parts.push('战后反噬「'+narrate(b.bind.战后反噬)+'」');
+        return parts.join('，');
+      }
       return line;
     }).join('；');
   }
@@ -25303,7 +32115,7 @@ const KSGraph = (() => {
     visit(tree,root);
     return {nodes,edges};
   }
-  return {preview,fromTree,toTree,layout,arrange,ordered,insert,move,connect,incoming,remove,swap,names,ports,colors,wire,width,height,describe,narrate};
+  return {preview,fromTree,toTree,layout,arrange,ordered,insert,move,connect,incoming,remove,swap,names,ports,colors,wire,width,height,describe,describeExpr,narrate};
 })();
 
 // 只将本次创作所需的数据送到玩家指定的连接。
@@ -25325,23 +32137,62 @@ function createSkillAssistant(E, normalizeBlock, narrate) {
     'target作用对象和subject读取对象可选 '+E.atoms.scopes.join('/')+'，指定装备要填gear。pool选'+E.atoms.pools.join('/')+'。计数与标记支持消耗或耗尽，库存填物品名，冷却或剩余次数填技能名。数值可用read指定账本，readKey填名称，math选+ - × ÷，factor填操作数。改骰子可调命中门槛、破防力度、重创份量。side限定攻方或守方。',
     '改写结果可以改用extra选'+E.atoms.additions.join('/')+'，title是联动名或追加效果名，grade轻伤/重伤/溃败，value份数，skill填额外行动要用的技能名。状态的blocks内放回合事件可做持续效果，指定状态持有者或施加者。禁止把骰子操作放到结算之后。',
     '无视限制使用reject拦截'+E.atoms.rejects.join('/')+'，from来源敌方/友方/自身/不限，tags性质，sign仅负面/仅正面/正负全拒，names状态名，ops技能操作'+E.atoms.filters.join('/')+'，多项以顿号分隔。穿越者只需三个被动节点 '+JSON.stringify([{reject:'躯体',tags:'超凡'},{reject:'技能',ops:'禁用、封印、剥夺、复制、全部元改写'},{reject:'状态',names:'疲劳、疲惫'}].map(x=>({op:'无视限制',...x}))),
-    '操作对方技能 mode 选 '+E.meta.join('/')+'，key 对方积木名，value 第几个，复制技能 scope 本场/永久，剥夺可另选本回合。穷尽标准积木仍无法表达的创意才可用自由特例，key 写完整效果，target 为自身或目标。'
+    '操作对方技能 mode 选 '+E.meta.join('/')+'，key 对方积木名，value 第几个，复制技能 scope 本场/永久，剥夺可另选本回合。穷尽标准积木仍无法表达的创意才可用自由特例，key 写完整效果，target 为自身或目标。',
+    'V4 组合与绑定：条件或数值字段支持纯数据 expr 表达式（如 ["读","自身","战力"]、["+",["读","自身","计数","开门"],2]、["过去",1,["读","自身","战力"]]）。赋予能力可标 归属 为 灵魂 或 肉身。加减状态支持 bind 属性绑定（操控者/战力/技艺/灵魂/发言人格/原身空壳/双向互换/战后反噬）、onExit 退出积木链、powerBoost 临时战力、afterglow 余波延续。附带代价支持 timing 设为 爆发后结算 及 fatalCost 燃命致死。事件支持 濒死拦截 与 确认死亡后，改写结果 extra 支持 复活、复生、跨界再入。'
   ].join('\n');
   // 引擎有自己的中间值。入站和改招出站都只接受玩家能在节点上看见和编辑的字段。
-  const conditional='when check compare threshold not subject pool gear';
-  const numberFields=' read readKey subject gear math factor';
+  const conditional='when check compare threshold not subject pool gear expr';
+  const numberFields=' read readKey subject gear math factor expr';
   const schema={
-    '什么时候发动':conditional+' key event body watch onceRound','无视限制':'key reject from sign tags names ops once','赋予能力':'key value',
-    '加减状态':'key mode target life duration stack source blocks value polarity category'+numberFields,'改写结果':'key yes extra title grade value target skill tags'+numberFields,
-    '自由特例':'key target','附带代价':'key value',
+    '什么时候发动':conditional+' key event body watch onceRound','无视限制':'key reject from sign tags names ops once','赋予能力':'key value 归属',
+    '加减状态':'key mode target life duration stack source blocks onExit bind powerBoost 临时战力 afterglow 余波延续 stage value polarity category'+numberFields,'改写结果':'key yes extra title grade value target skill tags'+numberFields,
+    '自由特例':'key target','附带代价':'key value timing 结算时机 fatalCost 燃命致死 afterglow 余波延续'+numberFields,
     '改骰子':'key value timing policy pick bag '+conditional+numberFields,
     '如果…否则…':conditional+' then else','计数与标记':'key mode target value refresh pool'+numberFields,
     '重复与连招':'value check body'+numberFields,'操作对方技能':'mode key value scope','改写对方积木':'mode key value scope'
   };
   const enums={
     compare:['≥','=','≤'],refresh:['不刷新','每天','长休'],policy:['手动','自动'],
-    timing:['投前','投后','皆可'],pick:['最高','最低'],scope:['本回合','本场','永久']
+    pick:['最高','最低'],scope:['本回合','本场','永久'],归属:['灵魂','肉身'],结算时机:['立即','爆发后结算']
   };
+  function publicBind(bind){
+    if(!bind||typeof bind!=='object'||Array.isArray(bind))bad();
+    const out={};
+    for(const key of ['操控者','附身名称','战力','临时战力','取值时机','技艺','灵魂','发言人格','声口','人格','原身空壳','空壳受创断开','双向互换','组ID','战后反噬','技能']){
+      if(!Object.hasOwn(bind,key))continue;
+      const v=bind[key];
+      if(key==='战后反噬'){if(!Array.isArray(v))bad();out[key]=v.map(publicBlock);continue;}
+      if(key==='技能'){
+        if(!Array.isArray(v))bad();
+        out[key]=v.map(sk=>{
+          if(!sk||typeof sk!=='object'||Array.isArray(sk))bad();
+          if(typeof sk.name!=='string'||!sk.name.trim()||!Array.isArray(sk.blocks))bad();
+          const item={name:sk.name.trim(),blocks:sk.blocks.map(publicBlock)};
+          if(typeof sk.id==='string'&&sk.id.trim())item.id=sk.id.trim();
+          if(typeof sk.kind==='string'&&kinds.includes(sk.kind))item.kind=sk.kind;
+          if(typeof sk.intent==='string'&&E.intents.includes(sk.intent))item.intent=sk.intent;
+          if(typeof sk.tags==='string')item.tags=sk.tags;
+          if(typeof sk.description==='string')item.description=sk.description;
+          if(Number.isFinite(sk.perFight))item.perFight=sk.perFight;
+          if(Number.isFinite(sk.cooldown))item.cooldown=sk.cooldown;
+          if(typeof sk.默认非致命==='boolean')item.默认非致命=sk.默认非致命;
+          if(typeof sk.默认致命==='boolean')item.默认致命=sk.默认致命;
+          return item;
+        });
+        continue;
+      }
+      if(['原身空壳','空壳受创断开','双向互换'].includes(key)){if(typeof v!=='boolean')bad();out[key]=v;continue;}
+      if(key==='战力'){
+        if(typeof v==='string')out[key]=v;
+        else {try{E.atoms.validateExpr(v);}catch{bad();}out[key]=v;}
+        continue;
+      }
+      if(key==='临时战力'){try{E.atoms.validateExpr(v);}catch{bad();}out[key]=v;continue;}
+      if(typeof v!=='string')bad();
+      out[key]=v;
+    }
+    return out;
+  }
   function publicBlock(b){
     if(typeof b==='string'&&b.trim())return b;
     if(!b||typeof b.op!=='string'||!b.op.trim())bad();
@@ -25350,12 +32201,17 @@ function createSkillAssistant(E, normalizeBlock, narrate) {
     for(const key of new Set((fields+' side').split(' '))){
       if(!Object.hasOwn(b,key))continue;
       const v=b[key];
-      if(['then','else','body','blocks'].includes(key)){
+      if(['then','else','body','blocks','onExit'].includes(key)){
         if(!Array.isArray(v))bad();
         row[key]=v.map(publicBlock);continue;
       }
-      if(['yes','not','stack','onceRound','once'].includes(key)){if(typeof v!=='boolean')bad();}
-      else if(['value','duration','threshold','factor'].includes(key)){if(!Number.isFinite(v))bad();}
+      if(key==='bind'){row[key]=publicBind(v);continue;}
+      if(['expr','powerBoost','临时战力'].includes(key)){
+        try{E.atoms.validateExpr(v);}catch{bad();}
+        row[key]=v;continue;
+      }
+      if(['yes','not','stack','onceRound','once','fatalCost','燃命致死'].includes(key)){if(typeof v!=='boolean')bad();}
+      else if(['value','duration','threshold','factor','stage'].includes(key)){if(!Number.isFinite(v))bad();}
       else if(typeof v!=='string')bad();
       row[key]=v;
     }
@@ -25374,14 +32230,21 @@ function createSkillAssistant(E, normalizeBlock, narrate) {
       if(b.op==='什么时候发动'&&!b.when&&!b.key||b.op==='改写结果'&&b.yes===undefined)bad();
       if(['操作对方技能','改写对方积木'].includes(b.op)&&!b.mode)bad();
       for(const [key,allowed] of Object.entries(enums))if(b[key]!=null&&!allowed.includes(b[key]))bad();
+      if(b.timing!=null){
+        const allowedTiming=b.op==='改骰子'?['投前','投后','皆可']:['立即','爆发后结算'];
+        if(!allowedTiming.includes(b.timing))bad();
+      }
       if(b.mode==='复制技能'&&b.scope==='本回合')bad();
       if(b.op==='自由特例'&&b.target&&!['自身','目标'].includes(b.target))bad();
-      for(const k of ['then','else','body','blocks'])if(b[k])b[k]=decode(b[k]);
+      for(const k of ['then','else','body','blocks','onExit'])if(b[k])b[k]=decode(b[k]);
+      if(b.bind?.战后反噬)b.bind={...b.bind,战后反噬:decode(b.bind.战后反噬)};
+      if(b.bind?.技能)b.bind={...b.bind,技能:b.bind.技能.map(sk=>({...sk,blocks:decode(sk.blocks)}))};
       if(b.when==='布尔位'&&!b.check&&b.key&&b.op==='什么时候发动')b.check=b.key;
       if(['计数','标记','有状态','布尔位'].includes(b.when)&&!b.check)bad();
+      if(b.when==='表达式'&&b.expr===undefined)bad();
       const out=normalizeBlock(b);
       const customBit=b.when==='布尔位'&&!['来招为魔术','通过','占优','敌占优','大成功','大失败','劣势大成功',...E.limits,...E.strengths].includes(b.check);
-      if((b.reject||b.event||b.extra||b.read||b.pool)&&out.op==='自由特例')bad();
+      if((b.reject||b.event||b.extra||b.read||b.pool||b.expr!==undefined||b.bind||b.onExit)&&out.op==='自由特例')bad();
       if(b.op==='自由特例'&&/拦截|防篡改|免疫|持续跳伤|元素反应|返还冷却|冷却返还|疲惫|超凡力量|全技能禁用/.test(b.key))throw Error('此效果有标准积木，请改用事件、读数或生效前拦截');
       const unknown=out.op==='自由特例'&&b.op!=='自由特例';
       if((unknown||customBit)&&['什么时候发动','如果…否则…'].includes(b.op)){
@@ -25443,7 +32306,7 @@ function createSkillAssistant(E, normalizeBlock, narrate) {
     if(!teaching||!tags||(!pack&&(!str('name')||!str('description')||!kinds.includes(v.kind)||!E.intents.includes(v.intent))))bad();
     const blocks=E.validate(decode(v.blocks.map(publicBlock)));
     const skill={...current,tags,blocks};
-    if(!pack)Object.assign(skill,{name:str('name'),kind:v.kind,intent:v.intent,description:str('description')});
+    if(!pack)Object.assign(skill,{name:str('name'),kind:v.kind,intent:v.intent,description:str('description'),...(typeof v.默认非致命==='boolean'?{默认非致命:v.默认非致命}:{}),...(typeof v.默认致命==='boolean'?{默认致命:v.默认致命}:{})});
     // 预览把分支名对齐到画布端口。反应只借用来招的骰子，教学不能诱导添加无效阈值。
     const lesson=teaching.replace(/\bthen\s*分支/gi,'成立分支').replace(/\belse\s*分支/gi,'不成立分支');
     let explain=lesson;
@@ -25492,8 +32355,78 @@ const KSSkills = (() => {
   const caption=op=>op==='改写对方积木'?'操作对方技能':op;
   const short=b=>b.reject==='状态'&&b.names?'拒绝'+E.atoms.tagsOf(b.names).join('、'):
     b.event==='层数跨线'?(b.subject||'自身')+'·'+(b.watch||'未选')+' '+(b.compare||'≥')+(b.threshold??1):b.reject==='技能'&&b.ops?'保护技能 · '+E.atoms.tagsOf(b.ops).length+' 类操作':b.op==='加减状态'?(b.target||'目标')+(['移除','解除同名'].includes(b.mode)?' −':' +')+b.key+
+    (b.bind?' · 绑定':b.powerBoost!==undefined||b.临时战力!==undefined?' · 临时战力':'')+
     (['按次','回合','分钟'].includes(b.life)&&(!b.mode||b.mode==='增加')?' · '+(b.duration??1)+(b.life==='按次'?'次':b.life):''):G.describe(b);
-  const labels={then:'是',else:'否',next:'继续',body:'连招',blocks:'附加'};
+  const labels={then:'是',else:'否',next:'继续',body:'连招',blocks:'附加',onExit:'退出'};
+  const templates=[
+    {
+      id:'tpl-ring-grandpa',name:'戒指老爷爷代打',kind:'主动',intent:'掩护',tags:'灵魂、附体、传承',
+      description:'老者残魂暂借躯壳代为迎敌，战后散去留下躯体透支。操控者 ID 可改填任意在场角色。',
+      blocks:[
+        {op:'加减状态',target:'自身',key:'老者代打',mode:'增加',life:'本场',
+          bind:{操控者:'戒指老者',战力:'取高',临时战力:12,技艺:'操控者',灵魂:'操控者',发言人格:'戒指老者',
+            战后反噬:[{op:'附带代价',key:'疲惫',value:2}]},
+          onExit:[{op:'附带代价',key:'轻伤',value:1}]}
+      ]
+    },
+    {
+      id:'tpl-soul-possess',name:'活人灵魂附身',kind:'主动',intent:'压制',tags:'灵魂、精神、附身',
+      description:'神魂离体侵入目标躯壳，原身化作空壳留于原地，保留双方灵魂与肉身特质分野。',
+      blocks:[
+        {op:'加减状态',target:'目标',key:'灵魂附身',mode:'增加',life:'专注',
+          bind:{战力:'肉身',技艺:'合并',灵魂:'操控者',原身空壳:true,
+            战后反噬:[{op:'附带代价',key:'精神透支',value:1}]}}
+      ]
+    },
+    {
+      id:'tpl-eight-gates',name:'八门遁甲·阶梯燃命',kind:'主动',intent:'攻击',tags:'体术、爆发、燃命',
+      description:'逐层解开体内枷锁，随开门层数线性拉升临时战力与重创份量，并伴随递进反噬。',
+      blocks:[
+        {op:'计数与标记',target:'自身',key:'开门',mode:'增加',value:1,refresh:'不刷新'},
+        {op:'加减状态',target:'自身',key:'八门遁甲',mode:'增加',life:'本场',stack:false,
+          powerBoost:['×',['读','自身','计数','开门'],4],
+          afterglow:'经脉蒸汽未散，狂暴体术余威仍笼罩战局'},
+        {op:'改骰子',key:'重创份量',expr:['读','自身','计数','开门']},
+        {op:'附带代价',key:'经脉撕裂',expr:['读','自身','计数','开门'],timing:'爆发后结算'}
+      ]
+    },
+    {
+      id:'tpl-sublimation',name:'极尽升华',kind:'主动',intent:'攻击',tags:'秘术、爆发、燃命',
+      description:'燃尽毕生修为打出超越当前阶位的最后一击，余波延续于战局，爆发后命火熄灭。',
+      blocks:[
+        {op:'加减状态',target:'自身',key:'极尽升华',mode:'增加',life:'回合',duration:1,
+          powerBoost:15,afterglow:'燃尽道果的一击余晖久久不散，撕裂战局格局'},
+        {op:'改骰子',key:'重创份量',value:2},
+        {op:'改写结果',key:'穿透',yes:true},
+        {op:'附带代价',key:'燃命致死',value:1,timing:'爆发后结算',fatalCost:true,
+          afterglow:'燃尽道果的一击余晖久久不散，撕裂战局格局'}
+      ]
+    },
+    {
+      id:'tpl-revival',name:'死亡复生',kind:'被动',intent:'掩护',tags:'复生、秘宝',perFight:1,
+      description:'遭遇致命击溃或燃命致死前消耗一枚涅槃火种拦截死亡并复生；火种耗尽则无法触发。',
+      blocks:[
+        {op:'什么时候发动',when:'总是',event:'濒死拦截',body:[
+          {op:'计数与标记',target:'自身',pool:'计数',key:'涅槃火种',mode:'消耗',value:1},
+          {op:'改写结果',key:'发动',yes:true,extra:'复活',target:'自身',title:'涅槃复生'}
+        ]}
+      ]
+    }
+  ];
+  function applyTemplateMeta(currentMeta,tpl,baseSkill={}){
+    const next=clone(tpl);
+    return {
+      ...(currentMeta?.id?{id:currentMeta.id}:{}),
+      ...(currentMeta?.owner?{owner:currentMeta.owner}:{}),
+      ...(baseSkill?.qualityFloor?{qualityFloor:baseSkill.qualityFloor}:{}),
+      name:next.name,kind:next.kind,intent:next.intent,tags:next.tags,description:next.description,
+      ...(next.perFight?{perFight:next.perFight}:{}),
+      ...(next.cooldown?{cooldown:next.cooldown}:{}),
+      ...(next.默认非致命?{默认非致命:true}:{}),
+      ...(next.默认致命?{默认致命:true}:{}),
+      blocks:[]
+    };
+  }
   const layout=(t,id)=>Array.isArray(t.layouts)?t.layouts.find(x=>x?.id===id)?.coords:null;
   function version(s,t,reg,owner,id) {
     const src=KSTactics.library(s,t,owner,reg,true).find(x=>x.id===id);
@@ -25697,7 +32630,8 @@ const KSSkills = (() => {
         if(b.op==='加减状态'||b.op==='附带代价')include('状态',b.key);
         if(b.op==='计数与标记'&&(!b.pool||b.pool==='计数'))include('计数',b.key);
         if(b.extra==='通知联动')include('联动',b.title);
-        for(const k of ['then','else','blocks','body'])if(Array.isArray(b[k]))visit(b[k]);
+        for(const k of ['then','else','blocks','body','onExit'])if(Array.isArray(b[k]))visit(b[k]);
+        if(Array.isArray(b.bind?.战后反噬))visit(b.bind.战后反噬);
       }
     };
     for(const sk of skills){include('技能',sk.name);visit(sk.blocks);for(const k of E.atoms.tagsOf(sk.tags))include('性质',k);}
@@ -26132,6 +33066,21 @@ const KSSkills = (() => {
             const x=btn(op,()=>add(op));x.style.setProperty('--ks-node',G.colors[op]);return x;
           })));
         }
+        if(!pack){
+          tip('V4 机制模板（载入后可自由微调每个节点）');
+          push(box('ks-g-palette',...templates.map(tpl=>{
+            const x=btn(tpl.name,()=>{
+              record();
+              const next=clone(tpl);
+              meta=applyTemplateMeta(meta,next,skill);
+              g=G.fromTree(E.validate(next.blocks));
+              selected=g.next||null;mode=selected?'node':'meta';slot=null;
+              render();fit();
+            });
+            x.style.setProperty('--ks-node','#64cfff');
+            return x;
+          })));
+        }
         return;
       }
       const obj=mode==='meta'?meta:b;
@@ -26214,13 +33163,49 @@ const KSSkills = (() => {
           field('用途','intent',E.intents);
           field('发动方式','kind',['主动','被动','反应']);
           field('冷却回合','cooldown','number');field('每场次数','perFight','number');
+          field('默认非致命','默认非致命',[[false,'否'],[true,'是']],false,v=>{if(!v)delete meta.默认非致命;});
           field('招式描述 · 只影响画面','description','textarea');
         }
         if(editable)push(btn('＋ 添加节点',()=>catalog(null,'next',true)));
         return;
       }
+      function exprEditor(label,holder,key,fallback=['读','自身','战力']){
+        const raw=holder[key]!==undefined?JSON.stringify(holder[key]):'';
+        if(!editable){if(raw)push(el('div','ks-g-read',label+' · '+G.describeExpr(holder[key])));return;}
+        const area=el('textarea','ks-g-field');
+        area.setAttribute('aria-label',label);
+        area.value=raw||JSON.stringify(fallback);
+        const status=el('div','ks-g-tip',holder[key]!==undefined?'解读：'+G.describeExpr(holder[key]):'输入纯 JSON 表达式，例如 ["读","自身","战力"]');
+        const applyText=val=>{
+          const text=val.trim();
+          if(!text){record();delete holder[key];status.textContent='已清空表达式';readable();return;}
+          try{
+            const parsed=JSON.parse(text);
+            E.atoms.validateExpr(parsed);
+            record();holder[key]=parsed;
+            status.textContent='解读：'+G.describeExpr(parsed);
+            readable();
+            if(mode==='node'&&cards.get(selected)){
+              const card=cards.get(selected),desc=G.describe(b);
+              card.querySelector('p').textContent=short(b);card.title=desc;
+              card.setAttribute('aria-label',caption(b.op)+' · '+desc);
+            }
+          }catch(err){status.textContent='表达式无效：'+(err?.message||'JSON 格式有误');}
+        };
+        area.addEventListener('change',()=>applyText(area.value));
+        const wrap=el('label','ks-g-wide',label);
+        wrap.appendChild(area);push(wrap);push(status);
+        push(box('ks-g-ops',
+          btn('自身战力',()=>{area.value='["读","自身","战力"]';applyText(area.value);}),
+          btn('计数层数',()=>{area.value='["读","自身","计数","开门"]';applyText(area.value);}),
+          btn('上轮战力',()=>{area.value='["过去",1,["读","自身","战力"]]';applyText(area.value);})));
+      }
       function condition(){
-        field('判断条件','when',E.conditions,'',v=>{if(v==='布尔位'&&!b.check)b.check=b.op==='改骰子'?'通过':b.key||'通过';});
+        field('判断条件','when',E.conditions,'',v=>{
+          if(v==='布尔位'&&!b.check)b.check=b.op==='改骰子'?'通过':b.key||'通过';
+          if(v==='表达式'&&b.expr===undefined)b.expr=['>',['读','自身','战力'],10];
+        });
+        if(b.when==='表达式')exprEditor('条件表达式 (JSON)',b,'expr',['>',['读','自身','战力'],10]);
         if(b.when==='布尔位')field('常用条件','check',[[b.check||b.key||'',b.check||b.key||'请选择'],'通过','来招为魔术','占优','敌占优','大成功','大失败','劣势大成功',...E.limits,...E.strengths]);
         if(['来招性质','读数','布尔位','计数','标记','有状态'].includes(b.when))field('条件名','check','text',b.key||'',()=>{const sel=fields.querySelector('[aria-label="常用条件"]');if(sel){const k=b.check||b.key||'';sel.firstChild.value=k;sel.firstChild.textContent=k||'请选择';sel.value=k;}});
         if(['骰点','读数','计数'].includes(b.when)){field('比较','compare',['≥','=','≤']);field('数值','threshold','number',b.value??0);}
@@ -26280,8 +33265,8 @@ const KSSkills = (() => {
         if(b.op==='改写结果'){
           field('追加或反应','extra',[['','直接改写战果'],...A.additions]);
           if(b.extra){
-            if(!['通知联动','取消来招'].includes(b.extra))field('作用对象','target',['目标',...A.scopes.filter(k=>k!=='目标')]);
-            if(['追加伤害','通知联动'].includes(b.extra))field('效果或联动名称','title');
+            if(!['通知联动','取消来招'].includes(b.extra))field('作用对象','target',['复活','复生','跨界再入'].includes(b.extra)?['自身',...A.scopes.filter(k=>k!=='自身')]:['目标',...A.scopes.filter(k=>k!=='目标')]);
+            if(['追加伤害','通知联动','复活','复生','跨界再入'].includes(b.extra))field('效果或联动名称','title');
             if(b.extra==='追加伤害'){field('伤势','grade',['重伤','轻伤','溃败']);field('性质标签','tags');}
             if(['追加伤害','恢复'].includes(b.extra))field('份数','value','number',1);
             if(['追加行动','拦截脱离'].includes(b.extra))field('技能名 · 留空普通攻击','skill');
@@ -26290,6 +33275,65 @@ const KSSkills = (() => {
         if(b.op==='加减状态'){
           field('状态类别','category');field('效果方向','polarity',[['','按来源判断'],'仅负面','仅正面']);
           field('初始层数','value','number',1);
+          exprEditor('临时战力 (powerBoost)',b,'powerBoost',5);
+          field('余波延续','afterglow','text','',v=>{if(!v)delete b.afterglow;});
+          if(editable){
+            push(box('ks-g-ops',
+              btn(b.bind?'移除属性绑定':'启用属性绑定',()=>{
+                record();
+                if(b.bind)delete b.bind;else b.bind={操控者:'',战力:'操控者',技艺:'操控者',灵魂:'操控者'};
+                render();
+              }),
+              btn(Array.isArray(b.onExit)?'保留退出分支':'启用退出时分支',()=>{
+                if(!Array.isArray(b.onExit)){record();b.onExit=[];G.arrange(g);render();}
+              })));
+          }
+          if(b.bind){
+            const bindField=(lbl,k,kind='text',fb='')=>{
+              const prevObj=b.bind;
+              const items=Array.isArray(kind)?kind.map(v=>Array.isArray(v)?v:[v,v]):null;
+              const cur=prevObj[k]??fb;
+              if(!editable){if(cur!==''&&cur!=null)push(el('div','ks-g-read',lbl+' · '+cur));return;}
+              const inp=el(items?'select':'input','ks-g-field');inp.setAttribute('aria-label',lbl);
+              if(items){for(const [val,txt] of items){const o=el('option','',txt);o.value=String(val);inp.appendChild(o);}}
+              inp.value=String(cur);
+              inp.addEventListener(items?'change':'input',()=>{
+                record();
+                const nextVal=items?items.find(p=>String(p[0])===inp.value)?.[0]:inp.value;
+                if(nextVal===''||nextVal===false)delete b.bind[k];else b.bind[k]=nextVal;
+                readable();if(items)drawDrawer();
+              });
+              const w=el('label','',lbl);w.appendChild(inp);push(w);
+            };
+            bindField('操控者 ID（留空取施加者）','操控者');
+            bindField('附身显示名（可选）','附身名称');
+            {
+              const isPowerExpr=Array.isArray(b.bind.战力);
+              const powerOpts=[['','保持肉身'],['操控者','取操控者'],['取高','取双方较高'],['肉身','取肉身'],['@expr','公式计算 (expr)']];
+              if(!editable){
+                if(b.bind.战力!==undefined)push(el('div','ks-g-read','绑定战力 · '+(isPowerExpr?G.describeExpr(b.bind.战力):b.bind.战力)));
+              }else{
+                const sel=el('select','ks-g-field');sel.setAttribute('aria-label','绑定战力');
+                for(const [val,txt] of powerOpts){const o=el('option','',txt);o.value=val;sel.appendChild(o);}
+                sel.value=isPowerExpr?'@expr':String(b.bind.战力||'');
+                sel.addEventListener('change',()=>{
+                  record();
+                  if(sel.value==='@expr'){if(!Array.isArray(b.bind.战力))b.bind.战力=['max',['读','肉身','战力'],['读','操控者','战力']];}
+                  else if(!sel.value)delete b.bind.战力;
+                  else b.bind.战力=sel.value;
+                  readable();drawDrawer();
+                });
+                const w=el('label','','绑定战力');w.appendChild(sel);push(w);
+              }
+              if(Array.isArray(b.bind.战力))exprEditor('绑定战力公式 (JSON)',b.bind,'战力',['max',['读','肉身','战力'],['读','操控者','战力']]);
+              exprEditor('绑定临时战力 (可选)',b.bind,'临时战力',12);
+            }
+            bindField('绑定技艺','技艺',[['操控者','操控者技能'],['合并','双方合并'],['肉身','肉身技能']]);
+            bindField('绑定灵魂特质','灵魂',[['操控者','操控者灵魂'],['合并','双方合并'],['肉身','肉身原主']]);
+            bindField('发言人格','发言人格');
+            bindField('原身空壳','原身空壳',yesNo,false);
+            bindField('双向灵魂互换','双向互换',yesNo,false);
+          }
         }
         if(b.op==='计数与标记'&&b.mode!=='预存骰子袋'){
           field('操作账本','pool',A.pools.filter(v=>v!=='状态'));
@@ -26299,11 +33343,17 @@ const KSSkills = (() => {
           field('读取对象','subject',A.scopes);
           if(b.when==='读数')field('读取账本','pool',A.pools);
         }
-        if(['计数与标记','加减状态','重复与连招'].includes(b.op)||b.op==='改骰子'&&['大成功阈值','大失败阈值','命中门槛','破防力度','重创份量'].includes(b.key)||['追加伤害','恢复'].includes(b.extra)){
-          field('数值来源','read',[['','使用固定数值'],...A.pools]);
-          if(b.read){
-            field('从谁读取','subject',A.scopes);field('读取名称','readKey');
-            field('运算','math',[['','原值'],'+','-','×','÷']);if(b.math)field('运算数','factor','number',1);
+        if(['计数与标记','加减状态','重复与连招','附带代价'].includes(b.op)||b.op==='改骰子'&&['大成功阈值','大失败阈值','命中门槛','破防力度','重创份量'].includes(b.key)||['追加伤害','恢复'].includes(b.extra)){
+          if(b.expr!==undefined){
+            exprEditor('数值表达式 (JSON)',b,'expr',['读','自身','计数','开门']);
+            if(editable)push(btn('切回固定/读账本数值',()=>{record();delete b.expr;render();}));
+          }else{
+            field('数值来源','read',[['','使用固定数值'],...A.pools]);
+            if(b.read){
+              field('从谁读取','subject',A.scopes);field('读取名称','readKey');
+              field('运算','math',[['','原值'],'+','-','×','÷']);if(b.math)field('运算数','factor','number',1);
+            }
+            if(editable)push(btn('改用组合表达式 (expr)',()=>{record();delete b.read;b.expr=['读','自身','计数','开门'];render();}));
           }
         }
         if([b.target,b.subject].includes('指定装备'))field('装备名称','gear');
@@ -26312,7 +33362,11 @@ const KSSkills = (() => {
       switch(b.op){
         case '什么时候发动':case '如果…否则…':condition();break;
         case '无视限制':if(!b.reject)field('忽略','key',E.limits);break;
-        case '赋予能力':field('能力','key',KSKit.attributes);if(b.key==='专注位上限')field('增加的专注位','value','number',1);break;
+        case '赋予能力':
+          field('能力','key',KSKit.attributes);
+          field('能力归属','归属',[['','默认'],['灵魂','灵魂（随操控者）'],['肉身','肉身（随躯体）']],'',v=>{if(!v)delete b.归属;});
+          if(b.key==='专注位上限')field('增加的专注位','value','number',1);
+          break;
         case '加减状态':
           field('对象','target',['目标','自身','周身','战场','队伍',...A.scopes.slice(2)]);
           field('动作','mode',['增加','移除','解除同名']);
@@ -26331,7 +33385,12 @@ const KSSkills = (() => {
             push(btn('改用标准积木',()=>changeGraph(()=>{node.data=E.block(b.original.op);return node.id;})));
           }
           break;
-        case '附带代价':field('代价状态','key');field('层数','value','number',1);break;
+        case '附带代价':
+          field('代价状态','key');field('层数','value','number',1);
+          field('结算时机','timing',[['立即','立即'],['爆发后结算','爆发后结算']],'立即',v=>{if(v==='立即')delete b.timing;});
+          field('燃命致死','fatalCost',yesNo,false,v=>{if(!v)delete b.fatalCost;});
+          field('余波延续（可选）','afterglow','text','',v=>{if(!v)delete b.afterglow;});
+          break;
         case '改骰子':
           field('操作','key',E.dice);
           if(b.key.endsWith('阈值')||['命中门槛','破防力度','重创份量'].includes(b.key))field('数值变动（可填负数）','value','number',0);
@@ -26456,12 +33515,18 @@ const KSSkills = (() => {
     const paint=()=>{list.replaceChildren();const q=input.value.trim().toLocaleLowerCase();for(const item of ordered){if(q&&![item.name,item.alias,item.world,item.masked?'':item.id].join(' ').toLocaleLowerCase().includes(q))continue;const button=btn((item.present?'● ':'')+item.name,()=>{wrap.open=false;onChange(item.id);},'ks-owner-choice');button.setAttribute('data-ks-owner-id',item.id);button.title=[item.alias,item.world].filter(Boolean).join(' · ');button.setAttribute('aria-label',item.name+(item.present?'，当前在场':''));Object.assign(button.style,{background:'#22282e',color:item.present?'#9ed5ad':'#eee8df',padding:'10px',textAlign:'left',border:'0'});list.appendChild(button);}if(!list.childNodes.length)list.appendChild(el('span','','没有匹配的角色'));};
     input.addEventListener('input',paint);input.addEventListener('keydown',e=>{if(e.key==='Escape'){wrap.open=false;summary.focus?.();}if(e.key==='ArrowDown'){e.preventDefault();list.querySelector('button')?.focus();}});panel.appendChild(input);panel.appendChild(list);wrap.appendChild(panel);paint();return wrap;
   }
-  return {picker,open,mini,layout,remember,version,dismiss,choices,choicesFor,estimateText};
+  return {picker,open,mini,layout,remember,version,dismiss,choices,choicesFor,estimateText,templates,applyTemplateMeta};
 })();
 
 // 由控制台脚本内联。每个楼层只保留自己的选页，不从旧楼读取最新战斗状态。
-const hubViews=new WeakMap();
+const hubViews=new WeakMap(), openedDeathChoices=new Set();
 let sendingRound=null, choosingReaction=null;
+function notifyDeathReentry(payload,force=false) {
+  if(!payload?.id)return;
+  if(!force&&openedDeathChoices.has(payload.id))return;
+  openedDeathChoices.add(payload.id);
+  HOST.__KS_CONSOLE__?.openDeathReentryModal?.(payload);
+}
 function cancelRoundChoice() {
   sendingRound=null;
   choosingReaction?.(null);
@@ -26515,14 +33580,15 @@ async function renderUserRound(floor) {
     let s=currentState();
     const old=s.能力?.战术?.pending;
     if((old?.actions||old?.idle)&&old.origin<tx.floor){
-      // 上一楼中止后，清掉新用户楼继承的自动票；原楼仍供重生成重放。
+      // 上一楼中止后，清掉新用户楼继承的自动票与未结算同源死亡弹窗；原楼仍供重生成重放。
       const cleared=await commitMvuChanges(stat=>{
         if(!current()||stat.能力?.战术?.pending?.id!==old.id)return false;
-        delete stat.能力.战术.pending;
+        return KSTactics.cancelPending(stat,old.actionId||old.id);
       },{source:'battle-expired',message_id:tx.floor});
       if(!current()||!cleared.ok)return;
       s=cleared.data.stat_data;capturePreTurnSnapshot(s);
     }
+    if(KSTactics.isPlayerDead(s.能力?.战术))return;
     if(!s.能力?.战术?.ready && !s.能力?.战术?.encounter)return;
     const visible=collectMergedRoles(s);
     const names=new Map(visible.map(x=>[x.id,x.displayName]));
@@ -26870,7 +33936,8 @@ function renderBattleHub(root,state,roles) {
   const same=s=>!destroyed && epoch===chatEpoch && chat===T.chatKey(liveContext()) && root.isConnected!==false
     && context.message===liveContext()?.chat?.[floor] && swipe===(context.message?.swipe_id ?? 0)
     && !isHistoricalFloor(root) && (!s || visibility===detailScope(root,s)&&T.get(s).revision===t.revision);
-  const disabled=readOnly||!!t.pending;
+  const playerDead=T.isPlayerDead(t);
+  const disabled=readOnly||!!t.pending||playerDead;
   const view=battleView(root);
   const row=(...xs)=>el('div',{className:'ks-hub-row'},xs.filter(Boolean));
   const label=(text,klass='ks-hub-muted')=>el('span',{text,className:klass});
@@ -26903,7 +33970,7 @@ function renderBattleHub(root,state,roles) {
     return row(box('enabled','开启'),ask&&box('ask','询问'));
   };
   const targetList=[['对方','临场对手'],...roles.filter(x=>T.present(state.角色状态?.[x.id])&&T.kit.visible(state,x.id)).map(x=>[x.id,x.displayName]),[me,'自己']];
-  const readiness=readOnly?'':t.pending?'待演出':t.ready?'待发':t.encounter?'交战中':'';
+  const readiness=readOnly?'':playerDead?'已确认死亡':t.pending?'待演出':t.ready?'待发':t.encounter?'交战中':'';
   function markReady(node,name){
     if(!node)return;
     node.setAttribute('data-ks-ready',readiness?'1':'0');
@@ -26918,12 +33985,19 @@ function renderBattleHub(root,state,roles) {
   if(readOnly && !readFloorStatData(getStatusRootFloorIndex(root))){
     return;
   }
-  const active=T.library(state,t,me,reg).filter(x=>T.kind(x)==='主动'&&!['日常','制作'].includes(x.intent));
-  const prepare=(x,target,items=[])=>update((a,s)=>{
+  const active=T.viewLibrary(state,t,me,reg).filter(x=>T.kind(x)==='主动'&&!['日常','制作'].includes(x.intent));
+  const prepare=(x,target,items=[],lethalOverride)=>update((a,s)=>{
+    if(T.isPlayerDead(a))return false;
     if(!targetList.some(v=>v[0]===target) || x&&!T.available(s,a,me,x))return false;
     const scroll=KSKit.inventory(s,me).find(v=>items.includes(v.ref)&&v.item.类型==='一次性卷轴');
     if(items.length&&!scroll)return false;
-    a.ready={skill:x?.id || '',target,intent:x?.intent||scroll?.item.技能定义?.intent||'攻击',items};
+    const override=typeof lethalOverride==='boolean'?lethalOverride:undefined;
+    const lethalVal=T.resolveLethalIntent({manualOverride:override,skill:x,sidePreference:a.lethalAttack,actorId:me});
+    a.ready={
+      skill:x?.id || '',target,intent:x?.intent||scroll?.item.技能定义?.intent||'攻击',items,
+      ...(override!==undefined?{lethalOverride:override}:{}),
+      ...(lethalVal!==undefined?{lethalAttack:lethalVal}:{})
+    };
   });
   function selectedTarget(){
     const id=t.ready?.target||view.target||t.encounter?.foes?.[0];
@@ -26933,40 +34007,101 @@ function renderBattleHub(root,state,roles) {
     // 玩家看到的目标就是待发目标。“掩护”也能给敌人挂状态，不能凭用途擅自改为自己。
     return prepare(x,selectedTarget());
   }
+  const deathPayload=t.pendingDeathChoice||(playerDead?{
+    id:'death/'+(t.playerDead.actionId||'dead'),actionId:t.playerDead.actionId||'dead',
+    trigger:'confirmedDeath',reason:t.playerDead.reason||'致命击溃',
+    afterglowSummary:t.playerDead.afterglowSummary||'',
+    victimId:'玩家',victimName:T.name(state,'玩家'),
+    killerId:t.playerDead.killerId||'',killerName:t.playerDead.killerName||'',
+    worldId:t.playerDead.worldId||state.世界?.作品ID||'',
+    chapter:t.playerDead.chapter??state.世界?.章节号??'',
+    timePoint:t.playerDead.timePoint||state.世界?.时间点||'',settled:true
+  }:null);
+  const openDeathChoice=async()=>{
+    let choice=deathPayload;
+    if(!choice)return;
+    if(t.pending&&!readOnly){
+      const res=await commitMvuChanges(s=>{
+        if(!same(s))return false;
+        const committed=T.commitPendingForDeathChoice(s,floor,reg);
+        return !!(committed===true||committed?.ok);
+      },{source:'death-choice-commit'});
+      if(!res.ok)return showToast('warning','战况已变化，请刷新后再打开再入抉择');
+      if(res.data?.stat_data){
+        refreshStatusBars(res.data.stat_data);
+        choice=T.get(res.data.stat_data).pendingDeathChoice||choice;
+      }
+    }
+    notifyDeathReentry(choice,true);
+  };
+  if(!readOnly&&!t.pending&&t.pendingDeathChoice&&t.pendingDeathChoice.settled!==false)notifyDeathReentry(t.pendingDeathChoice);
   function preparation(){
     const attack=active.find(x=>x.id===t.ready?.skill);
     const scrolls=KSKit.inventory(state,me).filter(x=>!x.item.损坏&&x.item.类型==='一次性卷轴');
+    const currentLethal=T.resolveLethalIntent({manualOverride:t.ready?.lethalOverride,skill:attack,sidePreference:t.lethalAttack,actorId:me})??false;
+    const lethalBtn=el('button',{type:'button',className:'ks-hub-btn'+(currentLethal?' ks-hub-active':''),
+      text:currentLethal?'我方致命':'我方非致命',disabled,
+      attrs:{'data-ks-battle-edit':'1','data-ks-lethal-toggle':'1','aria-pressed':String(!!currentLethal),'aria-label':'玩家出手意图：'+(currentLethal?'致命':'非致命')},
+      title:currentLethal?'当前我方致命出手，点击切换为非致命':'当前我方非致命出手，点击切换为致命',
+      on:{click:()=>{const yes=!currentLethal;update(a=>{a.lethalAttack=yes;if(a.ready){a.ready.lethalOverride=yes;a.ready.lethalAttack=yes;}});}}});
+    const enemyLethal=t.encounter?.enemyLethal??t.enemyLethal??false;
+    const enemyLethalBtn=t.encounter&&el('button',{type:'button',className:'ks-hub-btn'+(enemyLethal?' ks-hub-active':''),
+      text:enemyLethal?'敌方致命':'敌方非致命',disabled,
+      attrs:{'data-ks-battle-edit':'1','data-ks-enemy-lethal-toggle':'1','aria-pressed':String(!!enemyLethal),'aria-label':'敌方出手意图：'+(enemyLethal?'致命':'非致命')},
+      title:enemyLethal?'当前敌方致命出手，点击切换为非致命':'当前敌方非致命出手，点击切换为致命',
+      on:{click:()=>{const yes=!enemyLethal;update(a=>{a.enemyLethal=yes;if(a.encounter)a.encounter.enemyLethal=yes;});}}});
     const bar=el('section',{className:'ks-hub-prep'},[
       row(label('技能与战前准备','ks-hub-gold'),readiness&&label(readiness,'ks-hub-gold'),
-        t.ready&&!t.pending&&button('取消',()=>update(a=>{delete a.ready;})),
+        !t.pending&&!playerDead&&lethalBtn,
+        !t.pending&&!playerDead&&enemyLethalBtn,
+        t.ready&&!t.pending&&!playerDead&&button('取消',()=>update(a=>{delete a.ready;})),
+        deathPayload&&button('死亡结算 / 再入抉择',openDeathChoice,true,false,false),
         button('日志',()=>HOST.__KS_PHONE__?.open?.('journal'),false,false,false),
         t.encounter&&button('脱战',()=>update((a,s)=>T.endFight(s,a)),false,disabled))
     ]);
-    if(!t.pending){
+    if(playerDead){
+      bar.appendChild(label('玩家已确认死亡，需先完成再入抉择或合法复生','ks-hub-gold'));
+    }
+    if(!t.pending&&!playerDead){
       const field=(title,...args)=>el('label',{},[label(title),list(title,...args)]);
       bar.appendChild(el('div',{className:'ks-hub-loadout'},[
         field('待发技能',[['','选择技能'],['@attack','普通攻击'],...active.map(x=>{
           const why=T.limit(t,me,x).reason;
-          return [x.id,x.name+(why?' · '+why:''),!!why];
+          return [x.id,x.name+(x.默认非致命?'（默认非致命）':'')+(why?' · '+why:''),!!why];
         }),...scrolls.map(x=>[x.ref,'卷轴 · '+x.name+' ×'+x.item.数量])], t.ready?t.ready.skill||t.ready.items?.[0]||'@attack':'',key=>{
           if(!key)return update(a=>{delete a.ready;});
           if(scrolls.some(x=>x.ref===key))return prepare(null,selectedTarget(),[key]);
           prepareSelected(active.find(v=>v.id===key));
         },disabled),
-        field('目标',targetList,selectedTarget(),id=>{view.target=id;if(t.ready)prepare(attack,id,t.ready.items);},disabled)
+        field('目标',targetList,selectedTarget(),id=>{view.target=id;if(t.ready)prepare(attack,id,t.ready.items,t.ready.lethalOverride);},disabled)
       ]));
     }
     return bar;
   }
   function summary(host,id){
     if(!host||!id)return;
-    const player=id===me, v=T.inspect(state,t,id,reg);
+    const player=id===me, v=T.inspect(state,t,id,reg), viewInfo=T.resolveView(state,t,id,reg);
     const known=player||KSKit.profile(t,id).byPlayer||t.knowledge.some(x=>x.viewer===me&&x.target===id&&x.key==='识破');
     const traits=T.standingTraits(state,t,id,reg);
     const focus=new Set(t.statuses.filter(x=>x.caster===id&&x.focus&&KSKit.active(state,t,x)).map(x=>x.focus)).size;
     const fx=t.statuses.filter(x=>KSKit.affects(x,id)||x.owner===id||x.area||x.owner==='战场').filter(x=>KSKit.active(state,t,x));
-    host.appendChild(row(player&&button((v.hidden?'外显 ':'')+'Lv.'+v.level+' · '+KSScale.caption(KSScale.label(v.level))+(v.hidden&&known?'（真实 Lv.'+v.real+'）':''),e=>openMicroEditPopover('level',e?.currentTarget,{sourceRoot:root}),false,disabled),label('专注 '+focus+' / '+traits.slots),
+    const displayLevel=viewInfo.isPossessed||viewInfo.powerLevel!==viewInfo.basePowerLevel?viewInfo.powerLevel:v.level;
+    host.appendChild(row(player&&button((v.hidden?'外显 ':'')+'Lv.'+displayLevel+' · '+KSScale.caption(KSScale.label(displayLevel))+(v.hidden&&known?'（真实 Lv.'+v.real+'）':''),e=>openMicroEditPopover('level',e?.currentTarget,{sourceRoot:root}),false,disabled),label('专注 '+focus+' / '+traits.slots),
       (known||!v.hidden)&&button(v.hidden?'解封实力':'收敛实力',()=>update(a=>KSKit.setProfile(a,id,{hide:!v.hidden,byPlayer:!v.hidden,show:KSKit.profile(a,id).show??Math.floor(v.level/2)})),false,disabled)));
+    if(player&&playerDead){
+      host.appendChild(label('已确认死亡（'+(t.playerDead.reason||'致命击溃')+'）','ks-hub-gold'));
+    }
+    if(viewInfo.isPossessed){
+      const latestBind=viewInfo.activeBindings.at(-1);
+      host.appendChild(row(label('当前由「'+viewInfo.controllerName+'」接管（有效 Lv.'+viewInfo.powerLevel+'）','ks-hub-gold'),
+        !disabled&&latestBind&&button('解除控制',()=>update((a,s)=>{
+          const targetStatus=a.statuses.find(x=>x.uid===latestBind.uid);
+          if(targetStatus)T.remove(a,s,targetStatus);
+        }),false,disabled)));
+    }
+    if(viewInfo.isShell){
+      host.appendChild(label('原身空壳（灵魂附身于「'+T.name(state,viewInfo.shellTargetId)+'」，暴露在场可受创）','ks-hub-gold'));
+    }
     host.appendChild(label(fx.length?fx.map(x=>[x.name,x.aura?'队伍':x.area?'周身':'',
       ['按次','回合'].includes(x.life)?'剩 '+x.remaining+(x.life==='按次'?' 次':' 回合'):x.life].filter(Boolean).join(' · ')).join('，'):'暂无伤势或持续效果'));
     if(!player)host.appendChild(row(label('本场立场'),list('本场立场',['自动','友方','敌方','旁观'].map(v=>[v,v]),
@@ -26982,7 +34117,7 @@ function renderBattleHub(root,state,roles) {
   if(!host)return;
   const person=roles.find(p=>p.id===getInvFilterState(root).companionId);
   const id=person?.id||me,player=id===me;
-  const sk=player||!isCharacterSpoilerMasked(id,state)?T.library(state,t,id,reg):[];
+  const sk=player||!isCharacterSpoilerMasked(id,state)?T.viewLibrary(state,t,id,reg):[];
   const skillCurrency=reg.worlds?.[state.世界?.作品ID]?.currency;
   const heading=queryOne(host.parentNode,'h4');
   if(heading)heading.textContent=player&&!readOnly?'技能与战前准备':'技能';
@@ -27378,25 +34513,37 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     if (destroyed) return { ok: false, skipped: true, reason: 'destroyed' };
     const aiFloorId = resolveLatestAiFloorIndex();
     if (requireNewFloor && aiFloorId >= 0 && preTurnFloorId >= 0 && aiFloorId <= preTurnFloorId) {
-      if (!hasPendingSettlementReceipt(preTurnStatSnapshot)) {
+      if (!hasPendingSettlementReceipt(preTurnStatSnapshot) && !hasStaleReentryAnchor(currentState(), aiFloorId)) {
         return { ok: true, skipped: true, reason: 'same-floor' };
       }
     }
     const dedupChatKey = resolveChatId() || '__ephemeral__';
     const dedupKey = aiFloorId >= 0 ? `${dedupChatKey}::${aiFloorId}` : '';
     if (dedupKey && settledMessageIds.has(dedupKey)) {
+      // P1-25: Reentry anchor consumption is strictly decoupled from financial/receipt dedup!
+      let anchorCleaned = false;
+      const incomingTarget = incomingVars?.stat_data || null;
+      if (incomingTarget && consumeStaleReentryAnchorInPlace(incomingTarget, aiFloorId)) {
+        anchorCleaned = true;
+      }
+      if (hasStaleReentryAnchor(currentState(), aiFloorId)) {
+        const cleaned = await commitMvuChanges(stat => consumeStaleReentryAnchorInPlace(stat, aiFloorId), {
+          source: 'reentry-anchor-cleanup',
+        });
+        if (cleaned?.ok) anchorCleaned = true;
+      }
       // Stage v0.3.8: settledMessageIds ONLY guards idempotent receipt/income accounting — NEVER blocks UI refresh!
-      const refreshStat = incomingVars?.stat_data
+      const refreshStat = incomingTarget
         || (aiFloorId >= 0 ? readFloorStatData(aiFloorId) : null)
         || (!isAwaitingMvuVariableUpdate(aiFloorId) ? currentState() : null);
       if (refreshStat) {
-        if (incomingVars?.stat_data) {
-          rememberPendingLatestFloorStat(aiFloorId, incomingVars.stat_data);
-          lastCommittedStatData = preTurnStatSnapshot = cloneJson(incomingVars.stat_data);
+        if (incomingTarget) {
+          rememberPendingLatestFloorStat(aiFloorId, incomingTarget);
+          lastCommittedStatData = preTurnStatSnapshot = cloneJson(incomingTarget);
         }
         refreshStatusBars(refreshStat);
       }
-      return { ok: true, skipped: true, reason: 'already-settled', floorId: aiFloorId, statData: refreshStat || null };
+      return { ok: true, skipped: !anchorCleaned, reason: anchorCleaned ? 'reentry-anchor-cleaned' : 'already-settled', floorId: aiFloorId, statData: refreshStat || null };
     }
     if (!incomingVars?.stat_data && isAwaitingMvuVariableUpdate(aiFloorId)) {
       refreshStatusBars();
@@ -27498,28 +34645,47 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       return got < want;
     });
     const liveAssetsMap = liveStat.持有?.资产 || liveStat.持有?.不动产资产 || {};
+    const liveCfMap = liveStat.持有?.固定收支 || {};
+    const recRep = assetReport?.recurringReport || null;
+    const readLiveAssetClock = (assetKey, channel = 'income') => {
+      const a = liveAssetsMap?.[assetKey];
+      if (!a || typeof a !== 'object') return '';
+      if (channel === 'maint') return safeText(a.上次维护结算时间 || a.上次结算时间).trim();
+      return safeText(a.上次收益结算时间 || a.上次结算时间).trim();
+    };
     const needsAssetMirror = Boolean(
       (assetReport?.settledItems?.length && assetReport.settledItems.some(it => (
-        safeText(liveAssetsMap?.[it.assetKey]?.上次结算时间).trim() !== it.nextSettledTime
+        readLiveAssetClock(it.assetKey, 'income') !== it.nextSettledTime
       )))
       || (assetReport?.anchoredItems?.length && assetReport.anchoredItems.some(it => (
-        safeText(liveAssetsMap?.[it.assetKey]?.上次结算时间).trim() !== it.anchorTime
+        readLiveAssetClock(it.assetKey || it.key, it.isAssetMaint ? 'maint' : 'income') !== it.anchorTime
+      )))
+      || (recRep?.settledItems?.length && recRep.settledItems.some(it => (
+        it.source === 'recurring'
+          ? safeText(liveCfMap?.[it.key]?.上次结算时间).trim() !== it.nextSettledTime
+          : readLiveAssetClock(it.assetKey, it.source === 'asset_maintenance' ? 'maint' : 'income') !== it.nextSettledTime
+      )))
+      || (recRep?.anchoredItems?.length && recRep.anchoredItems.some(it => (
+        it.source === 'recurring'
+          ? safeText(liveCfMap?.[it.key]?.上次结算时间).trim() !== it.anchorTime
+          : readLiveAssetClock(it.assetKey || it.key, it.isAssetMaint ? 'maint' : 'income') !== it.anchorTime
       ))),
     );
 
     const needsAgeMirror=report.ageBase && pending.floorId===resolveLatestAiFloorIndex() && liveStat.世界?.时间点===incomingStat.世界?.时间点 &&
       liveStat.世界?.作品ID===incomingStat.世界?.作品ID && liveStat.世界?._纪年?.已过整年!==incomingStat.世界?._纪年?.已过整年 &&
       liveStat.世界?._纪年?.已过整年===report.ageBase.世界?._纪年?.已过整年;
-    if (!needsAgeMirror && !needsClimaxMirror && !needsEventMirror && !needsDesireMirror && !needsAssetMirror) {
+    const needsReentryMirror = Boolean(report.reentryAnchorConsumed && hasStaleReentryAnchor(liveStat, resolveLatestAiFloorIndex()));
+    if (!needsAgeMirror && !needsClimaxMirror && !needsEventMirror && !needsDesireMirror && !needsAssetMirror && !needsReentryMirror) {
       // If persisted store already matches settled state, clear pending mirror
       const alreadySynced = (report.settledClimaxIds || []).every(rid => (
         Number(liveStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0) >= Number(incomingStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0)
       )) && (report.settledRoleEvents || []).every(doneKey => (
         liveStat?.剧情状态?.已完成角色事件?.[doneKey] === true
       )) && (assetReport?.settledItems || []).every(it => (
-        safeText(liveAssetsMap?.[it.assetKey]?.上次结算时间).trim() === it.nextSettledTime
+        readLiveAssetClock(it.assetKey, 'income') === it.nextSettledTime
       )) && (assetReport?.anchoredItems || []).every(it => (
-        safeText(liveAssetsMap?.[it.assetKey]?.上次结算时间).trim() === it.anchorTime
+        readLiveAssetClock(it.assetKey || it.key, it.isAssetMaint ? 'maint' : 'income') === it.anchorTime
       ));
       if (alreadySynced) pendingMirrorSettlement = null;
       return false;
@@ -27581,6 +34747,9 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       if (needsAssetMirror) {
         const mirroredAsset = settleDueAssetIncomesInPlace(stat);
         if (mirroredAsset.changed) patched = true;
+      }
+      if (needsReentryMirror && consumeStaleReentryAnchorInPlace(stat, resolveLatestAiFloorIndex())) {
+        patched = true;
       }
       // 一楼内的模型原始更新和补写事件属于同一次推进，都从回合前的快照计算。
       if(turn&&KSBeacons.settle(stat,turn.before,liveContext(),beaconName,turn.roundId).length)patched=true;
@@ -27793,6 +34962,18 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         }
         const ageBase=incomingStat?generationAgeBase(aiFloorId,prevStat):null;
         const yearsChanged=incomingStat?syncTimeAges(incomingStat,ageBase):0;
+        // P1-25: Decouple idempotent reentry-anchor cleanup from settledMessageIds financial dedup so same-floor reprocessing never resurrects a consumed anchor!
+        let alreadySettledAnchorConsumed = false;
+        if (incomingStat && alreadySettled && consumeStaleReentryAnchorInPlace(incomingStat, aiFloorId)) {
+          alreadySettledAnchorConsumed = true;
+          pendingMirrorSettlement = {
+            incomingStat: cloneJson(incomingStat),
+            report: { reentryAnchorConsumed: true, settledClimaxIds: [], settledRoleEvents: [], restoredDesireIds: [] },
+            assetReport: null,
+            floorId: aiFloorId,
+            beaconTurn,
+          };
+        }
         if (incomingStat && !alreadySettled) {
           syncReport = reconcileLiveHostStatDataInPlace(incomingStat, {
             settleReceipts: true,
@@ -27802,7 +34983,9 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
           if(pendingBeaconReply)pendingBeaconReply.keys=new Set(KSBeacons.delta(incomingStat,pendingBeaconReply.before).map(r=>r.key));
           if (battleChanged||yearsChanged) syncReport.changed=true;
           if(yearsChanged)syncReport.ageBase=ageBase;
-          syncAssetReport = settleDueAssetIncomesInPlace(incomingStat);
+          syncAssetReport = settleDueAssetIncomesInPlace(incomingStat, {
+            elapsedYears: yearsChanged > 0 ? yearsChanged : undefined,
+          });
           const didSettle = didReportSettle(syncReport) || Boolean(syncAssetReport?.changed);
           const genuinelyAdvancedNoop = Boolean(
             !didSettle
@@ -27850,7 +35033,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
             prevStatRef: prevStat,
             scheduledEpoch,
             beaconTurn,
-            runMirror: false,
+            runMirror: alreadySettledAnchorConsumed,
           });
           return;
         }
@@ -28130,8 +35313,17 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       MESSAGE_EDITED: teRaw.MESSAGE_EDITED || 'message_edited',
       MESSAGE_DELETED: teRaw.MESSAGE_DELETED || 'message_deleted',
       GENERATION_ENDED: teRaw.GENERATION_ENDED || 'generation_ended',
+      CHAT_COMPLETION_PROMPT_READY: teRaw.CHAT_COMPLETION_PROMPT_READY || 'chat_completion_prompt_ready',
     };
     if (te) {
+      if (te.CHAT_COMPLETION_PROMPT_READY) {
+        onTavernEvent(te.CHAT_COMPLETION_PROMPT_READY, payload => {
+          if (destroyed || !payload || payload.dryRun || !Array.isArray(payload.chat)) return;
+          try {
+            applyHistoryBoundaryToPromptMessages(payload.chat, currentState(), liveContext());
+          } catch {}
+        });
+      }
       sendFollow=installSendFollow(te,teRaw);
       let renderDebounceTimer = 0;
       const clearRenderDebounceTimer = () => {
@@ -28526,6 +35718,13 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     toggleEpilogueMode,
     switchWorldCartridge,
     setScatteredLocation,
+    // True-Death Re-entry & Frozen World Engine (v0.5.24)
+    listFrozenWorlds,
+    freezeCurrentWorld,
+    thawFrozenWorld,
+    recreateCharacterReentry,
+    applyHistoryBoundaryToPromptMessages,
+    openDeathReentryModal,
     // Micro-Edits & In-Place Inventory Controls (Stage 1.5 / Stage v0.4.2 Option A Outfit Edit / Stage v0.4.4 3-Way Outfit Migration)
     microEditWorldField,
     microEditPlayerMoney,
@@ -28549,8 +35748,20 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
     openResonance,
     toggleItemStar,
     isHistoricalFloor,
-    // Stage 3.1 / v0.3.4 Economy, World-Adaptive Assets, Passive Income, Legacy Cashout & Role Gifting
+    // Stage 3.1 / v0.3.4 / v0.5.24 Economy, World-Adaptive Assets, Rented Bases, Fixed Monthly Cashflow & Role Gifting
     settleDueAssetIncomes,
+    settleDueRecurringCashflow,
+    buyoutRentedAsset,
+    upsertRecurringCashflow,
+    toggleRecurringCashflow,
+    removeRecurringCashflow,
+    computeRecurringCashflowSummary: (stat = null) => {
+      const st = stat || currentState();
+      return resolveEconomyHelper().computeRecurringCashflowSummary(st, getWorldEntry(st?.世界?.作品ID), REG);
+    },
+    switchWorldPrimaryCurrency: (stat, fromWorldId, toWorldId) => (
+      resolveEconomyHelper().switchWorldPrimaryCurrency(stat, fromWorldId, toWorldId, REG)
+    ),
     toggleAssetStatus,
     giftInventoryItemToRole,
     openGiftItemModal,

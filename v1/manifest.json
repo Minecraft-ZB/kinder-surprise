@@ -1,83 +1,84 @@
 {
-  "version": "0.5.23",
+  "version": "0.5.24",
   "schemaVersion": 1,
-  "generatedAt": "v0.5.23+6cc5a110ffb3",
+  "generatedAt": "v0.5.24+6629b4f5dbd9",
   "changelog": {
-    "file": "changelog.43fd12fa.json",
-    "sha256": "43fd12fa5cb95c17d22f970154296ae54de5c112f9084340fa8a287856baf568",
-    "bytes": 7309,
-    "latestVersion": "0.5.23",
-    "latestTitle": "云端更新中心与版本更新报告"
+    "file": "changelog.7a878fd4.json",
+    "sha256": "7a878fd4b54acd98e9a2929db684a862bf0d321fcd34d054d4c30d4278d4d112",
+    "bytes": 9771,
+    "latestVersion": "0.5.24",
+    "latestTitle": "待命名册、自由拼招与四世界身家房租重校"
   },
   "latestNotes": [
-    "点「检查云端更新」就能看到当前版本、检查进度和同步结果。",
-    "一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"
+    "小手机「结缘」有了专门的待命名册，抽到的同伴和奇物都长期记在账上，什么时候让他们露面、按「宿命结缘」「旧识挚友」还是「陌生初遇」开头，都由你自己挑。",
+    "战斗招式支持更自由的拼装玩法：能玩附身代打、灵魂互换、燃命爆发、有代价的复生，也能分别定下你和对手这回合要不要下死手。",
+    "真死了或跨去别的世界历练时，可以把眼前世界连同当时战局一并暂停冻住，去别处练完按需要带回成长再续上刚才那一幕；另外补齐了四个世界 149 位角色的身家，并加上租住据点和每月房租工资账本。"
   ],
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.eafd08b2.js",
-      "sha256": "eafd08b23db9ed6140812c609deac4e2c7a4d09221657e3495499aca22eb79e2",
-      "shortHash": "eafd08b2",
-      "bytes": 1036425,
+      "file": "scripts/ks-opening.14df6819.js",
+      "sha256": "14df68190235ffe1505ec28f73b5a0b3513045e4bdcfac0c7607779418ad713d",
+      "shortHash": "14df6819",
+      "bytes": 1247676,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.83bc2944.js",
-      "sha256": "83bc2944819a8af5b789b690e7ae6b39f7105fffc90be1920ae7283338a7df2d",
-      "shortHash": "83bc2944",
-      "bytes": 1599152,
+      "file": "scripts/ks-console.3c62058a.js",
+      "sha256": "3c62058ab90f0c263ef2b91de56bfeaa287f60dc709dd4fa3af24bafd7b937ed",
+      "shortHash": "3c62058a",
+      "bytes": 1970197,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
-      "file": "scripts/ks-zod.6036023e.js",
-      "sha256": "6036023ef24cf6e572af11fb6c42f0c93918bb445e30c8f3d9d0ac39d2c5a7b8",
-      "shortHash": "6036023e",
-      "bytes": 45072,
+      "file": "scripts/ks-zod.8f1cd9c1.js",
+      "sha256": "8f1cd9c1620bd4aee3b9e0bbc3a820b7b7c7ff52f7da8ea5da2ff7928bd9c105",
+      "shortHash": "8f1cd9c1",
+      "bytes": 56802,
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.33c019e9.js",
-      "sha256": "33c019e925311f6f8d665af9cd375c2fb5dd853d970e476a18cb5d1e835e0922",
-      "shortHash": "33c019e9",
-      "bytes": 1135169,
+      "file": "scripts/ks-phone.ad198996.js",
+      "sha256": "ad198996b3a7017ed4bcc2344b6b5aaf31dbd9ee76311fef5e08fd8a6c011b1d",
+      "shortHash": "ad198996",
+      "bytes": 1428557,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
   "registry": {
     "core": {
-      "file": "registry/core.f01da215.json",
-      "sha256": "f01da21525dc203c45637317e94bc850086a2fce401f4694ec1b23e817c401ce",
-      "shortHash": "f01da215",
+      "file": "registry/core.18b74a62.json",
+      "sha256": "18b74a626e7c67f4d8f26b2506796d977417c203a7f4be1b9bc2e2e1df60c82c",
+      "shortHash": "18b74a62",
       "bytes": 7103,
       "verifyToken": "schemaVersion"
     },
     "worlds": {
       "silver-palace": {
-        "file": "registry/worlds/silver-palace.44a201ab.json",
-        "sha256": "44a201abb934b00bd4b8f97f9139f8256d898cfb827baa1e4db743afe418ab43",
-        "shortHash": "44a201ab",
-        "bytes": 253601,
+        "file": "registry/worlds/silver-palace.fe95130f.json",
+        "sha256": "fe95130fc2fcbdeeddac3d8b9147791626570c9b848effec45bb664a1bbc2c74",
+        "shortHash": "fe95130f",
+        "bytes": 255995,
         "verifyToken": "silver-palace"
       },
       "eminence-in-shadow": {
-        "file": "registry/worlds/eminence-in-shadow.14c19021.json",
-        "sha256": "14c190210bea8f1b8f03b3325c945d3a59fdc99c954f9e31eaf201165eb80a7f",
-        "shortHash": "14c19021",
-        "bytes": 219044,
+        "file": "registry/worlds/eminence-in-shadow.664b8a95.json",
+        "sha256": "664b8a95973fe8e89168430479654adc7dff27b42551ded1db01b5dcb774b7d0",
+        "shortHash": "664b8a95",
+        "bytes": 219046,
         "verifyToken": "eminence-in-shadow"
       },
       "arknights-endfield": {
-        "file": "registry/worlds/arknights-endfield.5b8ffa97.json",
-        "sha256": "5b8ffa97cb9b2f3bd846c60ce4d1f893bc8e1e9ff6717e478ec6418d519fc0fa",
-        "shortHash": "5b8ffa97",
-        "bytes": 270267,
+        "file": "registry/worlds/arknights-endfield.ae137245.json",
+        "sha256": "ae137245d92cc6ba4f623fc80ed557c7cad295a4d626501479a034001609e6fb",
+        "shortHash": "ae137245",
+        "bytes": 270269,
         "verifyToken": "arknights-endfield"
       },
       "mushoku-tensei": {
-        "file": "registry/worlds/mushoku-tensei.970ef1bd.json",
-        "sha256": "970ef1bdb80342088cfd4b68cd0812a66dc4993bd4879f936425aa0c6a511ace",
-        "shortHash": "970ef1bd",
-        "bytes": 211317,
+        "file": "registry/worlds/mushoku-tensei.d94ee7da.json",
+        "sha256": "d94ee7dae7dbd358f9ea15726e1f6c36a91c9d5e540cf0612a53db6f31ac0397",
+        "shortHash": "d94ee7da",
+        "bytes": 211319,
         "verifyToken": "mushoku-tensei"
       }
     }
@@ -85,10 +86,10 @@
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.72ddbae0.json",
-      "sha256": "72ddbae0a21cb3cd6f2322e08310a317b4f8793c2e3396db2aaa851939ee9d45",
-      "shortHash": "72ddbae0",
-      "bytes": 129653,
+      "file": "worldbooks/core.9037fe2f.json",
+      "sha256": "9037fe2feb4b17133a3c9fb7c4f76b0e8a812bb72133f09778d082d091eb99f2",
+      "shortHash": "9037fe2f",
+      "bytes": 165524,
       "entryCount": 17,
       "uids": [
         10,
@@ -113,10 +114,10 @@
     },
     "worlds": {
       "silver-palace": {
-        "file": "worldbooks/worlds/silver-palace.d50ef99a.json",
-        "sha256": "d50ef99a85aaa4c36c4efe922897fb1df1a4ee287225385e4d6424add4be6231",
-        "shortHash": "d50ef99a",
-        "bytes": 395324,
+        "file": "worldbooks/worlds/silver-palace.57381d26.json",
+        "sha256": "57381d26268fa8b695a2451ae8fb9cd1c59bbb74a0bad35ea7159e119150654c",
+        "shortHash": "57381d26",
+        "bytes": 416671,
         "entryCount": 65,
         "uids": [
           200,
@@ -188,10 +189,10 @@
         "verifyToken": "\"worldId\":\"silver-palace\""
       },
       "eminence-in-shadow": {
-        "file": "worldbooks/worlds/eminence-in-shadow.3c38eed7.json",
-        "sha256": "3c38eed7386e3673d8e9978925be2d69488c0e8c011c5f7ef27d9eaf5ce6015d",
-        "shortHash": "3c38eed7",
-        "bytes": 571493,
+        "file": "worldbooks/worlds/eminence-in-shadow.8eb29866.json",
+        "sha256": "8eb29866da48a6188136eb8ccb6ef856f906e9fefccec006a9388b129a228591",
+        "shortHash": "8eb29866",
+        "bytes": 602728,
         "entryCount": 91,
         "uids": [
           300,
@@ -289,10 +290,10 @@
         "verifyToken": "\"worldId\":\"eminence-in-shadow\""
       },
       "arknights-endfield": {
-        "file": "worldbooks/worlds/arknights-endfield.42fa4bbc.json",
-        "sha256": "42fa4bbca30b4166a55fdea7d81c3a1f991d2982a8eb14801490d3b3cca6b64d",
-        "shortHash": "42fa4bbc",
-        "bytes": 754619,
+        "file": "worldbooks/worlds/arknights-endfield.8c854351.json",
+        "sha256": "8c85435152827ba053f13bb2c44d7e490f96cc784c6ec78c381fea876b52c0a8",
+        "shortHash": "8c854351",
+        "bytes": 763243,
         "entryCount": 114,
         "uids": [
           400,
@@ -413,10 +414,10 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.28d84d3b.json",
-        "sha256": "28d84d3be1ee6394d5a4b23e0b0b012ad73ff5a63f2d59119da6c1f3e33fc852",
-        "shortHash": "28d84d3b",
-        "bytes": 685665,
+        "file": "worldbooks/worlds/mushoku-tensei.297560f3.json",
+        "sha256": "297560f3a91cb9dd6419c76c85d3b9e821c4e64f1521653d84a9ec0bce2e8045",
+        "shortHash": "297560f3",
+        "bytes": 701440,
         "entryCount": 108,
         "uids": [
           500,
