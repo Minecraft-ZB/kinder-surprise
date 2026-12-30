@@ -165,13 +165,30 @@ const KSKit = (() => {
           break;
         }
         case '无视限制':points+=5;break;
-        case '改写结果':points+=b.extra?5*n:/重创|穿透|大失败|破格/.test(key)?6:4;break;
+        case '改写结果':
+          points+=(b.extra==='复活'||b.extra==='复生')?12*n:
+            b.extra==='跨界再入'?10*n:
+            b.extra?5*n:/重创|穿透|大失败|破格/.test(key)?6:4;
+          break;
         case '加减状态':{
           const adding=!b.mode||b.mode==='增加';
           const cost=adding&&b.target==='自身'&&(b.polarity==='仅负面'||/灼烧|轻伤|重伤|失衡|沉默|虚弱|疲劳|昏迷/.test(key));
           const nested=adding?netPoints(b.blocks):0;
           const weight=cost?-2:!adding?(key==='轻伤'?1:3):nested?1:/沉默|灼烧|失衡|弱点|护盾/.test(key)?3:1;
-          points+=weight*n+nested-(adding&&b.life==='专注'?1:0);
+          const bindBonus=adding&&b.bind?(b.bind.双向互换?10:8):0;
+          const rawBoost=b.powerBoost!==undefined?b.powerBoost:b.临时战力;
+          let boostBonus=0;
+          if(adding&&rawBoost!==undefined&&rawBoost!==null&&rawBoost!==''){
+            const numBoost=Number(rawBoost);
+            if(Number.isFinite(numBoost)){
+              const mag=Math.abs(numBoost);
+              boostBonus=mag>=10?8:mag>=6?6:mag>0?4:0;
+            }else{
+              boostBonus=6;
+            }
+          }
+          const afterglowBonus=adding&&(b.afterglow||b.余波延续)?4:0;
+          points+=weight*n+nested+bindBonus+boostBonus+afterglowBonus-(adding&&b.life==='专注'?1:0);
           break;
         }
         case '什么时候发动':
@@ -4978,19 +4995,32 @@ const KSGraph = (() => {
       return line;
     }).join('；');
   }
-  // 预览表达生效关系，不把同阶段的并列效果误画为先后触发。
+  // 预览与执行引擎和画布编辑保持一致：同一 chain 顺序串联，仅在真实控制流槽位产生分支。
   function preview(tree, title='什么时候发动') {
     const nodes=[],edges=[];
-    const add=(data,depth)=>{const n={id:nodes.length,data,depth};nodes.push(n);return n;};
-    const root=add({op:'什么时候发动',key:title},0);
-    function visit(chain,parent,label='同时') {
+    const list=Array.isArray(tree)?tree:[];
+    const add=(data,depth,isVirtualRoot=false)=>{const n={id:nodes.length,data,depth,isVirtualRoot};nodes.push(n);return n;};
+    const branchLabel=(b,slot)=>slot==='then'?'是':slot==='else'?'否':b.event?'触发':names[slot];
+    function visit(chain,parent,firstLabel='下一步') {
+      let prev=parent, edgeLabel=firstLabel;
       for(const b of chain||[]) {
-        const n=add(b,parent.depth+1);edges.push({from:parent.id,to:n.id,label});
-        if(b.op==='什么时候发动'&&!b.event){parent=n;continue;}
-        for(const slot of branches(b))if(b[slot]?.length)visit(b[slot],n,slot==='then'?'是':slot==='else'?'否':b.event?'触发':names[slot]);
+        const n=add(b,prev.depth+1,false);
+        edges.push({from:prev.id,to:n.id,label:edgeLabel});
+        for(const slot of branches(b))if(b[slot]?.length)visit(b[slot],n,branchLabel(b,slot));
+        prev=n;
+        edgeLabel='下一步';
       }
     }
-    visit(tree,root);
+    const useRealRoot=list.length>0&&list[0]?.op==='什么时候发动'&&title!=='装备生效时';
+    if(useRealRoot) {
+      const head=list[0];
+      const root=add(head,0,false);
+      for(const slot of branches(head))if(head[slot]?.length)visit(head[slot],root,branchLabel(head,slot));
+      if(list.length>1)visit(list.slice(1),root,'下一步');
+    } else {
+      const root=add({op:'什么时候发动',key:title},0,true);
+      visit(list,root,'下一步');
+    }
     return {nodes,edges};
   }
   return {preview,fromTree,toTree,layout,arrange,ordered,insert,move,connect,incoming,remove,swap,names,ports,colors,wire,width,height,describe,describeExpr,narrate};
@@ -5328,19 +5358,35 @@ const KSSkills = (() => {
     Object.assign(scroll.style,{overflow:'auto',background:'#15191e',borderRadius:'8px',padding:'12px',maxHeight:'none'});
     const graph=G.preview(skill.blocks||[],skill.kind==='pack'?'装备生效时':'什么时候发动');
     const pen=DOC.createElement('canvas').getContext?.('2d');if(pen)pen.font='12px system-ui';
-    const rows=new Map();
+    const gap=18, children=new Map();
     for(const n of graph.nodes){
       const lines=[''];let used=0;
-      const text=n.id===0?n.data.key:G.describe(n.data);
+      const text=n.isVirtualRoot?n.data.key:G.describe(n.data);
       for(const ch of text){const w=pen?.measureText(ch).width||12;if(ch==='\n'||used+w>172){lines.push('');used=0;}if(ch!=='\n'){lines[lines.length-1]+=ch;used+=w;}}
-      n.lines=lines;n.height=38+lines.length*18;n.x=n.depth*250;n.y=rows.get(n.depth)||0;rows.set(n.depth,n.y+n.height+18);
+      n.lines=lines;n.height=38+lines.length*18;n.x=n.depth*250;children.set(n.id,[]);
     }
-    const height=Math.max(...rows.values(),70),width=(Math.max(...graph.nodes.map(n=>n.depth))+1)*250-38;
-    graph.nodes[0].y=(height-graph.nodes[0].height)/2;
+    for(const e of graph.edges){children.get(e.from)?.push(e.to);}
+    const spans=new Map();
+    for(let i=graph.nodes.length-1;i>=0;i--){
+      const n=graph.nodes[i], kids=children.get(n.id)||[];
+      const sum=kids.length?kids.reduce((acc,id)=>acc+spans.get(id)+gap,0)-gap:0;
+      spans.set(n.id,Math.max(n.height,sum));
+    }
+    const rootSpan=spans.get(0)||0, height=Math.max(rootSpan,70), width=(Math.max(...graph.nodes.map(n=>n.depth))+1)*250-38;
+    const anchors=new Map([[0,(height-rootSpan)/2]]);
+    for(const n of graph.nodes){
+      const start=anchors.get(n.id)||0, span=spans.get(n.id)||n.height, kids=children.get(n.id)||[];
+      n.y=start+(span-n.height)/2;
+      if(kids.length){
+        const total=kids.reduce((acc,id)=>acc+spans.get(id)+gap,0)-gap;
+        let y=start+(span-total)/2;
+        for(const id of kids){anchors.set(id,y);y+=spans.get(id)+gap;}
+      }
+    }
     const map=svg('svg',{width,height,viewBox:`-6 -6 ${width+12} ${height+12}`,role:'img','aria-label':G.narrate(skill.blocks||[]),'data-ks-topology':'horizontal'});
     Object.assign(map.style,{display:'block',minWidth:width+'px',maxWidth:'none'});
-    for(const e of graph.edges){const a=graph.nodes[e.from],b=graph.nodes[e.to];map.appendChild(svg('path',{d:curve(a.x+200,a.y+a.height/2,b.x,b.y+b.height/2),fill:'none',stroke:'#a58d62','stroke-width':1.5,'data-ks-edge':e.from+':'+e.to}));if(e.label!=='同时')map.appendChild(svg('text',{x:a.x+206,y:b.y+b.height/2-5,fill:'#cbb98b','font-size':11},e.label));}
-    for(const n of graph.nodes){const color=G.colors[n.data.op]||'#d8b46a',group=svg('g',{transform:`translate(${n.x} ${n.y})`,'data-ks-node':n.id});group.appendChild(svg('rect',{width:200,height:n.height,rx:8,fill:'#252b30',stroke:color}));group.appendChild(svg('text',{x:12,y:22,fill:color,'font-size':13},n.id===0?'生效条件':caption(n.data.op)));n.lines.forEach((line,i)=>group.appendChild(svg('text',{x:12,y:43+i*18,fill:'#eee8df','font-size':12},line)));map.appendChild(group);}
+    for(const e of graph.edges){const a=graph.nodes[e.from],b=graph.nodes[e.to];map.appendChild(svg('path',{d:curve(a.x+200,a.y+a.height/2,b.x,b.y+b.height/2),fill:'none',stroke:'#a58d62','stroke-width':1.5,'data-ks-edge':e.from+':'+e.to}));if(e.label&&e.label!=='同时'&&e.label!=='下一步')map.appendChild(svg('text',{x:a.x+206,y:b.y+b.height/2-5,fill:'#cbb98b','font-size':11},e.label));}
+    for(const n of graph.nodes){const color=G.colors[n.data.op]||'#d8b46a',group=svg('g',{transform:`translate(${n.x} ${n.y})`,'data-ks-node':n.id});group.appendChild(svg('rect',{width:200,height:n.height,rx:8,fill:'#252b30',stroke:color}));group.appendChild(svg('text',{x:12,y:22,fill:color,'font-size':13},n.isVirtualRoot?'生效条件':caption(n.data.op)));n.lines.forEach((line,i)=>group.appendChild(svg('text',{x:12,y:43+i*18,fill:'#eee8df','font-size':12},line)));map.appendChild(group);}
     scroll.appendChild(map);wrap.appendChild(scroll);
     scroll.tabIndex=0;scroll.setAttribute('aria-label','横向技能拼图，左右滚动查看全部节点');
     const left=btn('←',()=>{scroll.scrollLeft-=250;},'','向左查看拼图'),right=btn('→',()=>{scroll.scrollLeft+=250;},'','向右查看拼图');
@@ -13414,7 +13460,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.2';
+  const KS_PHONE_VERSION = '0.6.3';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13558,7 +13604,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.2',
+      version: '0.6.3',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
