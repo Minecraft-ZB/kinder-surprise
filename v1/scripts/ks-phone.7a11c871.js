@@ -10461,6 +10461,14 @@ const _ksEconFallbackWorldRates = Object.freeze({
       wuling_bill: Object.freeze({ name: '武陵调度券', symbol: 'WB', creditRate: 50 }),
     }),
   }),
+  'rwby': Object.freeze({
+    primaryName: '连',
+    primarySymbol: 'Ⱡ',
+    primaryCreditRate: 0.05,
+    special: Object.freeze({
+      refined_dust: Object.freeze({ name: '精炼尘晶块', symbol: '块', creditRate: 500 }),
+    }),
+  }),
   'extras-academy-survival': Object.freeze({
     primaryName: '特洛斯银币',
     primarySymbol: 'Ag',
@@ -13406,7 +13414,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.0';
+  const KS_PHONE_VERSION = '0.6.1';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13550,7 +13558,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.0',
+      version: '0.6.1',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
