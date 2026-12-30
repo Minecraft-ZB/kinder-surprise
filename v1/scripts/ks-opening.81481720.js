@@ -6031,7 +6031,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.6.1';
+const KS_CLOUD_WB_VERSION = '0.6.2';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14551,7 +14551,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.6.1';
+  const KS_OPENING_VERSION = '0.6.2';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -16888,7 +16888,7 @@ const KSSkills = (() => {
   let previewExpanded = false;
   let lockedPreviewExpanded = false;
   let depsPanelExpanded = null; // null = auto (collapsed when all ok, expanded if warnings)
-  let presetBarExpanded = null; // null = auto (collapsed when 0 saved presets, expanded when user has presets or toggles)
+  let presetBarExpanded = false;
   let presetDrawerOpen = false;
   let mvuEventsBound = false;
   let compFilterMode = 'chapter'; // 'chapter' | 'all' | 'selected'
@@ -16897,7 +16897,7 @@ const KSSkills = (() => {
   let compWorldFilter = 'all';
   let excludeNpcSearch = '';
   let npcExcludeScope = 'all'; // 'all' | 'chapter' | 'excluded'
-  let activeStep = 1; // 1..4
+  let activeStep = 1; // 1..6
   const worldBgIndexMap = new Map();
   let activeTipId = '';
   let customIdentityStash = null;
@@ -16911,6 +16911,22 @@ const KSSkills = (() => {
   const disposers = [];
   const uiDisposers = [];
   const activeTimers = new Set();
+
+  function resetWizardView() {
+    closeCharDetailModal();
+    activeStep = 1;
+    openAccordions.clear();
+    compFilterMode = 'chapter';
+    compPage = 1;
+    compWorldFilter = 'all';
+    npcExcludeScope = 'all';
+    compSearchQuery = '';
+    excludeNpcSearch = '';
+    presetBarExpanded = false;
+    presetDrawerOpen = false;
+    previewExpanded = false;
+    depsPanelExpanded = null;
+  }
 
   function closeCharDetailModal() {
     if (typeof activeCharModalClose === 'function') {
@@ -17680,6 +17696,7 @@ const KSSkills = (() => {
     const nextProtags = getWorldProtagonists(nextWorld);
     const nextCanon = nextProtags.find(p => p.isCanon) || nextProtags[0] || null;
     const nextChapterNum = resolveDefaultChapterNum(nextWorld);
+    delete draft.openingEdits;
     draft.worldId = nextWorld.id;
     draft.chapterNum = nextChapterNum;
     draft.location = '';
@@ -18234,6 +18251,10 @@ const KSSkills = (() => {
       } : {}),
       customRelations: normalizeCustomRelations(raw.customRelations, false),
       includeStarterGear: raw.includeStarterGear !== false,
+      ...(raw.openingEdits && (academy || world.housingByChapter) ? {
+        openingEdits: Object.fromEntries(['initialMoney', 'pulen_gold', 'housing', 'tuitionWaiver']
+          .filter(key => raw.openingEdits[key] === true).map(key => [key, true])),
+      } : {}),
       initialMoney,
       initialCredits,
       initialCurrencies,
@@ -20860,12 +20881,14 @@ const KSSkills = (() => {
   }
 
   function setLockButtonBusy(busy) {
-    const body = activeRoot?.querySelector?.('.ks-opening-body');
+    const body = activeRoot?.querySelector?.('.ks-opening-body, .custom-ks-opening-body');
     if (body) body.inert = busy;
     const btn = byId(activeRoot, 'ks-opening-lock');
     if (!btn) return;
     btn.disabled = Boolean(busy);
     btn.textContent = busy ? '正在锁定并启程…' : '锁定开局并启程';
+    const shortcut = byId(activeRoot, 'ks-launch-shortcut');
+    if (shortcut) shortcut.disabled = btn.disabled;
   }
 
   // ---------------------------------------------------------------------------
@@ -21145,8 +21168,8 @@ const KSSkills = (() => {
 }
 
 /* =========================================================================
- * 4-Step Paged Hall Navigation & Step Panels (Spec §2)
- * All 4 panels stay mounted; visibility toggled solely via .is-step-active
+ * Six-Step Paged Hall Navigation & Step Panels (Spec §2)
+ * All six panels stay mounted; visibility toggled solely via .is-step-active
  * ========================================================================= */
 #ks-opening-root .custom-ks-step-nav,
 #ks-opening-root .ks-step-nav {
@@ -21360,7 +21383,7 @@ const KSSkills = (() => {
 #ks-opening-root .ks-opening-tip-btn::after {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: -5px 0;
   border-radius: 999px;
 }
 #ks-opening-root .custom-ks-opening-tip-btn:hover,
@@ -21812,7 +21835,7 @@ const KSSkills = (() => {
   opacity: 0.92;
 }
 
-/* Step 2: Identity, Dual Protagonist Disposition & Full NPC Exclusion (Spec §4) */
+/* Step 3: Identity, Dual Protagonist Disposition & Full NPC Exclusion (Spec §4) */
 #ks-opening-root .custom-ks-opening-persona-bar,
 #ks-opening-root .ks-opening-persona-bar {
   display: flex;
@@ -22406,7 +22429,7 @@ const KSSkills = (() => {
 }
 
 /* =========================================================================
- * Step 3: Companion 2x3 Portrait Gallery, Scope Bar & Pagination (Spec §3.1)
+ * Step 5: Companion 2x3 Portrait Gallery, Scope Bar & Pagination (Spec §3.1)
  * Fast compositing on gallery/cards (0 blur); desktop 3-col, <=760px 2-col
  * ========================================================================= */
 #ks-opening-root .custom-ks-opening-comp-toolbar,
@@ -22572,18 +22595,6 @@ const KSSkills = (() => {
   object-fit: cover;
   object-position: center 15%;
   display: block;
-}
-#ks-opening-root .custom-ks-comp-portrait-img[data-ks-crop="fullbody"],
-#ks-opening-root .ks-comp-portrait-img[data-ks-crop="fullbody"] {
-  object-position: 50% 8%;
-  transform: scale(1.22);
-  transform-origin: 50% 10%;
-}
-#ks-opening-root .custom-ks-comp-portrait-img[data-ks-crop="splash"],
-#ks-opening-root .ks-comp-portrait-img[data-ks-crop="splash"] {
-  object-position: 50% 20%;
-  transform: scale(1.34);
-  transform-origin: 50% 22%;
 }
 #ks-opening-root .custom-ks-comp-portrait-fallback,
 #ks-opening-root .ks-comp-portrait-fallback {
@@ -23029,7 +23040,7 @@ const KSSkills = (() => {
 }
 
 /* =========================================================================
- * Step 4: Launch Summary Card (Spec §2)
+ * Step 6: Launch Summary Card (Spec §2)
  * ========================================================================= */
 #ks-opening-root .custom-ks-summary-card,
 #ks-opening-root .ks-summary-card,
@@ -23151,15 +23162,11 @@ const KSSkills = (() => {
 #ks-opening-root .custom-ks-opening-avatar-img[data-ks-crop="fullbody"],
 #ks-opening-root .ks-opening-avatar-img[data-ks-crop="fullbody"] {
   object-position: 50% 10%;
-  transform: scale(1.4);
-  transform-origin: 50% 12%;
-}
+  }
 #ks-opening-root .custom-ks-opening-avatar-img[data-ks-crop="splash"],
 #ks-opening-root .ks-opening-avatar-img[data-ks-crop="splash"] {
   object-position: 50% 24%;
-  transform: scale(1.62);
-  transform-origin: 50% 28%;
-}
+  }
 #ks-opening-root .custom-ks-opening-credit-est,
 #ks-opening-root .ks-opening-credit-est {
   font-size: 11.5px;
@@ -24464,7 +24471,7 @@ const KSSkills = (() => {
   #ks-opening-root .custom-ks-char-modal-portrait,
   #ks-opening-root .ks-char-modal-portrait {
     max-width: 240px;
-    max-height: 300px;
+    max-height: 320px;
   }
   #ks-opening-root .custom-ks-char-modal-content,
   #ks-opening-root .ks-char-modal-content,
@@ -24952,6 +24959,259 @@ const KSSkills = (() => {
     align-items: flex-start;
   }
 }
+/* Six-page lobby: natural heights, with optional panels outside the main grid. */
+#ks-opening-root .custom-ks-opening-header,
+#ks-opening-root .ks-opening-header { padding: 5px 16px 6px; }
+#ks-opening-root .custom-ks-opening-header-top,
+#ks-opening-root .ks-opening-header-top { margin: 0 0 4px; }
+#ks-opening-root .custom-ks-opening-title,
+#ks-opening-root .ks-opening-title { font-size: 16px; }
+#ks-opening-root .custom-ks-opening-ribbon,
+#ks-opening-root .ks-opening-ribbon { margin-right: auto; min-width: 0; }
+#ks-opening-root .custom-ks-opening-chip,
+#ks-opening-root .ks-opening-chip { padding: 2px 8px; background: transparent; border-color: transparent; }
+#ks-opening-root .custom-ks-opening-chip-val,
+#ks-opening-root .ks-opening-chip-val { overflow-wrap: anywhere; }
+#ks-opening-root .custom-ks-opening-dep-pill:not(.is-warn),
+#ks-opening-root .ks-opening-dep-pill:not(.is-warn) { padding: 0; justify-content: center; width: 28px; border: none; color: #56e4ad; background: transparent; font-size: 16px; }
+#ks-opening-root .custom-ks-step-nav,
+#ks-opening-root .ks-step-nav { padding: 0; grid-template-columns: repeat(6, minmax(0, 1fr)); border: none; background: none; }
+#ks-opening-root .custom-ks-step-tab,
+#ks-opening-root .ks-step-tab { min-height: 32px; padding: 4px; border-color: transparent; background: transparent; }
+#ks-opening-root .custom-ks-opening-body,
+#ks-opening-root .ks-opening-body { padding: 12px 16px; }
+#ks-opening-root .custom-ks-step-panel,
+#ks-opening-root .ks-step-panel { gap: 14px; min-width: 0; }
+#ks-opening-root .custom-ks-opening-section,
+#ks-opening-root .ks-opening-section { min-width: 0; padding: 15px; }
+#ks-opening-root .custom-ks-opening-section > .custom-ks-opening-sec-head,
+#ks-opening-root .ks-opening-section > .ks-opening-sec-head { margin-bottom: 10px; }
+#ks-opening-root #ks-opening-preset-bar { position: absolute; top: 42px; right: 10px; z-index: 45; width: min(720px, calc(100% - 20px)); max-height: min(70dvh, calc(100% - 52px)); overflow: auto; margin: 0; background: #111b2b; box-shadow: 0 16px 50px #020617ab; }
+#ks-opening-root .custom-ks-step-footer,
+#ks-opening-root .ks-step-footer { padding: 6px 16px; box-shadow: none; position: relative; }
+#ks-opening-root .custom-ks-step-footer::before,
+#ks-opening-root .ks-step-footer::before { display: none; }
+#ks-opening-root .custom-ks-step-footer-nav,
+#ks-opening-root .ks-step-footer-nav { display: grid; grid-template-columns: 1fr auto 1fr; width: 100%; }
+#ks-opening-root .custom-ks-step-footer-nav button,
+#ks-opening-root .ks-step-footer-nav button { justify-self: end; min-height: 36px; padding: 5px 16px; }
+#ks-opening-root .custom-ks-step-footer-nav button:first-child,
+#ks-opening-root .ks-step-footer-nav button:first-child { justify-self: start; }
+#ks-opening-root .custom-ks-step-progress,
+#ks-opening-root .ks-step-progress { color: var(--ks-text-sub); font-size: 12px; }
+#ks-opening-root .custom-ks-opening-world-grid,
+#ks-opening-root .ks-opening-world-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#ks-opening-root .custom-ks-opening-world-visual,
+#ks-opening-root .ks-opening-world-visual { height: 134px; aspect-ratio: auto; display: grid; place-items: center; background: repeating-linear-gradient(45deg, transparent 0 14px, #e5c07b09 14px 15px), radial-gradient(ellipse at top, #294763, #0a1220 85%); }
+#ks-opening-root .custom-ks-world-emblem,
+#ks-opening-root .ks-world-emblem { color: var(--ks-gold); font: 28px/58px Georgia, serif; width: 60px; text-align: center; border: 1px solid var(--ks-gold-border); border-radius: 50%; }
+#ks-opening-root .custom-ks-opening-world-img,
+#ks-opening-root .ks-opening-world-img { position: absolute; inset: 0; }
+#ks-opening-root .custom-ks-opening-world-body,
+#ks-opening-root .ks-opening-world-body { padding: 10px 14px; }
+#ks-opening-root .custom-ks-opening-world-top,
+#ks-opening-root .ks-opening-world-top { flex-wrap: wrap; gap: 4px; }
+#ks-opening-root .custom-ks-opening-world-name,
+#ks-opening-root .ks-opening-world-name { overflow-wrap: anywhere; }
+#ks-opening-root .custom-ks-opening-world-tag,
+#ks-opening-root .ks-opening-world-tag { display: block; overflow: visible; line-height: 1.55; }
+#ks-opening-root .custom-ks-opening-money-block,
+#ks-opening-root .ks-opening-money-block { padding: 0; margin: 0; gap: 7px; background: transparent; border: none; }
+#ks-opening-root .custom-ks-opening-money-row,
+#ks-opening-root .ks-opening-money-row { padding: 5px 8px; }
+#ks-opening-root .custom-ks-opening-gacha-card,
+#ks-opening-root .ks-opening-gacha-card { margin-top: 8px; padding: 7px 10px; }
+#ks-opening-root .custom-ks-opening-curr-item,
+#ks-opening-root .ks-opening-curr-item { padding: 5px 8px; gap: 4px; }
+#ks-opening-root #ks-academy-housing { margin: 10px 0 5px; gap: 7px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ks-opening-root #ks-academy-housing > :only-child { grid-column: 1 / -1; }
+#ks-opening-root #ks-sec-mode .custom-ks-opening-field:first-child,
+#ks-opening-root #ks-sec-mode .ks-opening-field:first-child { grid-column: 1 / -1; }
+#ks-opening-root .custom-ks-profile-drawers,
+#ks-opening-root .ks-profile-drawers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+#ks-opening-root .custom-ks-profile-drawers > .custom-ks-opening-accordion,
+#ks-opening-root .ks-profile-drawers > .ks-opening-accordion { display: contents; }
+#ks-opening-root .custom-ks-profile-drawers .custom-ks-opening-acc-trigger,
+#ks-opening-root .ks-profile-drawers .ks-opening-acc-trigger { width: auto; border-radius: 24px; padding: 8px 12px; gap: 5px; border: 1px solid var(--ks-border-strong); }
+#ks-opening-root .custom-ks-profile-drawers .custom-ks-opening-acc-trigger[aria-expanded="true"],
+#ks-opening-root .ks-profile-drawers .ks-opening-acc-trigger[aria-expanded="true"] { background: var(--ks-gold-soft); border-color: var(--ks-gold); }
+#ks-opening-root .custom-ks-profile-drawers .custom-ks-opening-acc-body,
+#ks-opening-root .ks-profile-drawers .ks-opening-acc-body { order: 1; width: 100%; min-width: 0; }
+#ks-opening-root .custom-ks-comp-toolbar,
+#ks-opening-root .ks-comp-toolbar { gap: 6px; margin-bottom: 9px; }
+#ks-opening-root .custom-ks-comp-gallery,
+#ks-opening-root .ks-comp-gallery { gap: 10px 14px; }
+#ks-opening-root .custom-ks-comp-portrait,
+#ks-opening-root .ks-comp-portrait { height: 164px; aspect-ratio: auto; }
+#ks-opening-root .custom-ks-comp-portrait-img[data-ks-crop],
+#ks-opening-root .ks-comp-portrait-img[data-ks-crop] { object-position: center 15%; }
+#ks-opening-root .custom-ks-comp-card-body,
+#ks-opening-root .ks-comp-card-body { gap: 2px; padding: 5px 11px; cursor: pointer; }
+#ks-opening-root .custom-ks-comp-card-name,
+#ks-opening-root .ks-comp-card-name { display: flex; flex-wrap: wrap; align-items: baseline; white-space: normal; overflow: visible; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+#ks-opening-root .custom-ks-comp-card-meta,
+#ks-opening-root .ks-comp-card-meta { white-space: normal; overflow: visible; font-weight: 400; font-size: 12px; color: var(--ks-text-sub); }
+#ks-opening-root .custom-ks-comp-readout,
+#ks-opening-root .ks-comp-readout { display: flex; align-items: center; justify-content: space-between; gap: 2px; font-size: 12px; color: var(--ks-text-sub); }
+#ks-opening-root .custom-ks-comp-detail-badge,
+#ks-opening-root .ks-comp-detail-badge { position: static; padding: 0; border: none; background: transparent; color: var(--ks-gold); min-height: 20px; flex-shrink: 0; }
+#ks-opening-root .custom-ks-comp-pagination,
+#ks-opening-root .ks-comp-pagination { margin-top: 9px; padding: 0; border: none; }
+#ks-opening-root .custom-ks-char-modal-img,
+#ks-opening-root .ks-char-modal-img { object-fit: contain; object-position: center; }
+#ks-opening-root .custom-ks-summary-grid,
+#ks-opening-root .ks-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ks-opening-root .custom-ks-summary-avatars,
+#ks-opening-root .ks-summary-avatars { background: none; padding: 4px; border: 1px solid transparent; border-radius: 10px; }
+#ks-opening-root .custom-ks-summary-item,
+#ks-opening-root .ks-summary-item,
+#ks-opening-root .custom-ks-summary-avatars,
+#ks-opening-root .ks-summary-avatars { text-align: left; cursor: pointer; color: var(--ks-text); }
+#ks-opening-root .custom-ks-summary-item:hover,
+#ks-opening-root .ks-summary-item:hover,
+#ks-opening-root .custom-ks-summary-avatars:hover,
+#ks-opening-root .ks-summary-avatars:hover { border-color: var(--ks-gold); }
+#ks-opening-root #ks-sec-rules { display: flex; flex-direction: column; gap: 18px; }
+#ks-opening-root #ks-sec-rules > .custom-ks-opening-actions,
+#ks-opening-root #ks-sec-rules > .ks-opening-actions { margin-top: auto; }
+@media (min-width: 900px) {
+#ks-opening-root [data-ks-step-panel="2"].is-step-active,
+#ks-opening-root [data-ks-step-panel="6"].is-step-active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+#ks-opening-root #ks-sec-char > .custom-ks-opening-form-grid,
+#ks-opening-root #ks-sec-char > .ks-opening-form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+#ks-opening-root #ks-sec-char { padding: 24px; }
+#ks-opening-root #ks-sec-protag .custom-ks-opening-mode-btn,
+#ks-opening-root #ks-sec-protag .ks-opening-mode-btn { padding: 8px 12px; }
+#ks-opening-root .custom-ks-opening-persona-bar,
+#ks-opening-root .ks-opening-persona-bar { padding: 4px 8px; margin-bottom: 6px; }
+#ks-opening-root .custom-ks-opening-player-visual-card,
+#ks-opening-root .ks-opening-player-visual-card { padding: 6px 10px; margin: 0; gap: 12px; }
+#ks-opening-root .custom-ks-opening-pv-circle,
+#ks-opening-root .ks-opening-pv-circle { width: 42px; height: 42px; }
+#ks-opening-root .custom-ks-opening-pv-portrait,
+#ks-opening-root .ks-opening-pv-portrait { width: 39px; height: 52px; }
+#ks-opening-root .custom-ks-opening-pv-controls,
+#ks-opening-root .ks-opening-pv-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+#ks-opening-root .custom-ks-opening-pv-err,
+#ks-opening-root .ks-opening-pv-err { grid-column: 1 / -1; }
+#ks-opening-root .custom-ks-opening-step-subhead,
+#ks-opening-root .ks-opening-step-subhead { margin: 8px 0 4px; }
+#ks-opening-root .custom-ks-opening-disp-row,
+#ks-opening-root .ks-opening-disp-row { padding: 5px 10px; }
+#ks-opening-root .custom-ks-protag-effect-note,
+#ks-opening-root .ks-protag-effect-note { flex: 1 1 270px; margin: 0; }
+#ks-opening-root .custom-ks-protag-twin-hint,
+#ks-opening-root .ks-protag-twin-hint { padding: 5px 10px; margin: 0 0 5px; }
+#ks-opening-root .custom-ks-opening-handover-box,
+#ks-opening-root .ks-opening-handover-box { margin-top: 6px; padding: 6px 10px; }
+#ks-opening-root .custom-ks-opening-canon-portrait-frame,
+#ks-opening-root .ks-opening-canon-portrait-frame { width: 72px; height: 96px; }
+#ks-opening-root .custom-ks-opening-canon-preview-card,
+#ks-opening-root .ks-opening-canon-preview-card { margin: 6px 0; padding: 6px; }
+}
+@media (max-width: 899px) {
+#ks-opening-root .custom-ks-step-nav,
+#ks-opening-root .ks-step-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+#ks-opening-root .custom-ks-opening-world-grid,
+#ks-opening-root .ks-opening-world-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#ks-opening-root .custom-ks-opening-header-top,
+#ks-opening-root .ks-opening-header-top { flex-wrap: wrap; }
+#ks-opening-root .custom-ks-opening-body,
+#ks-opening-root .ks-opening-body,
+#ks-opening-root .custom-ks-opening-header,
+#ks-opening-root .ks-opening-header { padding: 10px; }
+#ks-opening-root .custom-ks-opening-world-visual,
+#ks-opening-root .ks-opening-world-visual { height: 100px; }
+#ks-opening-root .custom-ks-opening-world-body,
+#ks-opening-root .ks-opening-world-body { padding: 8px; }
+#ks-opening-root .custom-ks-opening-world-name,
+#ks-opening-root .ks-opening-world-name { font-size: 14px; }
+#ks-opening-root .custom-ks-step-footer,
+#ks-opening-root .ks-step-footer { padding: 6px 8px; }
+#ks-opening-root .custom-ks-step-footer-nav,
+#ks-opening-root .ks-step-footer-nav { grid-template-columns: auto 1fr auto; text-align: center; gap: 4px; }
+#ks-opening-root .custom-ks-step-footer-nav button,
+#ks-opening-root .ks-step-footer-nav button { padding: 5px 8px; font-size: 12px; }
+#ks-opening-root .custom-ks-opening-section,
+#ks-opening-root .ks-opening-section { padding: 12px; }
+#ks-opening-root .custom-ks-comp-portrait,
+#ks-opening-root .ks-comp-portrait { height: auto; aspect-ratio: 3 / 4; }
+#ks-opening-root .custom-ks-comp-toolbar-row,
+#ks-opening-root .ks-comp-toolbar-row { gap: 7px; }
+#ks-opening-root .custom-ks-comp-card-name,
+#ks-opening-root .ks-comp-card-name { gap: 3px; flex-wrap: wrap; }
+#ks-opening-root .custom-ks-comp-card-body,
+#ks-opening-root .ks-comp-card-body { padding: 6px; }
+#ks-opening-root .custom-ks-comp-readout,
+#ks-opening-root .ks-comp-readout { flex-wrap: wrap; font-size: 11px; }
+#ks-opening-root .custom-ks-comp-scope-btn,
+#ks-opening-root .ks-comp-scope-btn { padding: 4px 7px; font-size: 12px; }
+#ks-opening-root .custom-ks-comp-toolbar-row .custom-ks-opening-actions,
+#ks-opening-root .ks-comp-toolbar-row .ks-opening-actions { width: auto; }
+#ks-opening-root .custom-ks-comp-toolbar-row .custom-ks-opening-comp-search,
+#ks-opening-root .ks-comp-toolbar-row .ks-opening-comp-search { flex: 1 1 120px; }
+#ks-opening-root .custom-ks-comp-scope-bar,
+#ks-opening-root .ks-comp-scope-bar { order: 1; width: 100%; justify-content: space-between; }
+#ks-opening-root .custom-ks-char-modal-visual,
+#ks-opening-root .ks-char-modal-visual { flex-shrink: 0; }
+}
+#ks-opening-root .custom-ks-comp-portrait-fallback,
+#ks-opening-root .ks-comp-portrait-fallback { width: 72px; height: 72px; line-height: 72px; text-align: center; border-radius: 50%; color: white; border: 1px solid #ffffff45; }
+#ks-opening-root .custom-ks-opening-avatar,
+#ks-opening-root .ks-opening-avatar { overflow: clip; }
+#ks-opening-root .custom-ks-comp-toggle-badge input[type="checkbox"],
+#ks-opening-root .ks-comp-toggle-badge input[type="checkbox"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+#ks-opening-root .custom-ks-comp-toggle-badge:focus-within,
+#ks-opening-root .ks-comp-toggle-badge:focus-within { outline: 2px solid white; }
+@media (max-width: 899px) {
+#ks-opening-root .custom-ks-opening-header-top,
+#ks-opening-root .ks-opening-header-top { display: flex; flex-direction: row; align-items: center; gap: 4px; }
+#ks-opening-root .custom-ks-opening-title-group,
+#ks-opening-root .ks-opening-title-group { flex: 0 1 auto; width: auto; }
+#ks-opening-root .custom-ks-opening-header-actions,
+#ks-opening-root .ks-opening-header-actions { width: auto; flex: 0 1 auto; margin-left: auto; gap: 4px; }
+#ks-opening-root .custom-ks-opening-ribbon,
+#ks-opening-root .ks-opening-ribbon { order: 1; gap: 4px; width: 100%; }
+#ks-opening-root .custom-ks-opening-chip,
+#ks-opening-root .ks-opening-chip { padding: 2px 4px; }
+#ks-opening-root .custom-ks-opening-chip-label,
+#ks-opening-root .ks-opening-chip-label { display: none; }
+#ks-opening-root .custom-ks-opening-bg-btn,
+#ks-opening-root .ks-opening-bg-btn,
+#ks-opening-root .custom-ks-opening-preset-pill,
+#ks-opening-root .ks-opening-preset-pill { padding: 2px 6px; font-size: 11px; }
+#ks-opening-root .custom-ks-opening-dep-pill:not(.is-warn),
+#ks-opening-root .ks-opening-dep-pill:not(.is-warn) { width: 22px; }
+#ks-opening-root .custom-ks-comp-gallery,
+#ks-opening-root .ks-comp-gallery { gap: 9px; }
+#ks-opening-root .custom-ks-comp-card-name,
+#ks-opening-root .ks-comp-card-name { row-gap: 0; }
+#ks-opening-root .custom-ks-comp-card-meta,
+#ks-opening-root .ks-comp-card-meta { font-size: 11px; }
+}
+@media (min-width: 1050px) {
+#ks-opening-root .custom-ks-opening-disp-row,
+#ks-opening-root .ks-opening-disp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr); }
+}
+#ks-opening-root #ks-opening-dep-bar.is-warn { padding: 7px 16px; }
+#ks-opening-root .custom-ks-opening-dep-item.is-warn,
+#ks-opening-root .ks-opening-dep-item.is-warn { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 0; background: transparent; border: none; }
+#ks-opening-root .custom-ks-opening-dep-item.is-warn > div,
+#ks-opening-root .ks-opening-dep-item.is-warn > div { margin: 0; }
+@media (max-width: 899px) {
+#ks-opening-root #ks-opening-dep-bar.is-warn { padding: 8px; }
+}
+@media (min-width: 900px) {
+#ks-opening-root .custom-ks-comp-portrait-img,
+#ks-opening-root .ks-comp-portrait-img { max-width: 254px; margin-inline: auto; mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent); }
+#ks-opening-root .custom-ks-comp-portrait-scrim,
+#ks-opening-root .ks-comp-portrait-scrim { background: linear-gradient(0deg, #0b112078, transparent 24%); }
+}
+#ks-opening-root .custom-ks-char-modal-variant-btn,
+#ks-opening-root .ks-char-modal-variant-btn { overflow-wrap: anywhere; max-width: 100%; }
+#ks-opening-root .custom-ks-char-modal-variants,
+#ks-opening-root .ks-char-modal-variants { max-height: 134px; }
+#ks-opening-root #ks-opening-preview-toggle { border-color: var(--ks-gold-border); color: var(--ks-gold); }
 `;
 
   function ensureStyles() {
@@ -25338,11 +25598,10 @@ const KSSkills = (() => {
 
     const setChip = (id, value) => {
       const node = byId(activeRoot, id);
-      const valEl = node?.querySelector?.('.ks-opening-chip-val');
+      const valEl = node?.querySelector?.('.ks-opening-chip-val, .custom-ks-opening-chip-val');
       if (valEl) valEl.textContent = value;
     };
     setChip('ks-chip-world', world.name || world.id);
-    setChip('ks-chip-mode', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`);
     setChip('ks-chip-identity', summarizeIdentityChip(world, playedProtag));
     setChip('ks-chip-money', world.id === 'rwby' ? hunterFunds(draft) : world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold, true) : `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, resolveWorldDefaultMoney(world)))} ${currency.primaryName}`);
     setChip('ks-chip-companions', `${selectedCompCount} 位`);
@@ -25487,7 +25746,7 @@ const KSSkills = (() => {
     worldBgIndexMap.set(wid, nextIdx);
     const nextScene = { ...list[nextIdx], index: nextIdx, total: list.length };
     if (activeRoot) {
-      const bgImg = activeRoot.querySelector?.('.ks-opening-bg-img');
+      const bgImg = activeRoot.querySelector?.('.ks-opening-bg-img, .custom-ks-opening-bg-img');
       if (bgImg) {
         if (bgImg.classList) bgImg.classList.add('is-fading');
         bgImg.setAttribute('data-ks-bg-world', wid);
@@ -25542,6 +25801,9 @@ const KSSkills = (() => {
 
   function buildWorldSceneBanner(world) {
     const banner = el('div', 'ks-opening-world-visual ks-world-card-thumb');
+    const emblem = el('span', 'ks-world-emblem', Array.from(world.name || world.id)[0]);
+    emblem.setAttribute('aria-hidden', 'true');
+    banner.appendChild(emblem);
     const scene = getWorldSceneList(world)[0] || null;
     if (scene?.url) {
       const img = el('img', 'ks-opening-world-img');
@@ -25557,6 +25819,7 @@ const KSSkills = (() => {
           img.hidden = true;
         },
       });
+      onUi(img, 'load', () => { emblem.hidden = true; });
       banner.appendChild(img);
     }
     banner.appendChild(el('div', 'ks-world-card-scrim'));
@@ -26189,6 +26452,18 @@ const KSSkills = (() => {
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
     const academy = world.academy ? academyDefaults(world, draft.identityMode, chapter.num) : null;
     const defaultWorldMoney = academy?.money ?? openingMoney(world, draft.identityMode);
+    // Page 2 precedes identity. Explicit choices (including zero) survive either direction.
+    const markEdited = key => {
+      if (academy || world.housingByChapter) (draft.openingEdits ??= {})[key] = true;
+    };
+    const followAcademyDefaults = () => {
+      const next = academyDefaults(world, draft.identityMode, draft.chapterNum);
+      const edits = draft.openingEdits || {};
+      if (!edits.initialMoney && draft.initialMoney === academy.money) draft.initialMoney = next.money;
+      if (!edits.pulen_gold && draft.initialCurrencies.pulen_gold === academy.gold) draft.initialCurrencies.pulen_gold = next.gold;
+      if (!edits.tuitionWaiver && draft.tuitionWaiver === academy.tuitionWaiver) draft.tuitionWaiver = next.tuitionWaiver;
+      if (!edits.housing && !draft.roomWaiver && draft.housing === academy.housing) draft.housing = next.housing;
+    };
 
     const root = el('div', 'ks-opening-root');
     root.id = ROOT_ID;
@@ -26206,13 +26481,13 @@ const KSSkills = (() => {
     const shell = el('div', 'ks-opening-shell');
     shell.appendChild(buildOpeningBgLayer(world));
 
-    // --- Compact 2-Row Header + Header-Right Wallpaper/Preset/Env Pills + 5 Interactive Summary Chips ---
+    // Keep optional tools outside the page flow.
     const depReport = checkHostDependencies();
-    const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
+    const isDepsOpen = depsPanelExpanded ?? !depReport.allOk;
     const presetStore = readPresetStore();
     const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
     const hasLastOpening = hasLastConfigSnapshot();
-    const isPresetBarOpen = presetBarExpanded !== null ? Boolean(presetBarExpanded) : (presetStore.presets.length > 0);
+    const isPresetBarOpen = presetBarExpanded;
     const activeSceneInfo = getActiveWorldScene(world);
 
     const header = el('header', 'ks-opening-header');
@@ -26240,21 +26515,13 @@ const KSSkills = (() => {
       headerActions.appendChild(bgCycleBtn);
     }
 
-    const formatPresetPillLabel = open => (
-      presetStore.presets.length > 0
-        ? `预设库 (${presetStore.presets.length}) ${open ? '▴' : '▾'}`
-        : `预设库 ${open ? '▴' : '▾'}`
-    );
+    const formatPresetPillLabel = open => `预设与存档 ${open ? '▴' : '▾'}`;
     const presetPill = el('button', 'ks-opening-preset-pill', formatPresetPillLabel(isPresetBarOpen));
     presetPill.type = 'button';
     presetPill.id = 'ks-opening-preset-toggle';
     presetPill.setAttribute('aria-expanded', isPresetBarOpen ? 'true' : 'false');
 
-    const formatDepPillLabel = open => (
-      depReport.allOk
-        ? `✓ 环境就绪 ${depReport.passedCount}/${depReport.totalCount} ${open ? '▴' : '▾'}`
-        : `⚠ 环境检查 ${depReport.passedCount}/${depReport.totalCount} ${open ? '▴' : '▾'}`
-    );
+    const formatDepPillLabel = () => depReport.allOk ? '●' : '⚠ 环境检查';
     const depPill = el(
       'button',
       `ks-opening-dep-pill${depReport.allOk ? '' : ' is-warn'}`,
@@ -26262,19 +26529,19 @@ const KSSkills = (() => {
     );
     depPill.type = 'button';
     depPill.id = 'ks-opening-dep-toggle';
+    depPill.title = `环境状态 ${depReport.passedCount}/${depReport.totalCount}`;
+    depPill.setAttribute('aria-label', depPill.title);
+    depPill.setAttribute('aria-controls', 'ks-opening-dep-bar');
+    presetPill.setAttribute('aria-controls', 'ks-opening-preset-bar');
     depPill.setAttribute('aria-expanded', isDepsOpen ? 'true' : 'false');
     appendAll(headerActions, [presetPill, depPill]);
-    appendAll(headerTop, [titleGroup, headerActions]);
     header.appendChild(headerTop);
 
-    // 4-Step Pagination State & Controllers (all 4 panels remain mounted in DOM!)
-    const STEP_DEFS = [
-      { num: 1, label: '选择世界与开篇' },
-      { num: 2, label: '扮演身份与主角档案' },
-      { num: 3, label: '初始同行者画廊' },
-      { num: 4, label: '进阶偏好与启程' },
-    ];
-    activeStep = clampInt(activeStep, 1, 4, 1);
+    const steps = ['选世界', '章节与资金', '身份与去留', '主角档案', '同行伙伴', '确认启程'];
+    const STEP_DEFS = steps.map((label, i) => ({ num: i + 1, label }));
+    const progress = el('span', 'ks-step-progress');
+    progress.setAttribute('aria-live', 'polite');
+    activeStep = clampInt(activeStep, 1, steps.length, 1);
     const stepNav = el('nav', 'ks-step-nav');
     stepNav.setAttribute('data-ks-step-nav', '1');
     stepNav.setAttribute('aria-label', '开局向导步骤');
@@ -26282,10 +26549,10 @@ const KSSkills = (() => {
     const stepPanels = new Map();
     let stepPrevBtnRef = null;
     let stepNextBtnRef = null;
-    let refreshStep4SummaryFn = null;
+    let refreshLaunchSummaryFn = null;
 
     const setActiveStep = nextStepNum => {
-      const clamped = clampInt(nextStepNum, 1, 4, 1);
+      const clamped = clampInt(nextStepNum, 1, steps.length, 1);
       const changed = clamped !== activeStep;
       activeStep = clamped;
       stepTabBtns.forEach((tabBtn, num) => {
@@ -26308,13 +26575,16 @@ const KSSkills = (() => {
         stepPrevBtnRef.disabled = clamped <= 1;
       }
       if (stepNextBtnRef) {
-        const atLast = clamped >= 4;
+        const atLast = clamped === steps.length;
+        progress.textContent = `第 ${clamped} / ${steps.length} 步`;
+        launchBtn.hidden = !atLast;
+        if (changed && !presetBar.hidden) presetPill.click();
         stepNextBtnRef.disabled = atLast;
         stepNextBtnRef.hidden = atLast;
         if (stepNextBtnRef.style) stepNextBtnRef.style.display = atLast ? 'none' : '';
       }
-      if (clamped === 4 && typeof refreshStep4SummaryFn === 'function') {
-        refreshStep4SummaryFn();
+      if (clamped === steps.length && typeof refreshLaunchSummaryFn === 'function') {
+        refreshLaunchSummaryFn();
       }
       if (changed) root.scrollIntoView?.({ block: 'start' });
     };
@@ -26339,6 +26609,8 @@ const KSSkills = (() => {
     const step2Panel = stepPanels.get(2);
     const step3Panel = stepPanels.get(3);
     const step4Panel = stepPanels.get(4);
+    const step5Panel = stepPanels.get(5);
+    const step6Panel = stepPanels.get(6);
 
     const ribbon = el('div', 'ks-opening-ribbon');
     const makeInteractiveChip = (id, label, value, onJump, options = {}) => {
@@ -26358,19 +26630,17 @@ const KSSkills = (() => {
     };
     appendAll(ribbon, [
       makeInteractiveChip('ks-chip-world', '世界', world.name || world.id, () => jumpToStepAndSection(1, 'ks-sec-world'), { key: 'world' }),
-      makeInteractiveChip('ks-chip-mode', '模式', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`, () => jumpToStepAndSection(1, 'ks-sec-mode'), { key: 'mode' }),
-      makeInteractiveChip('ks-chip-identity', '身份', summarizeIdentityChip(world, playedProtag), () => jumpToStepAndSection(2, 'ks-sec-protag'), { key: 'identity' }),
+      makeInteractiveChip('ks-chip-identity', '身份', summarizeIdentityChip(world, playedProtag), () => jumpToStepAndSection(3, 'ks-sec-protag'), { key: 'identity' }),
       makeInteractiveChip(
         'ks-chip-money',
         '资金',
         world.id === 'rwby' ? hunterFunds(draft) : world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold, true) :
         `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`,
-        () => jumpToStepAndSection(1, 'ks-opening-money-block', '', 'ks-money-primary'),
+        () => jumpToStepAndSection(2, 'ks-opening-money-block', '', 'ks-money-primary'),
         { key: 'money', money: true, cue: '✎' },
       ),
-      makeInteractiveChip('ks-chip-companions', '同行', `${selectedCompCount} 位`, () => jumpToStepAndSection(3, 'ks-sec-companions'), { key: 'companions' }),
     ]);
-    header.appendChild(ribbon);
+    appendAll(headerTop, [titleGroup, ribbon, headerActions]);
     header.appendChild(stepNav);
     shell.appendChild(header);
 
@@ -26388,12 +26658,12 @@ const KSSkills = (() => {
         ? `✓ 环境检查通过（${depReport.passedCount}/${depReport.totalCount}）· 核心运行组件均已就绪。`
         : `⚠ 环境检查：${depReport.passedCount}/${depReport.totalCount} 项就绪，请查看下方提示。`,
     ));
-    depBar.appendChild(depHead);
+    if (depReport.allOk) depBar.appendChild(depHead);
     const depList = el('div', 'ks-opening-dep-list');
-    depReport.checks.forEach(item => {
+    depReport.checks.filter(item => depReport.allOk || !item.ok).forEach(item => {
       const cardItem = el('div', `ks-opening-dep-item ${item.ok ? 'is-ok' : 'is-warn'}`);
       cardItem.setAttribute('data-ks-dep-id', item.id);
-      cardItem.appendChild(el('div', 'ks-opening-dep-item-title', `${item.ok ? '✓' : '⚠'} ${item.index}. ${item.label}`));
+      if (item.ok) cardItem.appendChild(el('div', 'ks-opening-dep-item-title', `${item.ok ? '✓' : '⚠'} ${item.index}. ${item.label}`));
       cardItem.appendChild(el('div', 'ks-opening-dep-item-detail', item.detail));
       if (!item.ok && item.hint) {
         cardItem.appendChild(el('div', 'ks-opening-dep-item-hint', item.hint));
@@ -26436,14 +26706,10 @@ const KSSkills = (() => {
     }
 
     const body = el('div', 'ks-opening-body');
-    appendAll(body, [step1Panel, step2Panel, step3Panel, step4Panel]);
+    appendAll(body, [step1Panel, step2Panel, step3Panel, step4Panel, step5Panel, step6Panel]);
 
     const lobbyFrozenList = listFrozenWorldsForOpening();
-    if (lobbyFrozenList.length > 0) {
-      step1Panel.appendChild(buildOpeningFrozenWorldsPanel(lobbyFrozenList, false));
-    }
 
-    // --- Compact Single-Row Preset Utility Strip (collapsed into header 预设库 ▾ when 0 presets!) ---
     const presetBar = el('section', 'ks-opening-preset-bar');
     presetBar.id = 'ks-opening-preset-bar';
     presetBar.hidden = !isPresetBarOpen;
@@ -26455,6 +26721,11 @@ const KSSkills = (() => {
       if (presetBar.style) presetBar.style.display = nextOpen ? '' : 'none';
       presetPill.textContent = formatPresetPillLabel(nextOpen);
       presetPill.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    });
+    onUi(DOC, 'keydown', ev => {
+      if (ev.key !== 'Escape' || activeModalClose || activeCharModalClose) return;
+      if (!presetBar.hidden) presetPill.click();
+      else if (!depBar.hidden) depPill.click();
     });
     const presetTop = el('div', 'ks-opening-preset-top');
 
@@ -26710,16 +26981,15 @@ const KSSkills = (() => {
     presetDrawer.appendChild(presetRow);
     presetBar.appendChild(presetDrawer);
     presetBar.appendChild(importFileInput);
-    step1Panel.appendChild(presetBar);
+    if (lobbyFrozenList.length) presetBar.appendChild(buildOpeningFrozenWorldsPanel(lobbyFrozenList, false));
+    shell.appendChild(presetBar);
 
     // --- Section 01: World Cartridge Selector ---
-    const worldSec = makeSection('01', '选择世界', `${worlds.length} 个世界可用`, 'ks-sec-world');
+    const worldSec = el('section', 'ks-world-wall');
+    worldSec.id = 'ks-sec-world';
     const worldGrid = el('div', 'ks-opening-world-grid');
     worldGrid.setAttribute('data-ks-world-count', String(worlds.length));
     worlds.forEach(w => {
-      const wChapters = getWorldChapters(w);
-      const wCurrency = getWorldCurrency(w);
-      const wChars = getAllCharacters().filter(c => c.worldId === w.id);
       const isSelected = w.id === world.id;
       const cardBtn = el('button', `ks-opening-world-card${isSelected ? ' is-selected' : ''}`);
       cardBtn.type = 'button';
@@ -26734,11 +27004,6 @@ const KSSkills = (() => {
       if (isSelected) top.appendChild(el('span', 'ks-opening-world-selected-tag', '当前选择'));
       cardBody.appendChild(top);
       cardBody.appendChild(el('p', 'ks-opening-world-tag', w.tagline || '可插拔多世界故事舞台'));
-      cardBody.appendChild(el(
-        'div',
-        'ks-opening-world-meta-line',
-        `${wChapters.length} 章节 · ${wChars.length} 角色 · 货币 ${wCurrency.primaryName}(${wCurrency.primarySymbol})`,
-      ));
       cardBtn.appendChild(cardBody);
 
       onUi(cardBtn, 'click', () => {
@@ -26767,8 +27032,7 @@ const KSSkills = (() => {
       persistDraft();
       renderLobby();
     });
-    const worldSelectWrap = el('div', worlds.length <= 4 ? 'ks-opening-sr-only' : 'ks-opening-form-grid');
-    if (worlds.length > 4) worldSelectWrap.style.marginTop = '10px';
+    const worldSelectWrap = el('div', 'ks-opening-sr-only');
     worldSelectWrap.appendChild(makeField('快速切换世界', worldSelect));
     worldSec.appendChild(worldSelectWrap);
     step1Panel.appendChild(worldSec);
@@ -26841,15 +27105,9 @@ const KSSkills = (() => {
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
       const previousHousing = world.housingByChapter?.[draft.chapterNum - 1];
-      const previousAcademy = world.academy && academyDefaults(world, draft.identityMode, draft.chapterNum);
       draft.chapterNum = normalizeChapterNumber(chapterSelect.value, resolveDefaultChapterNum(world));
-      if (previousHousing && draft.housing === previousHousing) draft.housing = world.housingByChapter[draft.chapterNum - 1];
-      if (previousAcademy) {
-        const next = academyDefaults(world, draft.identityMode, draft.chapterNum);
-        if (draft.initialMoney === previousAcademy.money) draft.initialMoney = next.money;
-        if (draft.initialCurrencies.pulen_gold === previousAcademy.gold) draft.initialCurrencies.pulen_gold = next.gold;
-        if (draft.tuitionWaiver === previousAcademy.tuitionWaiver) draft.tuitionWaiver = next.tuitionWaiver;
-      }
+      if (previousHousing && !draft.openingEdits?.housing && draft.housing === previousHousing) draft.housing = world.housingByChapter[draft.chapterNum - 1];
+      if (academy) followAcademyDefaults();
       compPage = 1;
       if (!isMtCleanPrequelEligible(world.id, draft.chapterNum, draft.identityMode === 'canon')) {
         draft.mtCleanPrequel = false;
@@ -27031,6 +27289,7 @@ const KSSkills = (() => {
       max: MAX_SAFE_MONEY,
       fallback: defaultWorldMoney,
       onValid: val => {
+        if (val !== draft.initialMoney) markEdited('initialMoney');
         draft.initialMoney = val;
         persistDraft();
         refreshWalletCreditReadouts();
@@ -27044,6 +27303,7 @@ const KSSkills = (() => {
       pBtn.type = 'button';
       pBtn.setAttribute('data-ks-money-preset', String(preset.val));
       onUi(pBtn, 'click', () => {
+        markEdited('initialMoney');
         draft.initialMoney = preset.val;
         moneyInput.value = String(preset.val);
         persistDraft();
@@ -27112,6 +27372,7 @@ const KSSkills = (() => {
             if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
               draft.initialCurrencies = {};
             }
+            if (sc.id === 'pulen_gold' && val !== draft.initialCurrencies[sc.id]) markEdited(sc.id);
             draft.initialCurrencies[sc.id] = val;
             if (world.academy || world.housingByChapter) updateTopSummaryChips();
             persistDraft();
@@ -27176,6 +27437,8 @@ const KSSkills = (() => {
     refreshWalletCreditReadouts();
 
     onUi(moneyResetBtn, 'click', () => {
+      delete draft.openingEdits?.initialMoney;
+      delete draft.openingEdits?.pulen_gold;
       draft.initialMoney = defaultWorldMoney;
       draft.initialCredits = 0;
       moneyInput.value = String(defaultWorldMoney);
@@ -27192,11 +27455,10 @@ const KSSkills = (() => {
       showOpeningToast('已恢复当前世界的默认初始资金与币种。', false);
     });
 
-    modeSec.appendChild(moneyBlock);
-    modeSec.appendChild(gachaCard);
-    step1Panel.appendChild(modeSec);
+    const funds = el('section', 'ks-opening-section ks-funds');
+    appendAll(funds, [moneyBlock, gachaCard]);
+    appendAll(step2Panel, [modeSec, funds]);
 
-    // --- Section 03: Two-Step Identity Mode ("扮演我自己" vs "扮演原著主角") & Worldline Exclusion ---
     let savePersonaBtnRef = null;
     let savePersonaHintRef = null;
     const refreshPersonaSaveState = () => {
@@ -27229,12 +27491,12 @@ const KSSkills = (() => {
         draft.playerName = getHostUserName();
       }
       if (world.academy) {
-        resetAcademyOpening(world, draft);
+        followAcademyDefaults();
         const ed = draft.companions[world.academy.edId];
         if (ed && !ed.presentCustomized) ed.present = resolveDefaultPresenceForChapter(REGISTRY.characters[world.academy.edId], chapter.num, isFreeMode) === true;
       }
       if (world.housingByChapter) {
-        if (draft.initialMoney === openingMoney(world, 'canon')) draft.initialMoney = openingMoney(world, 'self');
+        if (!draft.openingEdits?.initialMoney && draft.initialMoney === openingMoney(world, 'canon')) draft.initialMoney = openingMoney(world, 'self');
         const companion = draft.companions[prevPlayed?.charId];
         if (companion && !companion.presentCustomized) companion.present = resolveDefaultPresenceForChapter(REGISTRY.characters[prevPlayed.charId], chapter.num, isFreeMode) === true;
       }
@@ -27261,8 +27523,8 @@ const KSSkills = (() => {
         applyProtagonistPreset(chosen, true);
         applyTwinSelectionRules(world, chosen);
       }
-      if (world.academy) resetAcademyOpening(world, draft);
-      if (world.housingByChapter && draft.initialMoney === openingMoney(world, 'self')) draft.initialMoney = openingMoney(world, 'canon');
+      if (academy) followAcademyDefaults();
+      if (world.housingByChapter && !draft.openingEdits?.initialMoney && draft.initialMoney === openingMoney(world, 'self')) draft.initialMoney = openingMoney(world, 'canon');
       syncCompanionDefaultsForIdentityMode('canon');
       syncDraftWithExclusions(draft, world);
       draft.protagonistMode = '扮演原著主角';
@@ -27371,7 +27633,7 @@ const KSSkills = (() => {
 
       const pvControls = el('div', 'ks-opening-pv-controls');
       const pvHead = el('div', 'ks-opening-pv-head');
-      pvHead.appendChild(el('span', 'ks-opening-pv-title', '主角头像 / 立绘（确认启程后同步至角色卡与大图预览）'));
+      pvHead.appendChild(el('span', 'ks-opening-pv-title', '主角头像 / 立绘'));
       const pvStatus = el('span', 'ks-opening-pv-status');
       pvHead.appendChild(pvStatus);
 
@@ -27625,7 +27887,7 @@ const KSSkills = (() => {
       }
     }
 
-    // Step 2: Per-Protagonist Disposition (handles 1 or 2+ canon protagonists generically across all worlds)
+    // Step 3: Per-Protagonist Disposition (handles 1 or 2+ canon protagonists generically across all worlds)
     const dispositionTargets = getCanonProtagonistsForDisposition(world).filter(p => {
       const cid = p.charId || p.id;
       if (isCanonPlay && playedCharId && cid === playedCharId) return false;
@@ -27939,7 +28201,7 @@ const KSSkills = (() => {
       { id: 'ks-exclude-npc-accordion' },
     );
     protagSec.appendChild(npcExclAcc.wrap);
-    step2Panel.appendChild(protagSec);
+    step3Panel.appendChild(protagSec);
 
     // --- Section 04: Character Creator (Compact Core Grid + 5 Default-Closed Accordions) ---
     const charSec = makeSection('04', '主角档案与初始设定', '可留空自动补全', 'ks-sec-char');
@@ -27961,7 +28223,6 @@ const KSSkills = (() => {
     const ageInput = makeInput('ks-char-age', 'age', String(draft.age), '18', 'number');
     ageInput.min = '0';
     ageInput.max = '9999';
-    ageInput.style.maxWidth = '110px';
     bindNumericDraftInput(ageInput, {
       min: 0,
       max: 9999,
@@ -28013,6 +28274,7 @@ const KSSkills = (() => {
         input.value = String(draft[key]);
         onUi(input, 'change', () => {
           draft[key] = key === 'assistantPay' ? Number(input.value) : input.value;
+          if (key === 'housing' || key === 'tuitionWaiver') markEdited(key);
           if (key === 'housing') draft.roomWaiver = '';
           persistDraft();
           renderLobby();
@@ -28029,11 +28291,11 @@ const KSSkills = (() => {
         choose('tuitionWaiver', '学期学费', [['', world.academy.tuition + ' 普伦金币'], ...waivers]);
         choose('assistantPay', '学务助教', [[0, '未任职'], ...world.academy.assistantPay.map(v => [v, '每月补贴 ' + v + ' 普伦金币'])]);
       }
-      charSec.appendChild(group);
+      funds.appendChild(group);
       group.id = 'ks-academy-housing';
       const hint = world.housingByChapter ? housingLabel(selectedHousing(world, draft))
         : academyHousing(world, draft) + ' · 每学期按 ' + world.academy.semesterDays + ' 天结算';
-      charSec.appendChild(el('div', 'ks-opening-sec-hint', hint));
+      funds.appendChild(el('div', 'ks-opening-sec-hint', hint));
     }
 
 
@@ -28051,7 +28313,7 @@ const KSSkills = (() => {
 
     const appAcc = makeAccordion(
       'appearance',
-      '外观、衣着与说话习惯',
+      '外观与衣着',
       countFilledAppearance() > 0 ? `已填 ${countFilledAppearance()} 项` : '可选',
       (bodyEl, ctrl) => {
         const refreshAppBadge = () => {
@@ -28078,12 +28340,11 @@ const KSSkills = (() => {
         bodyEl.appendChild(g);
       },
     );
-    charSec.appendChild(appAcc.wrap);
 
     // Accordion 4.2: 自定义开场情景
     const scenAcc = makeAccordion(
       'scenario',
-      '自定义开场情景',
+      '开场情景',
       safeText(draft.customOpeningScenario).trim() ? '已填' : '可选',
       (bodyEl, ctrl) => {
         const customScenarioArea = bindFieldInput(
@@ -28094,7 +28355,6 @@ const KSSkills = (() => {
         bodyEl.appendChild(makeField('第一幕切入情景', customScenarioArea, true));
       },
     );
-    charSec.appendChild(scenAcc.wrap);
 
     // 编辑器只操作本次点击时的副本，保存才回写当前聊天、当前行。
     function mountOpeningStudio(card, idx, scope, redraw, pack) {
@@ -28212,7 +28472,7 @@ const KSSkills = (() => {
     const abScope = makeScopedRegistry();
     const abAcc = makeAccordion(
       'abilities',
-      '自定义初始能力',
+      '自定义能力',
       `${draft.customAbilities.length} 项`,
       (bodyEl, ctrl) => {
         const abHead = el('div', 'ks-opening-custom-head');
@@ -28285,7 +28545,6 @@ const KSSkills = (() => {
       },
     );
     abAcc.wrap.setAttribute('data-ks-custom-block', 'abilities');
-    charSec.appendChild(abAcc.wrap);
 
     // Accordion 4.3B: Stage 3.1 自定义初始装备（世界精选装备下拉 + 手动自定义，锁定合并写入 /持有/装备）
     if (!Array.isArray(draft.customEquipment)) draft.customEquipment = [];
@@ -28293,7 +28552,7 @@ const KSSkills = (() => {
     const worldEquipCatalog = Array.isArray(world?.starterEquipmentCatalog) ? world.starterEquipmentCatalog : [];
     const equipAcc = makeAccordion(
       'custom-equipment',
-      '自定义初始装备',
+      '初始装备',
       `${draft.customEquipment.length} 件`,
       (bodyEl, ctrl) => {
         const eqHead = el('div', 'ks-opening-custom-head');
@@ -28514,7 +28773,6 @@ const KSSkills = (() => {
     );
     equipAcc.wrap.setAttribute('data-ks-section', 'custom-equipment');
     equipAcc.wrap.setAttribute('data-ks-custom-block', 'equipment');
-    charSec.appendChild(equipAcc.wrap);
 
     // Accordion 4.3C: Stage 3.1 初始房产、载具与经营资产（按世界预案 + 手动自定义，锁定写入 /持有/资产）
     if (!Array.isArray(draft.customAssets)) draft.customAssets = [];
@@ -28522,10 +28780,9 @@ const KSSkills = (() => {
     const worldAssetCatalog = !world.academy && !world.housingByChapter && Array.isArray(world?.starterAssetsCatalog) ? world.starterAssetsCatalog : [];
     const assetPageCfg = world?.assetPageConfig && typeof world.assetPageConfig === 'object' ? world.assetPageConfig : null;
     const assetCategories = Array.isArray(assetPageCfg?.categories) ? assetPageCfg.categories : [];
-    const assetSectionTitle = world.academy || world.housingByChapter ? '其他自定义资产' : safeText(assetPageCfg?.title).trim() || '初始房产、载具与经营资产';
     const assetAcc = makeAccordion(
       'custom-assets',
-      assetSectionTitle,
+      '房产与资产',
       `${draft.customAssets.length} 项`,
       (bodyEl, ctrl) => {
         const asHead = el('div', 'ks-opening-custom-head');
@@ -28803,14 +29060,13 @@ const KSSkills = (() => {
     );
     assetAcc.wrap.setAttribute('data-ks-section', 'custom-assets');
     assetAcc.wrap.setAttribute('data-ks-custom-block', 'assets');
-    charSec.appendChild(assetAcc.wrap);
 
     // Accordion 4.4: 自定义随身物品 + Starter Gear Preview & Toggle (H-04 + H-08)
     if (!Array.isArray(draft.customItems)) draft.customItems = [];
     const itemScope = makeScopedRegistry();
     const itemAcc = makeAccordion(
       'items',
-      '自定义随身物品',
+      '随身物品',
       `${draft.customItems.length} 项`,
       (bodyEl, ctrl) => {
         const previewGear = resolveStarterGearForDraft(world, { ...draft, includeStarterGear: true }, playedProtag);
@@ -28918,7 +29174,6 @@ const KSSkills = (() => {
       },
     );
     itemAcc.wrap.setAttribute('data-ks-custom-block', 'items');
-    charSec.appendChild(itemAcc.wrap);
 
     // Accordion 4.5: 自定义人际关系 (Pillar C: Dropdown Char Selector + Custom Fallback + Exclusion Warning)
     if (!Array.isArray(draft.customRelations)) draft.customRelations = [];
@@ -28927,7 +29182,7 @@ const KSSkills = (() => {
     const availRelCharMap = new Map(availRelChars.map(c => [c.id, c]));
     const relAcc = makeAccordion(
       'relations',
-      '自定义初始人际关系',
+      '初始人际关系',
       `${draft.customRelations.length} 项`,
       (bodyEl, ctrl) => {
         const relHead = el('div', 'ks-opening-custom-head');
@@ -29112,7 +29367,17 @@ const KSSkills = (() => {
       },
     );
     relAcc.wrap.setAttribute('data-ks-custom-block', 'relations');
-    charSec.appendChild(relAcc.wrap);
+    const drawers = el('div', 'ks-profile-drawers');
+    const options = [appAcc, abAcc, equipAcc, assetAcc, itemAcc, relAcc, scenAcc];
+    for (const option of options) {
+      drawers.appendChild(option.wrap);
+      onUi(option.trigger, 'click', () => {
+        if (!option.bodyEl.hidden) {
+          for (const other of options) if (other !== option) other.setOpen(false);
+        }
+      });
+    }
+    charSec.appendChild(drawers);
 
     if (!isCanonPlay) {
       const personaFooter = el('div', 'ks-opening-persona-footer');
@@ -29136,9 +29401,9 @@ const KSSkills = (() => {
       charSec.appendChild(personaFooter);
     }
 
-    step2Panel.appendChild(charSec);
+    step4Panel.appendChild(charSec);
 
-    // --- Section 05 (Step 3): Starting Companions 2x3 Portrait Gallery + Detail Modal ---
+    // Step 5: six portraits per page. All edits except presence live in the detail dialog.
     const excludedNpcSet = new Set(Array.isArray(draft.excludedNpcIds) ? draft.excludedNpcIds : []);
     const hiddenGallerySet = new Set(
       (Array.isArray(hiddenViewCharIds) ? hiddenViewCharIds : [hiddenViewCharIds]).filter(Boolean),
@@ -29178,20 +29443,15 @@ const KSSkills = (() => {
     );
     const COMP_PAGE_SIZE = 6;
 
-    const compSec = makeSection(
-      '05',
-      '初始同行者',
-      isFreeMode ? `跨世界可选 ${worldAllGalleryChars.length} 位` : `已选 ${selectedCompCount} / 本章 ${chapterGalleryChars.length} 位`,
-      'ks-sec-companions',
-    );
-    const compSecHint = compSec.querySelector?.('.ks-opening-sec-hint');
+    const compSec = el('section', 'ks-gallery-page');
+    compSec.id = 'ks-sec-companions';
 
     const compToolbar = el('div', 'ks-comp-toolbar ks-opening-comp-toolbar');
     compToolbar.id = 'ks-comp-toolbar';
     const tbRow1 = el('div', 'ks-comp-toolbar-row ks-opening-comp-toolbar-row');
 
     const scopeBar = el('div', 'ks-comp-scope-bar ks-opening-seg-group');
-    const filterChapterBtn = el('button', 'ks-comp-scope-btn ks-opening-seg-btn', `仅本章出场 (${chapterGalleryChars.length})`);
+    const filterChapterBtn = el('button', 'ks-comp-scope-btn ks-opening-seg-btn', `仅本章 (${chapterGalleryChars.length})`);
     filterChapterBtn.type = 'button';
     filterChapterBtn.setAttribute('data-ks-comp-scope', 'chapter');
     filterChapterBtn.setAttribute('data-ks-comp-filter', 'all');
@@ -29212,7 +29472,8 @@ const KSSkills = (() => {
     compSearch.id = 'ks-comp-search';
     compSearch.placeholder = '搜索角色名、头衔、阵营或简介…';
     compSearch.value = compSearchQuery;
-    appendAll(tbRow1, [scopeBar, compSearch]);
+    compSearch.setAttribute('aria-label', '搜索同行伙伴');
+    appendAll(tbRow1, [compSearch, scopeBar]);
     compToolbar.appendChild(tbRow1);
 
     const searchCrossHint = el('div', 'ks-comp-search-hint', '');
@@ -29221,7 +29482,6 @@ const KSSkills = (() => {
     if (searchCrossHint.style) searchCrossHint.style.display = 'none';
     compToolbar.appendChild(searchCrossHint);
 
-    const tbRow2 = el('div', 'ks-comp-toolbar-row ks-opening-comp-toolbar-row');
     const worldFilterGroup = el('div', 'ks-opening-seg-group');
     const worldFilterBtns = [];
     if (isFreeMode) {
@@ -29236,22 +29496,15 @@ const KSSkills = (() => {
       worlds.forEach(w => mkWfBtn(w.id, w.shortName || w.name || w.id));
     }
     const compBulkGroup = el('div', 'ks-opening-actions');
-    const restoreDefaultBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复本章默认');
+    const restoreDefaultBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复默认');
     restoreDefaultBtn.type = 'button';
     restoreDefaultBtn.id = 'ks-comp-restore-default';
-    const clearAllCompBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '清空已选');
+    const clearAllCompBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '清空');
     clearAllCompBtn.type = 'button';
     clearAllCompBtn.id = 'ks-comp-clear-all';
     appendAll(compBulkGroup, [restoreDefaultBtn, clearAllCompBtn]);
-    appendAll(tbRow2, [worldFilterGroup, compBulkGroup]);
-    compToolbar.appendChild(tbRow2);
-    compToolbar.appendChild(el(
-      'div',
-      'ks-opening-comp-range-hint',
-      isCanonPlay
-        ? '点击立绘可查看角色完整档案与形态；可直接勾选同行并微调初始好感（-100~100）与信任（0~100）'
-        : '点击立绘可查看角色完整档案；非亲友默认初识上限（好感 ≤25 · 信任 ≤30），可按需自由调高',
-    ));
+    tbRow1.appendChild(compBulkGroup);
+    if (isFreeMode) compToolbar.appendChild(worldFilterGroup);
     compSec.appendChild(compToolbar);
 
     const compGrid = el('div', 'ks-comp-gallery ks-opening-comp-grid');
@@ -29321,6 +29574,8 @@ const KSSkills = (() => {
         }
         removeNode(backdrop);
         if (activeCharModalClose === cleanup) activeCharModalClose = null;
+        const opener = root.querySelector?.(`[data-ks-char-detail-btn="${ch.id}"]`);
+        (opener || compSearch).focus?.({ preventScroll: true });
       };
       activeCharModalClose = cleanup;
 
@@ -29411,7 +29666,7 @@ const KSSkills = (() => {
         });
       };
 
-      const hasFormPills = pres.showFormSelector && pres.unlockedForms.length > 1;
+      const hasFormPills = pres.showFormSelector;
       const varWrap = el('div', 'ks-char-modal-variants');
       visualCol.appendChild(varWrap);
 
@@ -29552,6 +29807,8 @@ const KSSkills = (() => {
         inp.max = String(max);
         inp.value = String(initVal);
         inp.setAttribute(dataAttr, ch.id);
+        inp.setAttribute(dataAttr.endsWith('-aff') ? 'data-ks-companion-affection' : 'data-ks-companion-trust', ch.id);
+        inp.setAttribute('aria-label', label);
         const pBtn = el('button', 'ks-opening-stepper-btn', '+');
         pBtn.type = 'button';
         const stTag = el('span', 'ks-opening-stage-tag', stageFn(initVal)?.name || '');
@@ -29634,13 +29891,26 @@ const KSSkills = (() => {
         syncModalToggleBtn();
         updateTopSummaryChips();
         updateLivePreviewPanel();
-        if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+        if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
         renderCompanionGridRef?.();
       });
       const doneBtn = el('button', 'ks-opening-btn ks-opening-btn-ghost', '关闭');
       doneBtn.type = 'button';
       onModal(doneBtn, 'click', cleanup);
-      appendAll(mActions, [modalToggleBtn, doneBtn]);
+      const reset = el('button', 'ks-opening-btn', '恢复默认关系与形态');
+      reset.type = 'button';
+      reset.setAttribute('data-ks-companion-reset', ch.id);
+      onModal(reset, 'click', () => {
+        draft.companions[ch.id] = {
+          ...(draft.companions[ch.id] || curSel), affection: effDefaults.affection, trust: effDefaults.trust,
+          form: defaultUnlockedForm, affectionCustomized: false, trustCustomized: false, formCustomized: false,
+        };
+        persistDraft();
+        updateLivePreviewPanel();
+        renderCompanionGridRef?.();
+        openCharDetailModal(ch);
+      });
+      appendAll(mActions, [modalToggleBtn, reset, doneBtn]);
       contentCol.appendChild(mActions);
 
       appendAll(dialog, [visualCol, contentCol]);
@@ -29650,6 +29920,13 @@ const KSSkills = (() => {
         if (ev?.target === backdrop) cleanup();
       });
       onModal(DOC, 'keydown', ev => {
+        if (ev?.key === 'Tab') {
+          const edge = ev.shiftKey ? closeBtn : doneBtn;
+          if (DOC.activeElement === edge || !dialog.contains?.(DOC.activeElement)) {
+            ev.preventDefault?.();
+            (ev.shiftKey ? doneBtn : closeBtn).focus?.();
+          }
+        }
         if (ev?.key === 'Escape') {
           ev.preventDefault?.();
           cleanup();
@@ -29657,13 +29934,14 @@ const KSSkills = (() => {
       });
 
       root.appendChild(backdrop);
+      closeBtn.focus?.({ preventScroll: true });
       return backdrop;
     };
 
     const syncCompanionFilterUi = () => {
       const selCountNow = worldAllGalleryChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
       const effectiveMode = compFilterMode === 'selected' || compFilterMode === 'all' ? compFilterMode : 'chapter';
-      filterChapterBtn.textContent = `仅本章出场 (${chapterGalleryChars.length})`;
+      filterChapterBtn.textContent = `仅本章 (${chapterGalleryChars.length})`;
       filterWorldAllBtn.textContent = `${isFreeMode ? '全员' : '本世界全员'} (${worldAllGalleryChars.length})`;
       filterSelBtn.textContent = `仅看已选 (${selCountNow})`;
       [
@@ -29674,11 +29952,6 @@ const KSSkills = (() => {
         if (btn.classList) btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
-      if (compSecHint) {
-        compSecHint.textContent = isFreeMode
-          ? `已选 ${selCountNow} / 跨世界 ${worldAllGalleryChars.length} 位`
-          : `已选 ${selCountNow} / 本章 ${chapterGalleryChars.length} · 全员 ${worldAllGalleryChars.length} 位`;
-      }
       worldFilterBtns.forEach(({ btn, wid }) => {
         if (btn.classList) btn.classList.toggle('is-active', compWorldFilter === wid);
       });
@@ -29778,39 +30051,28 @@ const KSSkills = (() => {
           if (fallbackMono.style) fallbackMono.style.background = safeCssColor(ch.avatarBg, '#334155');
           portraitBox.appendChild(fallbackMono);
 
-          let portraitImgRef = null;
-          const renderCardPortraitImg = formKey => {
-            if (portraitImgRef) {
-              removeNode(portraitImgRef);
-              portraitImgRef = null;
+          const pUrl = resolvePortraitUrlSafe(ch.id, currentForm, ch.portraitUrl, ch.avatarUrl);
+          const pCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, currentForm, pUrl);
+          if (pUrl) {
+            const img = el('img', 'ks-comp-portrait-img');
+            img.alt = pres.openingName;
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.referrerPolicy = 'no-referrer';
+            img.draggable = false;
+            if (pCrop === 'fullbody' || pCrop === 'splash') {
+              img.setAttribute('data-ks-crop', pCrop);
             }
-            const pUrl = resolvePortraitUrlSafe(ch.id, formKey, ch.portraitUrl, ch.avatarUrl);
-            const pCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, formKey, pUrl);
-            if (pUrl) {
-              const img = el('img', 'ks-comp-portrait-img');
-              img.alt = pres.openingName;
-              img.loading = 'lazy';
-              img.decoding = 'async';
-              img.referrerPolicy = 'no-referrer';
-              img.draggable = false;
-              if (pCrop === 'fullbody' || pCrop === 'splash') {
-                img.setAttribute('data-ks-crop', pCrop);
-              }
-              attachSafeDualImage(img, pUrl, {
-                onAllFailed: () => {
-                  if (img.style) img.style.display = 'none';
-                  img.hidden = true;
-                },
-              });
-              portraitImgRef = img;
-              if (portraitBox.firstChild && portraitBox.insertBefore) {
-                portraitBox.insertBefore(img, portraitBox.children[1] || null);
-              } else {
-                portraitBox.appendChild(img);
-              }
-            }
-          };
-          renderCardPortraitImg(currentForm);
+            compScope.on(img, 'load', () => { fallbackMono.hidden = true; });
+            attachSafeDualImage(img, pUrl, {
+              onAllFailed: () => {
+                fallbackMono.hidden = false;
+                if (img.style) img.style.display = 'none';
+                img.hidden = true;
+              },
+            });
+            portraitBox.appendChild(img);
+          }
           portraitBox.appendChild(el('div', 'ks-comp-portrait-scrim'));
 
           if (isExcluded) {
@@ -29839,20 +30101,6 @@ const KSSkills = (() => {
             compGrid.appendChild(card);
             return;
           }
-
-          const negAffHint = el('div', 'ks-opening-comp-neg-hint', '');
-          negAffHint.setAttribute('data-ks-neg-aff-hint', ch.id);
-          const syncNegAffHint = () => {
-            const cur = draft.companions[ch.id] || sel;
-            const curAff = clampInt(cur.affection, -100, 100, effDefaults.affection);
-            const showHint = Boolean(cur.present) && curAff < 0;
-            negAffHint.hidden = !showHint;
-            if (negAffHint.style) negAffHint.style.display = showHint ? '' : 'none';
-            if (showHint) {
-              const stageName = affectionStageFor(curAff)?.name || '冷淡';
-              negAffHint.textContent = `提示：初始好感为负（${curAff} · ${stageName}），将按「怀戒心暂且同行」开场。`;
-            }
-          };
 
           const pillToggle = el('label', `ks-comp-toggle-badge ks-opening-comp-pill-toggle${sel.present ? ' is-checked' : ''}`);
           const checkbox = el('input');
@@ -29885,7 +30133,7 @@ const KSSkills = (() => {
             if (switchedExclusiveCounterpart) {
               updateTopSummaryChips();
               updateLivePreviewPanel();
-              if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+              if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
               renderCompanionGrid();
               showOpeningToast(`已选择「${pres.openingName}」同行，并自动取消互斥同位版本。`, false);
               return;
@@ -29893,36 +30141,35 @@ const KSSkills = (() => {
             if (compFilterMode === 'selected') {
               updateTopSummaryChips();
               updateLivePreviewPanel();
-              if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+              if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
               renderCompanionGrid();
               return;
             }
             if (card.classList) card.classList.toggle('is-present', checked);
             if (pillToggle.classList) pillToggle.classList.toggle('is-checked', checked);
             pillText.textContent = checked ? '✓ 已同行' : '+ 同行';
-            syncNegAffHint();
             updateTopSummaryChips();
             updateLivePreviewPanel();
-            if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+            if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
             syncCompanionFilterUi();
           });
           portraitBox.appendChild(pillToggle);
 
-          const detailBadgeBtn = el('button', 'ks-comp-detail-badge', '点击看档案');
+          const detailBadgeBtn = el('button', 'ks-comp-detail-badge', '详情 ▸');
           detailBadgeBtn.type = 'button';
           detailBadgeBtn.setAttribute('data-ks-char-detail-btn', ch.id);
           compScope.on(detailBadgeBtn, 'click', ev => {
             ev?.stopPropagation?.();
             openCharDetailModal(ch);
           });
-          portraitBox.appendChild(detailBadgeBtn);
+          detailBadgeBtn.setAttribute('aria-label', `查看${pres.openingName}详情`);
           compScope.on(portraitBox, 'click', () => openCharDetailModal(ch));
           card.appendChild(portraitBox);
 
           // Bottom: Concise 2-Line Body + Compact Meters
           const cardBody = el('div', 'ks-comp-card-body');
           const nameRow = el('div', 'ks-comp-card-name');
-          nameRow.appendChild(el('span', '', pres.titleText));
+          nameRow.appendChild(el('span', '', pres.openingName));
           if (twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) {
             nameRow.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
           }
@@ -29931,158 +30178,14 @@ const KSSkills = (() => {
           }
           cardBody.appendChild(nameRow);
 
-          const displayTier = formatCompanionTierLabel(ch.tier);
-          const subLineText = [pres.subLabel, displayTier].filter(Boolean).join(' · ');
-          cardBody.appendChild(el('div', 'ks-comp-card-meta', subLineText));
-
-          const statsRow = el('div', 'ks-comp-card-meters ks-opening-comp-stats');
-          const resetCardBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '↺ 恢复默认');
-          resetCardBtn.type = 'button';
-          resetCardBtn.title = '恢复角色默认好感、信任与形态';
-          resetCardBtn.setAttribute('aria-label', `恢复${pres.openingName}默认设置`);
-          resetCardBtn.setAttribute('data-ks-companion-reset', ch.id);
-
-          const syncCardResetState = () => {
-            const cur = draft.companions[ch.id] || sel;
-            const changed = cur.affection !== effDefaults.affection
-              || cur.trust !== effDefaults.trust
-              || (pres.showFormSelector && resolveCanonicalFormName(ch, cur.form) !== defaultUnlockedForm);
-            resetCardBtn.hidden = !changed;
-          };
-
-          const makeStatStepper = (label, attrName, min, max, fallbackVal, initialVal, stageResolver, onChangeVal) => {
-            const wrap = el('div', 'ks-comp-mini-meter ks-opening-stepper');
-            wrap.title = `${label}范围：${min} ~ ${max}`;
-            wrap.appendChild(el('span', 'ks-opening-stepper-lbl', label));
-            const minusBtn = el('button', 'ks-opening-stepper-btn', '−');
-            minusBtn.type = 'button';
-            minusBtn.setAttribute('aria-label', `${label}减少 5`);
-            const numIn = el('input', 'ks-opening-num-input');
-            numIn.type = 'number';
-            numIn.min = String(min);
-            numIn.max = String(max);
-            numIn.value = String(initialVal);
-            numIn.setAttribute(attrName, ch.id);
-            numIn.setAttribute('aria-label', `${pres.openingName}初始${label}（范围 ${min} 到 ${max}）`);
-            const plusBtn = el('button', 'ks-opening-stepper-btn', '+');
-            plusBtn.type = 'button';
-            plusBtn.setAttribute('aria-label', `${label}增加 5`);
-            const stageTag = el('span', 'ks-opening-stage-tag', stageResolver(initialVal)?.name || '');
-
-            const applyNum = nextVal => {
-              const clamped = clampInt(nextVal, min, max, fallbackVal);
-              numIn.value = String(clamped);
-              stageTag.textContent = stageResolver(clamped)?.name || '';
-              onChangeVal(clamped);
-              syncCardResetState();
-              syncNegAffHint();
-              persistDraft();
-              updateLivePreviewPanel();
-            };
-
-            compScope.on(minusBtn, 'click', () => applyNum(clampInt(numIn.value, min, max, fallbackVal) - 5));
-            compScope.on(plusBtn, 'click', () => applyNum(clampInt(numIn.value, min, max, fallbackVal) + 5));
-            bindNumericDraftInput(numIn, {
-              min,
-              max,
-              fallback: fallbackVal,
-              onValid: val => {
-                stageTag.textContent = stageResolver(val)?.name || '';
-                onChangeVal(val);
-                syncCardResetState();
-                syncNegAffHint();
-                persistDraft();
-                updateLivePreviewPanel();
-              },
-            }, compScope.on);
-
-            appendAll(wrap, [minusBtn, numIn, plusBtn, stageTag]);
-            return { wrap, numIn, stageTag };
-          };
-
-          const affCtrl = makeStatStepper(
-            '好感',
-            'data-ks-companion-affection',
-            -100,
-            100,
-            effDefaults.affection,
-            clampInt(sel.affection, -100, 100, effDefaults.affection),
-            affectionStageFor,
-            val => {
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), affection: val, affectionCustomized: true };
-            },
-          );
-          const trustCtrl = makeStatStepper(
-            '信任',
-            'data-ks-companion-trust',
-            0,
-            100,
-            effDefaults.trust,
-            clampInt(sel.trust, 0, 100, effDefaults.trust),
-            trustStageFor,
-            val => {
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), trust: val, trustCustomized: true };
-            },
-          );
-          appendAll(statsRow, [affCtrl.wrap, trustCtrl.wrap]);
+          const role = pres.titleText === pres.openingName ? pres.subLabel : pres.codename;
+          if (role) nameRow.appendChild(el('span', 'ks-comp-card-meta', role));
+          const statsRow = el('div', 'ks-comp-readout');
+          const readout = el('span', '', `好感 ${sel.affection} · 信任 ${sel.trust}`);
+          readout.setAttribute('data-ks-companion-stats', ch.id);
+          appendAll(statsRow, [readout, detailBadgeBtn]);
           cardBody.appendChild(statsRow);
-          syncNegAffHint();
-          cardBody.appendChild(negAffHint);
-
-          let formSelectRef = null;
-          if (pres.showFormSelector) {
-            const formRow = el('div', 'ks-opening-comp-form-row');
-            const formSelect = el('select', 'ks-opening-select');
-            formSelect.setAttribute('data-ks-companion-form', ch.id);
-            formSelect.setAttribute('aria-label', `${pres.openingName}初始形态`);
-            formSelect.style.width = 'auto';
-            formSelect.style.flex = '1 1 110px';
-            pres.unlockedForms.forEach(formName => {
-              const opt = el('option', '', formName);
-              opt.value = formName;
-              formSelect.appendChild(opt);
-            });
-            formSelect.value = currentForm;
-            compScope.on(formSelect, 'change', () => {
-              const nextForm = resolveCanonicalFormName(ch, formSelect.value);
-              draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), form: nextForm, formCustomized: true };
-              persistDraft();
-              renderCardPortraitImg(nextForm);
-              syncCardResetState();
-              updateLivePreviewPanel();
-            });
-            formSelectRef = formSelect;
-            appendAll(formRow, [formSelect, resetCardBtn]);
-            cardBody.appendChild(formRow);
-          } else {
-            statsRow.appendChild(resetCardBtn);
-          }
-
-          compScope.on(resetCardBtn, 'click', () => {
-            draft.companions[ch.id] = {
-              ...(draft.companions[ch.id] || sel),
-              affection: effDefaults.affection,
-              trust: effDefaults.trust,
-              form: defaultUnlockedForm,
-              affectionCustomized: false,
-              trustCustomized: false,
-              formCustomized: false,
-            };
-            affCtrl.numIn.value = String(effDefaults.affection);
-            affCtrl.stageTag.textContent = affectionStageFor(effDefaults.affection)?.name || '';
-            trustCtrl.numIn.value = String(effDefaults.trust);
-            trustCtrl.stageTag.textContent = trustStageFor(effDefaults.trust)?.name || '';
-            if (formSelectRef) {
-              formSelectRef.value = defaultUnlockedForm;
-              renderCardPortraitImg(defaultUnlockedForm);
-            }
-            syncCardResetState();
-            syncNegAffHint();
-            persistDraft();
-            updateLivePreviewPanel();
-          });
-
-          syncCardResetState();
+          compScope.on(cardBody, 'click', () => openCharDetailModal(ch));
           card.appendChild(cardBody);
           compGrid.appendChild(card);
         });
@@ -30105,25 +30208,7 @@ const KSSkills = (() => {
         });
         pager.appendChild(prevPageBtn);
 
-        const maxButtons = 7;
-        let startP = Math.max(1, compPage - Math.floor(maxButtons / 2));
-        let endP = Math.min(totalPages, startP + maxButtons - 1);
-        if (endP - startP + 1 < maxButtons) startP = Math.max(1, endP - maxButtons + 1);
-        for (let p = startP; p <= endP; p++) {
-          const pBtn = el('button', `ks-comp-page-num${p === compPage ? ' is-active' : ''}`, String(p));
-          pBtn.type = 'button';
-          pBtn.setAttribute('data-ks-comp-page', String(p));
-          pBtn.setAttribute('aria-current', p === compPage ? 'page' : 'false');
-          compScope.on(pBtn, 'click', () => {
-            if (compPage !== p) {
-              compPage = p;
-              renderCompanionGrid();
-            }
-          });
-          pager.appendChild(pBtn);
-        }
-
-        pager.appendChild(el('span', 'ks-comp-page-info', `第 ${compPage} / ${totalPages} 页 · 共 ${displayChars.length} 位`));
+        pager.appendChild(el('span', 'ks-comp-page-info', `第 ${compPage} / ${totalPages} 页`));
 
         const nextPageBtn = el('button', 'ks-comp-page-btn', '下一页');
         nextPageBtn.type = 'button';
@@ -30183,7 +30268,7 @@ const KSSkills = (() => {
       persistDraft();
       updateTopSummaryChips();
       updateLivePreviewPanel();
-      if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+      if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
       renderCompanionGrid();
       showOpeningToast('已恢复本章默认同行者配置。', false);
     });
@@ -30196,26 +30281,19 @@ const KSSkills = (() => {
       persistDraft();
       updateTopSummaryChips();
       updateLivePreviewPanel();
-      if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+      if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
       renderCompanionGrid();
       showOpeningToast('已清空所有初始同行者，你将独自启程。', false);
     });
 
     renderCompanionGrid();
-    step3Panel.appendChild(compSec);
+    step5Panel.appendChild(compSec);
 
-    // --- Section 06 (Step 4): Advanced Rule Preferences + Opening Overview Summary Card ---
+    // Step 6: editable overview and launch preferences.
     const ctrlSec = el('section', 'ks-opening-section');
     ctrlSec.id = 'ks-sec-rules';
-    const summarizeRulesBadge = () => {
-      const cwEff = isFreeMode ? true : (draft.crossWorldEnabled !== false);
-      return `${cwEff ? '允许跨界' : '仅限本世界'} · 精描档案上限 ${draft.detailLimit} 人`;
-    };
-    const rulesAcc = makeAccordion(
-      'rules',
-      '06 进阶规则偏好',
-      summarizeRulesBadge(),
-      (bodyEl, ctrl) => {
+    ctrlSec.appendChild(el('h3', 'ks-opening-sec-title', '进阶规则偏好'));
+    {
         const list = el('div', 'ks-opening-rule-list');
 
         // Row 1: Cross-World Pool
@@ -30240,10 +30318,9 @@ const KSSkills = (() => {
         onUi(crossCheckbox, 'change', () => {
           draft.crossWorldEnabled = Boolean(crossCheckbox.checked);
           crossText.textContent = `跨界结缘池（${draft.crossWorldEnabled ? '启用' : '休眠'}）`;
-          ctrl.setBadge(summarizeRulesBadge());
           persistDraft();
           updateLivePreviewPanel();
-          if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+          if (typeof refreshLaunchSummaryFn === 'function') refreshLaunchSummaryFn();
         });
         list.appendChild(row1);
         list.appendChild(cwTip.callout);
@@ -30251,7 +30328,7 @@ const KSSkills = (() => {
         // Row 2: Detail Limit (narrow 72px input)
         const row2 = el('div', 'ks-opening-rule-row');
         const r2Left = el('div', 'ks-opening-rule-left');
-        const limitLabel = el('label', 'ks-opening-label', '详设角色上限（1~8）');
+        const limitLabel = el('label', 'ks-opening-label', '精描档案上限（1~8）');
         limitLabel.setAttribute('for', 'ks-detail-limit');
         const limitTip = makeTooltipPair(
           'rule-detail-limit',
@@ -30269,7 +30346,6 @@ const KSSkills = (() => {
           fallback: 3,
           onValid: val => {
             draft.detailLimit = val;
-            ctrl.setBadge(summarizeRulesBadge());
             persistDraft();
           },
         });
@@ -30277,53 +30353,63 @@ const KSSkills = (() => {
         list.appendChild(row2);
         list.appendChild(limitTip.callout);
 
-        bodyEl.appendChild(list);
-      },
-      { id: 'ks-rules-accordion' },
-    );
-    rulesAcc.wrap.style.marginTop = '0';
-    ctrlSec.appendChild(rulesAcc.wrap);
-    step4Panel.appendChild(ctrlSec);
+      ctrlSec.appendChild(list);
+    }
 
-    // Step 4 Opening Overview Summary Card (Spec §2)
-    const step4SummaryCard = el('section', 'ks-summary-card');
-    step4SummaryCard.setAttribute('data-ks-step4-summary', '1');
-    const renderStep4Summary = () => {
-      clearNode(step4SummaryCard);
-      step4SummaryCard.appendChild(el('h3', 'ks-opening-sec-title', '本次开局总览'));
+    const summaryScope = makeScopedRegistry();
+    const launchSummaryCard = el('section', 'ks-summary-card');
+    launchSummaryCard.setAttribute('data-ks-step6-summary', '1');
+    const renderLaunchSummary = () => {
+      summaryScope.clear();
+      clearNode(launchSummaryCard);
+      launchSummaryCard.appendChild(el('h3', 'ks-opening-sec-title', '本次开局总览'));
       const sumGrid = el('div', 'ks-summary-grid');
-      const addSumCell = (label, value) => {
-        const it = el('div', 'ks-summary-item');
+      const addSumCell = (label, value, step, target) => {
+        const it = el('button', 'ks-summary-item');
+        it.type = 'button';
+        it.setAttribute('data-ks-edit-step', String(step));
+        summaryScope.on(it, 'click', () => jumpToStepAndSection(step, target));
         it.appendChild(el('span', 'ks-summary-label', label));
         it.appendChild(el('strong', 'ks-summary-val', value));
         sumGrid.appendChild(it);
+        return it;
       };
-      addSumCell('目标世界', world.name || world.id);
-      addSumCell('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`);
-      addSumCell('主角身份', `${safeText(draft.playerName).trim() || getHostUserName()}（${summarizeIdentityChip(world, playedProtag)}）`);
+      addSumCell('目标世界', world.name || world.id, 1, 'ks-sec-world');
+      addSumCell('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`, 2, 'ks-sec-mode');
+      addSumCell('主角姓名', safeText(draft.playerName).trim() || getHostUserName(), 4, 'ks-sec-char');
       if (world.academy || world.housingByChapter) {
-        addSumCell('初始资金', world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold) : hunterFunds(draft));
-        addSumCell('住处与收支', world.academy ? academyHousing(world, draft) : housingLabel(selectedHousing(world, draft)));
-        const edit = el('button', 'ks-opening-btn ks-opening-btn-xs', '修改住处与收支');
-        edit.type = 'button';
-        onUi(edit, 'click', () => jumpToStepAndSection(2, 'ks-academy-housing'));
-        edit.setAttribute('data-ks-academy-edit', '1');
-        sumGrid.appendChild(edit);
+        addSumCell('初始资金', world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold) : hunterFunds(draft), 2, 'ks-opening-money-block');
+        const housingEdit = addSumCell('住处与收支', world.academy ? academyHousing(world, draft) : housingLabel(selectedHousing(world, draft)), 2, 'ks-academy-housing');
+        housingEdit.setAttribute('data-ks-academy-edit', '1');
       } else {
-        addSumCell('初始资金', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`);
+        const amounts = [`${fmtGroupedInt(draft.initialMoney)} ${currency.primaryName}`];
+        for (const { id, name } of cashCurrDefs) {
+          if (draft.initialCurrencies[id] > 0) amounts.push(`${fmtGroupedInt(draft.initialCurrencies[id])} ${name}`);
+        }
+        addSumCell('初始资金', amounts.join(' · '), 2, 'ks-opening-money-block');
       }
-      addSumCell('起始地点', safeText(draft.location).trim() || chapter.defaultLocation?.name || '默认地点');
-      addSumCell('跨界结缘池', (isFreeMode ? true : draft.crossWorldEnabled !== false) ? '已启用' : '休眠中（纯原著）');
-      step4SummaryCard.appendChild(sumGrid);
+      addSumCell('起始地点', safeText(draft.location).trim() || chapter.defaultLocation?.name || '默认地点', 2, 'ks-sec-mode');
+      addSumCell('扮演身份', summarizeIdentityChip(world, playedProtag), 3, 'ks-sec-protag');
+      const roles = getCanonProtagonistsForDisposition(world).filter(p => (p.charId || p.id) !== playedCharId);
+      const replaced = roles.filter(p => draft.protagonistDispositions?.[p.charId || p.id] === 'replace');
+      const kept = roles.filter(p => !excludedSet.has(p.charId || p.id) && !replaced.includes(p));
+      const disposition = [`保留 ${kept.length} 位主角`, replaced.length && `顶替 ${replaced.length} 位`, `剔除 ${excludedSet.size} 人`];
+      addSumCell('原著去留', disposition.filter(Boolean).join(' · '), 3, 'ks-sec-protag');
+      addSumCell('初始抽卡券', `${draft.initialCurrencies.cross_beacon ?? beaconDef.defaultAmount} 枚`, 2, 'ks-opening-money-block');
+      launchSummaryCard.appendChild(sumGrid);
 
       const chosenComps = worldAllGalleryChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present);
-      const avatarBar = el('div', 'ks-summary-avatars');
+      const avatarBar = el('button', 'ks-summary-avatars');
+      avatarBar.type = 'button';
+      avatarBar.id = 'ks-chip-companions';
+      avatarBar.setAttribute('aria-label', '修改同行伙伴');
+      summaryScope.on(avatarBar, 'click', () => setActiveStep(5));
       if (!chosenComps.length) {
         avatarBar.appendChild(el('span', 'ks-opening-sec-hint', '初始同行者：暂独自启程'));
       } else {
         chosenComps.forEach(ch => {
           const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
-          const chip = el('div', 'ks-summary-avatar-chip');
+          const chip = el('span', 'ks-summary-avatar-chip');
           const cForm = resolveCanonicalFormName(ch, draft.companions[ch.id]?.form || resolveDefaultFormForChapter(ch, chapter.num, isFreeMode));
           const cAvt = resolveAvatarUrlSafe(ch.id, cForm, ch.avatarUrl, ch.portraitUrl);
           const cCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, cForm, cAvt);
@@ -30332,11 +30418,11 @@ const KSSkills = (() => {
           avatarBar.appendChild(chip);
         });
       }
-      step4SummaryCard.appendChild(avatarBar);
+      launchSummaryCard.appendChild(avatarBar);
     };
-    refreshStep4SummaryFn = renderStep4Summary;
-    renderStep4Summary();
-    step4Panel.appendChild(step4SummaryCard);
+    refreshLaunchSummaryFn = renderLaunchSummary;
+    renderLaunchSummary();
+    appendAll(step6Panel, [launchSummaryCard, ctrlSec]);
 
     shell.appendChild(body);
 
@@ -30373,7 +30459,7 @@ const KSSkills = (() => {
       shell.appendChild(previewPanel);
     }
 
-    // --- Sticky Bottom Action Bar (Step Navigation + Single Primary CTA) ---
+    // The two launch controls share the same guarded action.
     const footer = el('footer', 'ks-opening-footer ks-step-footer');
     footer.id = 'ks-opening-footer';
 
@@ -30388,9 +30474,7 @@ const KSSkills = (() => {
       '勾选后，锁定开局会自动将开场引导词填入聊天下方输入栏并立即发送；若输入栏已有你写好的草稿，会先弹窗询问是否替换。',
       getRootRef,
     );
-    footer.appendChild(autoSendTip.callout);
 
-    const footerMain = el('div', 'ks-opening-footer-main');
     const footerLeft = el('div', 'ks-opening-footer-left');
     const autoSendLabel = el('label', 'ks-opening-autosend-label');
     const autoSendCheck = el('input');
@@ -30418,7 +30502,7 @@ const KSSkills = (() => {
     onUi(stepNextBtn, 'click', () => setActiveStep(activeStep + 1));
     stepPrevBtnRef = stepPrevBtn;
     stepNextBtnRef = stepNextBtn;
-    appendAll(stepNavActions, [stepPrevBtn, stepNextBtn]);
+    appendAll(stepNavActions, [stepPrevBtn, progress, stepNextBtn]);
 
     const actions = el('div', 'ks-opening-actions');
     const resetBtn = el('button', 'ks-opening-btn ks-opening-btn-danger-ghost', '重置配置');
@@ -30434,10 +30518,7 @@ const KSSkills = (() => {
       });
       if (!ok) return;
       customIdentityStash = null;
-      activeStep = 1;
-      compFilterMode = 'chapter';
-      compPage = 1;
-      npcExcludeScope = 'all';
+      resetWizardView();
       await cleanupTemporaryDraftVisualIds('');
       draft = createDefaultDraft();
       const draftKey = getDraftStorageKey();
@@ -30464,9 +30545,20 @@ const KSSkills = (() => {
       void lockOpening(null, { fromUi: true, autoSend: draft.autoSendOpening !== false });
     });
 
-    appendAll(actions, [stepNavActions, resetBtn, previewBtn, lockBtn]);
-    appendAll(footerMain, [footerLeft, actions]);
-    footer.appendChild(footerMain);
+    if (lobbyFrozenList.length) {
+      const manage = el('button', 'ks-opening-btn', '重返冻结世界');
+      manage.type = 'button';
+      onUi(manage, 'click', () => { if (presetBar.hidden) presetPill.click(); });
+      actions.appendChild(manage);
+    }
+    appendAll(actions, [resetBtn, previewBtn, lockBtn]);
+    appendAll(ctrlSec, [footerLeft, autoSendTip.callout, actions]);
+    const launchBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', '锁定开局并启程');
+    launchBtn.id = 'ks-launch-shortcut';
+    launchBtn.type = 'button';
+    onUi(launchBtn, 'click', () => lockBtn.click());
+    stepNavActions.appendChild(launchBtn);
+    footer.appendChild(stepNavActions);
     shell.appendChild(footer);
 
     setActiveStep(activeStep);
@@ -30709,13 +30801,8 @@ const KSSkills = (() => {
       customIdentityStash = null;
       dismissOpeningToast();
       regexNoticeDismissed = false;
-      previewExpanded = false;
+      resetWizardView();
       lockedPreviewExpanded = false;
-      depsPanelExpanded = null;
-      presetBarExpanded = null;
-      presetDrawerOpen = false;
-      compSearchQuery = '';
-      excludeNpcSearch = '';
       activeTipId = '';
       lastPrewarmedWorldKey = '';
       draft = loadInitialDraftForCurrentChat();
