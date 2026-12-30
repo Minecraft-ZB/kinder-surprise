@@ -6013,7 +6013,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.24';
+const KS_CLOUD_WB_VERSION = '0.5.25';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14531,7 +14531,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.24';
+  const KS_OPENING_VERSION = '0.5.25';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -15252,7 +15252,7 @@ const KSSkills = (() => {
         || allFormPortraitUrls.includes(cleanResolvedUrl)
       );
       if (matchesStandingPortrait) {
-        return 'fullbody';
+        return (ch.avatarCrop === 'splash' || safeText(explicitCrop).trim() === 'splash') ? 'splash' : 'fullbody';
       }
       if (chAvatar && chAvatar !== chPortrait && cleanResolvedUrl === chAvatar) {
         return normalizeAvatarCropValue(ch.avatarCrop || explicitCrop);
@@ -16064,7 +16064,12 @@ const KSSkills = (() => {
       codename: safeText(raw.codename || raw.codeName || raw.title || '').trim(),
       roleLabel: safeText(publicIdentityTag || raw.roleLabel || roleTagStr || raw.faction || '同行伙伴').trim(),
       gender: safeText(raw.gender || '').trim(),
+      race: safeText(raw.race || raw.species || raw.raceOrigin || '').trim(),
       faction: safeText(raw.faction || '').trim(),
+      personality: safeText(raw.personality || '').trim(),
+      appearance: raw.appearance || null,
+      bio: safeText(raw.bio || '').trim(),
+      isPrimaryProtagonist: Boolean(raw.isPrimaryProtagonist),
       tier: normalizeCombatTier(raw.tier || raw.combatPower || 'Lv.6'),
       wbProId: raw.wbProId ?? null,
       wbLiteId: raw.wbLiteId ?? null,
@@ -16385,6 +16390,7 @@ const KSSkills = (() => {
     return {
       id: safeText(item.id || item.charId || fallbackId).trim(),
       charId: resolvedCharId,
+      isPrimaryProtagonist: Boolean(item.isPrimaryProtagonist || linkedChar?.isPrimaryProtagonist),
       exclusiveTwinId: safeText(item.exclusiveTwinId || '').trim(),
       twinRole: safeText(item.twinRole || '').trim(),
       isPovPreset: Boolean(item.isPovPreset || item.povPreset),
@@ -16864,10 +16870,14 @@ const KSSkills = (() => {
   let presetBarExpanded = null; // null = auto (collapsed when 0 saved presets, expanded when user has presets or toggles)
   let presetDrawerOpen = false;
   let mvuEventsBound = false;
-  let compFilterMode = 'selected'; // 'selected' | 'all'
+  let compFilterMode = 'chapter'; // 'chapter' | 'all' | 'selected'
+  let compPage = 1;
   let compSearchQuery = '';
   let compWorldFilter = 'all';
   let excludeNpcSearch = '';
+  let npcExcludeScope = 'all'; // 'all' | 'chapter' | 'excluded'
+  let activeStep = 1; // 1..4
+  const worldBgIndexMap = new Map();
   let activeTipId = '';
   let customIdentityStash = null;
   const openAccordions = new Set();
@@ -16876,15 +16886,27 @@ const KSSkills = (() => {
   let activeToastError = false;
   let toastTimerEntry = null;
   let activeModalClose = null;
+  let activeCharModalClose = null;
   const disposers = [];
   const uiDisposers = [];
   const activeTimers = new Set();
+
+  function closeCharDetailModal() {
+    if (typeof activeCharModalClose === 'function') {
+      const fn = activeCharModalClose;
+      activeCharModalClose = null;
+      try {
+        fn();
+      } catch {}
+    }
+  }
 
   function addDisposer(fn) {
     if (typeof fn === 'function') disposers.push(fn);
   }
 
   function clearUiDisposers() {
+    closeCharDetailModal();
     KSSkills.dismiss();
     while (uiDisposers.length > 0) {
       const fn = uiDisposers.pop();
@@ -16987,7 +17009,18 @@ const KSSkills = (() => {
     };
   }
 
-  function enforceExclusiveGenderCounterparts(companionsMap, charsList = null, preferredId = '') {
+  function isExclusivePairDualEnabled(draftObj, idA, idB) {
+    if (!draftObj || typeof draftObj !== 'object') return false;
+    if (draftObj.identityMode === 'canon') return false;
+    const a = safeText(idA).trim();
+    const b = safeText(idB).trim();
+    if (!a || !b || a === b) return false;
+    const disps = draftObj.protagonistDispositions;
+    if (!disps || typeof disps !== 'object') return false;
+    return disps[a] === 'keep' && disps[b] === 'keep';
+  }
+
+  function enforceExclusiveGenderCounterparts(companionsMap, charsList = null, preferredId = '', draftCtx = null) {
     if (!companionsMap || typeof companionsMap !== 'object') return companionsMap;
     const chars = Array.isArray(charsList) ? charsList : getAllCharacters();
     const seenPairs = new Set();
@@ -16998,6 +17031,7 @@ const KSSkills = (() => {
       const pairKey = [ch.id, twinId].sort().join('|');
       if (seenPairs.has(pairKey)) return;
       seenPairs.add(pairKey);
+      if (isExclusivePairDualEnabled(draftCtx, ch.id, twinId)) return;
       const a = companionsMap[ch.id];
       const b = companionsMap[twinId];
       if (a?.present && b?.present) {
@@ -17141,7 +17175,7 @@ const KSSkills = (() => {
       };
     });
     applySilverPalaceCh2FallbackPresence(draft.companions, chars, worldId, chapterNum, isFreeMode, idMode);
-    enforceExclusiveGenderCounterparts(draft.companions, chars);
+    enforceExclusiveGenderCounterparts(draft.companions, chars, '', draft);
   }
 
   function isSiblingTwinProtagonist(protag) {
@@ -17151,6 +17185,54 @@ const KSSkills = (() => {
 
   function isExclusiveGenderCounterpart(protag) {
     return Boolean(protag && !protag.isCustom && safeText(protag.exclusiveTwinId).trim() && !isSiblingTwinProtagonist(protag));
+  }
+
+  function buildDefaultDispositionsForWorld(world) {
+    const out = {};
+    const canonList = getCanonProtagonistsForDisposition(world);
+    const seenPairs = new Set();
+    const byId = new Map(canonList.map(p => [p.charId || p.id, p]));
+    canonList.forEach(p => {
+      const cid = p.charId || p.id;
+      if (!cid) return;
+      if (isExclusiveGenderCounterpart(p)) {
+        const twinId = safeText(p.exclusiveTwinId).trim();
+        const partner = byId.get(twinId);
+        if (partner && isExclusiveGenderCounterpart(partner)) {
+          const pairKey = [cid, twinId].sort().join('|');
+          if (!seenPairs.has(pairKey)) {
+            seenPairs.add(pairKey);
+            let primaryId = '';
+            if (p.isPrimaryProtagonist && !partner.isPrimaryProtagonist) primaryId = cid;
+            else if (partner.isPrimaryProtagonist && !p.isPrimaryProtagonist) primaryId = twinId;
+            else primaryId = cid;
+            const secondaryId = primaryId === cid ? twinId : cid;
+            out[primaryId] = 'keep';
+            out[secondaryId] = 'exclude';
+          }
+          return;
+        }
+      }
+      if (!out[cid]) out[cid] = 'keep';
+    });
+    return out;
+  }
+
+  function resolveProtagonistRowDisplay(p, allTargets = []) {
+    const baseDefault = safeText(p?.defaultName || p?.name).trim();
+    const fullName = safeText(p?.name || p?.defaultName).trim();
+    const sameDefaultCount = allTargets.filter(item => safeText(item?.defaultName || item?.name).trim() === baseDefault).length;
+    const isExclusive = isExclusiveGenderCounterpart(p);
+    let genderBadge = '';
+    if (isExclusive || sameDefaultCount > 1) {
+      const g = safeText(p?.gender).trim();
+      const role = safeText(p?.twinRole).trim().toLowerCase();
+      if (role === 'female' || g === '女') genderBadge = `女${baseDefault || '主角'}`;
+      else if (role === 'male' || g === '男') genderBadge = `男${baseDefault || '主角'}`;
+      else if (g && g !== '未指定') genderBadge = `${g}版`;
+    }
+    const displayName = (isExclusive || sameDefaultCount > 1) && fullName ? fullName : (baseDefault || fullName);
+    return { displayName, genderBadge };
   }
 
   function shouldAutoPairTwin(world, chapterNum = 1, isFreeMode = false, playedProtag = null, twinChar = null) {
@@ -17564,16 +17646,17 @@ const KSSkills = (() => {
     }
     draft.initialCurrencies = seedInitialCurrenciesForWorld(nextWorld, draft.initialCurrencies);
 
-    // Ensure canon protagonists of the newly selected world have valid dispositions.
+    // Ensure canon protagonists of the newly selected world have valid default dispositions (only filling untouched IDs).
     if (!draft.protagonistDispositions || typeof draft.protagonistDispositions !== 'object') {
       draft.protagonistDispositions = {};
     }
-    getCanonProtagonistsForDisposition(nextWorld).forEach(p => {
-      const cid = p.charId || p.id;
+    const nextWorldDefaults = buildDefaultDispositionsForWorld(nextWorld);
+    Object.entries(nextWorldDefaults).forEach(([cid, defDisp]) => {
       if (cid && !draft.protagonistDispositions[cid]) {
-        draft.protagonistDispositions[cid] = 'keep';
+        draft.protagonistDispositions[cid] = defDisp;
       }
     });
+    compPage = 1;
 
     const isFreeMode = draft.playMode === 'free';
     syncCompanionsForChapter(nextWorld.id, nextChapterNum, isFreeMode);
@@ -17611,13 +17694,13 @@ const KSSkills = (() => {
           trust: clampInt(draft.companions[first.id]?.trust, 0, 100, effFirst.trust),
         };
       }
-      enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars);
+      enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars, '', draft);
     }
 
     if (draft.identityMode === 'canon' && nextCanon) {
       applyTwinSelectionRules(nextWorld, nextCanon);
     }
-    enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars);
+    enforceExclusiveGenderCounterparts(draft.companions, nextWorldChars, '', draft);
     draft.protagonistMode = deriveLegacyProtagonistMode(draft, nextWorld);
     triggerOpeningWorldPrewarm(nextWorld.id, 'opening-world-change', true);
   }
@@ -17778,13 +17861,7 @@ const KSSkills = (() => {
     const defaultChapterNum = resolveDefaultChapterNum(world);
     const protags = getWorldProtagonists(world);
     const canonProtag = protags.find(p => p.isCanon) || protags[0] || null;
-    const defaultDispositions = {};
-    getWorldList().forEach(w => {
-      getCanonProtagonistsForDisposition(w).forEach(p => {
-        const cid = p.charId || p.id;
-        if (cid) defaultDispositions[cid] = 'keep';
-      });
-    });
+    const defaultDispositions = buildDefaultDispositionsForWorld(world);
     return {
       worldId: world.id,
       playMode: 'mainline', // 'mainline' | 'free'
@@ -17863,8 +17940,11 @@ const KSSkills = (() => {
       ? raw.playedProtagonistId
       : (fallbackProtag ? fallbackProtag.id : '');
 
-    // Build per-protagonist dispositions (auto-migrating legacy protagonistMode when absent).
-    const protagonistDispositions = { ...base.protagonistDispositions };
+    // Build per-protagonist dispositions (auto-migrating legacy protagonistMode when absent, filling untouched target world defaults).
+    const protagonistDispositions = {
+      ...base.protagonistDispositions,
+      ...buildDefaultDispositionsForWorld(world),
+    };
     if (raw.protagonistDispositions && typeof raw.protagonistDispositions === 'object') {
       Object.entries(raw.protagonistDispositions).forEach(([cid, disp]) => {
         if (disp === 'keep' || disp === 'replace' || disp === 'exclude') {
@@ -17902,7 +17982,16 @@ const KSSkills = (() => {
     const allCharsNorm = getAllCharacters();
     allCharsNorm.forEach((ch, idx) => {
       const saved = rawCompanions[ch.id];
-      const unavailableNow = !isFreeMode && !isCharAvailableAtChapter(ch, chapterNum, false);
+      const deadNow = isCharDeadAtChapter(ch, chapterNum, isFreeMode);
+      const userOptedInFullRoster = Boolean(
+        !deadNow
+        && saved
+        && typeof saved === 'object'
+        && saved.present === true
+        && saved.presentCustomized === true
+        && (isFreeMode || !ch.worldId || ch.worldId === world.id || ch.worldId === 'global' || ch.worldId === 'guest'),
+      );
+      const unavailableNow = !isFreeMode && !isCharAvailableAtChapter(ch, chapterNum, false) && !userOptedInFullRoster;
       const excludedNow = excludedSet.has(ch.id);
       const eligible = ch.worldId === world.id && isCharAvailableAtChapter(ch, chapterNum, isFreeMode) && !excludedNow;
       const resolvedPres = resolveDefaultPresenceForChapter(ch, chapterNum, isFreeMode);
@@ -17951,7 +18040,7 @@ const KSSkills = (() => {
         ...(saved?.formCustomized ? { formCustomized: true } : {}),
       };
     });
-    enforceExclusiveGenderCounterparts(companions, allCharsNorm);
+    enforceExclusiveGenderCounterparts(companions, allCharsNorm, '', { identityMode, protagonistDispositions });
 
     const initialMoney = clampInt(
       raw.initialMoney !== undefined ? raw.initialMoney : resolveWorldDefaultMoney(world),
@@ -19227,16 +19316,31 @@ const KSSkills = (() => {
     const excludedIdList = [...excludedSet];
     const transitionStyle = normalizeTransitionStyle(d.worldlineTransitionStyle);
 
-    const visibleChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
-    const visibleCharMap = new Map(visibleChars.map(c => [c.id, c]));
+    const chapterVisibleChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
+    const visibleCharMap = new Map(chapterVisibleChars.map(c => [c.id, c]));
+    // v0.5.25: Also include any same-world full-roster character explicitly opted in by the player in Step 3.
+    const explicitFullRosterIds = new Set();
+    getAllCharacters().forEach(ch => {
+      if (visibleCharMap.has(ch.id) || excludedSet.has(ch.id) || ch.id === playedCharId) return;
+      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) return;
+      const sel = d.companions?.[ch.id];
+      if (!sel || !sel.present || !sel.presentCustomized) return;
+      if (!isFreeMode && ch.worldId && ch.worldId !== world.id && ch.worldId !== 'global' && ch.worldId !== 'guest') return;
+      visibleCharMap.set(ch.id, ch);
+      explicitFullRosterIds.add(ch.id);
+    });
+    const visibleChars = [...visibleCharMap.values()];
     const nextRoles = {
       ...(existingStat?.角色状态 && typeof existingStat.角色状态 === 'object' ? cloneJson(existingStat.角色状态) : {}),
     };
     delete nextRoles.__player__;
     if (playedCharId) delete nextRoles[playedCharId];
-    // AI-05 & Stage 2.8 & v0.4.2: Never keep chapter-unavailable (dead / firstVisibleChapter / defaultDisabled in Mainline) or worldline-excluded characters in 角色状态.
+    // AI-05 & Stage 2.8 & v0.4.2: Never keep chapter-unavailable (dead / firstVisibleChapter / defaultDisabled in Mainline) or worldline-excluded characters in 角色状态 unless explicitly opted in.
     getAllCharacters().forEach(ch => {
-      if (excludedSet.has(ch.id) || (!isFreeMode && !isCharAvailableAtChapter(ch, chapter.num, false))) {
+      if (
+        excludedSet.has(ch.id)
+        || (!isFreeMode && !isCharAvailableAtChapter(ch, chapter.num, false) && !explicitFullRosterIds.has(ch.id))
+      ) {
         delete nextRoles[ch.id];
       }
     });
@@ -19247,7 +19351,7 @@ const KSSkills = (() => {
     const wbOverrides = { ...(existingStat?.控制?.世界书条目覆盖 || {}) };
     const effectiveIdentityMode = isCanonPlay ? 'canon' : 'self';
     const normalizedCompMap = { ...(d.companions || {}) };
-    enforceExclusiveGenderCounterparts(normalizedCompMap, visibleChars);
+    enforceExclusiveGenderCounterparts(normalizedCompMap, visibleChars, '', d);
 
     visibleChars.forEach(ch => {
       const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
@@ -19339,6 +19443,7 @@ const KSSkills = (() => {
       const pairKey = [ch.id, twinId].sort().join('|');
       if (seenExclusiveFinal.has(pairKey)) return;
       seenExclusiveFinal.add(pairKey);
+      if (isExclusivePairDualEnabled(d, ch.id, twinId)) return;
       if (nextRoles[ch.id]?.当前在场 && nextRoles[twinId]?.当前在场) {
         nextRoles[twinId] = { ...nextRoles[twinId], 当前在场: false, 所在地点: '' };
         if (guestConfig[twinId]) guestConfig[twinId].present = false;
@@ -20601,6 +20706,7 @@ const KSSkills = (() => {
 #ks-opening-mount { display: block; width: 100%; max-width: 100%; }
 #ks-opening-root, #ks-opening-root * { box-sizing: border-box; }
 #ks-opening-root [hidden] { display: none !important; }
+#ks-opening-root .custom-ks-opening-sr-only,
 #ks-opening-root .ks-opening-sr-only {
   position: absolute;
   width: 1px;
@@ -20612,16 +20718,31 @@ const KSSkills = (() => {
   white-space: nowrap;
   border: 0;
 }
+
+/* =========================================================================
+ * Unified High-Contrast Deep Obsidian + Soft Champagne Gold Palette (v0.5.25)
+ * Unified palette across all worlds; opaque/translucent layering with 0 blur
+ * ========================================================================= */
 #ks-opening-root {
-  --ks-theme: #38bdf8;
-  --ks-accent: #f59e0b;
-  --ks-bg: #0b1120;
-  --ks-surface: #111827;
-  --ks-surface-alt: #172033;
-  --ks-border: rgba(148, 163, 184, 0.22);
+  --ks-gold: #e5c07b;
+  --ks-gold-deep: #d4a853;
+  --ks-gold-soft: rgba(229, 192, 123, 0.16);
+  --ks-gold-border: rgba(229, 192, 123, 0.54);
+  --ks-ink-on-gold: #111827;
+  --ks-bg: #0a0e16;
+  --ks-panel: rgba(15, 20, 32, 0.76);
+  --ks-surface: rgba(17, 24, 39, 0.78);
+  --ks-surface-alt: rgba(255, 255, 255, 0.045);
+  --ks-surface-hover: rgba(255, 255, 255, 0.085);
+  --ks-border: rgba(255, 255, 255, 0.08);
+  --ks-border-strong: rgba(255, 255, 255, 0.16);
   --ks-text: #f1f5f9;
+  --ks-text-sub: #cbd5e1;
   --ks-muted: #94a3b8;
   --ks-danger: #f87171;
+  --ks-danger-bg: rgba(127, 29, 29, 0.45);
+  --ks-danger-text: #fecaca;
+  --ks-danger-border: rgba(248, 113, 113, 0.48);
   --ks-success: #34d399;
   width: 100%;
   max-width: 100%;
@@ -20632,25 +20753,70 @@ const KSSkills = (() => {
   line-height: 1.5;
   margin: 6px 0;
 }
+
+/* Shell + World Scene Background Layer */
+#ks-opening-root .custom-ks-opening-shell,
 #ks-opening-root .ks-opening-shell {
+  position: relative;
+  isolation: isolate;
   width: 100%;
   max-width: 100%;
   border-radius: 16px;
-  border: 1px solid var(--ks-border);
-  background: linear-gradient(155deg, #0b1120 0%, #10192d 55%, #0f172a 100%);
-  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: var(--ks-bg);
+  box-shadow: 0 20px 48px rgba(2, 6, 23, 0.56);
   overflow: clip;
 }
+#ks-opening-root .custom-ks-opening-bg-layer,
+#ks-opening-root .ks-opening-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #0a0e16;
+}
+#ks-opening-root .custom-ks-opening-bg-img,
+#ks-opening-root .ks-opening-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  display: block;
+  opacity: 0.92;
+  transition: opacity 0.28s ease;
+}
+#ks-opening-root .custom-ks-opening-bg-img.is-fading,
+#ks-opening-root .ks-opening-bg-img.is-fading {
+  opacity: 0.18;
+}
+#ks-opening-root .custom-ks-opening-bg-scrim,
+#ks-opening-root .ks-opening-bg-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.58) 0%,
+    rgba(10, 14, 22, 0.82) 48%,
+    rgba(10, 14, 22, 0.92) 100%
+  );
+}
+
+/* Header & Top Controls */
+#ks-opening-root .custom-ks-opening-header,
 #ks-opening-root .ks-opening-header {
   position: relative;
-  padding: 15px 18px 13px;
+  z-index: 2;
+  padding: 16px 20px 14px;
   border-radius: 15px 15px 0 0;
   border-bottom: 1px solid var(--ks-border);
-  background:
-    radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--ks-theme) 20%, transparent), transparent 48%),
-    radial-gradient(circle at 10% 90%, color-mix(in srgb, var(--ks-accent) 14%, transparent), transparent 44%),
-    rgba(15, 23, 42, 0.74);
+  background: rgba(10, 14, 22, 0.68);
 }
+#ks-opening-root .custom-ks-opening-header-top,
 #ks-opening-root .ks-opening-header-top {
   display: flex;
   align-items: center;
@@ -20659,40 +20825,51 @@ const KSSkills = (() => {
   flex-wrap: wrap;
   margin-bottom: 10px;
 }
+#ks-opening-root .custom-ks-opening-title-group,
 #ks-opening-root .ks-opening-title-group {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-title,
 #ks-opening-root .ks-opening-title {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
-  color: #f8fafc;
+  letter-spacing: 0.01em;
+  color: #f1f5f9;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-ver-tag,
 #ks-opening-root .ks-opening-ver-tag {
   font-size: 11px;
   font-weight: 600;
   color: var(--ks-muted);
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-header-actions,
 #ks-opening-root .ks-opening-header-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
-#ks-opening-root .ks-opening-preset-pill {
+#ks-opening-root .custom-ks-opening-preset-pill,
+#ks-opening-root .ks-opening-preset-pill,
+#ks-opening-root .custom-ks-opening-bg-btn,
+#ks-opening-root .ks-opening-bg-btn,
+#ks-opening-root .custom-ks-opening-bg-cycle-btn,
+#ks-opening-root .ks-opening-bg-cycle-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 26px;
-  padding: 2px 10px;
+  min-height: 28px;
+  padding: 2px 11px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--ks-surface);
   color: #e2e8f0;
   font-size: 11.5px;
   font-weight: 600;
@@ -20701,18 +20878,29 @@ const KSSkills = (() => {
   white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-preset-pill:hover,
 #ks-opening-root .ks-opening-preset-pill:hover,
-#ks-opening-root .ks-opening-preset-pill[aria-expanded="true"] {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.92));
-  color: #f8fafc;
+#ks-opening-root .custom-ks-opening-bg-btn:hover,
+#ks-opening-root .ks-opening-bg-btn:hover,
+#ks-opening-root .custom-ks-opening-bg-cycle-btn:hover,
+#ks-opening-root .ks-opening-bg-cycle-btn:hover {
+  border-color: var(--ks-gold-border);
+  background: rgba(30, 38, 56, 0.92);
+  color: var(--ks-gold);
 }
+#ks-opening-root .custom-ks-opening-preset-pill[aria-expanded="true"],
+#ks-opening-root .ks-opening-preset-pill[aria-expanded="true"] {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+}
+#ks-opening-root .custom-ks-opening-dep-pill,
 #ks-opening-root .ks-opening-dep-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 26px;
-  padding: 2px 10px;
+  min-height: 28px;
+  padding: 2px 11px;
   border-radius: 999px;
   border: 1px solid rgba(52, 211, 153, 0.34);
   background: rgba(16, 185, 129, 0.14);
@@ -20724,120 +20912,241 @@ const KSSkills = (() => {
   white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-dep-pill.is-warn,
 #ks-opening-root .ks-opening-dep-pill.is-warn {
-  border-color: rgba(245, 158, 11, 0.48);
-  background: rgba(245, 158, 11, 0.16);
-  color: #fde68a;
+  border-color: rgba(229, 192, 123, 0.5);
+  background: rgba(229, 192, 123, 0.16);
+  color: #f3dfb6;
 }
+#ks-opening-root .custom-ks-opening-ribbon,
 #ks-opening-root .ks-opening-ribbon {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
+#ks-opening-root .custom-ks-opening-chip,
 #ks-opening-root .ks-opening-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
   border: 1px solid var(--ks-border);
-  background: rgba(15, 23, 42, 0.78);
+  background: var(--ks-surface);
   color: var(--ks-text);
   font-size: 12px;
   font-family: inherit;
   max-width: 100%;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-chip.is-interactive,
 #ks-opening-root .ks-opening-chip.is-interactive {
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-chip.is-interactive:hover,
 #ks-opening-root .ks-opening-chip.is-interactive:hover,
+#ks-opening-root .custom-ks-opening-chip.is-interactive:focus-visible,
 #ks-opening-root .ks-opening-chip.is-interactive:focus-visible {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.9));
+  border-color: var(--ks-gold-border);
+  background: rgba(229, 192, 123, 0.14);
   outline: none;
 }
+#ks-opening-root .custom-ks-opening-chip.is-money-chip,
 #ks-opening-root .ks-opening-chip.is-money-chip {
-  border-color: color-mix(in srgb, var(--ks-theme) 34%, var(--ks-border));
+  border-color: rgba(229, 192, 123, 0.34);
 }
+#ks-opening-root .custom-ks-opening-chip-label,
 #ks-opening-root .ks-opening-chip-label {
   color: var(--ks-muted);
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-chip-val,
 #ks-opening-root .ks-opening-chip-val {
-  color: #f8fafc;
+  color: #f1f5f9;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-chip-cue,
 #ks-opening-root .ks-opening-chip-cue {
-  color: var(--ks-accent);
+  color: var(--ks-gold);
   font-size: 11px;
   margin-left: 1px;
   flex-shrink: 0;
 }
+
+/* =========================================================================
+ * 4-Step Paged Hall Navigation & Step Panels (Spec §2)
+ * All 4 panels stay mounted; visibility toggled solely via .is-step-active
+ * ========================================================================= */
+#ks-opening-root .custom-ks-step-nav,
+#ks-opening-root .ks-step-nav {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.72);
+}
+#ks-opening-root .custom-ks-step-tab,
+#ks-opening-root .ks-step-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 0;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+#ks-opening-root .custom-ks-step-tab:hover,
+#ks-opening-root .ks-step-tab:hover {
+  border-color: var(--ks-gold-border);
+  color: #f1f5f9;
+}
+#ks-opening-root .custom-ks-step-tab.is-active,
+#ks-opening-root .ks-step-tab.is-active,
+#ks-opening-root .custom-ks-step-tab.is-step-active,
+#ks-opening-root .ks-step-tab.is-step-active {
+  border-color: var(--ks-gold);
+  background: linear-gradient(135deg, var(--ks-gold), var(--ks-gold-deep));
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(229, 192, 123, 0.24);
+}
+#ks-opening-root .custom-ks-step-tab.is-completed,
+#ks-opening-root .ks-step-tab.is-completed {
+  border-color: rgba(229, 192, 123, 0.34);
+  color: #f1f5f9;
+}
+#ks-opening-root .custom-ks-step-num,
+#ks-opening-root .ks-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ks-gold);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+#ks-opening-root :is(.ks-step-tab,.custom-ks-step-tab).is-active :is(.ks-step-num,.custom-ks-step-num),
+#ks-opening-root :is(.ks-step-tab,.custom-ks-step-tab).is-step-active :is(.ks-step-num,.custom-ks-step-num) {
+  background: rgba(17, 24, 39, 0.16);
+  color: var(--ks-ink-on-gold);
+}
+#ks-opening-root .custom-ks-step-label,
+#ks-opening-root .ks-step-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ks-opening-root .custom-ks-step-panel,
+#ks-opening-root .ks-step-panel {
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-step-panel.is-step-active,
+#ks-opening-root .ks-step-panel.is-step-active {
+  display: flex;
+}
+
+/* Notices & Dependency Bar */
+#ks-opening-root .custom-ks-opening-notice,
 #ks-opening-root .ks-opening-notice {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
-  background: rgba(245, 158, 11, 0.12);
-  border-bottom: 1px solid rgba(245, 158, 11, 0.34);
-  color: #fde68a;
+  padding: 10px 18px;
+  background: rgba(229, 192, 123, 0.12);
+  border-bottom: 1px solid rgba(229, 192, 123, 0.3);
+  color: #f3dfb6;
   font-size: 12.5px;
 }
+#ks-opening-root .custom-ks-opening-notice-text,
 #ks-opening-root .ks-opening-notice-text {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-notice-close,
 #ks-opening-root .ks-opening-notice-close {
   flex-shrink: 0;
-  border: 1px solid rgba(253, 230, 138, 0.4);
+  border: 1px solid rgba(229, 192, 123, 0.42);
   background: transparent;
-  color: #fde68a;
+  color: #f3dfb6;
   border-radius: 8px;
   padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
 }
+
+/* Body & Sections (Frosted dark layering, minimal borders, generous whitespace) */
+#ks-opening-root .custom-ks-opening-body,
 #ks-opening-root .ks-opening-body {
-  padding: 14px 18px 18px;
+  position: relative;
+  z-index: 1;
+  padding: 18px 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
+#ks-opening-root .custom-ks-opening-section,
 #ks-opening-root .ks-opening-section {
-  background: rgba(17, 24, 39, 0.72);
+  background: var(--ks-panel);
   border: 1px solid var(--ks-border);
-  border-radius: 12px;
-  padding: 14px 16px;
+  border-radius: 14px;
+  padding: 16px 18px;
   min-width: 0;
   transition: box-shadow 0.25s ease, border-color 0.25s ease;
 }
+#ks-opening-root .custom-ks-opening-section.is-flash,
 #ks-opening-root .ks-opening-section.is-flash,
+#ks-opening-root .custom-ks-opening-money-block.is-flash,
 #ks-opening-root .ks-opening-money-block.is-flash {
-  border-color: var(--ks-theme);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ks-theme) 55%, transparent);
+  border-color: var(--ks-gold);
+  box-shadow: 0 0 0 2px rgba(229, 192, 123, 0.42);
 }
+#ks-opening-root .custom-ks-opening-sec-head,
 #ks-opening-root .ks-opening-sec-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 11px;
+  margin-bottom: 13px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-sec-title,
 #ks-opening-root .ks-opening-sec-title {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #f1f5f9;
 }
+#ks-opening-root .custom-ks-opening-sec-badge,
 #ks-opening-root .ks-opening-sec-badge {
   display: inline-flex;
   align-items: center;
@@ -20848,14 +21157,16 @@ const KSSkills = (() => {
   border-radius: 6px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ks-theme) 40%, transparent);
+  color: var(--ks-gold);
+  background: var(--ks-gold-soft);
+  border: 1px solid rgba(229, 192, 123, 0.36);
 }
+#ks-opening-root .custom-ks-opening-sec-hint,
 #ks-opening-root .ks-opening-sec-hint {
   color: var(--ks-muted);
   font-size: 12px;
 }
+#ks-opening-root .custom-ks-opening-tip-btn,
 #ks-opening-root .ks-opening-tip-btn {
   position: relative;
   display: inline-flex;
@@ -20865,8 +21176,8 @@ const KSSkills = (() => {
   height: 22px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.38);
-  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: var(--ks-surface);
   color: #cbd5e1;
   font-size: 11.5px;
   font-weight: 700;
@@ -20876,107 +21187,135 @@ const KSSkills = (() => {
   flex-shrink: 0;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-tip-btn::after,
 #ks-opening-root .ks-opening-tip-btn::after {
   content: "";
   position: absolute;
   inset: -8px;
   border-radius: 999px;
 }
+#ks-opening-root .custom-ks-opening-tip-btn:hover,
 #ks-opening-root .ks-opening-tip-btn:hover,
+#ks-opening-root .custom-ks-opening-tip-btn.is-open,
 #ks-opening-root .ks-opening-tip-btn.is-open {
-  border-color: var(--ks-theme);
-  color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.9));
+  border-color: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  background: var(--ks-gold);
 }
+#ks-opening-root .custom-ks-opening-tip-callout,
 #ks-opening-root .ks-opening-tip-callout {
-  margin: 0 0 10px;
-  padding: 8px 11px;
+  margin: 0 0 11px;
+  padding: 9px 12px;
   border-radius: 8px;
-  border-left: 3px solid var(--ks-theme);
-  background: rgba(15, 23, 42, 0.88);
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
-  border-right: 1px solid rgba(148, 163, 184, 0.16);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  border-left: 3px solid var(--ks-gold);
+  background: rgba(10, 14, 22, 0.78);
+  border-top: 1px solid var(--ks-border);
+  border-right: 1px solid var(--ks-border);
+  border-bottom: 1px solid var(--ks-border);
   color: #cbd5e1;
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+
+/* Step 1: World Selection Cards with HD Scene Thumbnails */
+#ks-opening-root .custom-ks-opening-world-grid,
 #ks-opening-root .ks-opening-world-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 13px;
 }
+#ks-opening-root .custom-ks-opening-world-card,
 #ks-opening-root .ks-opening-world-card {
   text-align: left;
   width: 100%;
   min-width: 0;
   padding: 0;
-  border-radius: 12px;
+  border-radius: 13px;
   border: 1px solid var(--ks-border);
-  background: rgba(23, 32, 51, 0.85);
+  background: var(--ks-surface);
   color: var(--ks-text);
   cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
-#ks-opening-root .ks-opening-world-visual {
+#ks-opening-root .custom-ks-opening-world-visual,
+#ks-opening-root .ks-opening-world-visual,
+#ks-opening-root .custom-ks-world-card-thumb,
+#ks-opening-root .ks-world-card-thumb {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 152px;
+  max-height: 158px;
   overflow: hidden;
-  background: linear-gradient(135deg, rgba(148, 163, 184, 0.2), rgba(15, 23, 42, 0.94));
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(10, 14, 22, 0.96));
+  border-bottom: 1px solid var(--ks-border);
 }
-#ks-opening-root .ks-opening-world-img {
+#ks-opening-root .custom-ks-opening-world-img,
+#ks-opening-root .ks-opening-world-img,
+#ks-opening-root .custom-ks-world-card-thumb-img,
+#ks-opening-root .ks-world-card-thumb-img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 25%;
 }
+#ks-opening-root .custom-ks-world-card-scrim,
+#ks-opening-root .ks-world-card-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 42%, rgba(10, 14, 22, 0.74) 100%);
+}
+#ks-opening-root .custom-ks-opening-world-body,
 #ks-opening-root .ks-opening-world-body {
-  padding: 11px 13px 12px;
+  padding: 12px 14px 13px;
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-world-card:hover,
 #ks-opening-root .ks-opening-world-card:hover {
-  border-color: var(--ks-theme);
+  border-color: var(--ks-gold-border);
 }
+#ks-opening-root .custom-ks-opening-world-card.is-selected,
 #ks-opening-root .ks-opening-world-card.is-selected {
-  border-color: var(--ks-theme);
-  box-shadow: 0 0 0 1px var(--ks-theme), 0 8px 20px rgba(2, 6, 23, 0.35);
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.14), rgba(23, 32, 51, 0.92));
+  border-color: var(--ks-gold);
+  box-shadow: 0 0 0 1px rgba(229, 192, 123, 0.55), 0 10px 24px rgba(2, 6, 23, 0.45);
+  background: linear-gradient(155deg, rgba(229, 192, 123, 0.14), rgba(15, 20, 32, 0.92));
 }
+#ks-opening-root .custom-ks-opening-world-top,
 #ks-opening-root .ks-opening-world-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-world-name,
 #ks-opening-root .ks-opening-world-name {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
-  color: #f8fafc;
+  color: #f1f5f9;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-world-selected-tag,
 #ks-opening-root .ks-opening-world-selected-tag {
   font-size: 11px;
   font-weight: 700;
-  color: var(--ks-theme);
-  padding: 1px 7px;
+  color: var(--ks-ink-on-gold);
+  padding: 2px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ks-theme) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ks-theme) 40%, transparent);
+  background: var(--ks-gold);
+  border: 1px solid var(--ks-gold);
   white-space: nowrap;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-world-tag,
 #ks-opening-root .ks-opening-world-tag {
   font-size: 12px;
   color: #cbd5e1;
@@ -20987,111 +21326,147 @@ const KSSkills = (() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+#ks-opening-root .custom-ks-opening-world-meta-line,
 #ks-opening-root .ks-opening-world-meta-line {
   font-size: 11.5px;
   color: var(--ks-muted);
   overflow-wrap: anywhere;
 }
+
+/* Preset Cards & Pills & Mode Row */
+#ks-opening-root .custom-ks-opening-preset-grid,
 #ks-opening-root .ks-opening-preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 11px;
 }
+#ks-opening-root .custom-ks-opening-preset-card,
 #ks-opening-root .ks-opening-preset-card {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: 10px;
   border: 1px solid var(--ks-border);
-  background: rgba(23, 32, 51, 0.72);
+  background: var(--ks-surface);
   color: var(--ks-text);
   text-align: left;
   cursor: pointer;
   min-width: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-preset-card:hover,
+#ks-opening-root .ks-opening-preset-card:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-preset-card.is-selected,
 #ks-opening-root .ks-opening-preset-card.is-selected {
-  border-color: var(--ks-theme);
-  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--ks-gold);
+  background: linear-gradient(145deg, rgba(229, 192, 123, 0.16), rgba(17, 24, 39, 0.9));
 }
+#ks-opening-root .custom-ks-opening-preset-meta,
 #ks-opening-root .ks-opening-preset-meta {
   flex: 1;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-preset-name,
 #ks-opening-root .ks-opening-preset-name {
   font-size: 13px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #f1f5f9;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-preset-role,
 #ks-opening-root .ks-opening-preset-role {
   font-size: 11.5px;
   color: var(--ks-muted);
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-pill,
 #ks-opening-root .ks-opening-pill {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11.5px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--ks-border-strong);
+  background: var(--ks-surface);
   color: #cbd5e1;
 }
+#ks-opening-root .custom-ks-opening-mode-row,
 #ks-opening-root .ks-opening-mode-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 9px;
-  margin-bottom: 11px;
+  margin-bottom: 12px;
 }
+#ks-opening-root .custom-ks-opening-mode-btn,
 #ks-opening-root .ks-opening-mode-btn {
   text-align: left;
-  padding: 10px 13px;
-  border-radius: 10px;
+  padding: 11px 14px;
+  border-radius: 11px;
   border: 1px solid var(--ks-border);
-  background: rgba(23, 32, 51, 0.72);
-  color: var(--ks-text);
+  background: var(--ks-surface);
+  color: #e2e8f0;
   cursor: pointer;
   min-width: 0;
   font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
+#ks-opening-root .custom-ks-opening-mode-btn:hover,
+#ks-opening-root .ks-opening-mode-btn:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-mode-btn.is-active,
 #ks-opening-root .ks-opening-mode-btn.is-active {
-  border-color: var(--ks-theme);
-  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--ks-gold);
+  background: linear-gradient(145deg, rgba(229, 192, 123, 0.16), rgba(17, 24, 39, 0.92));
+  box-shadow: inset 0 0 0 1px rgba(229, 192, 123, 0.25);
 }
+#ks-opening-root .custom-ks-opening-mode-btn strong,
 #ks-opening-root .ks-opening-mode-btn strong {
   display: block;
   font-size: 13.5px;
+  color: #f1f5f9;
   margin-bottom: 2px;
 }
+#ks-opening-root .custom-ks-opening-mode-btn.is-active strong,
+#ks-opening-root .ks-opening-mode-btn.is-active strong {
+  color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-opening-mode-btn small,
 #ks-opening-root .ks-opening-mode-btn small {
   display: block;
   color: var(--ks-muted);
   font-size: 11.5px;
 }
+#ks-opening-root .custom-ks-opening-quote,
 #ks-opening-root .ks-opening-quote {
   margin-top: 10px;
-  padding: 7px 11px;
-  border-left: 2px solid color-mix(in srgb, var(--ks-theme) 68%, transparent);
-  background: rgba(15, 23, 42, 0.45);
-  border-radius: 0 7px 7px 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--ks-gold);
+  background: var(--ks-surface-alt);
+  border-radius: 0 8px 8px 0;
   color: #cbd5e1;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
+
+/* Money, Currencies & Cross-world Beacon Card */
+#ks-opening-root .custom-ks-opening-money-block,
 #ks-opening-root .ks-opening-money-block {
-  margin-top: 12px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(15, 23, 42, 0.52);
+  margin-top: 13px;
+  padding: 12px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
   display: flex;
   flex-direction: column;
   gap: 9px;
   transition: box-shadow 0.25s ease, border-color 0.25s ease;
 }
+#ks-opening-root .custom-ks-opening-money-head,
 #ks-opening-root .ks-opening-money-head {
   display: flex;
   align-items: center;
@@ -21099,17 +21474,19 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-money-row,
 #ks-opening-root .ks-opening-money-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.66);
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.56);
 }
+#ks-opening-root .custom-ks-opening-money-primary-left,
 #ks-opening-root .ks-opening-money-primary-left {
   display: inline-flex;
   align-items: center;
@@ -21117,6 +21494,7 @@ const KSSkills = (() => {
   flex-wrap: wrap;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-money-primary-right,
 #ks-opening-root .ks-opening-money-primary-right {
   display: inline-flex;
   align-items: center;
@@ -21124,50 +21502,58 @@ const KSSkills = (() => {
   flex-wrap: wrap;
   margin-left: auto;
 }
+#ks-opening-root .custom-ks-opening-money-unit,
 #ks-opening-root .ks-opening-money-unit {
   font-size: 13px;
   font-weight: 700;
   color: #f1f5f9;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-rate-pill,
 #ks-opening-root .ks-opening-rate-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(125, 211, 252, 0.28);
-  background: rgba(14, 116, 144, 0.18);
-  color: #bae6fd;
+  border: 1px solid rgba(229, 192, 123, 0.34);
+  background: rgba(229, 192, 123, 0.12);
+  color: #f3dfb6;
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-quick-pills,
 #ks-opening-root .ks-opening-quick-pills {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-money-chip.is-active,
 #ks-opening-root .ks-opening-money-chip.is-active {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 22%, rgba(15, 23, 42, 0.94));
-  color: #f8fafc;
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
 }
+#ks-opening-root .custom-ks-opening-curr-grid,
 #ks-opening-root .ks-opening-curr-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-curr-item,
 #ks-opening-root .ks-opening-curr-item {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.68);
+  border-radius: 9px;
+  border: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.56);
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-curr-head,
 #ks-opening-root .ks-opening-curr-head {
   display: flex;
   align-items: center;
@@ -21175,12 +21561,14 @@ const KSSkills = (() => {
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-curr-label,
 #ks-opening-root .ks-opening-curr-label {
   font-size: 12.5px;
   font-weight: 600;
   color: #e2e8f0;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-curr-body,
 #ks-opening-root .ks-opening-curr-body {
   display: flex;
   align-items: center;
@@ -21188,18 +21576,20 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-gacha-card,
 #ks-opening-root .ks-opening-gacha-card {
   margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(167, 139, 250, 0.36);
-  background: linear-gradient(135deg, rgba(109, 40, 217, 0.16), rgba(15, 23, 42, 0.8));
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(229, 192, 123, 0.34);
+  background: linear-gradient(135deg, rgba(229, 192, 123, 0.1), rgba(15, 20, 32, 0.82));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-gacha-info,
 #ks-opening-root .ks-opening-gacha-info {
   display: flex;
   flex-direction: column;
@@ -21207,57 +21597,67 @@ const KSSkills = (() => {
   min-width: 0;
   flex: 1 1 210px;
 }
+#ks-opening-root .custom-ks-opening-gacha-head,
 #ks-opening-root .ks-opening-gacha-head {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-gacha-title,
 #ks-opening-root .ks-opening-gacha-title {
   font-size: 13px;
   font-weight: 700;
-  color: #ede9fe;
+  color: #f1f5f9;
 }
+#ks-opening-root .custom-ks-opening-gacha-badge,
 #ks-opening-root .ks-opening-gacha-badge {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid rgba(196, 181, 253, 0.42);
-  background: rgba(139, 92, 246, 0.22);
-  color: #ddd6fe;
+  border: 1px solid rgba(229, 192, 123, 0.42);
+  background: rgba(229, 192, 123, 0.16);
+  color: var(--ks-gold);
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-gacha-sub,
 #ks-opening-root .ks-opening-gacha-sub {
   font-size: 11.5px;
-  color: #c4b5fd;
-  line-height: 1.4;
+  color: #cbd5e1;
+  line-height: 1.45;
 }
+#ks-opening-root .custom-ks-opening-gacha-ctrl,
 #ks-opening-root .ks-opening-gacha-ctrl {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-ruler-note,
 #ks-opening-root .ks-opening-ruler-note {
   font-size: 11px;
-  color: #93c5fd;
+  color: #cbd5e1;
   opacity: 0.92;
 }
+
+/* Step 2: Identity, Dual Protagonist Disposition & Full NPC Exclusion (Spec §4) */
+#ks-opening-root .custom-ks-opening-persona-bar,
 #ks-opening-root .ks-opening-persona-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--ks-theme) 28%, rgba(148, 163, 184, 0.2));
-  background: rgba(15, 23, 42, 0.62);
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
   margin-bottom: 10px;
 }
+#ks-opening-root .custom-ks-opening-persona-info,
 #ks-opening-root .ks-opening-persona-info {
   display: inline-flex;
   align-items: center;
@@ -21267,83 +21667,148 @@ const KSSkills = (() => {
   min-width: 0;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-persona-actions,
 #ks-opening-root .ks-opening-persona-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-step-subhead,
 #ks-opening-root .ks-opening-step-subhead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 10px 0 8px;
+  margin: 12px 0 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-protag-twin-hint,
+#ks-opening-root .ks-protag-twin-hint,
+#ks-opening-root .custom-ks-protag-exclusive-notice,
+#ks-opening-root .ks-protag-exclusive-notice {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(229, 192, 123, 0.34);
+  background: rgba(229, 192, 123, 0.09);
+  color: #f3dfb6;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .custom-ks-protag-gender-badge,
+#ks-opening-root .ks-protag-gender-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 192, 123, 0.44);
+  background: rgba(229, 192, 123, 0.16);
+  color: var(--ks-gold);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#ks-opening-root .custom-ks-protag-effect-note,
+#ks-opening-root .ks-protag-effect-note {
+  flex: 1 0 100%;
+  margin-top: 2px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border-left: 2px solid var(--ks-gold);
+  background: rgba(255, 255, 255, 0.045);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .custom-ks-protag-effect-note.is-danger,
+#ks-opening-root .ks-protag-effect-note.is-danger {
+  border-left-color: var(--ks-danger);
+  background: rgba(127, 29, 29, 0.25);
+  color: var(--ks-danger-text);
+}
+#ks-opening-root .custom-ks-opening-disp-list,
 #ks-opening-root .ks-opening-disp-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-disp-row,
 #ks-opening-root .ks-opening-disp-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.56);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
 }
+#ks-opening-root .custom-ks-opening-disp-char,
 #ks-opening-root .ks-opening-disp-char {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
+  flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-seg-group,
 #ks-opening-root .ks-opening-seg-group {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
+#ks-opening-root .custom-ks-opening-seg-btn,
 #ks-opening-root .ks-opening-seg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 30px;
-  padding: 4px 10px;
-  border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  background: rgba(23, 32, 51, 0.78);
-  color: #cbd5e1;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--ks-surface);
+  color: #e2e8f0;
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
+#ks-opening-root .custom-ks-opening-seg-btn:hover,
+#ks-opening-root .ks-opening-seg-btn:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-seg-btn.is-active,
 #ks-opening-root .ks-opening-seg-btn.is-active {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 18%, rgba(15, 23, 42, 0.92));
-  color: #f8fafc;
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
 }
+#ks-opening-root .custom-ks-opening-seg-btn.is-active.is-danger,
 #ks-opening-root .ks-opening-seg-btn.is-active.is-danger {
-  border-color: rgba(248, 113, 113, 0.55);
-  background: rgba(185, 28, 28, 0.24);
-  color: #fecaca;
+  border-color: var(--ks-danger-border);
+  background: var(--ks-danger-bg);
+  color: var(--ks-danger-text);
 }
+#ks-opening-root .custom-ks-opening-handover-box,
 #ks-opening-root .ks-opening-handover-box {
-  margin-top: 9px;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid rgba(245, 158, 11, 0.28);
-  background: rgba(245, 158, 11, 0.08);
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(229, 192, 123, 0.28);
+  background: rgba(229, 192, 123, 0.08);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-handover-row,
 #ks-opening-root .ks-opening-handover-row {
   display: flex;
   align-items: center;
@@ -21351,12 +21816,13 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-worldline-toggle-box,
 #ks-opening-root .ks-opening-worldline-toggle-box {
-  margin-top: 9px;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--ks-theme) 28%, rgba(148, 163, 184, 0.24));
-  background: rgba(15, 23, 42, 0.56);
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -21365,84 +21831,159 @@ const KSSkills = (() => {
   box-sizing: border-box;
   transition: border-color 0.16s ease, background 0.16s ease;
 }
+#ks-opening-root .custom-ks-opening-worldline-toggle-box.is-checked,
 #ks-opening-root .ks-opening-worldline-toggle-box.is-checked {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 16%, rgba(15, 23, 42, 0.90));
+  border-color: var(--ks-gold-border);
+  background: rgba(229, 192, 123, 0.11);
 }
+#ks-opening-root .custom-ks-opening-worldline-toggle-label,
 #ks-opening-root .ks-opening-worldline-toggle-label {
   align-items: flex-start;
   min-width: 0;
   max-width: 100%;
   line-height: 1.35;
 }
+#ks-opening-root .custom-ks-opening-worldline-toggle-title,
 #ks-opening-root .ks-opening-worldline-toggle-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-worldline-toggle-desc,
 #ks-opening-root .ks-opening-worldline-toggle-desc {
   font-size: 12px;
   line-height: 1.45;
-  color: #94a3b8;
+  color: var(--ks-muted);
   padding-left: 25px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 @media (max-width: 480px) {
+  #ks-opening-root .custom-ks-opening-worldline-toggle-box,
   #ks-opening-root .ks-opening-worldline-toggle-box {
     padding: 8px 10px;
   }
+  #ks-opening-root .custom-ks-opening-worldline-toggle-desc,
   #ks-opening-root .ks-opening-worldline-toggle-desc {
     padding-left: 0;
     font-size: 11.5px;
   }
 }
-#ks-opening-root .ks-opening-npc-chip-grid {
+
+/* Full-World NPC Exclusion Toolbar & Chips (Spec §4.3) */
+#ks-opening-root .custom-ks-npc-exclude-toolbar,
+#ks-opening-root .ks-npc-exclude-toolbar {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+#ks-opening-root .custom-ks-npc-exclude-search,
+#ks-opening-root .ks-npc-exclude-search {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+#ks-opening-root .custom-ks-npc-exclude-scopes,
+#ks-opening-root .ks-npc-exclude-scopes,
+#ks-opening-root .custom-ks-npc-exclude-scope,
+#ks-opening-root .ks-npc-exclude-scope {
+  display: inline-flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
+#ks-opening-root .custom-ks-npc-scope-btn,
+#ks-opening-root .ks-npc-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--ks-surface);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ks-opening-root .custom-ks-npc-scope-btn:hover,
+#ks-opening-root .ks-npc-scope-btn:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-npc-scope-btn.is-active,
+#ks-opening-root .ks-npc-scope-btn.is-active {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
+}
+#ks-opening-root .custom-ks-opening-npc-chip-grid,
+#ks-opening-root .ks-opening-npc-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#ks-opening-root .custom-ks-opening-npc-chip,
 #ks-opening-root .ks-opening-npc-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(23, 32, 51, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--ks-surface);
   color: #e2e8f0;
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
+#ks-opening-root .custom-ks-opening-npc-chip:hover,
+#ks-opening-root .ks-opening-npc-chip:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-npc-chip.is-excluded,
 #ks-opening-root .ks-opening-npc-chip.is-excluded {
-  border-color: rgba(248, 113, 113, 0.5);
-  background: rgba(185, 28, 28, 0.2);
-  color: #fca5a5;
+  border-color: var(--ks-danger-border);
+  background: var(--ks-danger-bg);
+  color: var(--ks-danger-text);
   text-decoration: line-through;
 }
+#ks-opening-root .custom-ks-opening-note,
 #ks-opening-root .ks-opening-note {
-  padding: 9px 11px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.62);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--ks-surface-alt);
+  border: 1px solid var(--ks-border);
   color: #cbd5e1;
   font-size: 12px;
 }
+
+/* Forms & Inputs */
+#ks-opening-root .custom-ks-opening-form-grid,
 #ks-opening-root .ks-opening-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-  gap: 10px;
+  gap: 11px;
 }
+#ks-opening-root .custom-ks-opening-field,
 #ks-opening-root .ks-opening-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-field.is-wide,
 #ks-opening-root .ks-opening-field.is-wide {
   grid-column: 1 / -1;
 }
+#ks-opening-root .custom-ks-opening-label,
 #ks-opening-root .ks-opening-label {
   display: inline-flex;
   align-items: center;
@@ -21451,25 +21992,30 @@ const KSSkills = (() => {
   font-weight: 600;
   color: #cbd5e1;
 }
+#ks-opening-root .custom-ks-opening-field-warn,
 #ks-opening-root .ks-opening-field-warn {
   font-size: 11.5px;
-  color: #fcd34d;
+  color: var(--ks-gold);
   line-height: 1.4;
 }
+#ks-opening-root .custom-ks-opening-input,
 #ks-opening-root .ks-opening-input,
+#ks-opening-root .custom-ks-opening-select,
 #ks-opening-root .ks-opening-select,
+#ks-opening-root .custom-ks-opening-textarea,
 #ks-opening-root .ks-opening-textarea {
   width: 100%;
   max-width: 100%;
   min-width: 0;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 14, 22, 0.84);
+  color: #f1f5f9;
   padding: 7px 10px;
   font-size: 13px;
   font-family: inherit;
 }
+#ks-opening-root .custom-ks-opening-select,
 #ks-opening-root .ks-opening-select {
   appearance: none;
   -webkit-appearance: none;
@@ -21484,32 +22030,41 @@ const KSSkills = (() => {
   background-repeat: no-repeat;
   cursor: pointer;
 }
+#ks-opening-root .custom-ks-opening-textarea,
 #ks-opening-root .ks-opening-textarea {
   resize: vertical;
   min-height: 60px;
 }
+#ks-opening-root .custom-ks-opening-input:focus,
 #ks-opening-root .ks-opening-input:focus,
+#ks-opening-root .custom-ks-opening-select:focus,
 #ks-opening-root .ks-opening-select:focus,
+#ks-opening-root .custom-ks-opening-textarea:focus,
 #ks-opening-root .ks-opening-textarea:focus {
-  outline: 2px solid var(--ks-theme);
+  outline: 2px solid var(--ks-gold);
   outline-offset: 1px;
-  border-color: var(--ks-theme);
+  border-color: var(--ks-gold);
 }
+#ks-opening-root .custom-ks-opening-select:disabled,
 #ks-opening-root .ks-opening-select:disabled,
+#ks-opening-root .custom-ks-opening-input:disabled,
 #ks-opening-root .ks-opening-input:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
+#ks-opening-root .custom-ks-opening-input-narrow,
 #ks-opening-root .ks-opening-input-narrow {
   width: 72px;
   text-align: center;
 }
+#ks-opening-root .custom-ks-opening-input.custom-ks-opening-money-input,
 #ks-opening-root .ks-opening-input.ks-opening-money-input {
   width: 132px;
   flex: 0 0 132px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+#ks-opening-root .custom-ks-opening-input.custom-ks-opening-curr-input,
 #ks-opening-root .ks-opening-input.ks-opening-curr-input {
   width: 92px;
   flex: 0 0 92px;
@@ -21529,8 +22084,8 @@ const KSSkills = (() => {
   margin: 0;
   padding: 0;
   border-radius: 4px;
-  border: 1.5px solid rgba(148, 163, 184, 0.52);
-  background: rgba(15, 23, 42, 0.94) !important;
+  border: 1.5px solid rgba(148, 163, 184, 0.56);
+  background: rgba(10, 14, 22, 0.92) !important;
   background-image: none !important;
   box-shadow: none !important;
   filter: none !important;
@@ -21548,8 +22103,8 @@ const KSSkills = (() => {
   display: none !important;
 }
 #ks-opening-root input[type="checkbox"]:checked {
-  border-color: var(--ks-theme) !important;
-  background: var(--ks-theme) !important;
+  border-color: var(--ks-gold) !important;
+  background: var(--ks-gold) !important;
   background-image: none !important;
 }
 #ks-opening-root input[type="checkbox"]::after {
@@ -21564,46 +22119,52 @@ const KSSkills = (() => {
   top: 46%;
   width: 4px;
   height: 8px;
-  border: solid #082f49;
+  border: solid var(--ks-ink-on-gold);
   border-width: 0 2px 2px 0;
   transform: translate(-50%, -50%) rotate(45deg);
 }
 #ks-opening-root input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--ks-theme);
+  outline: 2px solid var(--ks-gold);
   outline-offset: 1px;
 }
 #ks-opening-root input[type="checkbox"]:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Persona Footer & Accordions */
+#ks-opening-root .custom-ks-opening-persona-footer,
 #ks-opening-root .ks-opening-persona-footer {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+  border-top: 1px solid var(--ks-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-persona-footer-hint,
 #ks-opening-root .ks-opening-persona-footer-hint {
   font-size: 11.5px;
   color: var(--ks-muted);
 }
+#ks-opening-root .custom-ks-opening-accordion,
 #ks-opening-root .ks-opening-accordion {
-  margin-top: 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.42);
+  margin-top: 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
   overflow: hidden;
 }
+#ks-opening-root .custom-ks-opening-acc-trigger,
 #ks-opening-root .ks-opening-acc-trigger {
   width: 100%;
-  min-height: 38px;
-  padding: 8px 12px;
+  min-height: 40px;
+  padding: 9px 13px;
   border: 0;
   background: transparent;
-  color: #e2e8f0;
+  color: #f1f5f9;
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -21614,106 +22175,772 @@ const KSSkills = (() => {
   cursor: pointer;
   text-align: left;
 }
+#ks-opening-root .custom-ks-opening-acc-trigger:hover,
 #ks-opening-root .ks-opening-acc-trigger:hover {
-  background: rgba(30, 41, 59, 0.42);
+  background: var(--ks-surface-hover);
 }
+#ks-opening-root .custom-ks-opening-acc-left,
 #ks-opening-root .ks-opening-acc-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-acc-right,
 #ks-opening-root .ks-opening-acc-right {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-acc-badge,
 #ks-opening-root .ks-opening-acc-badge {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--ks-muted);
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.12);
+  background: rgba(255, 255, 255, 0.08);
 }
+#ks-opening-root .custom-ks-opening-acc-chevron,
 #ks-opening-root .ks-opening-acc-chevron {
   font-size: 11px;
   color: var(--ks-muted);
   transition: transform 0.16s ease;
 }
-#ks-opening-root .ks-opening-accordion.is-open .ks-opening-acc-chevron {
+#ks-opening-root :is(.ks-opening-accordion,.custom-ks-opening-accordion).is-open :is(.ks-opening-acc-chevron,.custom-ks-opening-acc-chevron) {
   transform: rotate(180deg);
 }
+#ks-opening-root .custom-ks-opening-acc-body,
 #ks-opening-root .ks-opening-acc-body {
-  padding: 10px 12px 12px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 11px 13px 13px;
+  border-top: 1px solid var(--ks-border);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
+#ks-opening-root .custom-ks-opening-starter-box,
 #ks-opening-root .ks-opening-starter-box {
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: 8px;
-  border: 1px dashed rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.5);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 22, 0.5);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
+#ks-opening-root .custom-ks-opening-starter-chips,
 #ks-opening-root .ks-opening-starter-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
-#ks-opening-root .ks-opening-comp-toolbar {
+
+/* =========================================================================
+ * Step 3: Companion 2x3 Portrait Gallery, Scope Bar & Pagination (Spec §3.1)
+ * Fast compositing on gallery/cards (0 blur); desktop 3-col, <=760px 2-col
+ * ========================================================================= */
+#ks-opening-root .custom-ks-opening-comp-toolbar,
+#ks-opening-root .ks-opening-comp-toolbar,
+#ks-opening-root .custom-ks-comp-toolbar,
+#ks-opening-root .ks-comp-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 13px;
 }
-#ks-opening-root .ks-opening-comp-toolbar-row {
+#ks-opening-root .custom-ks-opening-comp-toolbar-row,
+#ks-opening-root .ks-opening-comp-toolbar-row,
+#ks-opening-root .custom-ks-comp-toolbar-row,
+#ks-opening-root .ks-comp-toolbar-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
-#ks-opening-root .ks-opening-comp-search {
-  flex: 1 1 190px;
-  min-width: 140px;
+#ks-opening-root .custom-ks-comp-scope-bar,
+#ks-opening-root .ks-comp-scope-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
+#ks-opening-root .custom-ks-comp-scope-btn,
+#ks-opening-root .ks-comp-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--ks-surface);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ks-opening-root .custom-ks-comp-scope-btn:hover,
+#ks-opening-root .ks-comp-scope-btn:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-comp-scope-btn.is-active,
+#ks-opening-root .ks-comp-scope-btn.is-active {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
+}
+#ks-opening-root .custom-ks-comp-search-hint,
+#ks-opening-root .ks-comp-search-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 192, 123, 0.36);
+  background: rgba(229, 192, 123, 0.13);
+  color: var(--ks-gold);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#ks-opening-root .custom-ks-comp-actions,
+#ks-opening-root .ks-comp-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ks-opening-root .custom-ks-opening-comp-search,
+#ks-opening-root .ks-opening-comp-search {
+  flex: 1 1 200px;
+  min-width: 150px;
+}
+#ks-opening-root .custom-ks-opening-comp-grid,
 #ks-opening-root .ks-opening-comp-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
 }
+#ks-opening-root .custom-ks-comp-gallery,
+#ks-opening-root .ks-comp-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-opening-comp-card,
 #ks-opening-root .ks-opening-comp-card {
-  border-radius: 11px;
+  border-radius: 12px;
   border: 1px solid var(--ks-border);
-  background: rgba(23, 32, 51, 0.72);
+  background: rgba(15, 20, 32, 0.84);
   padding: 10px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
-#ks-opening-root .ks-opening-comp-card.is-present {
-  border-color: var(--ks-theme);
-  background: rgba(56, 189, 248, 0.09);
+#ks-opening-root .custom-ks-comp-card,
+#ks-opening-root .ks-comp-card {
+  border-radius: 13px;
+  border: 1px solid var(--ks-border);
+  background: rgba(15, 20, 32, 0.86);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-#ks-opening-root .ks-opening-comp-card.is-excluded {
-  opacity: 0.58;
+#ks-opening-root .custom-ks-comp-card:hover,
+#ks-opening-root .ks-comp-card:hover {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-comp-card.is-present,
+#ks-opening-root .ks-opening-comp-card.is-present,
+#ks-opening-root .custom-ks-comp-card.is-present,
+#ks-opening-root .ks-comp-card.is-present {
+  border-color: rgba(229, 192, 123, 0.72);
+  box-shadow: 0 0 0 1px rgba(229, 192, 123, 0.34), 0 10px 24px rgba(2, 6, 23, 0.45);
+  background: linear-gradient(180deg, rgba(229, 192, 123, 0.08), rgba(15, 20, 32, 0.92));
+}
+#ks-opening-root .custom-ks-opening-comp-card.is-excluded,
+#ks-opening-root .ks-opening-comp-card.is-excluded,
+#ks-opening-root .custom-ks-comp-card.is-excluded,
+#ks-opening-root .ks-comp-card.is-excluded {
+  opacity: 0.56;
   border-style: dashed;
-  border-color: rgba(248, 113, 113, 0.42);
-  background: rgba(15, 23, 42, 0.55);
+  border-color: var(--ks-danger-border);
+  background: rgba(15, 20, 32, 0.62);
 }
+#ks-opening-root .custom-ks-comp-portrait,
+#ks-opening-root .ks-comp-portrait {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  cursor: pointer;
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.85), rgba(10, 14, 22, 0.96));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+#ks-opening-root .custom-ks-comp-portrait-img,
+#ks-opening-root .ks-comp-portrait-img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  display: block;
+}
+#ks-opening-root .custom-ks-comp-portrait-img[data-ks-crop="fullbody"],
+#ks-opening-root .ks-comp-portrait-img[data-ks-crop="fullbody"] {
+  object-position: 50% 8%;
+  transform: scale(1.22);
+  transform-origin: 50% 10%;
+}
+#ks-opening-root .custom-ks-comp-portrait-img[data-ks-crop="splash"],
+#ks-opening-root .ks-comp-portrait-img[data-ks-crop="splash"] {
+  object-position: 50% 20%;
+  transform: scale(1.34);
+  transform-origin: 50% 22%;
+}
+#ks-opening-root .custom-ks-comp-portrait-fallback,
+#ks-opening-root .ks-comp-portrait-fallback {
+  position: relative;
+  z-index: 0;
+  font-size: 32px;
+  font-weight: 800;
+  color: rgba(226, 232, 240, 0.72);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+#ks-opening-root .custom-ks-comp-portrait-scrim,
+#ks-opening-root .ks-comp-portrait-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.24) 0%,
+    transparent 32%,
+    transparent 55%,
+    rgba(10, 14, 22, 0.86) 100%
+  );
+}
+#ks-opening-root .custom-ks-comp-toggle-badge,
+#ks-opening-root .ks-comp-toggle-badge,
+#ks-opening-root .custom-ks-comp-toggle-pill,
+#ks-opening-root .ks-comp-toggle-pill {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 20, 32, 0.86);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+#ks-opening-root .custom-ks-comp-toggle-badge:hover,
+#ks-opening-root .ks-comp-toggle-badge:hover,
+#ks-opening-root .custom-ks-comp-toggle-pill:hover,
+#ks-opening-root .ks-comp-toggle-pill:hover {
+  border-color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-comp-toggle-badge.is-checked,
+#ks-opening-root .ks-comp-toggle-badge.is-checked,
+#ks-opening-root .custom-ks-comp-toggle-pill.is-checked,
+#ks-opening-root .ks-comp-toggle-pill.is-checked,
+#ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card).is-present :is(.ks-comp-toggle-badge,.custom-ks-comp-toggle-badge),
+#ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card).is-present :is(.ks-comp-toggle-pill,.custom-ks-comp-toggle-pill) {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+}
+#ks-opening-root :is(.ks-comp-toggle-badge,.custom-ks-comp-toggle-badge) input[type="checkbox"],
+#ks-opening-root :is(.ks-comp-toggle-pill,.custom-ks-comp-toggle-pill) input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  min-height: 13px;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+#ks-opening-root :is(.ks-comp-toggle-badge,.custom-ks-comp-toggle-badge).is-checked input[type="checkbox"]:checked,
+#ks-opening-root :is(.ks-comp-toggle-pill,.custom-ks-comp-toggle-pill).is-checked input[type="checkbox"]:checked,
+#ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card).is-present :is(.ks-comp-toggle-badge,.custom-ks-comp-toggle-badge) input[type="checkbox"]:checked {
+  border-color: var(--ks-ink-on-gold) !important;
+  background: rgba(17, 24, 39, 0.16) !important;
+}
+#ks-opening-root .custom-ks-comp-detail-badge,
+#ks-opening-root .ks-comp-detail-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 22, 0.84);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+#ks-opening-root .custom-ks-comp-detail-badge:hover,
+#ks-opening-root .ks-comp-detail-badge:hover {
+  border-color: var(--ks-gold);
+  color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-comp-card-body,
+#ks-opening-root .ks-comp-card-body,
+#ks-opening-root .custom-ks-comp-meta,
+#ks-opening-root .ks-comp-meta {
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+#ks-opening-root .custom-ks-comp-card-name,
+#ks-opening-root .ks-comp-card-name,
+#ks-opening-root .custom-ks-comp-name,
+#ks-opening-root .ks-comp-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f5f9;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ks-opening-root .custom-ks-comp-card-meta,
+#ks-opening-root .ks-comp-card-meta,
+#ks-opening-root .custom-ks-comp-sub,
+#ks-opening-root .ks-comp-sub {
+  font-size: 11.5px;
+  color: var(--ks-muted);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ks-opening-root .custom-ks-comp-card-meters,
+#ks-opening-root .ks-comp-card-meters,
+#ks-opening-root .custom-ks-comp-stats,
+#ks-opening-root .ks-comp-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ks-border);
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-comp-mini-meter,
+#ks-opening-root .ks-comp-mini-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-comp-pagination,
+#ks-opening-root .ks-comp-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ks-border);
+}
+#ks-opening-root .custom-ks-comp-page-btn,
+#ks-opening-root .ks-comp-page-btn,
+#ks-opening-root .custom-ks-comp-page-num,
+#ks-opening-root .ks-comp-page-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--ks-surface);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+#ks-opening-root .custom-ks-comp-page-btn:hover:not(:disabled),
+#ks-opening-root .ks-comp-page-btn:hover:not(:disabled),
+#ks-opening-root .custom-ks-comp-page-num:hover:not(:disabled),
+#ks-opening-root .ks-comp-page-num:hover:not(:disabled) {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-comp-page-num.is-active,
+#ks-opening-root .ks-comp-page-num.is-active,
+#ks-opening-root .custom-ks-comp-page-num[aria-current="page"],
+#ks-opening-root .ks-comp-page-num[aria-current="page"] {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
+}
+#ks-opening-root .custom-ks-comp-page-btn:disabled,
+#ks-opening-root .ks-comp-page-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+#ks-opening-root .custom-ks-comp-page-info,
+#ks-opening-root .ks-comp-page-info {
+  font-size: 12px;
+  color: var(--ks-muted);
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+/* =========================================================================
+ * Character Detail Modal (Spec §3.2) - ST Mobile-Safe position:fixed, 0 blur
+ * ========================================================================= */
+#ks-opening-root .custom-ks-char-modal-backdrop, #ks-opening-root .ks-char-modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 99984;
+  background: rgba(6, 10, 18, 0.84);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+}
+#ks-opening-root .custom-ks-char-modal,
+#ks-opening-root .ks-char-modal {
+  position: relative;
+  width: min(820px, calc(100vw - 24px));
+  max-height: 88dvh;
+  overflow-y: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(229, 192, 123, 0.32);
+  background: linear-gradient(160deg, #101624 0%, #0b0f19 100%);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  color: #f1f5f9;
+  display: grid;
+  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  gap: 0;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-close,
+#ks-opening-root .ks-char-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 22, 0.88);
+  color: #f1f5f9;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#ks-opening-root .custom-ks-char-modal-close:hover,
+#ks-opening-root .ks-char-modal-close:hover {
+  border-color: var(--ks-gold);
+  color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-char-modal-visual,
+#ks-opening-root .ks-char-modal-visual,
+#ks-opening-root .custom-ks-char-modal-media,
+#ks-opening-root .ks-char-modal-media {
+  position: relative;
+  background: rgba(8, 12, 20, 0.92);
+  border-right: 1px solid var(--ks-border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-img,
+#ks-opening-root .ks-char-modal-img,
+#ks-opening-root .custom-ks-char-modal-portrait,
+#ks-opening-root .ks-char-modal-portrait {
+  width: 100%;
+  max-height: 430px;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: center 15%;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: rgba(15, 20, 32, 0.84);
+  display: block;
+}
+#ks-opening-root .custom-ks-char-modal-variants,
+#ks-opening-root .ks-char-modal-variants {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  max-height: 148px;
+  overflow-y: auto;
+  padding: 2px;
+}
+#ks-opening-root .custom-ks-char-modal-variant-btn,
+#ks-opening-root .ks-char-modal-variant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--ks-surface);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+#ks-opening-root .custom-ks-char-modal-variant-btn.is-active,
+#ks-opening-root .ks-char-modal-variant-btn.is-active {
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
+}
+#ks-opening-root .custom-ks-char-modal-content,
+#ks-opening-root .ks-char-modal-content,
+#ks-opening-root .custom-ks-char-modal-body,
+#ks-opening-root .ks-char-modal-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-head,
+#ks-opening-root .ks-char-modal-head {
+  padding-right: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-name,
+#ks-opening-root .ks-char-modal-name {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #f1f5f9;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .custom-ks-char-modal-title,
+#ks-opening-root .ks-char-modal-title {
+  font-size: 12.5px;
+  color: var(--ks-gold);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .custom-ks-char-modal-tags,
+#ks-opening-root .ks-char-modal-tags,
+#ks-opening-root .custom-ks-char-modal-badges,
+#ks-opening-root .ks-char-modal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#ks-opening-root .custom-ks-char-modal-tag,
+#ks-opening-root .ks-char-modal-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ks-border-strong);
+  background: var(--ks-surface-alt);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+#ks-opening-root .custom-ks-char-modal-section,
+#ks-opening-root .ks-char-modal-section {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-summary,
+#ks-opening-root .ks-char-modal-summary,
+#ks-opening-root .custom-ks-char-modal-desc,
+#ks-opening-root .ks-char-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#ks-opening-root .custom-ks-char-modal-attitude,
+#ks-opening-root .ks-char-modal-attitude,
+#ks-opening-root .custom-ks-char-modal-controls,
+#ks-opening-root .ks-char-modal-controls {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(229, 192, 123, 0.24);
+  background: rgba(229, 192, 123, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-char-modal-actions,
+#ks-opening-root .ks-char-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* =========================================================================
+ * Step 4: Launch Summary Card (Spec §2)
+ * ========================================================================= */
+#ks-opening-root .custom-ks-summary-card,
+#ks-opening-root .ks-summary-card,
+#ks-opening-root .custom-ks-step4-summary-card,
+#ks-opening-root .ks-step4-summary-card {
+  padding: 15px 17px;
+  border-radius: 13px;
+  border: 1px solid rgba(229, 192, 123, 0.3);
+  background: rgba(15, 20, 32, 0.84);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-summary-grid,
+#ks-opening-root .ks-summary-grid,
+#ks-opening-root .custom-ks-step4-summary-grid,
+#ks-opening-root .ks-step4-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 9px;
+}
+#ks-opening-root .custom-ks-summary-item,
+#ks-opening-root .ks-summary-item,
+#ks-opening-root .custom-ks-step4-summary-item,
+#ks-opening-root .ks-step4-summary-item {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#ks-opening-root .custom-ks-summary-label,
+#ks-opening-root .ks-summary-label {
+  font-size: 11px;
+  color: var(--ks-muted);
+}
+#ks-opening-root .custom-ks-summary-val,
+#ks-opening-root .ks-summary-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  overflow-wrap: anywhere;
+}
+#ks-opening-root .custom-ks-summary-avatars,
+#ks-opening-root .ks-summary-avatars,
+#ks-opening-root .custom-ks-step4-comp-strip,
+#ks-opening-root .ks-step4-comp-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#ks-opening-root .custom-ks-summary-avatar-chip,
+#ks-opening-root .ks-summary-avatar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 192, 123, 0.32);
+  background: var(--ks-surface);
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+/* Avatars, Canon Preview, Player Visual Upload, Graph Editor, Entry Cards */
+#ks-opening-root .custom-ks-opening-comp-head,
 #ks-opening-root .ks-opening-comp-head {
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-avatar,
 #ks-opening-root .ks-opening-avatar {
   position: relative;
   width: 40px;
@@ -21728,17 +22955,20 @@ const KSSkills = (() => {
   color: #ffffff;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-avatar.is-sm,
 #ks-opening-root .ks-opening-avatar.is-sm {
   width: 32px;
   height: 32px;
   border-radius: 8px;
   font-size: 13px;
 }
+#ks-opening-root .custom-ks-opening-avatar-monogram,
 #ks-opening-root .ks-opening-avatar-monogram {
   position: relative;
   z-index: 1;
   line-height: 1;
 }
+#ks-opening-root .custom-ks-opening-avatar-img,
 #ks-opening-root .ks-opening-avatar-img {
   position: absolute;
   inset: 0;
@@ -21749,73 +22979,81 @@ const KSSkills = (() => {
   object-position: center top;
   display: block;
 }
+#ks-opening-root .custom-ks-opening-avatar-img[data-ks-crop="fullbody"],
 #ks-opening-root .ks-opening-avatar-img[data-ks-crop="fullbody"] {
   object-position: 50% 10%;
   transform: scale(1.4);
   transform-origin: 50% 12%;
 }
+#ks-opening-root .custom-ks-opening-avatar-img[data-ks-crop="splash"],
 #ks-opening-root .ks-opening-avatar-img[data-ks-crop="splash"] {
   object-position: 50% 24%;
   transform: scale(1.62);
   transform-origin: 50% 28%;
 }
+#ks-opening-root .custom-ks-opening-credit-est,
 #ks-opening-root .ks-opening-credit-est {
   font-size: 11.5px;
   font-weight: 600;
-  color: #7dd3fc;
+  color: var(--ks-gold);
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-wallet-total,
 #ks-opening-root .ks-opening-wallet-total {
   margin-top: 8px;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(56, 189, 248, 0.24);
-  background: rgba(14, 116, 144, 0.14);
+  border: 1px solid rgba(229, 192, 123, 0.28);
+  background: rgba(229, 192, 123, 0.09);
   font-size: 12px;
-  color: #bae6fd;
+  color: #f3dfb6;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-player-visual-card,
 #ks-opening-root .ks-opening-player-visual-card {
   margin-top: 8px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-alt);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-canon-preview-card,
 #ks-opening-root .ks-opening-canon-preview-card {
   margin: 0 0 10px;
   padding: 10px 12px;
   border-radius: 11px;
-  border: 1px solid color-mix(in srgb, var(--ks-theme) 34%, rgba(148, 163, 184, 0.22));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--ks-theme) 10%, rgba(15, 23, 42, 0.88)), rgba(15, 23, 42, 0.72));
+  border: 1px solid rgba(229, 192, 123, 0.32);
+  background: linear-gradient(135deg, rgba(229, 192, 123, 0.09), rgba(15, 20, 32, 0.84));
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-canon-portrait-frame,
 #ks-opening-root .ks-opening-canon-portrait-frame {
   position: relative;
   width: 92px;
   height: 132px;
   border-radius: 9px;
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.9), rgba(10, 14, 22, 0.96));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-canon-portrait-img,
 #ks-opening-root .ks-opening-canon-portrait-img {
   width: 100%;
   height: 100%;
@@ -21823,11 +23061,14 @@ const KSSkills = (() => {
   object-position: center top;
   display: block;
 }
+#ks-opening-root .custom-ks-opening-canon-portrait-img[data-ks-portrait-kind="standing"],
 #ks-opening-root .ks-opening-canon-portrait-img[data-ks-portrait-kind="standing"],
+#ks-opening-root .custom-ks-opening-canon-portrait-img[data-ks-portrait-kind="splash"],
 #ks-opening-root .ks-opening-canon-portrait-img[data-ks-portrait-kind="splash"] {
   object-fit: contain;
   object-position: center center;
 }
+#ks-opening-root .custom-ks-opening-canon-portrait-fallback,
 #ks-opening-root .ks-opening-canon-portrait-fallback {
   font-size: 24px;
   font-weight: 800;
@@ -21835,18 +23076,21 @@ const KSSkills = (() => {
   letter-spacing: 0.04em;
   user-select: none;
 }
+#ks-opening-root .custom-ks-opening-canon-preview-info,
 #ks-opening-root .ks-opening-canon-preview-info {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-canon-preview-head,
 #ks-opening-root .ks-opening-canon-preview-head {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-canon-preview-summary,
 #ks-opening-root .ks-opening-canon-preview-summary {
   margin: 0;
   font-size: 12px;
@@ -21854,35 +23098,38 @@ const KSSkills = (() => {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-pv-previews,
 #ks-opening-root .ks-opening-pv-previews {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-pv-circle,
 #ks-opening-root .ks-opening-pv-circle {
   position: relative;
   width: 44px;
   height: 44px;
   border-radius: 999px;
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border: 1px solid rgba(229, 192, 123, 0.36);
+  background: linear-gradient(135deg, #334155, #1e293b);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
+  color: var(--ks-gold);
   font-weight: 700;
   font-size: 16px;
 }
+#ks-opening-root .custom-ks-opening-pv-portrait,
 #ks-opening-root .ks-opening-pv-portrait {
   position: relative;
   width: 52px;
   height: 68px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  background: linear-gradient(160deg, rgba(14, 165, 233, 0.35), rgba(15, 23, 42, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.85), rgba(10, 14, 22, 0.94));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -21890,6 +23137,7 @@ const KSSkills = (() => {
   font-weight: 700;
   font-size: 15px;
 }
+#ks-opening-root .custom-ks-opening-pv-img,
 #ks-opening-root .ks-opening-pv-img {
   position: absolute;
   inset: 0;
@@ -21899,12 +23147,14 @@ const KSSkills = (() => {
   object-position: center top;
   display: block;
 }
+#ks-opening-root .custom-ks-opening-pv-controls,
 #ks-opening-root .ks-opening-pv-controls {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-pv-head,
 #ks-opening-root .ks-opening-pv-head {
   display: flex;
   align-items: center;
@@ -21912,86 +23162,122 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-pv-title,
 #ks-opening-root .ks-opening-pv-title {
   font-size: 12.5px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #f1f5f9;
 }
+#ks-opening-root .custom-ks-opening-pv-status,
 #ks-opening-root .ks-opening-pv-status {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--ks-muted);
 }
+#ks-opening-root .custom-ks-opening-pv-actions,
 #ks-opening-root .ks-opening-pv-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-pv-err,
 #ks-opening-root .ks-opening-pv-err {
   font-size: 11.5px;
-  color: #fca5a5;
+  color: var(--ks-danger-text);
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-graph-fields,
 #ks-opening-root .ks-opening-graph-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0,1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-#ks-opening-root .ks-opening-graph-fields > :last-child { grid-column: 1 / -1; }
+#ks-opening-root .custom-ks-opening-graph-fields > :last-child,
+#ks-opening-root .ks-opening-graph-fields > :last-child {
+  grid-column: 1 / -1;
+}
+#ks-opening-root .custom-ks-opening-graph-actions,
 #ks-opening-root .ks-opening-graph-actions {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
-#ks-opening-root .ks-opening-graph-actions .ks-opening-toggle-label { min-height: 34px; margin: 0; }
-#ks-opening-root .ks-opening-graph-actions .ks-g-btn,
-#ks-opening-root .ks-opening-graph-actions .ks-opening-graph-open {
-  min-height: 36px; padding: 6px 11px; font-size: 13px; border-radius: 8px;
-  color: #c8e8ff; background: #12293e; border: 1px solid #36526b; cursor: pointer;
+#ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-opening-toggle-label,.custom-ks-opening-toggle-label) {
+  min-height: 34px;
+  margin: 0;
 }
-#ks-opening-root .ks-opening-graph-actions .ks-opening-graph-open {
-  color: #07182c; background: #98d4fc; font-weight: 650;
+#ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-g-btn,.custom-ks-g-btn),
+#ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-opening-graph-open,.custom-ks-opening-graph-open) {
+  min-height: 36px;
+  padding: 6px 11px;
+  font-size: 13px;
+  border-radius: 8px;
+  color: #e2e8f0;
+  background: var(--ks-surface);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
 }
+#ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-opening-graph-open,.custom-ks-opening-graph-open) {
+  color: var(--ks-ink-on-gold);
+  background: var(--ks-gold);
+  border-color: var(--ks-gold);
+  font-weight: 700;
+}
+#ks-opening-root .custom-ks-opening-graph-note,
 #ks-opening-root .ks-opening-graph-note {
-  font-size: 13px; line-height: 1.55; color: #c8e8ff; overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
 }
-#ks-opening-root .ks-opening-entry-card .ks-opening-textarea { min-height: 54px; }
+#ks-opening-root :is(.ks-opening-entry-card,.custom-ks-opening-entry-card) :is(.ks-opening-textarea,.custom-ks-opening-textarea) {
+  min-height: 54px;
+}
+#ks-opening-root .custom-ks-opening-entry-card,
 #ks-opening-root .ks-opening-entry-card {
   display: flex;
   flex-direction: column;
   gap: 7px;
   padding: 9px 10px;
   border-radius: 9px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.56);
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-entry-top,
 #ks-opening-root .ks-opening-entry-top {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
 }
-#ks-opening-root .ks-opening-entry-top .ks-opening-select {
+#ks-opening-root :is(.ks-opening-entry-top,.custom-ks-opening-entry-top) :is(.ks-opening-select,.custom-ks-opening-select) {
   flex: 1 1 180px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-subgrid-3,
 #ks-opening-root .ks-opening-subgrid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-subgrid-2,
 #ks-opening-root .ks-opening-subgrid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-mini-field,
 #ks-opening-root .ks-opening-mini-field {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-mini-label,
 #ks-opening-root .ks-opening-mini-label {
   font-size: 11px;
   color: var(--ks-muted);
@@ -22000,52 +23286,61 @@ const KSSkills = (() => {
   justify-content: space-between;
   gap: 4px;
 }
+
+/* Badges & Legacy Companion Helpers */
+#ks-opening-root .custom-ks-opening-badge-twin,
 #ks-opening-root .ks-opening-badge-twin {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  color: #e0f2fe;
-  background: rgba(14, 165, 233, 0.25);
-  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: var(--ks-gold);
+  background: rgba(229, 192, 123, 0.16);
+  border: 1px solid rgba(229, 192, 123, 0.42);
 }
+#ks-opening-root .custom-ks-opening-badge-preview,
 #ks-opening-root .ks-opening-badge-preview {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
-  color: #fde68a;
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #f3dfb6;
+  background: rgba(229, 192, 123, 0.16);
+  border: 1px solid rgba(229, 192, 123, 0.36);
 }
+#ks-opening-root .custom-ks-opening-badge-excluded,
 #ks-opening-root .ks-opening-badge-excluded {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
-  color: #fecaca;
-  background: rgba(185, 28, 28, 0.24);
-  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: var(--ks-danger-text);
+  background: var(--ks-danger-bg);
+  border: 1px solid var(--ks-danger-border);
 }
+#ks-opening-root .custom-ks-opening-comp-info,
 #ks-opening-root .ks-opening-comp-info {
   flex: 1;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-comp-name,
 #ks-opening-root .ks-opening-comp-name {
   font-weight: 700;
   font-size: 13.5px;
-  color: #f8fafc;
+  color: #f1f5f9;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-comp-sub,
 #ks-opening-root .ks-opening-comp-sub {
   font-size: 11.5px;
   color: var(--ks-muted);
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-comp-pill-toggle,
 #ks-opening-root .ks-opening-comp-pill-toggle {
   display: inline-flex;
   align-items: center;
@@ -22053,29 +23348,33 @@ const KSSkills = (() => {
   min-height: 28px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(15, 23, 42, 0.78);
-  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--ks-surface);
+  color: #e2e8f0;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
 }
+#ks-opening-root .custom-ks-opening-comp-pill-toggle.is-checked,
 #ks-opening-root .ks-opening-comp-pill-toggle.is-checked {
-  border-color: var(--ks-theme);
-  background: color-mix(in srgb, var(--ks-theme) 20%, rgba(15, 23, 42, 0.9));
-  color: #f8fafc;
+  border-color: var(--ks-gold);
+  background: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
 }
+#ks-opening-root .custom-ks-opening-comp-pill-toggle input,
 #ks-opening-root .ks-opening-comp-pill-toggle input {
   margin: 0;
-  accent-color: var(--ks-theme);
+  accent-color: var(--ks-gold);
 }
+#ks-opening-root .custom-ks-opening-comp-tags,
 #ks-opening-root .ks-opening-comp-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
+#ks-opening-root .custom-ks-opening-comp-summary,
 #ks-opening-root .ks-opening-comp-summary {
   font-size: 12px;
   color: #cbd5e1;
@@ -22083,73 +23382,88 @@ const KSSkills = (() => {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-comp-neg-hint,
 #ks-opening-root .ks-opening-comp-neg-hint {
   padding: 6px 8px;
   border-radius: 7px;
-  border: 1px solid rgba(245, 158, 11, 0.36);
-  background: rgba(245, 158, 11, 0.1);
-  color: #fde68a;
+  border: 1px solid rgba(229, 192, 123, 0.34);
+  background: rgba(229, 192, 123, 0.1);
+  color: #f3dfb6;
   font-size: 11.5px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-comp-range-hint,
 #ks-opening-root .ks-opening-comp-range-hint {
   font-size: 11px;
   color: var(--ks-muted);
 }
+#ks-opening-root .custom-ks-opening-comp-stats,
 #ks-opening-root .ks-opening-comp-stats {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   padding-top: 6px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  border-top: 1px solid var(--ks-border);
 }
+#ks-opening-root .custom-ks-opening-stepper,
 #ks-opening-root .ks-opening-stepper {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 3px 5px;
   border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.66);
 }
+#ks-opening-root .custom-ks-opening-stepper-lbl,
 #ks-opening-root .ks-opening-stepper-lbl {
   font-size: 11.5px;
   color: var(--ks-muted);
   padding: 0 2px;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-stepper-btn,
 #ks-opening-root .ks-opening-stepper-btn {
   width: 22px;
   height: 22px;
   padding: 0;
   border-radius: 5px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 41, 59, 0.85);
   color: #e2e8f0;
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
 }
+#ks-opening-root .custom-ks-opening-stepper-btn:hover,
+#ks-opening-root .ks-opening-stepper-btn:hover {
+  border-color: var(--ks-gold-border);
+  color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-opening-num-input,
 #ks-opening-root .ks-opening-num-input {
   width: 52px;
   padding: 3px 4px;
   border-radius: 5px;
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  background: rgba(15, 23, 42, 0.94);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 22, 0.94);
+  color: #f1f5f9;
   font-size: 12px;
   font-family: inherit;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
+#ks-opening-root .custom-ks-opening-stage-tag,
 #ks-opening-root .ks-opening-stage-tag {
   font-size: 11px;
-  color: var(--ks-theme);
+  color: var(--ks-gold);
   padding: 0 3px;
   white-space: nowrap;
 }
+#ks-opening-root .custom-ks-opening-comp-form-row,
 #ks-opening-root .ks-opening-comp-form-row {
   display: flex;
   align-items: center;
@@ -22157,6 +23471,7 @@ const KSSkills = (() => {
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-comp-expand-btn,
 #ks-opening-root .ks-opening-comp-expand-btn {
   margin-top: 10px;
   width: 100%;
@@ -22165,10 +23480,11 @@ const KSSkills = (() => {
   line-height: 1.35;
   text-align: center;
   border-style: dashed;
-  border-color: rgba(148, 163, 184, 0.36);
-  background: rgba(15, 23, 42, 0.45);
+  border-color: rgba(255, 255, 255, 0.22);
+  background: var(--ks-surface-alt);
   color: #cbd5e1;
 }
+#ks-opening-root .custom-ks-opening-toggle-label,
 #ks-opening-root .ks-opening-toggle-label {
   display: inline-flex;
   align-items: center;
@@ -22176,39 +23492,48 @@ const KSSkills = (() => {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
-  color: #f8fafc;
+  color: #f1f5f9;
   min-height: 28px;
 }
+#ks-opening-root .custom-ks-opening-rule-list,
 #ks-opening-root .ks-opening-rule-list {
   display: flex;
   flex-direction: column;
 }
+#ks-opening-root .custom-ks-opening-rule-row,
 #ks-opening-root .ks-opening-rule-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ks-border);
 }
+#ks-opening-root .custom-ks-opening-rule-row:last-child,
 #ks-opening-root .ks-opening-rule-row:last-child {
   border-bottom: none;
   padding-bottom: 0;
 }
+#ks-opening-root .custom-ks-opening-rule-left,
 #ks-opening-root .ks-opening-rule-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* =========================================================================
+ * Sticky Solid Footer & Step Navigation Bar (Opaque #0b1120, zero blur)
+ * ========================================================================= */
+#ks-opening-root .custom-ks-opening-footer,
 #ks-opening-root .ks-opening-footer {
   position: sticky;
   bottom: 0;
   z-index: 30;
-  padding: 10px 18px;
+  padding: 10px 20px;
   border-radius: 0 0 15px 15px;
-  border-top: 1px solid rgba(148, 163, 184, 0.34);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
   background: #0b1120 !important;
   background-color: #0b1120 !important;
   opacity: 1 !important;
@@ -22216,8 +23541,9 @@ const KSSkills = (() => {
   box-shadow: 0 -14px 32px rgba(2, 6, 23, 0.85);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
+#ks-opening-root .custom-ks-opening-footer::before,
 #ks-opening-root .ks-opening-footer::before {
   content: "";
   position: absolute;
@@ -22228,44 +23554,86 @@ const KSSkills = (() => {
   background: linear-gradient(to top, rgba(11, 17, 32, 0.94), rgba(11, 17, 32, 0));
   pointer-events: none;
 }
-#ks-opening-root .ks-opening-footer .ks-opening-btn {
-  background: #1e293b;
+#ks-opening-root .custom-ks-step-footer,
+#ks-opening-root .ks-step-footer {
+  gap: 8px;
 }
+#ks-opening-root .custom-ks-step-footer-nav,
+#ks-opening-root .ks-step-footer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+#ks-opening-root .custom-ks-step-footer-nav [data-ks-step-next],
+#ks-opening-root .ks-step-footer-nav [data-ks-step-next] {
+  border-color: var(--ks-gold-border);
+  background: rgba(229, 192, 123, 0.16);
+  color: var(--ks-gold);
+}
+#ks-opening-root .custom-ks-step-footer-nav [data-ks-step-next]:hover:not(:disabled),
+#ks-opening-root .ks-step-footer-nav [data-ks-step-next]:hover:not(:disabled) {
+  background: var(--ks-gold);
+  border-color: var(--ks-gold);
+  color: var(--ks-ink-on-gold);
+}
+#ks-opening-root .custom-ks-opening-footer .custom-ks-opening-btn,
+#ks-opening-root .custom-ks-opening-footer .ks-opening-btn,
+#ks-opening-root .ks-opening-footer .custom-ks-opening-btn,
+#ks-opening-root .ks-opening-footer .ks-opening-btn {
+  background: #1b2436;
+}
+#ks-opening-root .custom-ks-opening-footer .custom-ks-opening-btn-ghost,
+#ks-opening-root .custom-ks-opening-footer .ks-opening-btn-ghost,
+#ks-opening-root .ks-opening-footer .custom-ks-opening-btn-ghost,
 #ks-opening-root .ks-opening-footer .ks-opening-btn-ghost {
   background: #141e33;
-  border-color: rgba(148, 163, 184, 0.28);
+  border-color: rgba(255, 255, 255, 0.14);
 }
+#ks-opening-root .custom-ks-opening-footer .custom-ks-opening-btn-danger-ghost,
+#ks-opening-root .custom-ks-opening-footer .ks-opening-btn-danger-ghost,
+#ks-opening-root .ks-opening-footer .custom-ks-opening-btn-danger-ghost,
 #ks-opening-root .ks-opening-footer .ks-opening-btn-danger-ghost {
-  background: #23141c;
-  border-color: rgba(248, 113, 113, 0.38);
-  color: #fca5a5;
+  background: #2b151a;
+  border-color: var(--ks-danger-border);
+  color: var(--ks-danger-text);
 }
 #ks-opening-root #ks-opening-reset {
   margin-right: 10px;
 }
+#ks-opening-root .custom-ks-opening-autosend-short,
 #ks-opening-root .ks-opening-autosend-short {
   display: none;
 }
+#ks-opening-root .custom-ks-opening-footer .custom-ks-opening-btn-primary,
+#ks-opening-root .custom-ks-opening-footer .ks-opening-btn-primary,
+#ks-opening-root .ks-opening-footer .custom-ks-opening-btn-primary,
 #ks-opening-root .ks-opening-footer .ks-opening-btn-primary {
-  border-color: var(--ks-theme);
-  background: linear-gradient(135deg, var(--ks-theme), #0284c7);
-  color: #082f49;
+  border-color: var(--ks-gold);
+  background: linear-gradient(135deg, var(--ks-gold), var(--ks-gold-deep));
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
 }
+#ks-opening-root .custom-ks-opening-status,
 #ks-opening-root .ks-opening-status {
   font-size: 12px;
-  color: #93c5fd;
+  color: #cbd5e1;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-status.is-error,
 #ks-opening-root .ks-opening-status.is-error {
   color: var(--ks-danger);
   font-weight: 600;
 }
+#ks-opening-root .custom-ks-opening-actions,
 #ks-opening-root .ks-opening-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-btn,
 #ks-opening-root .ks-opening-btn {
   display: inline-flex;
   align-items: center;
@@ -22273,68 +23641,90 @@ const KSSkills = (() => {
   min-height: 36px;
   padding: 7px 14px;
   border-radius: 9px;
-  border: 1px solid var(--ks-border);
-  background: rgba(30, 41, 59, 0.9);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--ks-surface);
+  color: #f1f5f9;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
+#ks-opening-root .custom-ks-opening-btn:hover:not(:disabled),
+#ks-opening-root .ks-opening-btn:hover:not(:disabled) {
+  border-color: var(--ks-gold-border);
+}
+#ks-opening-root .custom-ks-opening-btn-primary,
 #ks-opening-root .ks-opening-btn-primary {
-  border-color: var(--ks-theme);
-  background: linear-gradient(135deg, var(--ks-theme), #0284c7);
-  color: #082f49;
+  border-color: var(--ks-gold);
+  background: linear-gradient(135deg, var(--ks-gold), var(--ks-gold-deep));
+  color: var(--ks-ink-on-gold);
+  font-weight: 700;
 }
+#ks-opening-root .custom-ks-opening-btn-ghost,
 #ks-opening-root .ks-opening-btn-ghost {
-  border-color: rgba(148, 163, 184, 0.22);
-  background: transparent;
-  color: #cbd5e1;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(17, 24, 39, 0.56);
+  color: #e2e8f0;
 }
+#ks-opening-root .custom-ks-opening-btn-danger-ghost,
 #ks-opening-root .ks-opening-btn-danger-ghost {
-  border-color: rgba(248, 113, 113, 0.34);
-  background: rgba(185, 28, 28, 0.12);
-  color: #fca5a5;
+  border-color: var(--ks-danger-border);
+  background: rgba(127, 29, 29, 0.28);
+  color: var(--ks-danger-text);
 }
+#ks-opening-root .custom-ks-opening-btn-danger,
 #ks-opening-root .ks-opening-btn-danger,
+#ks-opening-modal-overlay .custom-ks-opening-btn-danger,
 #ks-opening-modal-overlay .ks-opening-btn-danger {
   border-color: rgba(248, 113, 113, 0.55);
   background: rgba(185, 28, 28, 0.85);
   color: #fef2f2;
 }
+#ks-opening-root .custom-ks-opening-btn-sm,
 #ks-opening-root .ks-opening-btn-sm {
   min-height: 30px;
   padding: 4px 10px;
   font-size: 12px;
   border-radius: 7px;
 }
+#ks-opening-root .custom-ks-opening-btn-xs,
 #ks-opening-root .ks-opening-btn-xs {
   min-height: 26px;
   padding: 2px 8px;
   font-size: 11.5px;
   border-radius: 6px;
 }
+#ks-opening-root .custom-ks-opening-btn:disabled,
 #ks-opening-root .ks-opening-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Dependency Bar, Toast, Preset Bar, Custom Rows, Preview Panel */
+#ks-opening-root .custom-ks-opening-dep-bar,
 #ks-opening-root .ks-opening-dep-bar {
-  padding: 10px 16px;
+  position: relative;
+  z-index: 2;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--ks-border);
-  background: rgba(15, 23, 42, 0.86);
+  background: rgba(10, 14, 22, 0.86);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-dep-bar.is-ok,
 #ks-opening-root .ks-opening-dep-bar.is-ok {
   background: rgba(16, 185, 129, 0.08);
   border-bottom-color: rgba(52, 211, 153, 0.26);
 }
+#ks-opening-root .custom-ks-opening-dep-bar.is-warn,
 #ks-opening-root .ks-opening-dep-bar.is-warn {
-  background: rgba(245, 158, 11, 0.12);
-  border-bottom-color: rgba(245, 158, 11, 0.34);
+  background: rgba(229, 192, 123, 0.12);
+  border-bottom-color: rgba(229, 192, 123, 0.32);
 }
+#ks-opening-root .custom-ks-opening-dep-head,
 #ks-opening-root .ks-opening-dep-head {
   display: flex;
   align-items: center;
@@ -22342,6 +23732,7 @@ const KSSkills = (() => {
   gap: 10px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-dep-summary,
 #ks-opening-root .ks-opening-dep-summary {
   display: inline-flex;
   align-items: center;
@@ -22352,48 +23743,70 @@ const KSSkills = (() => {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-#ks-opening-root .ks-opening-dep-bar.is-ok .ks-opening-dep-summary { color: #6ee7b7; }
-#ks-opening-root .ks-opening-dep-bar.is-warn .ks-opening-dep-summary { color: #fde68a; }
+#ks-opening-root :is(.ks-opening-dep-bar,.custom-ks-opening-dep-bar).is-ok :is(.ks-opening-dep-summary,.custom-ks-opening-dep-summary) {
+  color: #6ee7b7;
+}
+#ks-opening-root :is(.ks-opening-dep-bar,.custom-ks-opening-dep-bar).is-warn :is(.ks-opening-dep-summary,.custom-ks-opening-dep-summary) {
+  color: #f3dfb6;
+}
+#ks-opening-root .custom-ks-opening-dep-list,
 #ks-opening-root .ks-opening-dep-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-dep-item,
 #ks-opening-root .ks-opening-dep-item {
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--ks-border);
+  background: rgba(15, 20, 32, 0.78);
   font-size: 12px;
   min-width: 0;
 }
-#ks-opening-root .ks-opening-dep-item.is-ok { border-color: rgba(52, 211, 153, 0.35); }
-#ks-opening-root .ks-opening-dep-item.is-warn { border-color: rgba(245, 158, 11, 0.45); }
+#ks-opening-root .custom-ks-opening-dep-item.is-ok,
+#ks-opening-root .ks-opening-dep-item.is-ok {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+#ks-opening-root .custom-ks-opening-dep-item.is-warn,
+#ks-opening-root .ks-opening-dep-item.is-warn {
+  border-color: rgba(229, 192, 123, 0.45);
+}
+#ks-opening-root .custom-ks-opening-dep-item-title,
 #ks-opening-root .ks-opening-dep-item-title {
   font-weight: 700;
-  color: #f8fafc;
+  color: #f1f5f9;
   margin-bottom: 2px;
 }
-#ks-opening-root .ks-opening-dep-item.is-ok .ks-opening-dep-item-title { color: #6ee7b7; }
-#ks-opening-root .ks-opening-dep-item.is-warn .ks-opening-dep-item-title { color: #fde68a; }
+#ks-opening-root :is(.ks-opening-dep-item,.custom-ks-opening-dep-item).is-ok :is(.ks-opening-dep-item-title,.custom-ks-opening-dep-item-title) {
+  color: #6ee7b7;
+}
+#ks-opening-root :is(.ks-opening-dep-item,.custom-ks-opening-dep-item).is-warn :is(.ks-opening-dep-item-title,.custom-ks-opening-dep-item-title) {
+  color: #f3dfb6;
+}
+#ks-opening-root .custom-ks-opening-dep-item-detail,
 #ks-opening-root .ks-opening-dep-item-detail {
   color: var(--ks-muted);
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-dep-item-hint,
 #ks-opening-root .ks-opening-dep-item-hint {
   margin-top: 4px;
-  color: #fcd34d;
+  color: var(--ks-gold);
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-toast,
 #ks-opening-root .ks-opening-toast {
-  margin: 10px 16px 0;
+  position: relative;
+  z-index: 2;
+  margin: 10px 20px 0;
   padding: 8px 10px 8px 12px;
   border-radius: 9px;
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  background: rgba(14, 116, 144, 0.22);
-  color: #e0f2fe;
+  border: 1px solid rgba(229, 192, 123, 0.44);
+  background: rgba(229, 192, 123, 0.16);
+  color: #f3dfb6;
   font-size: 12.5px;
   font-weight: 600;
   display: flex;
@@ -22402,18 +23815,20 @@ const KSSkills = (() => {
   gap: 8px;
   overflow-wrap: anywhere;
 }
+#ks-opening-root .custom-ks-opening-toast-msg,
 #ks-opening-root .ks-opening-toast-msg {
   flex: 1;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-toast-close,
 #ks-opening-root .ks-opening-toast-close {
   flex-shrink: 0;
   width: 24px;
   height: 24px;
   padding: 0;
   border-radius: 6px;
-  border: 1px solid rgba(224, 242, 254, 0.28);
-  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(10, 14, 22, 0.5);
   color: inherit;
   font-size: 14px;
   line-height: 1;
@@ -22422,26 +23837,32 @@ const KSSkills = (() => {
   align-items: center;
   justify-content: center;
 }
+#ks-opening-root .custom-ks-opening-toast.is-error,
 #ks-opening-root .ks-opening-toast.is-error {
-  border-color: rgba(248, 113, 113, 0.5);
-  background: rgba(185, 28, 28, 0.22);
-  color: #fecaca;
+  border-color: var(--ks-danger-border);
+  background: var(--ks-danger-bg);
+  color: var(--ks-danger-text);
 }
+#ks-opening-root .custom-ks-opening-dep-bar[hidden],
 #ks-opening-root .ks-opening-dep-bar[hidden],
+#ks-opening-root .custom-ks-opening-preset-bar[hidden],
 #ks-opening-root .ks-opening-preset-bar[hidden],
+#ks-opening-root .custom-ks-opening-toast[hidden],
 #ks-opening-root .ks-opening-toast[hidden] {
   display: none !important;
 }
+#ks-opening-root .custom-ks-opening-preset-bar,
 #ks-opening-root .ks-opening-preset-bar {
-  background: rgba(17, 24, 39, 0.78);
+  background: var(--ks-panel);
   border: 1px solid var(--ks-border);
-  border-radius: 11px;
-  padding: 9px 12px;
+  border-radius: 12px;
+  padding: 10px 13px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-preset-top,
 #ks-opening-root .ks-opening-preset-top {
   display: flex;
   align-items: center;
@@ -22449,10 +23870,12 @@ const KSSkills = (() => {
   flex-wrap: wrap;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-preset-drawer,
 #ks-opening-root .ks-opening-preset-drawer {
   padding-top: 8px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
 }
+#ks-opening-root .custom-ks-opening-preset-row,
 #ks-opening-root .ks-opening-preset-row {
   display: flex;
   align-items: center;
@@ -22460,10 +23883,12 @@ const KSSkills = (() => {
   flex-wrap: wrap;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-preset-select,
 #ks-opening-root .ks-opening-preset-select {
   flex: 1 1 190px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-custom-head,
 #ks-opening-root .ks-opening-custom-head {
   display: flex;
   align-items: center;
@@ -22471,11 +23896,13 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-custom-list,
 #ks-opening-root .ks-opening-custom-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-custom-row,
 #ks-opening-root .ks-opening-custom-row {
   display: grid;
   grid-template-columns: minmax(110px, 1fr) minmax(150px, 2fr) auto;
@@ -22483,18 +23910,21 @@ const KSSkills = (() => {
   align-items: center;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-custom-row.is-item-row,
 #ks-opening-root .ks-opening-custom-row.is-item-row {
   grid-template-columns: minmax(100px, 1.1fr) 72px minmax(130px, 1.8fr) auto;
 }
+#ks-opening-root .custom-ks-opening-rel-card,
 #ks-opening-root .ks-opening-rel-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 9px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid var(--ks-border);
+  background: rgba(10, 14, 22, 0.56);
 }
+#ks-opening-root .custom-ks-opening-rel-row,
 #ks-opening-root .ks-opening-rel-row {
   display: grid;
   grid-template-columns: minmax(195px, 1.3fr) minmax(150px, 1.7fr) auto;
@@ -22502,20 +23932,25 @@ const KSSkills = (() => {
   align-items: center;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-rel-target-col,
 #ks-opening-root .ks-opening-rel-target-col {
   display: flex;
   flex-direction: column;
   gap: 5px;
   min-width: 0;
 }
+#ks-opening-root .custom-ks-opening-preview-panel,
 #ks-opening-root .ks-opening-preview-panel {
+  position: relative;
+  z-index: 2;
   border-top: 1px solid var(--ks-border);
   background: #0b1120;
-  padding: 12px 18px;
+  padding: 12px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+#ks-opening-root .custom-ks-opening-preview-head,
 #ks-opening-root .ks-opening-preview-head {
   display: flex;
   align-items: center;
@@ -22523,18 +23958,20 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-preview-title,
 #ks-opening-root .ks-opening-preview-title {
   font-size: 13px;
   font-weight: 700;
   color: #e2e8f0;
 }
+#ks-opening-root .custom-ks-opening-preview-area,
 #ks-opening-root .ks-opening-preview-area {
   width: 100%;
   min-height: 140px;
   max-height: 300px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 22, 0.94);
   color: #e2e8f0;
   padding: 10px 12px;
   font-size: 12.5px;
@@ -22542,6 +23979,7 @@ const KSSkills = (() => {
   font-family: inherit;
   resize: vertical;
 }
+#ks-opening-root .custom-ks-opening-footer-main,
 #ks-opening-root .ks-opening-footer-main {
   width: 100%;
   display: flex;
@@ -22550,12 +23988,14 @@ const KSSkills = (() => {
   gap: 10px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-footer-left,
 #ks-opening-root .ks-opening-footer-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
+#ks-opening-root .custom-ks-opening-autosend-label,
 #ks-opening-root .ks-opening-autosend-label {
   display: inline-flex;
   align-items: center;
@@ -22565,6 +24005,8 @@ const KSSkills = (() => {
   color: #e2e8f0;
   cursor: pointer;
 }
+
+/* Custom Confirmation / Prompt Modal Overlay (ST mobile-safe, zero blur) */
 #ks-opening-modal-overlay {
   position: fixed;
   top: 0;
@@ -22575,22 +24017,22 @@ const KSSkills = (() => {
   height: 100vh;
   height: 100dvh;
   z-index: 99982;
-  background: rgba(2, 6, 23, 0.76);
-  backdrop-filter: blur(6px);
+  background: rgba(6, 10, 18, 0.82);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
   box-sizing: border-box;
 }
+#ks-opening-modal-overlay .custom-ks-opening-modal-dialog,
 #ks-opening-modal-overlay .ks-opening-modal-dialog {
   width: min(440px, calc(100vw - 32px));
   max-height: 82dvh;
   overflow-y: auto;
   border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.34);
-  background: linear-gradient(155deg, #0f172a 0%, #111827 100%);
-  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(155deg, #101624 0%, #0b0f19 100%);
+  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.72);
   padding: 18px;
   color: #f1f5f9;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -22599,12 +24041,14 @@ const KSSkills = (() => {
   gap: 10px;
   box-sizing: border-box;
 }
+#ks-opening-modal-overlay .custom-ks-opening-modal-title,
 #ks-opening-modal-overlay .ks-opening-modal-title {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
-  color: #f8fafc;
+  color: #f1f5f9;
 }
+#ks-opening-modal-overlay .custom-ks-opening-modal-desc,
 #ks-opening-modal-overlay .ks-opening-modal-desc {
   margin: 0;
   font-size: 13px;
@@ -22612,22 +24056,25 @@ const KSSkills = (() => {
   color: #cbd5e1;
   overflow-wrap: anywhere;
 }
+#ks-opening-modal-overlay .custom-ks-opening-input,
 #ks-opening-modal-overlay .ks-opening-input {
   width: 100%;
   box-sizing: border-box;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.36);
-  background: rgba(15, 23, 42, 0.94);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 22, 0.94);
+  color: #f1f5f9;
   padding: 9px 11px;
   font-size: 13.5px;
   font-family: inherit;
 }
+#ks-opening-modal-overlay .custom-ks-opening-modal-error,
 #ks-opening-modal-overlay .ks-opening-modal-error {
   min-height: 16px;
   font-size: 12px;
-  color: #fca5a5;
+  color: var(--ks-danger-text);
 }
+#ks-opening-modal-overlay .custom-ks-opening-modal-actions,
 #ks-opening-modal-overlay .ks-opening-modal-actions {
   display: flex;
   align-items: center;
@@ -22635,6 +24082,7 @@ const KSSkills = (() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+#ks-opening-modal-overlay .custom-ks-opening-btn,
 #ks-opening-modal-overlay .ks-opening-btn {
   display: inline-flex;
   align-items: center;
@@ -22642,46 +24090,67 @@ const KSSkills = (() => {
   min-height: 36px;
   padding: 7px 14px;
   border-radius: 9px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(30, 41, 59, 0.92);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(17, 24, 39, 0.92);
+  color: #f1f5f9;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
+#ks-opening-modal-overlay .custom-ks-opening-btn-primary,
 #ks-opening-modal-overlay .ks-opening-btn-primary {
-  border-color: #38bdf8;
-  background: linear-gradient(135deg, #38bdf8, #0284c7);
-  color: #082f49;
+  border-color: #e5c07b;
+  background: linear-gradient(135deg, #e5c07b, #d4a853);
+  color: #111827;
+  font-weight: 700;
 }
+#ks-opening-root .custom-ks-opening-btn-warning,
 #ks-opening-root .ks-opening-btn-warning,
+#ks-opening-modal-overlay .custom-ks-opening-btn-warning,
 #ks-opening-modal-overlay .ks-opening-btn-warning {
   border-color: rgba(251, 191, 36, 0.82);
   background: rgba(146, 64, 14, 0.88);
   color: #fef3c7;
 }
+#ks-opening-root .custom-ks-opening-btn-warning:hover,
 #ks-opening-root .ks-opening-btn-warning:hover,
+#ks-opening-modal-overlay .custom-ks-opening-btn-warning:hover,
 #ks-opening-modal-overlay .ks-opening-btn-warning:hover {
   border-color: rgba(252, 211, 77, 0.95);
   background: rgba(180, 83, 9, 0.92);
   color: #fffbeb;
 }
+
+/* Locked Receipt View (shares world background layer & unified obsidian-gold theme) */
+#ks-opening-root.is-locked {
+  position: relative;
+  isolation: isolate;
+}
+#ks-opening-root.is-locked .custom-ks-opening-locked-card,
 #ks-opening-root.is-locked .ks-opening-locked-card {
-  padding: 15px 17px;
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  overflow: clip;
+  padding: 16px 18px;
   border-radius: 14px;
-  border: 1px solid rgba(52, 211, 153, 0.38);
-  background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), rgba(15, 23, 42, 0.95));
+  border: 1px solid rgba(229, 192, 123, 0.34);
+  background: rgba(15, 20, 32, 0.74);
   display: flex;
   flex-direction: column;
   gap: 11px;
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-head,
 #ks-opening-root.is-locked .ks-opening-locked-head {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-badge,
 #ks-opening-root.is-locked .ks-opening-locked-badge {
   display: inline-flex;
   align-items: center;
@@ -22693,86 +24162,245 @@ const KSSkills = (() => {
   font-size: 12px;
   font-weight: 700;
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-grid,
 #ks-opening-root.is-locked .ks-opening-locked-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
   gap: 8px;
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-item,
 #ks-opening-root.is-locked .ks-opening-locked-item {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(10, 14, 22, 0.64);
+  border: 1px solid var(--ks-border);
   min-width: 0;
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-item span,
 #ks-opening-root.is-locked .ks-opening-locked-item span {
   display: block;
   font-size: 11.5px;
   color: var(--ks-muted);
 }
+#ks-opening-root.is-locked .custom-ks-opening-locked-item strong,
 #ks-opening-root.is-locked .ks-opening-locked-item strong {
   display: block;
   font-size: 13px;
-  color: #f8fafc;
+  color: #f1f5f9;
   overflow-wrap: anywhere;
 }
+#ks-opening-root.is-locked .custom-ks-opening-actions,
+#ks-opening-root.is-locked .ks-opening-actions,
+#ks-opening-root.is-locked .custom-ks-opening-status,
+#ks-opening-root.is-locked .ks-opening-status,
+#ks-opening-root.is-locked .custom-ks-opening-note,
+#ks-opening-root.is-locked .ks-opening-note {
+  position: relative;
+  z-index: 1;
+}
+
+/* =========================================================================
+ * Tablet & Mobile Responsive Breakpoints (760px / 640px / 520px / 400px)
+ * Gallery stays 2-col on <=760px (incl. 390px & 360px) with 0 overflow
+ * ========================================================================= */
+@media (max-width: 760px) {
+  #ks-opening-root .custom-ks-opening-comp-grid,
+  #ks-opening-root .ks-opening-comp-grid,
+  #ks-opening-root .custom-ks-comp-gallery,
+  #ks-opening-root .ks-comp-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  #ks-opening-root .custom-ks-comp-card-body,
+  #ks-opening-root .ks-comp-card-body,
+  #ks-opening-root .custom-ks-comp-meta,
+  #ks-opening-root .ks-comp-meta {
+    padding: 8px 9px 9px;
+    gap: 5px;
+  }
+  #ks-opening-root .custom-ks-comp-card-name,
+  #ks-opening-root .ks-comp-card-name,
+  #ks-opening-root .custom-ks-comp-name,
+  #ks-opening-root .ks-comp-name {
+    font-size: 13px;
+  }
+  #ks-opening-root .custom-ks-comp-card-meters,
+  #ks-opening-root .ks-comp-card-meters,
+  #ks-opening-root .custom-ks-comp-stats,
+  #ks-opening-root .ks-comp-stats {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  #ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card) :is(.ks-opening-stepper,.custom-ks-opening-stepper) {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 2px 4px;
+    gap: 2px;
+  }
+  #ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card) :is(.ks-opening-stepper-lbl,.custom-ks-opening-stepper-lbl) {
+    font-size: 10.5px;
+    padding: 0 1px;
+  }
+  #ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card) :is(.ks-opening-stepper-btn,.custom-ks-opening-stepper-btn) {
+    width: 20px;
+    height: 20px;
+    font-size: 12px;
+  }
+  #ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card) :is(.ks-opening-num-input,.custom-ks-opening-num-input) {
+    width: 38px;
+    padding: 2px;
+    font-size: 11px;
+  }
+  #ks-opening-root :is(.ks-comp-card,.custom-ks-comp-card) :is(.ks-opening-stage-tag,.custom-ks-opening-stage-tag) {
+    font-size: 10px;
+    padding: 0 1px;
+  }
+  #ks-opening-root .custom-ks-comp-toggle-badge,
+  #ks-opening-root .ks-comp-toggle-badge,
+  #ks-opening-root .custom-ks-comp-toggle-pill,
+  #ks-opening-root .ks-comp-toggle-pill {
+    top: 6px;
+    right: 6px;
+    min-height: 24px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+  #ks-opening-root .custom-ks-comp-detail-badge,
+  #ks-opening-root .ks-comp-detail-badge {
+    right: 6px;
+    bottom: 6px;
+    min-height: 22px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+  #ks-opening-root .custom-ks-char-modal,
+  #ks-opening-root .ks-char-modal {
+    grid-template-columns: 1fr;
+    max-height: 90dvh;
+  }
+  #ks-opening-root .custom-ks-char-modal-visual,
+  #ks-opening-root .ks-char-modal-visual,
+  #ks-opening-root .custom-ks-char-modal-media,
+  #ks-opening-root .ks-char-modal-media {
+    border-right: none;
+    border-bottom: 1px solid var(--ks-border);
+    padding: 12px;
+  }
+  #ks-opening-root .custom-ks-char-modal-img,
+  #ks-opening-root .ks-char-modal-img,
+  #ks-opening-root .custom-ks-char-modal-portrait,
+  #ks-opening-root .ks-char-modal-portrait {
+    max-width: 240px;
+    max-height: 300px;
+  }
+  #ks-opening-root .custom-ks-char-modal-content,
+  #ks-opening-root .ks-char-modal-content,
+  #ks-opening-root .custom-ks-char-modal-body,
+  #ks-opening-root .ks-char-modal-body {
+    padding: 14px 15px 16px;
+  }
+}
+
 @media (max-width: 640px) {
+  #ks-opening-root .custom-ks-opening-shell,
   #ks-opening-root .ks-opening-shell { border-radius: 10px; }
+  #ks-opening-root .custom-ks-step-nav,
+  #ks-opening-root .ks-step-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  #ks-opening-root .custom-ks-step-tab,
+  #ks-opening-root .ks-step-tab {
+    min-height: 34px;
+    padding: 5px 8px;
+    font-size: 12px;
+    justify-content: flex-start;
+  }
+  #ks-opening-root [data-ks-custom-block="abilities"] .custom-ks-opening-acc-body,
   #ks-opening-root [data-ks-custom-block="abilities"] .ks-opening-acc-body,
+  #ks-opening-root [data-ks-custom-block="equipment"] .custom-ks-opening-acc-body,
   #ks-opening-root [data-ks-custom-block="equipment"] .ks-opening-acc-body { padding: 6px 3px; }
   #ks-opening-root [data-ks-ability-row],
   #ks-opening-root [data-ks-equip-row] { padding: 7px 4px; gap: 5px; }
-  #ks-opening-root [data-ks-equip-row] .ks-opening-subgrid-3 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #ks-opening-root [data-ks-equip-row] .custom-ks-opening-subgrid-3,
+  #ks-opening-root [data-ks-equip-row] .ks-opening-subgrid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #ks-opening-root [data-ks-equip-row] .custom-ks-opening-subgrid-3 > :first-child,
   #ks-opening-root [data-ks-equip-row] .ks-opening-subgrid-3 > :first-child { grid-column: 1 / -1; }
+  #ks-opening-root .custom-ks-opening-graph-actions,
   #ks-opening-root .ks-opening-graph-actions { gap: 5px; }
-  #ks-opening-root .ks-opening-graph-actions .ks-opening-graph-open,
-  #ks-opening-root .ks-opening-graph-actions .ks-g-btn { padding: 5px 7px; font-size: 12px; }
+  #ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-opening-graph-open,.custom-ks-opening-graph-open),
+  #ks-opening-root :is(.ks-opening-graph-actions,.custom-ks-opening-graph-actions) :is(.ks-g-btn,.custom-ks-g-btn) { padding: 5px 7px; font-size: 12px; }
+  #ks-opening-root .custom-ks-opening-header,
   #ks-opening-root .ks-opening-header { padding: 10px 12px 9px; border-radius: 9px 9px 0 0; }
+  #ks-opening-root .custom-ks-opening-header-top,
   #ks-opening-root .ks-opening-header-top {
     flex-wrap: nowrap;
     gap: 6px;
     margin-bottom: 7px;
   }
+  #ks-opening-root .custom-ks-opening-title,
   #ks-opening-root .ks-opening-title { font-size: 16px; white-space: nowrap; }
+  #ks-opening-root .custom-ks-opening-dep-pill,
   #ks-opening-root .ks-opening-dep-pill { min-height: 24px; padding: 1px 8px; font-size: 11px; }
+  #ks-opening-root .custom-ks-opening-ribbon,
   #ks-opening-root .ks-opening-ribbon { gap: 5px; }
+  #ks-opening-root .custom-ks-opening-chip,
   #ks-opening-root .ks-opening-chip {
     padding: 3px 8px;
     font-size: 11.5px;
     max-width: 100%;
   }
+  #ks-opening-root .custom-ks-opening-chip-val,
   #ks-opening-root .ks-opening-chip-val {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  #ks-opening-root .custom-ks-opening-body,
   #ks-opening-root .ks-opening-body { padding: 0; gap: 0; }
+  #ks-opening-root .custom-ks-step-panel,
+  #ks-opening-root .ks-step-panel { gap: 0; }
+  #ks-opening-root .custom-ks-opening-preset-bar,
   #ks-opening-root .ks-opening-preset-bar {
     border: none;
     border-radius: 0;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    border-bottom: 1px solid var(--ks-border);
     padding: 8px 12px;
-    background: rgba(15, 23, 42, 0.58);
+    background: rgba(15, 20, 32, 0.72);
   }
+  #ks-opening-root .custom-ks-opening-section,
   #ks-opening-root .ks-opening-section {
     border: none;
     border-radius: 0;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-    background: transparent;
+    border-bottom: 1px solid var(--ks-border);
+    background: rgba(15, 20, 32, 0.68);
     padding: 12px 12px;
   }
+  #ks-opening-root .custom-ks-opening-world-grid,
   #ks-opening-root .ks-opening-world-grid {
     grid-template-columns: 1fr;
     gap: 10px;
   }
-  #ks-opening-root .ks-opening-world-visual { max-height: 120px; }
+  #ks-opening-root .custom-ks-opening-world-visual,
+  #ks-opening-root .ks-opening-world-visual,
+  #ks-opening-root .custom-ks-world-card-thumb,
+  #ks-opening-root .ks-world-card-thumb { max-height: 128px; }
+  #ks-opening-root .custom-ks-opening-preset-top,
   #ks-opening-root .ks-opening-preset-top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: 6px;
     align-items: center;
   }
+  #ks-opening-root .custom-ks-opening-preset-top .custom-ks-opening-preset-select,
+  #ks-opening-root .custom-ks-opening-preset-top .ks-opening-preset-select,
+  #ks-opening-root .ks-opening-preset-top .custom-ks-opening-preset-select,
   #ks-opening-root .ks-opening-preset-top .ks-opening-preset-select {
     order: -1;
     grid-column: 1 / -1;
@@ -22780,64 +24408,89 @@ const KSSkills = (() => {
     padding: 6px 28px 6px 9px;
     font-size: 12.5px;
   }
-  #ks-opening-root .ks-opening-preset-top .ks-opening-btn {
+  #ks-opening-root :is(.ks-opening-preset-top,.custom-ks-opening-preset-top) :is(.ks-opening-btn,.custom-ks-opening-btn) {
     width: 100%;
     min-width: 0;
     min-height: 32px;
     padding: 4px 6px;
     font-size: 12px;
   }
+  #ks-opening-root .custom-ks-opening-preset-row,
   #ks-opening-root .ks-opening-preset-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     align-items: stretch;
   }
+  #ks-opening-root .custom-ks-opening-preset-select,
   #ks-opening-root .ks-opening-preset-select,
   #ks-opening-root #ks-preset-delete {
     grid-column: 1 / -1;
     width: 100%;
   }
-  #ks-opening-root .ks-opening-preset-row .ks-opening-btn {
+  #ks-opening-root :is(.ks-opening-preset-row,.custom-ks-opening-preset-row) :is(.ks-opening-btn,.custom-ks-opening-btn) {
     width: 100%;
     min-width: 0;
     padding: 6px 8px;
     white-space: nowrap;
   }
+  #ks-opening-root .custom-ks-opening-custom-row,
   #ks-opening-root .ks-opening-custom-row,
+  #ks-opening-root .custom-ks-opening-custom-row.is-item-row,
   #ks-opening-root .ks-opening-custom-row.is-item-row,
+  #ks-opening-root .custom-ks-opening-rel-row,
   #ks-opening-root .ks-opening-rel-row,
+  #ks-opening-root .custom-ks-opening-player-visual-card,
   #ks-opening-root .ks-opening-player-visual-card,
+  #ks-opening-root .custom-ks-opening-subgrid-3,
   #ks-opening-root .ks-opening-subgrid-3,
+  #ks-opening-root .custom-ks-opening-subgrid-2,
   #ks-opening-root .ks-opening-subgrid-2 {
     grid-template-columns: 1fr;
   }
+  #ks-opening-root .custom-ks-opening-preview-panel,
   #ks-opening-root .ks-opening-preview-panel { padding: 10px 12px; }
+  #ks-opening-root .custom-ks-opening-footer,
   #ks-opening-root .ks-opening-footer {
     padding: 8px 12px;
     border-radius: 0 0 9px 9px;
   }
+  #ks-opening-root .custom-ks-step-footer-nav,
+  #ks-opening-root .ks-step-footer-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    grid-column: 1 / -1;
+  }
+  #ks-opening-root .custom-ks-opening-footer-main,
   #ks-opening-root .ks-opening-footer-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 6px;
   }
-  #ks-opening-root .ks-opening-footer .ks-opening-actions {
+  #ks-opening-root :is(.ks-opening-footer,.custom-ks-opening-footer) :is(.ks-opening-actions,.custom-ks-opening-actions) {
     display: contents;
   }
+  #ks-opening-root .custom-ks-opening-footer-left,
   #ks-opening-root .ks-opening-footer-left {
     flex-wrap: nowrap;
     gap: 4px;
     min-width: 0;
   }
+  #ks-opening-root .custom-ks-opening-autosend-label,
   #ks-opening-root .ks-opening-autosend-label {
     font-size: 12px;
     gap: 5px;
     white-space: nowrap;
   }
+  #ks-opening-root .custom-ks-opening-actions,
   #ks-opening-root .ks-opening-actions { width: 100%; }
-  #ks-opening-root .ks-opening-btn { flex: 1 1 auto; min-height: 38px; white-space: nowrap; }
+  #ks-opening-root .custom-ks-opening-btn,
+  #ks-opening-root .ks-opening-btn { flex: 1 1 auto; min-height: 36px; white-space: nowrap; }
+  #ks-opening-root .custom-ks-opening-btn.custom-ks-opening-btn-xs,
+  #ks-opening-root .custom-ks-opening-btn.ks-opening-btn-xs,
+  #ks-opening-root .ks-opening-btn.custom-ks-opening-btn-xs,
   #ks-opening-root .ks-opening-btn.ks-opening-btn-xs {
     flex: 0 0 auto;
     width: auto;
@@ -22852,9 +24505,11 @@ const KSSkills = (() => {
     font-size: 12px;
     margin-right: 0;
   }
+  #ks-opening-root .custom-ks-opening-autosend-full,
   #ks-opening-root .ks-opening-autosend-full {
     display: none;
   }
+  #ks-opening-root .custom-ks-opening-autosend-short,
   #ks-opening-root .ks-opening-autosend-short {
     display: inline;
   }
@@ -22869,18 +24524,22 @@ const KSSkills = (() => {
     padding: 8px 14px;
   }
 }
+
 @media (max-width: 520px) {
+  #ks-opening-root .custom-ks-opening-header-top,
   #ks-opening-root .ks-opening-header-top {
     flex-wrap: wrap;
     align-items: center;
     row-gap: 6px;
     column-gap: 8px;
   }
+  #ks-opening-root .custom-ks-opening-title-group,
   #ks-opening-root .ks-opening-title-group {
     flex: 1 0 100%;
     min-width: 0;
     overflow: visible;
   }
+  #ks-opening-root .custom-ks-opening-header-actions,
   #ks-opening-root .ks-opening-header-actions {
     width: 100%;
     justify-content: flex-start;
@@ -22888,36 +24547,69 @@ const KSSkills = (() => {
     gap: 6px;
   }
 }
+
 @media (max-width: 400px) {
+  #ks-opening-root .custom-ks-opening-header,
   #ks-opening-root .ks-opening-header { padding: 8px 9px 8px; }
+  #ks-opening-root .custom-ks-step-nav,
+  #ks-opening-root .ks-step-nav { padding: 7px 9px; gap: 5px; }
+  #ks-opening-root .custom-ks-step-tab,
+  #ks-opening-root .ks-step-tab { padding: 4px 6px; font-size: 11.5px; gap: 5px; }
+  #ks-opening-root .custom-ks-opening-section,
   #ks-opening-root .ks-opening-section { padding: 10px 9px; }
+  #ks-opening-root .custom-ks-opening-preset-bar,
   #ks-opening-root .ks-opening-preset-bar { padding: 7px 9px; }
+  #ks-opening-root .custom-ks-opening-money-block,
   #ks-opening-root .ks-opening-money-block,
+  #ks-opening-root .custom-ks-opening-gacha-card,
   #ks-opening-root .ks-opening-gacha-card { padding: 8px 9px; }
+  #ks-opening-root .custom-ks-opening-footer,
   #ks-opening-root .ks-opening-footer { padding: 7px 9px; }
+  #ks-opening-root .custom-ks-opening-worldline-toggle-label,
   #ks-opening-root .ks-opening-worldline-toggle-label { gap: 6px; font-size: 12px; letter-spacing: -0.02em; }
+  #ks-opening-root .custom-ks-opening-header-top,
   #ks-opening-root .ks-opening-header-top { flex-wrap: wrap; row-gap: 5px; column-gap: 6px; }
+  #ks-opening-root .custom-ks-opening-title-group,
   #ks-opening-root .ks-opening-title-group { flex: 1 0 100%; min-width: 0; overflow: visible; }
+  #ks-opening-root .custom-ks-opening-ver-tag,
   #ks-opening-root .ks-opening-ver-tag { display: none; }
+  #ks-opening-root .custom-ks-opening-title,
   #ks-opening-root .ks-opening-title { font-size: 14.5px; white-space: nowrap; }
+  #ks-opening-root .custom-ks-opening-header-actions,
   #ks-opening-root .ks-opening-header-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 5px; }
+  #ks-opening-root .custom-ks-opening-preset-pill,
   #ks-opening-root .ks-opening-preset-pill,
+  #ks-opening-root .custom-ks-opening-bg-btn,
+  #ks-opening-root .ks-opening-bg-btn,
+  #ks-opening-root .custom-ks-opening-dep-pill,
   #ks-opening-root .ks-opening-dep-pill {
     padding: 1px 6px;
     font-size: 10.5px;
     flex-shrink: 0;
     white-space: nowrap;
   }
+  #ks-opening-root .custom-ks-opening-canon-preview-card,
   #ks-opening-root .ks-opening-canon-preview-card {
     grid-template-columns: 74px minmax(0, 1fr);
     gap: 9px;
     padding: 8px 9px;
   }
+  #ks-opening-root .custom-ks-opening-canon-portrait-frame,
   #ks-opening-root .ks-opening-canon-portrait-frame {
     width: 74px;
     height: 108px;
   }
+  #ks-opening-root .custom-ks-opening-comp-card,
   #ks-opening-root .ks-opening-comp-card { padding: 8px 9px; gap: 7px; }
+  #ks-opening-root .custom-ks-comp-card,
+  #ks-opening-root .ks-comp-card { padding: 0; gap: 0; }
+  #ks-opening-root .custom-ks-comp-gallery,
+  #ks-opening-root .ks-comp-gallery { gap: 8px; }
+  #ks-opening-root .custom-ks-comp-card-body,
+  #ks-opening-root .ks-comp-card-body,
+  #ks-opening-root .custom-ks-comp-meta,
+  #ks-opening-root .ks-comp-meta { padding: 7px 7px 8px; gap: 4px; }
+  #ks-opening-root .custom-ks-opening-comp-head,
   #ks-opening-root .ks-opening-comp-head {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -22925,56 +24617,68 @@ const KSSkills = (() => {
     row-gap: 4px;
     align-items: center;
   }
+  #ks-opening-root .custom-ks-opening-comp-info,
   #ks-opening-root .ks-opening-comp-info { display: contents; }
+  #ks-opening-root .custom-ks-opening-comp-name,
   #ks-opening-root .ks-opening-comp-name {
     grid-column: 2;
     grid-row: 1;
     font-size: 13px;
     line-height: 1.3;
   }
-  #ks-opening-root .ks-opening-comp-head > .ks-opening-comp-pill-toggle,
-  #ks-opening-root .ks-opening-comp-head > button {
+  #ks-opening-root :is(.ks-opening-comp-head,.custom-ks-opening-comp-head) > :is(.ks-opening-comp-pill-toggle,.custom-ks-opening-comp-pill-toggle),
+  #ks-opening-root :is(.ks-opening-comp-head,.custom-ks-opening-comp-head) > button {
     grid-column: 3;
     grid-row: 1;
     padding: 2px 7px;
     min-height: 26px;
     font-size: 11px;
   }
+  #ks-opening-root .custom-ks-opening-comp-sub,
   #ks-opening-root .ks-opening-comp-sub {
     grid-column: 1 / -1;
     grid-row: 2;
     font-size: 11.5px;
     line-height: 1.4;
   }
+  #ks-opening-root #ks-rules-accordion .custom-ks-opening-acc-trigger,
   #ks-opening-root #ks-rules-accordion .ks-opening-acc-trigger {
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
     padding: 8px 10px;
   }
+  #ks-opening-root #ks-rules-accordion .custom-ks-opening-acc-right,
   #ks-opening-root #ks-rules-accordion .ks-opening-acc-right {
     width: 100%;
     justify-content: space-between;
   }
+  #ks-opening-root #ks-rules-accordion .custom-ks-opening-acc-badge,
   #ks-opening-root #ks-rules-accordion .ks-opening-acc-badge {
     white-space: normal;
     text-align: left;
     line-height: 1.35;
   }
+  #ks-opening-root .custom-ks-opening-footer-main,
   #ks-opening-root .ks-opening-footer-main { gap: 4px; }
+  #ks-opening-root .custom-ks-opening-footer-left,
   #ks-opening-root .ks-opening-footer-left { gap: 3px; }
+  #ks-opening-root .custom-ks-opening-autosend-label,
   #ks-opening-root .ks-opening-autosend-label {
     font-size: 11px;
     gap: 4px;
     min-width: 0;
   }
+  #ks-opening-root .custom-ks-opening-footer .custom-ks-opening-tip-btn,
+  #ks-opening-root .custom-ks-opening-footer .ks-opening-tip-btn,
+  #ks-opening-root .ks-opening-footer .custom-ks-opening-tip-btn,
   #ks-opening-root .ks-opening-footer .ks-opening-tip-btn {
     width: 16px;
     height: 16px;
     font-size: 10px;
     flex-shrink: 0;
   }
-  #ks-opening-root .ks-opening-footer .ks-opening-btn,
+  #ks-opening-root :is(.ks-opening-footer,.custom-ks-opening-footer) :is(.ks-opening-btn,.custom-ks-opening-btn),
   #ks-opening-root #ks-opening-reset,
   #ks-opening-root #ks-opening-preview-toggle {
     padding: 4px 6px;
@@ -22985,90 +24689,96 @@ const KSSkills = (() => {
     font-size: 13px;
   }
 }
-#ks-opening-root .ks-opening-frozen-box,
-#ks-opening-root .custom-ks-opening-frozen-box {
+
+/* Frozen Worlds & Reentry Modal Styles (preserved with double-prefix mirrors) */
+#ks-opening-root .custom-ks-opening-frozen-box,
+#ks-opening-root .ks-opening-frozen-box {
   margin-top: 12px;
-  padding: 12px;
+  padding: 12px 13px;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: var(--ks-panel);
+  border: 1px solid rgba(229, 192, 123, 0.28);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-#ks-opening-root .ks-opening-frozen-head,
-#ks-opening-root .custom-ks-opening-frozen-head {
+#ks-opening-root .custom-ks-opening-frozen-head,
+#ks-opening-root .ks-opening-frozen-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
-#ks-opening-root .ks-opening-frozen-item,
-#ks-opening-root .custom-ks-opening-frozen-item {
-  padding: 10px;
+#ks-opening-root .custom-ks-opening-frozen-item,
+#ks-opening-root .ks-opening-frozen-item {
+  padding: 10px 11px;
   border-radius: 10px;
-  background: rgba(30, 41, 59, 0.68);
-  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: var(--ks-surface-alt);
+  border: 1px solid var(--ks-border);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-#ks-opening-root .ks-opening-frozen-afterglow,
-#ks-opening-root .custom-ks-opening-frozen-afterglow {
+#ks-opening-root .custom-ks-opening-frozen-afterglow,
+#ks-opening-root .ks-opening-frozen-afterglow {
   font-size: 12px;
-  color: #fde68a;
+  color: #f3dfb6;
   line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-#ks-opening-root .ks-opening-frozen-row,
-#ks-opening-root .custom-ks-opening-frozen-row {
+#ks-opening-root .custom-ks-opening-frozen-row,
+#ks-opening-root .ks-opening-frozen-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
-#ks-opening-root .ks-opening-frozen-row .ks-opening-input,
-#ks-opening-root .custom-ks-opening-frozen-row .custom-ks-opening-input {
+#ks-opening-root .custom-ks-opening-frozen-row .custom-ks-opening-input,
+#ks-opening-root .custom-ks-opening-frozen-row .ks-opening-input,
+#ks-opening-root .ks-opening-frozen-row .custom-ks-opening-input,
+#ks-opening-root .ks-opening-frozen-row .ks-opening-input {
   flex: 1 1 180px;
   min-width: 0;
 }
-.ks-opening-reentry-form,
-.custom-ks-opening-reentry-form {
+.custom-ks-opening-reentry-form,
+.ks-opening-reentry-form {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
 }
-.ks-opening-reentry-checks,
-.custom-ks-opening-reentry-checks {
+.custom-ks-opening-reentry-checks,
+.ks-opening-reentry-checks {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
   font-size: 12.5px;
 }
-.ks-opening-reentry-check,
-.custom-ks-opening-reentry-check {
+.custom-ks-opening-reentry-check,
+.ks-opening-reentry-check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
 }
 @media (max-width: 420px) {
-  #ks-opening-root .ks-opening-frozen-row,
-  #ks-opening-root .custom-ks-opening-frozen-row {
+  #ks-opening-root .custom-ks-opening-frozen-row,
+  #ks-opening-root .ks-opening-frozen-row {
     flex-direction: column;
     align-items: stretch;
   }
-  #ks-opening-root .ks-opening-frozen-row .ks-opening-input,
-  #ks-opening-root .custom-ks-opening-frozen-row .custom-ks-opening-input {
+  #ks-opening-root .custom-ks-opening-frozen-row .custom-ks-opening-input,
+  #ks-opening-root .custom-ks-opening-frozen-row .ks-opening-input,
+  #ks-opening-root .ks-opening-frozen-row .custom-ks-opening-input,
+  #ks-opening-root .ks-opening-frozen-row .ks-opening-input {
     flex: 0 0 auto;
     width: 100%;
     height: auto;
   }
-  .ks-opening-reentry-checks,
-  .custom-ks-opening-reentry-checks {
+  .custom-ks-opening-reentry-checks,
+  .ks-opening-reentry-checks {
     flex-direction: column;
     align-items: flex-start;
   }
@@ -23442,9 +25152,20 @@ const KSSkills = (() => {
       ? (protags.find(p => p.id === draft.playedProtagonistId && p.isCanon) || protags.find(p => p.isCanon) || null)
       : null;
     const playedCharId = playedProtag ? (playedProtag.charId || playedProtag.id) : '';
+    const twinPartnerId = playedProtag?.exclusiveTwinId || '';
+    const isPlayedExclusiveCounterpart = isExclusiveGenderCounterpart(playedProtag);
     const excludedSet = getExcludedCharIdSet(draft, world);
-    const companions = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
-    const selectedCompCount = companions.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
+    const excludedNpcSet = new Set(Array.isArray(draft.excludedNpcIds) ? draft.excludedNpcIds : []);
+    const hiddenSet = new Set(
+      (isPlayedExclusiveCounterpart ? [playedCharId, twinPartnerId] : [playedCharId]).filter(Boolean),
+    );
+    const allWorldComps = getAllCharacters().filter(ch => {
+      if (hiddenSet.has(ch.id) || excludedNpcSet.has(ch.id)) return false;
+      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) return false;
+      if (isFreeMode) return true;
+      return !ch.worldId || ch.worldId === world.id || ch.worldId === 'global' || ch.worldId === 'guest';
+    });
+    const selectedCompCount = allWorldComps.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
 
     const setChip = (id, value) => {
       const node = byId(activeRoot, id);
@@ -23520,28 +25241,148 @@ const KSSkills = (() => {
     return box;
   }
 
-  function buildWorldSceneBanner(world) {
-    const banner = el('div', 'ks-opening-world-visual');
-    const c1 = safeCssColor(world?.themeColor, '#475569');
-    const c2 = safeCssColor(world?.accentColor, '#94a3b8');
-    if (banner.style) {
-      banner.style.background = `linear-gradient(135deg, ${c1}55 0%, #0f172a 60%, ${c2}33 100%)`;
+  const WORLD_SCENE_KEY_ORDER = Object.freeze({
+    'silver-palace': Object.freeze(['panorama', 'keyVisual', 'detectiveAgency', 'clocktowerFireworks']),
+    'eminence-in-shadow': Object.freeze(['season1', 'season2', 'movie']),
+    'arknights-endfield': Object.freeze(['keyVisual', 'dijiang', 'valleyIv', 'wuling']),
+    'mushoku-tensei': Object.freeze(['season3Key', 'season2', 'season3Teaser']),
+  });
+
+  const WORLD_SCENE_LABELS = Object.freeze({
+    panorama: '白银城全景',
+    keyVisual: '主视觉',
+    detectiveAgency: '莫格街事务所',
+    clocktowerFireworks: '钟楼烟火',
+    season1: '第一季主视觉',
+    season2: '第二季主视觉',
+    movie: '剧场版残响',
+    dijiang: '帝江号',
+    valleyIv: '四号谷地',
+    wuling: '武陵城',
+    season3Key: '第三季主视觉',
+    season3Teaser: '第三季先导',
+  });
+
+  function getWorldSceneList(world) {
+    if (!world || typeof world !== 'object') return [];
+    const seenUrls = new Set();
+    const out = [];
+    const pushScene = (key, rawUrl) => {
+      const url = safeText(rawUrl).trim();
+      if (!url || seenUrls.has(url)) return;
+      seenUrls.add(url);
+      out.push({
+        key: safeText(key || `scene-${out.length + 1}`).trim(),
+        label: WORLD_SCENE_LABELS[key] || safeText(key || `场景 ${out.length + 1}`).trim(),
+        url,
+      });
+    };
+    const sceneMap = (world.sceneUrls && typeof world.sceneUrls === 'object' && !Array.isArray(world.sceneUrls))
+      ? world.sceneUrls
+      : ((world.scenes && typeof world.scenes === 'object' && !Array.isArray(world.scenes)) ? world.scenes : null);
+    const preferredOrder = WORLD_SCENE_KEY_ORDER[world.id] || [];
+    if (sceneMap) {
+      preferredOrder.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(sceneMap, k)) {
+          pushScene(k, sceneMap[k]);
+        }
+      });
+      Object.entries(sceneMap).forEach(([k, v]) => {
+        if (typeof v === 'string') pushScene(k, v);
+      });
+    } else if (Array.isArray(world.sceneUrls)) {
+      world.sceneUrls.forEach((u, i) => pushScene(`scene-${i + 1}`, u));
+    } else if (Array.isArray(world.scenes)) {
+      world.scenes.forEach((u, i) => pushScene(`scene-${i + 1}`, u));
     }
-    const sceneUrlsObjFallback = (world?.sceneUrls && typeof world.sceneUrls === 'object' && !Array.isArray(world.sceneUrls))
-      ? Object.values(world.sceneUrls).find(v => typeof v === 'string' && v.trim())
-      : '';
-    const sceneUrl = safeText(
-      world?.sceneUrl
-      || (Array.isArray(world?.sceneUrls) ? world.sceneUrls[0] : sceneUrlsObjFallback),
-    ).trim();
-    if (sceneUrl) {
+    pushScene('default', world.sceneUrl);
+    pushScene('hero', world.heroImageUrl);
+    return out;
+  }
+
+  function getActiveWorldScene(world) {
+    const list = getWorldSceneList(world);
+    if (!list.length) return { key: '', label: '', url: '', index: 0, total: 0 };
+    const wid = safeText(world?.id).trim();
+    const rawIdx = Number(worldBgIndexMap.get(wid) || 0);
+    const index = ((rawIdx % list.length) + list.length) % list.length;
+    return { ...list[index], index, total: list.length };
+  }
+
+  function cycleWorldScene(world) {
+    const list = getWorldSceneList(world);
+    if (!list.length) return { key: '', label: '', url: '', index: 0, total: 0 };
+    const wid = safeText(world?.id).trim();
+    const curIdx = Number(worldBgIndexMap.get(wid) || 0);
+    const nextIdx = (curIdx + 1) % list.length;
+    worldBgIndexMap.set(wid, nextIdx);
+    const nextScene = { ...list[nextIdx], index: nextIdx, total: list.length };
+    if (activeRoot) {
+      const bgImg = activeRoot.querySelector?.('.ks-opening-bg-img');
+      if (bgImg) {
+        if (bgImg.classList) bgImg.classList.add('is-fading');
+        bgImg.setAttribute('data-ks-bg-world', wid);
+        bgImg.setAttribute('data-ks-bg-key', nextScene.key);
+        if (bgImg.style) bgImg.style.display = '';
+        bgImg.hidden = false;
+        attachSafeDualImage(bgImg, nextScene.url, {
+          onAllFailed: () => {
+            if (bgImg.style) bgImg.style.display = 'none';
+            bgImg.hidden = true;
+          },
+        });
+        scheduleTimer(() => {
+          try { bgImg.classList?.remove('is-fading'); } catch {}
+        }, 180);
+      }
+      const cycleBtn = activeRoot.querySelector?.('[data-ks-action="cycle-bg"]');
+      if (cycleBtn) {
+        cycleBtn.textContent = nextScene.total > 1 ? `切换壁纸 (${nextScene.index + 1}/${nextScene.total})` : '切换壁纸';
+        cycleBtn.title = `当前场景：${nextScene.label}（点击切换下一张）`;
+      }
+    }
+    return nextScene;
+  }
+
+  function buildOpeningBgLayer(world) {
+    const layer = el('div', 'ks-opening-bg-layer');
+    layer.setAttribute('aria-hidden', 'true');
+    const scene = getActiveWorldScene(world);
+    const img = el('img', 'ks-opening-bg-img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.draggable = false;
+    img.setAttribute('data-ks-bg-world', safeText(world?.id).trim());
+    img.setAttribute('data-ks-bg-key', scene.key || '');
+    if (scene.url) {
+      attachSafeDualImage(img, scene.url, {
+        onAllFailed: () => {
+          if (img.style) img.style.display = 'none';
+          img.hidden = true;
+        },
+      });
+    } else {
+      img.hidden = true;
+      if (img.style) img.style.display = 'none';
+    }
+    const scrim = el('div', 'ks-opening-bg-scrim');
+    appendAll(layer, [img, scrim]);
+    return layer;
+  }
+
+  function buildWorldSceneBanner(world) {
+    const banner = el('div', 'ks-opening-world-visual ks-world-card-thumb');
+    const scene = getWorldSceneList(world)[0] || null;
+    if (scene?.url) {
       const img = el('img', 'ks-opening-world-img');
       img.alt = safeText(world?.name || world?.id || '');
       img.loading = 'lazy';
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.draggable = false;
-      attachSafeDualImage(img, sceneUrl, {
+      img.setAttribute('data-ks-world-thumb', safeText(world?.id).trim());
+      attachSafeDualImage(img, scene.url, {
         onAllFailed: () => {
           if (img.style) img.style.display = 'none';
           img.hidden = true;
@@ -23549,6 +25390,7 @@ const KSSkills = (() => {
       });
       banner.appendChild(img);
     }
+    banner.appendChild(el('div', 'ks-world-card-scrim'));
     return banner;
   }
 
@@ -23941,16 +25783,29 @@ const KSSkills = (() => {
     const root = el('div', 'ks-opening-root is-locked');
     root.id = ROOT_ID;
     root.setAttribute('data-ks-opening-root', '1');
+    root.setAttribute('data-ks-world', safeText(world?.id).trim());
     root.setAttribute('data-ks-locked', '1');
-    if (root.style && typeof root.style.setProperty === 'function') {
-      root.style.setProperty('--ks-theme', safeCssColor(world?.themeColor, '#38bdf8'));
-      root.style.setProperty('--ks-accent', safeCssColor(world?.accentColor, '#f59e0b'));
-    }
 
     const card = el('div', 'ks-opening-locked-card');
+    card.appendChild(buildOpeningBgLayer(world));
     const head = el('div', 'ks-opening-locked-head');
     head.appendChild(el('strong', '', `${world?.name || stat?.世界?.大版本 || '当前世界'} · 开局已锁定`));
-    head.appendChild(el('span', 'ks-opening-locked-badge', '开局已就绪'));
+    const headRight = el('div', 'ks-opening-header-actions');
+    const lockedScenes = getWorldSceneList(world);
+    if (lockedScenes.length > 1) {
+      const curLockedScene = getActiveWorldScene(world);
+      const lockedBgBtn = el('button', 'ks-opening-preset-pill ks-opening-bg-btn', `切换壁纸 (${curLockedScene.index + 1}/${curLockedScene.total})`);
+      lockedBgBtn.type = 'button';
+      lockedBgBtn.setAttribute('data-ks-action', 'cycle-bg');
+      lockedBgBtn.title = `当前场景：${curLockedScene.label}（点击切换下一张）`;
+      onUi(lockedBgBtn, 'click', () => {
+        const nextS = cycleWorldScene(world);
+        if (nextS?.label) showOpeningToast(`已切换场景壁纸：${nextS.label}`, false);
+      });
+      headRight.appendChild(lockedBgBtn);
+    }
+    headRight.appendChild(el('span', 'ks-opening-locked-badge', '开局已就绪'));
+    head.appendChild(headRight);
     card.appendChild(head);
 
     const grid = el('div', 'ks-opening-locked-grid');
@@ -24152,7 +26007,16 @@ const KSSkills = (() => {
       ? [playedCharId, twinPartnerId].filter(Boolean)
       : playedCharId;
     const allViewChars = getCharactersForView(world.id, isFreeMode, hiddenViewCharIds, chapter.num);
-    const selectedCompCount = allViewChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
+    const initialExcludedNpcSet = new Set(Array.isArray(draft.excludedNpcIds) ? draft.excludedNpcIds : []);
+    const initialHiddenSet = new Set(
+      (Array.isArray(hiddenViewCharIds) ? hiddenViewCharIds : [hiddenViewCharIds]).filter(Boolean),
+    );
+    const selectedCompCount = getAllCharacters().filter(ch => {
+      if (initialHiddenSet.has(ch.id) || initialExcludedNpcSet.has(ch.id) || excludedSet.has(ch.id)) return false;
+      if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) return false;
+      if (!isFreeMode && ch.worldId && ch.worldId !== world.id && ch.worldId !== 'global' && ch.worldId !== 'guest') return false;
+      return Boolean(draft.companions[ch.id]?.present);
+    }).length;
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
     const defaultWorldMoney = resolveWorldDefaultMoney(world);
 
@@ -24161,10 +26025,6 @@ const KSSkills = (() => {
     root.setAttribute('data-ks-opening-root', '1');
     root.setAttribute('data-ks-world', world.id);
     root.setAttribute('data-ks-mode', draft.playMode);
-    if (root.style && typeof root.style.setProperty === 'function') {
-      root.style.setProperty('--ks-theme', safeCssColor(world?.themeColor, '#38bdf8'));
-      root.style.setProperty('--ks-accent', safeCssColor(world?.accentColor, '#f59e0b'));
-    }
 
     onUi(DOC, 'keydown', ev => {
       if (ev?.key === 'Escape' && activeTipId) {
@@ -24174,14 +26034,16 @@ const KSSkills = (() => {
 
     const getRootRef = () => root;
     const shell = el('div', 'ks-opening-shell');
+    shell.appendChild(buildOpeningBgLayer(world));
 
-    // --- Compact 2-Row Header + Header-Right Preset/Env Pills + 5 Interactive Summary Chips ---
+    // --- Compact 2-Row Header + Header-Right Wallpaper/Preset/Env Pills + 5 Interactive Summary Chips ---
     const depReport = checkHostDependencies();
     const isDepsOpen = depsPanelExpanded !== null ? Boolean(depsPanelExpanded) : !depReport.allOk;
     const presetStore = readPresetStore();
     const selectedPreset = presetStore.presets.find(p => p.id === presetStore.selectedPresetId) || null;
     const hasLastOpening = hasLastConfigSnapshot();
     const isPresetBarOpen = presetBarExpanded !== null ? Boolean(presetBarExpanded) : (presetStore.presets.length > 0);
+    const activeSceneInfo = getActiveWorldScene(world);
 
     const header = el('header', 'ks-opening-header');
     const headerTop = el('div', 'ks-opening-header-top');
@@ -24190,6 +26052,24 @@ const KSSkills = (() => {
     titleGroup.appendChild(el('span', 'ks-opening-ver-tag', `v${meta.version}`));
 
     const headerActions = el('div', 'ks-opening-header-actions');
+    if (activeSceneInfo.total > 0) {
+      const bgCycleBtn = el(
+        'button',
+        'ks-opening-preset-pill ks-opening-bg-btn',
+        activeSceneInfo.total > 1 ? `切换壁纸 (${activeSceneInfo.index + 1}/${activeSceneInfo.total})` : '切换壁纸',
+      );
+      bgCycleBtn.type = 'button';
+      bgCycleBtn.id = 'ks-opening-bg-cycle';
+      bgCycleBtn.setAttribute('data-ks-action', 'cycle-bg');
+      bgCycleBtn.title = `当前场景：${activeSceneInfo.label || world.name}（点击切换下一张）`;
+      bgCycleBtn.disabled = activeSceneInfo.total <= 1;
+      onUi(bgCycleBtn, 'click', () => {
+        const nextS = cycleWorldScene(world);
+        if (nextS?.label) showOpeningToast(`已切换场景壁纸：${nextS.label}`, false);
+      });
+      headerActions.appendChild(bgCycleBtn);
+    }
+
     const formatPresetPillLabel = open => (
       presetStore.presets.length > 0
         ? `预设库 (${presetStore.presets.length}) ${open ? '▴' : '▾'}`
@@ -24217,6 +26097,77 @@ const KSSkills = (() => {
     appendAll(headerTop, [titleGroup, headerActions]);
     header.appendChild(headerTop);
 
+    // 4-Step Pagination State & Controllers (all 4 panels remain mounted in DOM!)
+    const STEP_DEFS = [
+      { num: 1, label: '选择世界与开篇' },
+      { num: 2, label: '扮演身份与主角档案' },
+      { num: 3, label: '初始同行者画廊' },
+      { num: 4, label: '进阶偏好与启程' },
+    ];
+    activeStep = clampInt(activeStep, 1, 4, 1);
+    const stepNav = el('nav', 'ks-step-nav');
+    stepNav.setAttribute('data-ks-step-nav', '1');
+    stepNav.setAttribute('aria-label', '开局向导步骤');
+    const stepTabBtns = new Map();
+    const stepPanels = new Map();
+    let stepPrevBtnRef = null;
+    let stepNextBtnRef = null;
+    let refreshStep4SummaryFn = null;
+
+    const setActiveStep = nextStepNum => {
+      const clamped = clampInt(nextStepNum, 1, 4, 1);
+      activeStep = clamped;
+      stepTabBtns.forEach((tabBtn, num) => {
+        const isAct = num === clamped;
+        const isDone = num < clamped;
+        if (tabBtn.classList) {
+          tabBtn.classList.toggle('is-active', isAct);
+          tabBtn.classList.toggle('is-step-active', isAct);
+          tabBtn.classList.toggle('is-completed', isDone);
+        }
+        tabBtn.setAttribute('aria-current', isAct ? 'step' : 'false');
+        tabBtn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+      stepPanels.forEach((panelEl, num) => {
+        const isAct = num === clamped;
+        if (panelEl.classList) panelEl.classList.toggle('is-step-active', isAct);
+        panelEl.setAttribute('data-ks-step-active', isAct ? '1' : '0');
+      });
+      if (stepPrevBtnRef) {
+        stepPrevBtnRef.disabled = clamped <= 1;
+      }
+      if (stepNextBtnRef) {
+        const atLast = clamped >= 4;
+        stepNextBtnRef.disabled = atLast;
+        stepNextBtnRef.hidden = atLast;
+        if (stepNextBtnRef.style) stepNextBtnRef.style.display = atLast ? 'none' : '';
+      }
+      if (clamped === 4 && typeof refreshStep4SummaryFn === 'function') {
+        refreshStep4SummaryFn();
+      }
+    };
+
+    STEP_DEFS.forEach(st => {
+      const tabBtn = el('button', `ks-step-tab${st.num === activeStep ? ' is-active is-step-active' : (st.num < activeStep ? ' is-completed' : '')}`);
+      tabBtn.type = 'button';
+      tabBtn.setAttribute('data-ks-step-tab', String(st.num));
+      tabBtn.setAttribute('aria-current', st.num === activeStep ? 'step' : 'false');
+      tabBtn.appendChild(el('span', 'ks-step-num', String(st.num)));
+      tabBtn.appendChild(el('span', 'ks-step-label', st.label));
+      onUi(tabBtn, 'click', () => setActiveStep(st.num));
+      stepTabBtns.set(st.num, tabBtn);
+      stepNav.appendChild(tabBtn);
+
+      const panel = el('div', `ks-step-panel${st.num === activeStep ? ' is-step-active' : ''}`);
+      panel.setAttribute('data-ks-step-panel', String(st.num));
+      panel.setAttribute('data-ks-step-active', st.num === activeStep ? '1' : '0');
+      stepPanels.set(st.num, panel);
+    });
+    const step1Panel = stepPanels.get(1);
+    const step2Panel = stepPanels.get(2);
+    const step3Panel = stepPanels.get(3);
+    const step4Panel = stepPanels.get(4);
+
     const ribbon = el('div', 'ks-opening-ribbon');
     const makeInteractiveChip = (id, label, value, onJump, options = {}) => {
       const chip = el('button', `ks-opening-chip is-interactive${options.money ? ' is-money-chip' : ''}`);
@@ -24229,20 +26180,25 @@ const KSSkills = (() => {
       onUi(chip, 'click', onJump);
       return chip;
     };
+    const jumpToStepAndSection = (stepNum, sectionId, accordionKey = '', focusId = '') => {
+      setActiveStep(stepNum);
+      scrollAndFlashSection(sectionId, accordionKey, focusId);
+    };
     appendAll(ribbon, [
-      makeInteractiveChip('ks-chip-world', '世界', world.name || world.id, () => scrollAndFlashSection('ks-sec-world'), { key: 'world' }),
-      makeInteractiveChip('ks-chip-mode', '模式', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`, () => scrollAndFlashSection('ks-sec-mode'), { key: 'mode' }),
-      makeInteractiveChip('ks-chip-identity', '身份', summarizeIdentityChip(world, playedProtag), () => scrollAndFlashSection('ks-sec-protag'), { key: 'identity' }),
+      makeInteractiveChip('ks-chip-world', '世界', world.name || world.id, () => jumpToStepAndSection(1, 'ks-sec-world'), { key: 'world' }),
+      makeInteractiveChip('ks-chip-mode', '模式', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`, () => jumpToStepAndSection(1, 'ks-sec-mode'), { key: 'mode' }),
+      makeInteractiveChip('ks-chip-identity', '身份', summarizeIdentityChip(world, playedProtag), () => jumpToStepAndSection(2, 'ks-sec-protag'), { key: 'identity' }),
       makeInteractiveChip(
         'ks-chip-money',
         '资金',
         `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`,
-        () => scrollAndFlashSection('ks-opening-money-block', '', 'ks-money-primary'),
+        () => jumpToStepAndSection(1, 'ks-opening-money-block', '', 'ks-money-primary'),
         { key: 'money', money: true, cue: '✎' },
       ),
-      makeInteractiveChip('ks-chip-companions', '同行', `${selectedCompCount} 位`, () => scrollAndFlashSection('ks-sec-companions'), { key: 'companions' }),
+      makeInteractiveChip('ks-chip-companions', '同行', `${selectedCompCount} 位`, () => jumpToStepAndSection(3, 'ks-sec-companions'), { key: 'companions' }),
     ]);
     header.appendChild(ribbon);
+    header.appendChild(stepNav);
     shell.appendChild(header);
 
     // --- Expandable Read-Only Host Dependency Details (collapsed by default when 4/4 healthy!) ---
@@ -24307,10 +26263,11 @@ const KSSkills = (() => {
     }
 
     const body = el('div', 'ks-opening-body');
+    appendAll(body, [step1Panel, step2Panel, step3Panel, step4Panel]);
 
     const lobbyFrozenList = listFrozenWorldsForOpening();
     if (lobbyFrozenList.length > 0) {
-      body.appendChild(buildOpeningFrozenWorldsPanel(lobbyFrozenList, false));
+      step1Panel.appendChild(buildOpeningFrozenWorldsPanel(lobbyFrozenList, false));
     }
 
     // --- Compact Single-Row Preset Utility Strip (collapsed into header 预设库 ▾ when 0 presets!) ---
@@ -24580,7 +26537,7 @@ const KSSkills = (() => {
     presetDrawer.appendChild(presetRow);
     presetBar.appendChild(presetDrawer);
     presetBar.appendChild(importFileInput);
-    body.appendChild(presetBar);
+    step1Panel.appendChild(presetBar);
 
     // --- Section 01: World Cartridge Selector ---
     const worldSec = makeSection('01', '选择世界', `${worlds.length} 个世界可用`, 'ks-sec-world');
@@ -24641,7 +26598,7 @@ const KSSkills = (() => {
     if (worlds.length > 4) worldSelectWrap.style.marginTop = '10px';
     worldSelectWrap.appendChild(makeField('快速切换世界', worldSelect));
     worldSec.appendChild(worldSelectWrap);
-    body.appendChild(worldSec);
+    step1Panel.appendChild(worldSec);
 
     // --- Section 02: Play Mode, Starting Point & Initial Money / Multi-Currencies ---
     const modeSec = makeSection(
@@ -24711,6 +26668,7 @@ const KSSkills = (() => {
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
       draft.chapterNum = normalizeChapterNumber(chapterSelect.value, resolveDefaultChapterNum(world));
+      compPage = 1;
       if (!isMtCleanPrequelEligible(world.id, draft.chapterNum, draft.identityMode === 'canon')) {
         draft.mtCleanPrequel = false;
       }
@@ -25052,7 +27010,7 @@ const KSSkills = (() => {
 
     modeSec.appendChild(moneyBlock);
     modeSec.appendChild(gachaCard);
-    body.appendChild(modeSec);
+    step1Panel.appendChild(modeSec);
 
     // --- Section 03: Two-Step Identity Mode ("扮演我自己" vs "扮演原著主角") & Worldline Exclusion ---
     let savePersonaBtnRef = null;
@@ -25484,13 +27442,22 @@ const KSSkills = (() => {
       stepLbl.appendChild(el('span', '', '本作原著主角去留'));
       const dispTip = makeTooltipPair(
         'disp-help',
-        '可对每位原著主角单独选择：照常存在（与你并存交汇）、由我顶替其戏份（核心主角位由你顶替，该主角在本存档不安排出场），或彻底剔除出本存档世界线（剔除后其世界书、通讯录、主动来信与出场均自动静默）。',
+        '可对每位原著主角单独选择：照常存在（留在世界里与你相遇）、我顶替其剧情位（由你的自建角色接替其主线位置，原主角本档不出场），或彻底剔除（从本存档世界线彻底移除，世界书与小手机均不触发）。',
         getRootRef,
       );
       stepLbl.appendChild(dispTip.btn);
       stepSub.appendChild(stepLbl);
       protagSec.appendChild(stepSub);
       protagSec.appendChild(dispTip.callout);
+
+      if (!isCanonPlay && dispositionTargets.some(p => isExclusiveGenderCounterpart(p))) {
+        const noticeText = world.id === 'arknights-endfield'
+          ? '终末地双性别管理员默认仅启用 1 位；如果你想让男女两位管理员同时出现在世界里，手动把另一位点成『照常存在』即可（系统允许双开）。'
+          : `${world.shortName || world.name}双性别原著主角默认仅启用 1 位；如果你想让两位同时出现在世界里，手动把另一位点成『照常存在』即可（系统允许双开）。`;
+        const twinHint = el('div', 'ks-protag-twin-hint', noticeText);
+        twinHint.setAttribute('data-ks-protag-exclusive-notice', '1');
+        protagSec.appendChild(twinHint);
+      }
 
       const dispList = el('div', 'ks-opening-disp-list');
       dispositionTargets.forEach(p => {
@@ -25504,24 +27471,45 @@ const KSSkills = (() => {
         const pForm = pChar ? resolveDefaultFormForChapter(pChar, chapter.num, isFreeMode) : '';
         const pAvatar = resolveAvatarUrlSafe(cid, pForm, p.avatarUrl, p.portraitUrl);
         const pCrop = resolveAvatarCropSafe(cid, p.avatarCrop || pChar?.avatarCrop, pForm, pAvatar);
+        const { displayName, genderBadge } = resolveProtagonistRowDisplay(p, dispositionTargets);
         charBox.appendChild(buildAvatarNode(
           resolveUnifiedMonogram(p.defaultName || p.name, pChar?.monogram || '?'),
-          pChar?.avatarBg || world?.themeColor || '#475569',
+          pChar?.avatarBg || '#475569',
           pAvatar,
-          p.defaultName || p.name,
+          displayName,
           pCrop,
           true,
         ));
         const cText = el('div', 'ks-opening-preset-meta');
-        cText.appendChild(el('div', 'ks-opening-preset-name', p.defaultName || p.name));
+        const nameLine = el('div', 'ks-opening-preset-name');
+        nameLine.appendChild(el('span', '', displayName));
+        if (genderBadge) {
+          nameLine.appendChild(el('span', 'ks-protag-gender-badge', genderBadge));
+        }
+        cText.appendChild(nameLine);
         cText.appendChild(el('div', 'ks-opening-preset-role', p.roleLabel));
         charBox.appendChild(cText);
 
         const segGroup = el('div', 'ks-opening-seg-group');
         [
-          { val: 'keep', label: '照常存在', danger: false },
-          { val: 'replace', label: '我顶替其戏份', danger: false },
-          { val: 'exclude', label: '彻底剔除', danger: true },
+          {
+            val: 'keep',
+            label: '照常存在',
+            title: '原著主角留在世界里，与你作为独立角色相遇',
+            danger: false,
+          },
+          {
+            val: 'replace',
+            label: '我顶替其剧情位',
+            title: '由你的自建角色接替原著主角的剧情位置，原主角本档不出场',
+            danger: false,
+          },
+          {
+            val: 'exclude',
+            label: '彻底剔除',
+            title: '从本存档世界线彻底移除，世界书与小手机均不触发',
+            danger: true,
+          },
         ].forEach(opt => {
           const active = currentDisp === opt.val;
           const sBtn = el(
@@ -25530,6 +27518,7 @@ const KSSkills = (() => {
             opt.label,
           );
           sBtn.type = 'button';
+          sBtn.title = opt.title;
           sBtn.setAttribute('data-ks-protag-char', cid);
           sBtn.setAttribute('data-ks-protag-disposition', opt.val);
           sBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -25547,6 +27536,17 @@ const KSSkills = (() => {
         });
 
         appendAll(row, [charBox, segGroup]);
+        if (currentDisp === 'replace' || currentDisp === 'exclude') {
+          const effectNote = el(
+            'div',
+            'ks-protag-effect-note',
+            currentDisp === 'replace'
+              ? '已由你的自建角色接替其主线位置，原主角本档不出场。'
+              : '已从本存档世界线彻底移除，其世界书、通讯录与出场均自动静默。',
+          );
+          effectNote.setAttribute('data-ks-protag-effect-note', cid);
+          row.appendChild(effectNote);
+        }
         dispList.appendChild(row);
       });
       protagSec.appendChild(dispList);
@@ -25635,35 +27635,75 @@ const KSSkills = (() => {
       protagSec.appendChild(cleanBox);
     }
 
-    // Collapsed Accordion: 进阶：剔除指定配角
+    // Collapsed Accordion: 进阶：剔除指定配角 (v0.5.25: full world non-protagonist roster + search + scope pills)
     const canonProtagIds = new Set(getCanonProtagonistsForDisposition(world).map(p => p.charId || p.id));
-    const excludableNpcs = allViewChars.filter(ch => !canonProtagIds.has(ch.id));
+    const chapterNpcIdSet = new Set(allViewChars.map(c => c.id));
+    const excludableNpcs = getAllCharacters().filter(ch => {
+      if (canonProtagIds.has(ch.id) || ch.id === playedCharId) return false;
+      if (isFreeMode) return true;
+      return !ch.worldId || ch.worldId === world.id || ch.worldId === 'global' || ch.worldId === 'guest';
+    });
+    const chapterExcludableCount = excludableNpcs.filter(ch => chapterNpcIdSet.has(ch.id)).length;
     const activeExcludedNpcCount = excludableNpcs.filter(ch => (draft.excludedNpcIds || []).includes(ch.id)).length;
     const npcExclScope = makeScopedRegistry();
     const npcExclAcc = makeAccordion(
       'exclude-npcs',
       '进阶：剔除指定配角',
-      activeExcludedNpcCount > 0 ? `已剔除 ${activeExcludedNpcCount} 位` : '可选',
+      activeExcludedNpcCount > 0 ? `已剔除 ${activeExcludedNpcCount} 位` : `可选 · ${excludableNpcs.length} 位`,
       bodyEl => {
-        const npcSearch = el('input', 'ks-opening-input');
+        const npcToolbar = el('div', 'ks-npc-exclude-toolbar');
+        const npcSearch = el('input', 'ks-opening-input ks-npc-exclude-search');
         npcSearch.type = 'search';
         npcSearch.id = 'ks-exclude-npc-search';
-        npcSearch.placeholder = '按名字筛选配角…';
+        npcSearch.placeholder = '按姓名、阵营或头衔筛选配角…';
         npcSearch.value = excludeNpcSearch;
+
+        const scopeWrap = el('div', 'ks-npc-exclude-scopes');
+        const npcScopeBtns = [];
+        const makeNpcScopeBtn = (val, label) => {
+          const b = el('button', `ks-npc-scope-btn${npcExcludeScope === val ? ' is-active' : ''}`, label);
+          b.type = 'button';
+          b.setAttribute('data-ks-npc-scope', val);
+          b.setAttribute('aria-pressed', npcExcludeScope === val ? 'true' : 'false');
+          npcScopeBtns.push({ btn: b, val });
+          scopeWrap.appendChild(b);
+          return b;
+        };
+        makeNpcScopeBtn('all', `全部配角 (${excludableNpcs.length})`);
+        makeNpcScopeBtn('chapter', `仅本章出场 (${chapterExcludableCount})`);
+        makeNpcScopeBtn('excluded', `已剔除 (${activeExcludedNpcCount})`);
+        appendAll(npcToolbar, [npcSearch, scopeWrap]);
+
         const chipGrid = el('div', 'ks-opening-npc-chip-grid');
 
         const renderNpcChips = () => {
           npcExclScope.clear();
           clearNode(chipGrid);
+          npcScopeBtns.forEach(({ btn, val }) => {
+            const act = npcExcludeScope === val;
+            if (btn.classList) btn.classList.toggle('is-active', act);
+            btn.setAttribute('aria-pressed', act ? 'true' : 'false');
+          });
           const q = excludeNpcSearch.trim().toLowerCase();
-          const filtered = excludableNpcs.filter(ch => {
+          const scopedList = excludableNpcs.filter(ch => {
+            if (npcExcludeScope === 'chapter') return chapterNpcIdSet.has(ch.id);
+            if (npcExcludeScope === 'excluded') return (draft.excludedNpcIds || []).includes(ch.id);
+            return true;
+          });
+          const filtered = scopedList.filter(ch => {
             if (!q) return true;
             const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
-            const hay = `${pres.openingName} ${pres.subLabel}`.toLowerCase();
+            const hay = [
+              pres.openingName,
+              pres.titleText,
+              pres.subLabel,
+              pres.identityTag,
+              pres.hasSpoilerMask ? '' : ch.faction,
+            ].filter(Boolean).join(' ').toLowerCase();
             return hay.includes(q);
           });
           if (!filtered.length) {
-            chipGrid.appendChild(el('span', 'ks-opening-sec-hint', '没有匹配的配角。'));
+            chipGrid.appendChild(el('span', 'ks-opening-sec-hint', npcExcludeScope === 'excluded' && !q ? '暂未剔除任何配角。' : '没有匹配的配角。'));
             return;
           }
           filtered.forEach(ch => {
@@ -25687,17 +27727,23 @@ const KSSkills = (() => {
           });
         };
 
+        npcScopeBtns.forEach(({ btn, val }) => {
+          onUi(btn, 'click', () => {
+            npcExcludeScope = val;
+            renderNpcChips();
+          });
+        });
         onUi(npcSearch, 'input', () => {
           excludeNpcSearch = npcSearch.value;
           renderNpcChips();
         });
-        appendAll(bodyEl, [npcSearch, chipGrid]);
+        appendAll(bodyEl, [npcToolbar, chipGrid]);
         renderNpcChips();
       },
       { id: 'ks-exclude-npc-accordion' },
     );
     protagSec.appendChild(npcExclAcc.wrap);
-    body.appendChild(protagSec);
+    step2Panel.appendChild(protagSec);
 
     // --- Section 04: Character Creator (Compact Core Grid + 5 Default-Closed Accordions) ---
     const charSec = makeSection('04', '主角档案与初始设定', '可留空自动补全', 'ks-sec-char');
@@ -26857,39 +28903,92 @@ const KSSkills = (() => {
       charSec.appendChild(personaFooter);
     }
 
-    body.appendChild(charSec);
+    step2Panel.appendChild(charSec);
 
-    // --- Section 05: Starting Companions (Pillar B: Search, Compact Filter & Inline Affinity/Trust/Form) ---
+    // --- Section 05 (Step 3): Starting Companions 2x3 Portrait Gallery + Detail Modal ---
+    const excludedNpcSet = new Set(Array.isArray(draft.excludedNpcIds) ? draft.excludedNpcIds : []);
+    const hiddenGallerySet = new Set(
+      (Array.isArray(hiddenViewCharIds) ? hiddenViewCharIds : [hiddenViewCharIds]).filter(Boolean),
+    );
+    const sortFreeModeCurrentWorldFirst = list => {
+      if (!isFreeMode || compWorldFilter !== 'all') return list;
+      const curW = [];
+      const otherW = [];
+      list.forEach(c => {
+        if (c.worldId === world.id) curW.push(c);
+        else otherW.push(c);
+      });
+      return [...curW, ...otherW];
+    };
+    const isHiddenFromGallery = ch => {
+      if (hiddenGallerySet.has(ch.id)) return true;
+      if (excludedNpcSet.has(ch.id)) return true;
+      if (
+        !isCanonPlay
+        && isExclusiveGenderCounterpart(ch)
+        && draft.protagonistDispositions?.[ch.id] === 'exclude'
+      ) {
+        return true;
+      }
+      return false;
+    };
+    const chapterGalleryChars = sortFreeModeCurrentWorldFirst(
+      allViewChars.filter(ch => !isHiddenFromGallery(ch)),
+    );
+    const worldAllGalleryChars = sortFreeModeCurrentWorldFirst(
+      getAllCharacters().filter(ch => {
+        if (isHiddenFromGallery(ch)) return false;
+        if (isCharDeadAtChapter(ch, chapter.num, isFreeMode)) return false;
+        if (isFreeMode) return true;
+        return !ch.worldId || ch.worldId === world.id || ch.worldId === 'global' || ch.worldId === 'guest';
+      }),
+    );
+    const COMP_PAGE_SIZE = 6;
+
     const compSec = makeSection(
       '05',
       '初始同行者',
-      isFreeMode ? `跨世界可选 ${allViewChars.length} 位` : `已选 ${selectedCompCount} / ${allViewChars.length} 位`,
+      isFreeMode ? `跨世界可选 ${worldAllGalleryChars.length} 位` : `已选 ${selectedCompCount} / 本章 ${chapterGalleryChars.length} 位`,
       'ks-sec-companions',
     );
     const compSecHint = compSec.querySelector?.('.ks-opening-sec-hint');
 
-    const compToolbar = el('div', 'ks-opening-comp-toolbar');
+    const compToolbar = el('div', 'ks-comp-toolbar ks-opening-comp-toolbar');
     compToolbar.id = 'ks-comp-toolbar';
-    const tbRow1 = el('div', 'ks-opening-comp-toolbar-row');
+    const tbRow1 = el('div', 'ks-comp-toolbar-row ks-opening-comp-toolbar-row');
+
+    const scopeBar = el('div', 'ks-comp-scope-bar ks-opening-seg-group');
+    const filterChapterBtn = el('button', 'ks-comp-scope-btn ks-opening-seg-btn', `仅本章出场 (${chapterGalleryChars.length})`);
+    filterChapterBtn.type = 'button';
+    filterChapterBtn.setAttribute('data-ks-comp-scope', 'chapter');
+    filterChapterBtn.setAttribute('data-ks-comp-filter', 'all');
+
+    const filterWorldAllBtn = el('button', 'ks-comp-scope-btn ks-opening-seg-btn', `${isFreeMode ? '全员' : '本世界全员'} (${worldAllGalleryChars.length})`);
+    filterWorldAllBtn.type = 'button';
+    filterWorldAllBtn.setAttribute('data-ks-comp-scope', 'all');
+    filterWorldAllBtn.setAttribute('data-ks-comp-filter', 'world-all');
+
+    const filterSelBtn = el('button', 'ks-comp-scope-btn ks-opening-seg-btn', `仅看已选 (${selectedCompCount})`);
+    filterSelBtn.type = 'button';
+    filterSelBtn.setAttribute('data-ks-comp-scope', 'selected');
+    filterSelBtn.setAttribute('data-ks-comp-filter', 'selected');
+    appendAll(scopeBar, [filterChapterBtn, filterWorldAllBtn, filterSelBtn]);
 
     const compSearch = el('input', 'ks-opening-input ks-opening-comp-search');
     compSearch.type = 'search';
     compSearch.id = 'ks-comp-search';
-    compSearch.placeholder = '搜索伙伴名字或身份…';
+    compSearch.placeholder = '搜索角色名、头衔、阵营或简介…';
     compSearch.value = compSearchQuery;
-
-    const filterGroup = el('div', 'ks-opening-seg-group');
-    const filterSelBtn = el('button', 'ks-opening-seg-btn', `仅看已选 (${selectedCompCount})`);
-    filterSelBtn.type = 'button';
-    filterSelBtn.setAttribute('data-ks-comp-filter', 'selected');
-    const filterAllBtn = el('button', 'ks-opening-seg-btn', `展开全部 (${allViewChars.length})`);
-    filterAllBtn.type = 'button';
-    filterAllBtn.setAttribute('data-ks-comp-filter', 'all');
-    appendAll(filterGroup, [filterSelBtn, filterAllBtn]);
-    appendAll(tbRow1, [compSearch, filterGroup]);
+    appendAll(tbRow1, [scopeBar, compSearch]);
     compToolbar.appendChild(tbRow1);
 
-    const tbRow2 = el('div', 'ks-opening-comp-toolbar-row');
+    const searchCrossHint = el('div', 'ks-comp-search-hint', '');
+    searchCrossHint.setAttribute('data-ks-comp-search-hint', '1');
+    searchCrossHint.hidden = true;
+    if (searchCrossHint.style) searchCrossHint.style.display = 'none';
+    compToolbar.appendChild(searchCrossHint);
+
+    const tbRow2 = el('div', 'ks-comp-toolbar-row ks-opening-comp-toolbar-row');
     const worldFilterGroup = el('div', 'ks-opening-seg-group');
     const worldFilterBtns = [];
     if (isFreeMode) {
@@ -26917,32 +29016,435 @@ const KSSkills = (() => {
       'div',
       'ks-opening-comp-range-hint',
       isCanonPlay
-        ? '可微调初始关系数值（好感 -100~100 · 信任 0~100）'
-        : '自建主角模式下非亲友角色默认采用初识关系上限（好感 ≤25 · 信任 ≤30），可按需手动调高（好感 -100~100 · 信任 0~100）',
+        ? '点击立绘可查看角色完整档案与形态；可直接勾选同行并微调初始好感（-100~100）与信任（0~100）'
+        : '点击立绘可查看角色完整档案；非亲友默认初识上限（好感 ≤25 · 信任 ≤30），可按需自由调高',
     ));
     compSec.appendChild(compToolbar);
 
-    const compGrid = el('div', 'ks-opening-comp-grid');
+    const compGrid = el('div', 'ks-comp-gallery ks-opening-comp-grid');
     compGrid.id = 'ks-comp-grid';
-    const compExpandSlot = el('div');
-    compExpandSlot.id = 'ks-comp-expand-slot';
-    appendAll(compSec, [compGrid, compExpandSlot]);
+    const compPaginationSlot = el('div');
+    compPaginationSlot.id = 'ks-comp-expand-slot';
+    appendAll(compSec, [compGrid, compPaginationSlot]);
 
     const compScope = makeScopedRegistry();
 
+    const formatCharAppearanceText = appVal => {
+      if (!appVal) return '';
+      if (typeof appVal === 'string') return safeText(appVal).trim();
+      if (typeof appVal === 'object' && !Array.isArray(appVal)) {
+        return ['外貌', '上装', '下装', '饰品', '其他']
+          .map(k => {
+            const v = safeText(appVal[k]).trim();
+            return v ? `${k}：${v}` : '';
+          })
+          .filter(Boolean)
+          .join('；');
+      }
+      return '';
+    };
+
+    let renderCompanionGridRef = null;
+    const openCharDetailModal = ch => {
+      if (!ch || destroyed || !DOC) return null;
+      closeCharDetailModal();
+      const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+      const effDefaults = resolveEffectiveDefaultAffinity(ch, draft.identityMode);
+      const chapterDefaultForm = resolveDefaultFormForChapter(ch, chapter.num, isFreeMode);
+      const defaultUnlockedForm = pres.unlockedForms.length && !pres.unlockedForms.includes(chapterDefaultForm)
+        ? pres.unlockedForms[0]
+        : chapterDefaultForm;
+      const curSel = draft.companions[ch.id] || {
+        present: false,
+        form: defaultUnlockedForm,
+        affection: effDefaults.affection,
+        trust: effDefaults.trust,
+      };
+      let modalForm = resolveCanonicalFormName(ch, curSel.form);
+      if (pres.unlockedForms.length && !pres.unlockedForms.includes(modalForm)) {
+        modalForm = pres.unlockedForms[0];
+      }
+      let activeVariantId = '';
+
+      const modalDisposers = [];
+      const onModal = (node, ev, fn, opts) => {
+        if (!node || typeof node.addEventListener !== 'function') return;
+        node.addEventListener(ev, fn, opts);
+        modalDisposers.push(() => {
+          try { node.removeEventListener?.(ev, fn, opts); } catch {}
+        });
+      };
+
+      const backdrop = el('div', 'ks-char-modal-backdrop');
+      backdrop.setAttribute('data-ks-char-detail-modal', ch.id);
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      backdrop.setAttribute('aria-label', `${pres.titleText} 角色档案`);
+
+      const cleanup = () => {
+        while (modalDisposers.length > 0) {
+          const fn = modalDisposers.pop();
+          try { fn(); } catch {}
+        }
+        removeNode(backdrop);
+        if (activeCharModalClose === cleanup) activeCharModalClose = null;
+      };
+      activeCharModalClose = cleanup;
+
+      const dialog = el('div', 'ks-char-modal');
+      const closeBtn = el('button', 'ks-char-modal-close', '×');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('data-ks-char-modal-close', '1');
+      closeBtn.setAttribute('aria-label', '关闭角色档案');
+      onModal(closeBtn, 'click', cleanup);
+      dialog.appendChild(closeBtn);
+
+      // Left/Top: Full HD Portrait + Form / Safe Variant Switcher
+      const visualCol = el('div', 'ks-char-modal-visual');
+      const modalImg = el('img', 'ks-char-modal-img');
+      modalImg.alt = pres.titleText;
+      modalImg.decoding = 'async';
+      modalImg.referrerPolicy = 'no-referrer';
+      modalImg.draggable = false;
+      const modalFallback = el('div', 'ks-comp-portrait-fallback', pres.monogram);
+      modalFallback.hidden = true;
+      if (modalFallback.style) modalFallback.style.display = 'none';
+
+      const applyModalPortrait = (url, cropHint = 'fullbody') => {
+        const cleanUrl = safeText(url).trim();
+        if (!cleanUrl) {
+          modalImg.hidden = true;
+          if (modalImg.style) modalImg.style.display = 'none';
+          modalFallback.hidden = false;
+          if (modalFallback.style) modalFallback.style.display = '';
+          return;
+        }
+        modalImg.hidden = false;
+        if (modalImg.style) modalImg.style.display = '';
+        modalFallback.hidden = true;
+        if (modalFallback.style) modalFallback.style.display = 'none';
+        if (cropHint === 'fullbody' || cropHint === 'splash') modalImg.setAttribute('data-ks-crop', cropHint);
+        else modalImg.removeAttribute('data-ks-crop');
+        attachSafeDualImage(modalImg, cleanUrl, {
+          onAllFailed: () => {
+            modalImg.hidden = true;
+            if (modalImg.style) modalImg.style.display = 'none';
+            modalFallback.hidden = false;
+            if (modalFallback.style) modalFallback.style.display = '';
+          },
+        });
+      };
+
+      const initPortraitUrl = resolvePortraitUrlSafe(ch.id, modalForm, ch.portraitUrl, ch.avatarUrl);
+      const initCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalForm, initPortraitUrl);
+      applyModalPortrait(initPortraitUrl, initCrop);
+      appendAll(visualCol, [modalFallback, modalImg]);
+
+      const variantDisposers = [];
+      const clearVariantDisposers = () => {
+        while (variantDisposers.length > 0) {
+          const fn = variantDisposers.pop();
+          try { fn(); } catch {}
+        }
+      };
+      const onVariant = (node, ev, fn, opts) => {
+        if (!node || typeof node.addEventListener !== 'function') return;
+        node.addEventListener(ev, fn, opts);
+        variantDisposers.push(() => {
+          try { node.removeEventListener?.(ev, fn, opts); } catch {}
+        });
+      };
+      modalDisposers.push(clearVariantDisposers);
+
+      const getSafeVariantsForActiveForm = () => {
+        if (!Array.isArray(ch.portraitVariants) || !ch.portraitVariants.length) return [];
+        const curFormCanonical = resolveCanonicalFormName(ch, modalForm);
+        return ch.portraitVariants.filter(v => {
+          if (!v || typeof v !== 'object') return false;
+          if (v.safe === false || v.masked) return false;
+          const vUrl = safeText(v.v || v.url || v.h).trim();
+          if (!vUrl) return false;
+          const scope = safeText(v.formScope).trim();
+          if (!scope) return true;
+          const canonicalScope = resolveCanonicalFormName(ch, scope);
+          if (
+            pres.unlockedForms.length > 0
+            && !pres.unlockedForms.includes(canonicalScope)
+            && !pres.unlockedForms.includes(scope)
+          ) {
+            return false;
+          }
+          return canonicalScope === curFormCanonical || scope === modalForm;
+        });
+      };
+
+      const hasFormPills = pres.showFormSelector && pres.unlockedForms.length > 1;
+      const varWrap = el('div', 'ks-char-modal-variants');
+      visualCol.appendChild(varWrap);
+
+      const renderModalVariants = () => {
+        clearVariantDisposers();
+        clearNode(varWrap);
+        const safeVariants = getSafeVariantsForActiveForm();
+        if (!hasFormPills && safeVariants.length === 0) {
+          varWrap.hidden = true;
+          if (varWrap.style) varWrap.style.display = 'none';
+          return;
+        }
+        varWrap.hidden = false;
+        if (varWrap.style) varWrap.style.display = '';
+        const allVarBtns = [];
+        const syncVarBtnStates = () => {
+          allVarBtns.forEach(({ btn, kind, val }) => {
+            const isAct = kind === 'form'
+              ? (!activeVariantId && modalForm === val)
+              : (activeVariantId === val);
+            if (btn.classList) btn.classList.toggle('is-active', isAct);
+            btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+          });
+        };
+        if (hasFormPills) {
+          pres.unlockedForms.forEach(formName => {
+            const fb = el('button', 'ks-char-modal-variant-btn', formName);
+            fb.type = 'button';
+            fb.setAttribute('data-ks-char-modal-form', formName);
+            onVariant(fb, 'click', () => {
+              modalForm = resolveCanonicalFormName(ch, formName);
+              activeVariantId = '';
+              draft.companions[ch.id] = {
+                ...(draft.companions[ch.id] || curSel),
+                form: modalForm,
+                formCustomized: true,
+              };
+              const nextPUrl = resolvePortraitUrlSafe(ch.id, modalForm, ch.portraitUrl, ch.avatarUrl);
+              const nextCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalForm, nextPUrl);
+              applyModalPortrait(nextPUrl, nextCrop);
+              renderModalVariants();
+              persistDraft();
+              updateLivePreviewPanel();
+              renderCompanionGridRef?.();
+            });
+            allVarBtns.push({ btn: fb, kind: 'form', val: formName });
+            varWrap.appendChild(fb);
+          });
+        } else if (safeVariants.length > 0) {
+          const baseBtn = el('button', 'ks-char-modal-variant-btn is-active', '默认立绘');
+          baseBtn.type = 'button';
+          baseBtn.setAttribute('data-ks-char-modal-variant', '');
+          onVariant(baseBtn, 'click', () => {
+            activeVariantId = '';
+            const baseUrl = resolvePortraitUrlSafe(ch.id, modalForm, ch.portraitUrl, ch.avatarUrl);
+            applyModalPortrait(baseUrl, resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalForm, baseUrl));
+            syncVarBtnStates();
+          });
+          allVarBtns.push({ btn: baseBtn, kind: 'variant', val: '' });
+          varWrap.appendChild(baseBtn);
+        }
+        safeVariants.forEach(v => {
+          const vUrl = safeText(v.v || v.url || v.h).trim();
+          const shortLbl = safeText(v.label || v.key || '换装').replace(/^[^·]+·/, '').trim() || '换装';
+          const vb = el('button', 'ks-char-modal-variant-btn', shortLbl);
+          vb.type = 'button';
+          vb.setAttribute('data-ks-char-modal-variant', v.id);
+          onVariant(vb, 'click', () => {
+            activeVariantId = v.id;
+            applyModalPortrait(vUrl, 'fullbody');
+            syncVarBtnStates();
+          });
+          allVarBtns.push({ btn: vb, kind: 'variant', val: v.id });
+          varWrap.appendChild(vb);
+        });
+        syncVarBtnStates();
+      };
+      renderModalVariants();
+
+      // Right/Bottom: Info, Summary, Attitude & Live Controls
+      const contentCol = el('div', 'ks-char-modal-content');
+      const mHead = el('div', 'ks-char-modal-head');
+      mHead.appendChild(el('h3', 'ks-char-modal-name', pres.titleText));
+      if (pres.subLabel) mHead.appendChild(el('div', 'ks-char-modal-title', pres.subLabel));
+      contentCol.appendChild(mHead);
+
+      const tagItems = [
+        !pres.hasSpoilerMask && ch.faction ? `阵营：${ch.faction}` : '',
+        ch.race ? `种族/定位：${ch.race}` : '',
+        ch.gender && ch.gender !== '未指定' ? `性别：${ch.gender}` : '',
+        formatCompanionTierLabel(ch.tier) ? `战力：${formatCompanionTierLabel(ch.tier)}` : '',
+      ].filter(Boolean);
+      if (tagItems.length > 0) {
+        const tagWrap = el('div', 'ks-char-modal-tags');
+        tagItems.forEach(t => tagWrap.appendChild(el('span', 'ks-char-modal-tag', t)));
+        contentCol.appendChild(tagWrap);
+      }
+
+      const fullSummary = safeText(pres.summaryText || ch.summary || ch.bio).trim();
+      if (fullSummary) {
+        const sec = el('div', 'ks-char-modal-section');
+        sec.appendChild(el('div', 'ks-opening-label', '角色简介'));
+        sec.appendChild(el('p', 'ks-char-modal-summary', fullSummary));
+        contentCol.appendChild(sec);
+      }
+
+      const personalityText = !pres.hasSpoilerMask ? safeText(ch.personality).trim() : '';
+      const appearanceText = !pres.hasSpoilerMask ? formatCharAppearanceText(ch.appearance) : '';
+      if (personalityText || appearanceText) {
+        const sec = el('div', 'ks-char-modal-section');
+        sec.appendChild(el('div', 'ks-opening-label', '性格与外貌要点'));
+        if (personalityText) sec.appendChild(el('p', 'ks-char-modal-summary', `性格：${personalityText}`));
+        if (appearanceText) sec.appendChild(el('p', 'ks-char-modal-summary', appearanceText));
+        contentCol.appendChild(sec);
+      }
+
+      // Attitude & live relationship steppers
+      const attBox = el('div', 'ks-char-modal-attitude');
+      const curState = draft.companions[ch.id] || curSel;
+      const curAffInit = clampInt(curState.affection, -100, 100, effDefaults.affection);
+      const curTrustInit = clampInt(curState.trust, 0, 100, effDefaults.trust);
+      const attStageDesc = el('div', 'ks-opening-hint', '');
+      const syncModalAttDesc = (affVal, trustVal) => {
+        const aSt = affectionStageFor(affVal);
+        const tSt = trustStageFor(trustVal);
+        attStageDesc.textContent = `初始关系：好感 ${affVal}（${aSt?.name || '陌生'}） · 信任 ${trustVal}（${tSt?.name || '有限协作'}）`;
+      };
+      syncModalAttDesc(curAffInit, curTrustInit);
+
+      const makeModalStepper = (label, dataAttr, min, max, fallbackVal, initVal, stageFn, onCommitVal) => {
+        const wrap = el('div', 'ks-opening-stepper');
+        wrap.appendChild(el('span', 'ks-opening-stepper-lbl', label));
+        const mBtn = el('button', 'ks-opening-stepper-btn', '−');
+        mBtn.type = 'button';
+        const inp = el('input', 'ks-opening-num-input');
+        inp.type = 'number';
+        inp.min = String(min);
+        inp.max = String(max);
+        inp.value = String(initVal);
+        inp.setAttribute(dataAttr, ch.id);
+        const pBtn = el('button', 'ks-opening-stepper-btn', '+');
+        pBtn.type = 'button';
+        const stTag = el('span', 'ks-opening-stage-tag', stageFn(initVal)?.name || '');
+        const applyVal = rawV => {
+          const v = clampInt(rawV, min, max, fallbackVal);
+          inp.value = String(v);
+          stTag.textContent = stageFn(v)?.name || '';
+          onCommitVal(v);
+          const latest = draft.companions[ch.id] || curSel;
+          syncModalAttDesc(
+            clampInt(latest.affection, -100, 100, effDefaults.affection),
+            clampInt(latest.trust, 0, 100, effDefaults.trust),
+          );
+          persistDraft();
+          updateLivePreviewPanel();
+          renderCompanionGridRef?.();
+        };
+        onModal(mBtn, 'click', () => applyVal(clampInt(inp.value, min, max, fallbackVal) - 5));
+        onModal(pBtn, 'click', () => applyVal(clampInt(inp.value, min, max, fallbackVal) + 5));
+        bindNumericDraftInput(inp, { min, max, fallback: fallbackVal, onValid: applyVal }, onModal);
+        appendAll(wrap, [mBtn, inp, pBtn, stTag]);
+        return wrap;
+      };
+
+      const mAffStep = makeModalStepper(
+        '好感',
+        'data-ks-char-modal-aff',
+        -100,
+        100,
+        effDefaults.affection,
+        curAffInit,
+        affectionStageFor,
+        v => {
+          draft.companions[ch.id] = { ...(draft.companions[ch.id] || curSel), affection: v, affectionCustomized: true };
+        },
+      );
+      const mTrustStep = makeModalStepper(
+        '信任',
+        'data-ks-char-modal-trust',
+        0,
+        100,
+        effDefaults.trust,
+        curTrustInit,
+        trustStageFor,
+        v => {
+          draft.companions[ch.id] = { ...(draft.companions[ch.id] || curSel), trust: v, trustCustomized: true };
+        },
+      );
+      appendAll(attBox, [attStageDesc, mAffStep, mTrustStep]);
+      contentCol.appendChild(attBox);
+
+      const mActions = el('div', 'ks-char-modal-actions');
+      const modalToggleBtn = el('button', 'ks-opening-btn ks-opening-btn-primary', '');
+      modalToggleBtn.type = 'button';
+      modalToggleBtn.setAttribute('data-ks-char-modal-toggle', ch.id);
+      const syncModalToggleBtn = () => {
+        const isPresNow = Boolean(draft.companions[ch.id]?.present);
+        modalToggleBtn.textContent = isPresNow ? '✓ 已设为初始同行者（点击取消）' : '+ 设为初始同行者';
+        if (modalToggleBtn.classList) modalToggleBtn.classList.toggle('is-active', isPresNow);
+      };
+      syncModalToggleBtn();
+      onModal(modalToggleBtn, 'click', () => {
+        const nextChecked = !Boolean(draft.companions[ch.id]?.present);
+        draft.companions[ch.id] = {
+          ...(draft.companions[ch.id] || curSel),
+          present: nextChecked,
+          presentCustomized: true,
+          autoDefaultedCh2: false,
+        };
+        if (nextChecked && isExclusiveGenderCounterpart(ch)) {
+          const twinId = safeText(ch.exclusiveTwinId).trim();
+          if (twinId && draft.companions[twinId]?.present && !isExclusivePairDualEnabled(draft, ch.id, twinId)) {
+            draft.companions[twinId] = { ...draft.companions[twinId], present: false };
+          }
+        }
+        persistDraft();
+        if (nextChecked && ch.worldId && ch.worldId !== draft.worldId) {
+          triggerCrossWorldPrefetch(ch.worldId);
+        }
+        syncModalToggleBtn();
+        updateTopSummaryChips();
+        updateLivePreviewPanel();
+        if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+        renderCompanionGridRef?.();
+      });
+      const doneBtn = el('button', 'ks-opening-btn ks-opening-btn-ghost', '关闭');
+      doneBtn.type = 'button';
+      onModal(doneBtn, 'click', cleanup);
+      appendAll(mActions, [modalToggleBtn, doneBtn]);
+      contentCol.appendChild(mActions);
+
+      appendAll(dialog, [visualCol, contentCol]);
+      backdrop.appendChild(dialog);
+
+      onModal(backdrop, 'click', ev => {
+        if (ev?.target === backdrop) cleanup();
+      });
+      onModal(DOC, 'keydown', ev => {
+        if (ev?.key === 'Escape') {
+          ev.preventDefault?.();
+          cleanup();
+        }
+      });
+
+      root.appendChild(backdrop);
+      return backdrop;
+    };
+
     const syncCompanionFilterUi = () => {
-      const selCountNow = allViewChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
-      const effectiveMode = (compFilterMode === 'selected' && selCountNow > 0) ? 'selected' : 'all';
+      const selCountNow = worldAllGalleryChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present).length;
+      const effectiveMode = compFilterMode === 'selected' || compFilterMode === 'all' ? compFilterMode : 'chapter';
+      filterChapterBtn.textContent = `仅本章出场 (${chapterGalleryChars.length})`;
+      filterWorldAllBtn.textContent = `${isFreeMode ? '全员' : '本世界全员'} (${worldAllGalleryChars.length})`;
       filterSelBtn.textContent = `仅看已选 (${selCountNow})`;
-      filterAllBtn.textContent = `展开全部 (${allViewChars.length})`;
-      if (filterSelBtn.classList) filterSelBtn.classList.toggle('is-active', effectiveMode === 'selected');
-      if (filterAllBtn.classList) filterAllBtn.classList.toggle('is-active', effectiveMode === 'all');
-      filterSelBtn.setAttribute('aria-pressed', effectiveMode === 'selected' ? 'true' : 'false');
-      filterAllBtn.setAttribute('aria-pressed', effectiveMode === 'all' ? 'true' : 'false');
+      [
+        { btn: filterChapterBtn, active: effectiveMode === 'chapter' },
+        { btn: filterWorldAllBtn, active: effectiveMode === 'all' },
+        { btn: filterSelBtn, active: effectiveMode === 'selected' },
+      ].forEach(({ btn, active }) => {
+        if (btn.classList) btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       if (compSecHint) {
         compSecHint.textContent = isFreeMode
-          ? `已选 ${selCountNow} / 跨世界 ${allViewChars.length} 位`
-          : `已选 ${selCountNow} / ${allViewChars.length} 位`;
+          ? `已选 ${selCountNow} / 跨世界 ${worldAllGalleryChars.length} 位`
+          : `已选 ${selCountNow} / 本章 ${chapterGalleryChars.length} · 全员 ${worldAllGalleryChars.length} 位`;
       }
       worldFilterBtns.forEach(({ btn, wid }) => {
         if (btn.classList) btn.classList.toggle('is-active', compWorldFilter === wid);
@@ -26953,19 +29455,22 @@ const KSSkills = (() => {
     const renderCompanionGrid = () => {
       compScope.clear();
       clearNode(compGrid);
-      clearNode(compExpandSlot);
+      clearNode(compPaginationSlot);
 
-      const { selCountNow, effectiveMode } = syncCompanionFilterUi();
+      const { effectiveMode } = syncCompanionFilterUi();
       const q = compSearchQuery.trim().toLowerCase();
 
-      const worldScoped = isFreeMode && compWorldFilter !== 'all'
-        ? allViewChars.filter(ch => ch.worldId === compWorldFilter)
-        : allViewChars;
+      const applyWorldSubFilter = list => (
+        isFreeMode && compWorldFilter !== 'all'
+          ? list.filter(ch => ch.worldId === compWorldFilter)
+          : list
+      );
 
-      let displayChars = worldScoped;
+      let displayChars = [];
       if (q) {
-        // STRICT spoiler-safe search: NEVER match hidden real name/codename/aliases/faction when masked!
-        displayChars = worldScoped.filter(ch => {
+        // STRICT spoiler-safe search across FULL world roster (even if currently on "仅本章出场")!
+        const searchPool = applyWorldSubFilter(worldAllGalleryChars);
+        displayChars = searchPool.filter(ch => {
           const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
           const safeHay = [
             pres.openingName,
@@ -26973,21 +29478,42 @@ const KSSkills = (() => {
             pres.subLabel,
             pres.identityTag,
             pres.hasSpoilerMask ? '' : ch.faction,
+            pres.summaryText,
           ].filter(Boolean).join(' ').toLowerCase();
           return safeHay.includes(q);
         });
-      } else if (effectiveMode === 'selected') {
-        displayChars = worldScoped.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present);
+        const showCrossHint = effectiveMode === 'chapter' && !isFreeMode;
+        searchCrossHint.hidden = !showCrossHint;
+        if (searchCrossHint.style) searchCrossHint.style.display = showCrossHint ? '' : 'none';
+        if (showCrossHint) {
+          searchCrossHint.textContent = `已跨本世界全员搜索（共匹配 ${displayChars.length} 位角色）`;
+        }
+      } else {
+        searchCrossHint.hidden = true;
+        if (searchCrossHint.style) searchCrossHint.style.display = 'none';
+        if (effectiveMode === 'selected') {
+          displayChars = applyWorldSubFilter(worldAllGalleryChars).filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present);
+        } else if (effectiveMode === 'all') {
+          displayChars = applyWorldSubFilter(worldAllGalleryChars);
+        } else {
+          displayChars = applyWorldSubFilter(chapterGalleryChars);
+        }
       }
 
-      if (!displayChars.length) {
+      const totalPages = Math.max(1, Math.ceil(displayChars.length / COMP_PAGE_SIZE));
+      if (compPage > totalPages) compPage = totalPages;
+      if (compPage < 1) compPage = 1;
+      const pageStart = (compPage - 1) * COMP_PAGE_SIZE;
+      const pageChars = displayChars.slice(pageStart, pageStart + COMP_PAGE_SIZE);
+
+      if (!pageChars.length) {
         compGrid.appendChild(el(
           'div',
           'ks-opening-note',
           q ? `未找到与「${compSearchQuery.trim()}」匹配的伙伴。` : '当前筛选条件下暂无可选同行者，你将独自启程。',
         ));
       } else {
-        displayChars.forEach(ch => {
+        pageChars.forEach(ch => {
           const isExcluded = excludedSet.has(ch.id);
           const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
           const chapterDefaultForm = resolveDefaultFormForChapter(ch, chapter.num, isFreeMode);
@@ -27008,28 +29534,58 @@ const KSSkills = (() => {
 
           const card = el(
             'div',
-            `ks-opening-comp-card${isExcluded ? ' is-excluded' : (sel.present ? ' is-present' : '')}`,
+            `ks-comp-card ks-opening-comp-card${isExcluded ? ' is-excluded' : (sel.present ? ' is-present' : '')}`,
           );
           card.setAttribute('data-ks-companion-card', ch.id);
 
-          const head = el('div', 'ks-opening-comp-head');
-          const avatarUrl = resolveAvatarUrlSafe(ch.id, currentForm, ch.avatarUrl, ch.portraitUrl);
-          const avatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, currentForm, avatarUrl);
-          const avatarWrap = el('div');
-          avatarWrap.appendChild(buildAvatarNode(pres.monogram, ch.avatarBg, avatarUrl, pres.openingName, avatarCrop));
+          // Top: Vertical HD Portrait Area (Spec §3.1)
+          const portraitBox = el('div', 'ks-comp-portrait');
+          portraitBox.setAttribute('data-ks-char-detail-trigger', ch.id);
+          const fallbackMono = el('div', 'ks-comp-portrait-fallback', pres.monogram);
+          if (fallbackMono.style) fallbackMono.style.background = safeCssColor(ch.avatarBg, '#334155');
+          portraitBox.appendChild(fallbackMono);
 
-          const info = el('div', 'ks-opening-comp-info');
-          info.appendChild(el('div', 'ks-opening-comp-name', pres.titleText));
-          const displayTier = formatCompanionTierLabel(ch.tier);
-          const subLineText = [pres.subLabel, displayTier].filter(Boolean).join(' · ');
-          info.appendChild(el('div', 'ks-opening-comp-sub', subLineText));
-          appendAll(head, [avatarWrap, info]);
+          let portraitImgRef = null;
+          const renderCardPortraitImg = formKey => {
+            if (portraitImgRef) {
+              removeNode(portraitImgRef);
+              portraitImgRef = null;
+            }
+            const pUrl = resolvePortraitUrlSafe(ch.id, formKey, ch.portraitUrl, ch.avatarUrl);
+            const pCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, formKey, pUrl);
+            if (pUrl) {
+              const img = el('img', 'ks-comp-portrait-img');
+              img.alt = pres.openingName;
+              img.loading = 'lazy';
+              img.decoding = 'async';
+              img.referrerPolicy = 'no-referrer';
+              img.draggable = false;
+              if (pCrop === 'fullbody' || pCrop === 'splash') {
+                img.setAttribute('data-ks-crop', pCrop);
+              }
+              attachSafeDualImage(img, pUrl, {
+                onAllFailed: () => {
+                  if (img.style) img.style.display = 'none';
+                  img.hidden = true;
+                },
+              });
+              portraitImgRef = img;
+              if (portraitBox.firstChild && portraitBox.insertBefore) {
+                portraitBox.insertBefore(img, portraitBox.children[1] || null);
+              } else {
+                portraitBox.appendChild(img);
+              }
+            }
+          };
+          renderCardPortraitImg(currentForm);
+          portraitBox.appendChild(el('div', 'ks-comp-portrait-scrim'));
 
           if (isExcluded) {
-            const restoreBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '恢复角色');
+            const restoreBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost ks-comp-toggle-badge', '恢复角色');
             restoreBtn.type = 'button';
             restoreBtn.setAttribute('data-ks-restore-excluded', ch.id);
-            compScope.on(restoreBtn, 'click', () => {
+            compScope.on(restoreBtn, 'click', ev => {
+              ev?.stopPropagation?.();
               if (draft.protagonistDispositions?.[ch.id] === 'exclude') {
                 draft.protagonistDispositions[ch.id] = 'keep';
               }
@@ -27041,11 +29597,12 @@ const KSSkills = (() => {
               persistDraft();
               renderLobby();
             });
-            head.appendChild(restoreBtn);
-            card.appendChild(head);
-            const exTags = el('div', 'ks-opening-comp-tags');
-            exTags.appendChild(el('span', 'ks-opening-badge-excluded', '已剔除出世界线'));
-            card.appendChild(exTags);
+            portraitBox.appendChild(restoreBtn);
+            card.appendChild(portraitBox);
+            const exBody = el('div', 'ks-comp-card-body');
+            exBody.appendChild(el('div', 'ks-comp-card-name', pres.titleText));
+            exBody.appendChild(el('div', 'ks-comp-card-meta', '已剔除出本存档世界线'));
+            card.appendChild(exBody);
             compGrid.appendChild(card);
             return;
           }
@@ -27060,17 +29617,18 @@ const KSSkills = (() => {
             if (negAffHint.style) negAffHint.style.display = showHint ? '' : 'none';
             if (showHint) {
               const stageName = affectionStageFor(curAff)?.name || '冷淡';
-              negAffHint.textContent = `提示：该角色初始好感为负（${curAff} · ${stageName}），勾选同行将按「怀戒心暂且同行」开场；你也可直接调高上方好感/信任值。`;
+              negAffHint.textContent = `提示：初始好感为负（${curAff} · ${stageName}），将按「怀戒心暂且同行」开场。`;
             }
           };
 
-          const pillToggle = el('label', `ks-opening-comp-pill-toggle${sel.present ? ' is-checked' : ''}`);
+          const pillToggle = el('label', `ks-comp-toggle-badge ks-opening-comp-pill-toggle${sel.present ? ' is-checked' : ''}`);
           const checkbox = el('input');
           checkbox.type = 'checkbox';
           checkbox.checked = Boolean(sel.present);
           checkbox.setAttribute('data-ks-companion-toggle', ch.id);
-          const pillText = el('span', '', sel.present ? '同行 ✓' : '+ 同行');
+          const pillText = el('span', '', sel.present ? '✓ 已同行' : '+ 同行');
           appendAll(pillToggle, [checkbox, pillText]);
+          compScope.on(pillToggle, 'click', ev => ev?.stopPropagation?.());
           compScope.on(checkbox, 'change', () => {
             const checked = Boolean(checkbox.checked);
             draft.companions[ch.id] = {
@@ -27082,7 +29640,7 @@ const KSSkills = (() => {
             let switchedExclusiveCounterpart = false;
             if (checked && isExclusiveGenderCounterpart(ch)) {
               const twinId = safeText(ch.exclusiveTwinId).trim();
-              if (twinId && draft.companions[twinId]?.present) {
+              if (twinId && draft.companions[twinId]?.present && !isExclusivePairDualEnabled(draft, ch.id, twinId)) {
                 draft.companions[twinId] = { ...draft.companions[twinId], present: false };
                 switchedExclusiveCounterpart = true;
               }
@@ -27094,34 +29652,57 @@ const KSSkills = (() => {
             if (switchedExclusiveCounterpart) {
               updateTopSummaryChips();
               updateLivePreviewPanel();
+              if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
               renderCompanionGrid();
               showOpeningToast(`已选择「${pres.openingName}」同行，并自动取消互斥同位版本。`, false);
               return;
             }
+            if (compFilterMode === 'selected') {
+              updateTopSummaryChips();
+              updateLivePreviewPanel();
+              if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
+              renderCompanionGrid();
+              return;
+            }
             if (card.classList) card.classList.toggle('is-present', checked);
             if (pillToggle.classList) pillToggle.classList.toggle('is-checked', checked);
-            pillText.textContent = checked ? '同行 ✓' : '+ 同行';
+            pillText.textContent = checked ? '✓ 已同行' : '+ 同行';
             syncNegAffHint();
             updateTopSummaryChips();
             updateLivePreviewPanel();
+            if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
             syncCompanionFilterUi();
           });
-          head.appendChild(pillToggle);
-          card.appendChild(head);
+          portraitBox.appendChild(pillToggle);
 
-          if ((twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) || ch.defaultDisabled) {
-            const tags = el('div', 'ks-opening-comp-tags');
-            if (twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) tags.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
-            if (ch.defaultDisabled) tags.appendChild(el('span', 'ks-opening-badge-preview', '前瞻角色'));
-            card.appendChild(tags);
+          const detailBadgeBtn = el('button', 'ks-comp-detail-badge', '点击看档案');
+          detailBadgeBtn.type = 'button';
+          detailBadgeBtn.setAttribute('data-ks-char-detail-btn', ch.id);
+          compScope.on(detailBadgeBtn, 'click', ev => {
+            ev?.stopPropagation?.();
+            openCharDetailModal(ch);
+          });
+          portraitBox.appendChild(detailBadgeBtn);
+          compScope.on(portraitBox, 'click', () => openCharDetailModal(ch));
+          card.appendChild(portraitBox);
+
+          // Bottom: Concise 2-Line Body + Compact Meters
+          const cardBody = el('div', 'ks-comp-card-body');
+          const nameRow = el('div', 'ks-comp-card-name');
+          nameRow.appendChild(el('span', '', pres.titleText));
+          if (twinPartnerId && isPlayedSiblingTwin && ch.id === twinPartnerId) {
+            nameRow.appendChild(el('span', 'ks-opening-badge-twin', '双子搭档'));
           }
-
-          if (pres.summaryText) {
-            card.appendChild(el('p', 'ks-opening-comp-summary', pres.summaryText));
+          if (ch.defaultDisabled) {
+            nameRow.appendChild(el('span', 'ks-opening-badge-preview', '前瞻'));
           }
+          cardBody.appendChild(nameRow);
 
-          // Inline Editable Affinity & Trust Steppers (Pillar B)
-          const statsRow = el('div', 'ks-opening-comp-stats');
+          const displayTier = formatCompanionTierLabel(ch.tier);
+          const subLineText = [pres.subLabel, displayTier].filter(Boolean).join(' · ');
+          cardBody.appendChild(el('div', 'ks-comp-card-meta', subLineText));
+
+          const statsRow = el('div', 'ks-comp-card-meters ks-opening-comp-stats');
           const resetCardBtn = el('button', 'ks-opening-btn ks-opening-btn-xs ks-opening-btn-ghost', '↺ 恢复默认');
           resetCardBtn.type = 'button';
           resetCardBtn.title = '恢复角色默认好感、信任与形态';
@@ -27137,7 +29718,7 @@ const KSSkills = (() => {
           };
 
           const makeStatStepper = (label, attrName, min, max, fallbackVal, initialVal, stageResolver, onChangeVal) => {
-            const wrap = el('div', 'ks-opening-stepper');
+            const wrap = el('div', 'ks-comp-mini-meter ks-opening-stepper');
             wrap.title = `${label}范围：${min} ~ ${max}`;
             wrap.appendChild(el('span', 'ks-opening-stepper-lbl', label));
             const minusBtn = el('button', 'ks-opening-stepper-btn', '−');
@@ -27211,9 +29792,9 @@ const KSSkills = (() => {
             },
           );
           appendAll(statsRow, [affCtrl.wrap, trustCtrl.wrap]);
-          card.appendChild(statsRow);
+          cardBody.appendChild(statsRow);
           syncNegAffHint();
-          card.appendChild(negAffHint);
+          cardBody.appendChild(negAffHint);
 
           let formSelectRef = null;
           if (pres.showFormSelector) {
@@ -27222,7 +29803,7 @@ const KSSkills = (() => {
             formSelect.setAttribute('data-ks-companion-form', ch.id);
             formSelect.setAttribute('aria-label', `${pres.openingName}初始形态`);
             formSelect.style.width = 'auto';
-            formSelect.style.flex = '1 1 130px';
+            formSelect.style.flex = '1 1 110px';
             pres.unlockedForms.forEach(formName => {
               const opt = el('option', '', formName);
               opt.value = formName;
@@ -27233,22 +29814,13 @@ const KSSkills = (() => {
               const nextForm = resolveCanonicalFormName(ch, formSelect.value);
               draft.companions[ch.id] = { ...(draft.companions[ch.id] || sel), form: nextForm, formCustomized: true };
               persistDraft();
-              clearNode(avatarWrap);
-              const nextAvatarUrl = resolveAvatarUrlSafe(ch.id, nextForm, ch.avatarUrl, ch.portraitUrl);
-              const nextAvatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, nextForm, nextAvatarUrl);
-              avatarWrap.appendChild(buildAvatarNode(
-                pres.monogram,
-                ch.avatarBg,
-                nextAvatarUrl,
-                pres.openingName,
-                nextAvatarCrop,
-              ));
+              renderCardPortraitImg(nextForm);
               syncCardResetState();
               updateLivePreviewPanel();
             });
             formSelectRef = formSelect;
             appendAll(formRow, [formSelect, resetCardBtn]);
-            card.appendChild(formRow);
+            cardBody.appendChild(formRow);
           } else {
             statsRow.appendChild(resetCardBtn);
           }
@@ -27269,16 +29841,7 @@ const KSSkills = (() => {
             trustCtrl.stageTag.textContent = trustStageFor(effDefaults.trust)?.name || '';
             if (formSelectRef) {
               formSelectRef.value = defaultUnlockedForm;
-              clearNode(avatarWrap);
-              const resetAvatarUrl = resolveAvatarUrlSafe(ch.id, defaultUnlockedForm, ch.avatarUrl, ch.portraitUrl);
-              const resetAvatarCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, defaultUnlockedForm, resetAvatarUrl);
-              avatarWrap.appendChild(buildAvatarNode(
-                pres.monogram,
-                ch.avatarBg,
-                resetAvatarUrl,
-                pres.openingName,
-                resetAvatarCrop,
-              ));
+              renderCardPortraitImg(defaultUnlockedForm);
             }
             syncCardResetState();
             syncNegAffHint();
@@ -27287,49 +29850,94 @@ const KSSkills = (() => {
           });
 
           syncCardResetState();
+          card.appendChild(cardBody);
           compGrid.appendChild(card);
         });
       }
 
-      if (!q && effectiveMode === 'selected' && worldScoped.length > displayChars.length) {
-        const hiddenCount = worldScoped.length - displayChars.length;
-        if (hiddenCount > 0) {
-          const expandBtn = el(
-            'button',
-            'ks-opening-btn ks-opening-comp-expand-btn',
-            `+ 展开全部 ${worldScoped.length} 位伙伴（另有 ${hiddenCount} 位未选）`,
-          );
-          expandBtn.type = 'button';
-          expandBtn.id = 'ks-comp-expand-all';
-          compScope.on(expandBtn, 'click', () => {
-            compFilterMode = 'all';
+      // Pagination bar (Spec §3.1)
+      if (displayChars.length > 0) {
+        const pager = el('div', 'ks-comp-pagination');
+        pager.setAttribute('data-ks-comp-pagination', '1');
+
+        const prevPageBtn = el('button', 'ks-comp-page-btn', '上一页');
+        prevPageBtn.type = 'button';
+        prevPageBtn.setAttribute('data-ks-comp-page-prev', '1');
+        prevPageBtn.disabled = compPage <= 1;
+        compScope.on(prevPageBtn, 'click', () => {
+          if (compPage > 1) {
+            compPage -= 1;
             renderCompanionGrid();
+          }
+        });
+        pager.appendChild(prevPageBtn);
+
+        const maxButtons = 7;
+        let startP = Math.max(1, compPage - Math.floor(maxButtons / 2));
+        let endP = Math.min(totalPages, startP + maxButtons - 1);
+        if (endP - startP + 1 < maxButtons) startP = Math.max(1, endP - maxButtons + 1);
+        for (let p = startP; p <= endP; p++) {
+          const pBtn = el('button', `ks-comp-page-num${p === compPage ? ' is-active' : ''}`, String(p));
+          pBtn.type = 'button';
+          pBtn.setAttribute('data-ks-comp-page', String(p));
+          pBtn.setAttribute('aria-current', p === compPage ? 'page' : 'false');
+          compScope.on(pBtn, 'click', () => {
+            if (compPage !== p) {
+              compPage = p;
+              renderCompanionGrid();
+            }
           });
-          compExpandSlot.appendChild(expandBtn);
+          pager.appendChild(pBtn);
         }
+
+        pager.appendChild(el('span', 'ks-comp-page-info', `第 ${compPage} / ${totalPages} 页 · 共 ${displayChars.length} 位`));
+
+        const nextPageBtn = el('button', 'ks-comp-page-btn', '下一页');
+        nextPageBtn.type = 'button';
+        nextPageBtn.setAttribute('data-ks-comp-page-next', '1');
+        nextPageBtn.disabled = compPage >= totalPages;
+        compScope.on(nextPageBtn, 'click', () => {
+          if (compPage < totalPages) {
+            compPage += 1;
+            renderCompanionGrid();
+          }
+        });
+        pager.appendChild(nextPageBtn);
+
+        compPaginationSlot.appendChild(pager);
       }
     };
+    renderCompanionGridRef = renderCompanionGrid;
 
     onUi(compSearch, 'input', () => {
       compSearchQuery = compSearch.value;
+      compPage = 1;
+      renderCompanionGrid();
+    });
+    onUi(filterChapterBtn, 'click', () => {
+      compFilterMode = 'chapter';
+      compPage = 1;
+      renderCompanionGrid();
+    });
+    onUi(filterWorldAllBtn, 'click', () => {
+      compFilterMode = 'all';
+      compPage = 1;
       renderCompanionGrid();
     });
     onUi(filterSelBtn, 'click', () => {
       compFilterMode = 'selected';
-      renderCompanionGrid();
-    });
-    onUi(filterAllBtn, 'click', () => {
-      compFilterMode = 'all';
+      compPage = 1;
       renderCompanionGrid();
     });
     worldFilterBtns.forEach(({ btn, wid }) => {
       onUi(btn, 'click', () => {
         compWorldFilter = wid;
+        compPage = 1;
         renderCompanionGrid();
       });
     });
     onUi(restoreDefaultBtn, 'click', () => {
-      allViewChars.forEach(ch => {
+      worldAllGalleryChars.forEach(ch => {
         if (draft.companions[ch.id]) {
           draft.companions[ch.id] = { ...draft.companions[ch.id], formCustomized: false, presentCustomized: false };
         }
@@ -27342,26 +29950,28 @@ const KSSkills = (() => {
       persistDraft();
       updateTopSummaryChips();
       updateLivePreviewPanel();
+      if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
       renderCompanionGrid();
       showOpeningToast('已恢复本章默认同行者配置。', false);
     });
     onUi(clearAllCompBtn, 'click', () => {
-      allViewChars.forEach(ch => {
+      worldAllGalleryChars.forEach(ch => {
         if (draft.companions[ch.id]) {
-          draft.companions[ch.id] = { ...draft.companions[ch.id], present: false };
+          draft.companions[ch.id] = { ...draft.companions[ch.id], present: false, presentCustomized: true };
         }
       });
       persistDraft();
       updateTopSummaryChips();
       updateLivePreviewPanel();
+      if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
       renderCompanionGrid();
       showOpeningToast('已清空所有初始同行者，你将独自启程。', false);
     });
 
     renderCompanionGrid();
-    body.appendChild(compSec);
+    step3Panel.appendChild(compSec);
 
-    // --- Section 06: Advanced Rule Preferences (Collapsed Accordion, Flat Hairline Rows) ---
+    // --- Section 06 (Step 4): Advanced Rule Preferences + Opening Overview Summary Card ---
     const ctrlSec = el('section', 'ks-opening-section');
     ctrlSec.id = 'ks-sec-rules';
     const summarizeRulesBadge = () => {
@@ -27400,6 +30010,7 @@ const KSSkills = (() => {
           ctrl.setBadge(summarizeRulesBadge());
           persistDraft();
           updateLivePreviewPanel();
+          if (typeof refreshStep4SummaryFn === 'function') refreshStep4SummaryFn();
         });
         list.appendChild(row1);
         list.appendChild(cwTip.callout);
@@ -27439,7 +30050,50 @@ const KSSkills = (() => {
     );
     rulesAcc.wrap.style.marginTop = '0';
     ctrlSec.appendChild(rulesAcc.wrap);
-    body.appendChild(ctrlSec);
+    step4Panel.appendChild(ctrlSec);
+
+    // Step 4 Opening Overview Summary Card (Spec §2)
+    const step4SummaryCard = el('section', 'ks-summary-card');
+    step4SummaryCard.setAttribute('data-ks-step4-summary', '1');
+    const renderStep4Summary = () => {
+      clearNode(step4SummaryCard);
+      step4SummaryCard.appendChild(el('h3', 'ks-opening-sec-title', '本次开局总览'));
+      const sumGrid = el('div', 'ks-summary-grid');
+      const addSumCell = (label, value) => {
+        const it = el('div', 'ks-summary-item');
+        it.appendChild(el('span', 'ks-summary-label', label));
+        it.appendChild(el('strong', 'ks-summary-val', value));
+        sumGrid.appendChild(it);
+      };
+      addSumCell('目标世界', world.name || world.id);
+      addSumCell('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`);
+      addSumCell('主角身份', `${safeText(draft.playerName).trim() || getHostUserName()}（${summarizeIdentityChip(world, playedProtag)}）`);
+      addSumCell('初始资金', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`);
+      addSumCell('起始地点', safeText(draft.location).trim() || chapter.defaultLocation?.name || '默认地点');
+      addSumCell('跨界结缘池', (isFreeMode ? true : draft.crossWorldEnabled !== false) ? '已启用' : '休眠中（纯原著）');
+      step4SummaryCard.appendChild(sumGrid);
+
+      const chosenComps = worldAllGalleryChars.filter(ch => !excludedSet.has(ch.id) && draft.companions[ch.id]?.present);
+      const avatarBar = el('div', 'ks-summary-avatars');
+      if (!chosenComps.length) {
+        avatarBar.appendChild(el('span', 'ks-opening-sec-hint', '初始同行者：暂独自启程'));
+      } else {
+        chosenComps.forEach(ch => {
+          const pres = resolveOpeningCharPresentation(ch, isFreeMode, chapter.num);
+          const chip = el('div', 'ks-summary-avatar-chip');
+          const cForm = resolveCanonicalFormName(ch, draft.companions[ch.id]?.form || resolveDefaultFormForChapter(ch, chapter.num, isFreeMode));
+          const cAvt = resolveAvatarUrlSafe(ch.id, cForm, ch.avatarUrl, ch.portraitUrl);
+          const cCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, cForm, cAvt);
+          chip.appendChild(buildAvatarNode(pres.monogram, ch.avatarBg, cAvt, pres.openingName, cCrop, true));
+          chip.appendChild(el('span', '', pres.openingName));
+          avatarBar.appendChild(chip);
+        });
+      }
+      step4SummaryCard.appendChild(avatarBar);
+    };
+    refreshStep4SummaryFn = renderStep4Summary;
+    renderStep4Summary();
+    step4Panel.appendChild(step4SummaryCard);
 
     shell.appendChild(body);
 
@@ -27476,8 +30130,8 @@ const KSSkills = (() => {
       shell.appendChild(previewPanel);
     }
 
-    // --- Sticky Bottom Action Bar (Single Primary CTA, Zero Static Lecture!) ---
-    const footer = el('footer', 'ks-opening-footer');
+    // --- Sticky Bottom Action Bar (Step Navigation + Single Primary CTA) ---
+    const footer = el('footer', 'ks-opening-footer ks-step-footer');
     footer.id = 'ks-opening-footer';
 
     const status = el('div', 'ks-opening-status', '');
@@ -27510,6 +30164,19 @@ const KSSkills = (() => {
     autoSendLabel.appendChild(el('span', 'ks-opening-autosend-short', '开局发首轮'));
     appendAll(footerLeft, [autoSendLabel, autoSendTip.btn]);
 
+    const stepNavActions = el('div', 'ks-step-footer-nav');
+    const stepPrevBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '← 上一步');
+    stepPrevBtn.type = 'button';
+    stepPrevBtn.setAttribute('data-ks-step-prev', '1');
+    onUi(stepPrevBtn, 'click', () => setActiveStep(activeStep - 1));
+    const stepNextBtn = el('button', 'ks-opening-btn ks-opening-btn-sm', '下一步 →');
+    stepNextBtn.type = 'button';
+    stepNextBtn.setAttribute('data-ks-step-next', '1');
+    onUi(stepNextBtn, 'click', () => setActiveStep(activeStep + 1));
+    stepPrevBtnRef = stepPrevBtn;
+    stepNextBtnRef = stepNextBtn;
+    appendAll(stepNavActions, [stepPrevBtn, stepNextBtn]);
+
     const actions = el('div', 'ks-opening-actions');
     const resetBtn = el('button', 'ks-opening-btn ks-opening-btn-danger-ghost', '重置配置');
     resetBtn.type = 'button';
@@ -27524,6 +30191,10 @@ const KSSkills = (() => {
       });
       if (!ok) return;
       customIdentityStash = null;
+      activeStep = 1;
+      compFilterMode = 'chapter';
+      compPage = 1;
+      npcExcludeScope = 'all';
       await cleanupTemporaryDraftVisualIds('');
       draft = createDefaultDraft();
       const draftKey = getDraftStorageKey();
@@ -27550,11 +30221,12 @@ const KSSkills = (() => {
       void lockOpening(null, { fromUi: true, autoSend: draft.autoSendOpening !== false });
     });
 
-    appendAll(actions, [resetBtn, previewBtn, lockBtn]);
+    appendAll(actions, [stepNavActions, resetBtn, previewBtn, lockBtn]);
     appendAll(footerMain, [footerLeft, actions]);
     footer.appendChild(footerMain);
     shell.appendChild(footer);
 
+    setActiveStep(activeStep);
     root.appendChild(shell);
     mountNode.appendChild(root);
     activeRoot = root;
@@ -27644,6 +30316,7 @@ const KSSkills = (() => {
       mounted: Boolean(activeRoot && activeMount),
       destroyed,
       locked,
+      activeStep,
       draft: cloneJson(draft),
       worlds: getWorldList().map(w => w.id),
       statData: statData ? cloneJson(statData) : null,
@@ -27654,6 +30327,7 @@ const KSSkills = (() => {
     if (destroyed) return;
     destroyed = true;
     closeActiveModal();
+    closeCharDetailModal();
     clearAllTimers();
     clearUiDisposers();
     while (disposers.length > 0) {
@@ -27724,6 +30398,9 @@ const KSSkills = (() => {
     resolvePortraitUrlSafe,
     resolveWidePortraitUrlSafe,
     resolvePortraitKindSafe,
+    getWorldSceneList,
+    getWorldBackgrounds: getWorldSceneList,
+    cycleWorldScene,
     listFrozenWorlds: listFrozenWorldsForOpening,
     openReentryEditor,
   };
