@@ -2476,6 +2476,14 @@ const _ksEconFallbackWorldRates = Object.freeze({
       wuling_bill: Object.freeze({ name: '武陵调度券', symbol: 'WB', creditRate: 50 }),
     }),
   }),
+  'extras-academy-survival': Object.freeze({
+    primaryName: '特洛斯银币',
+    primarySymbol: 'Ag',
+    primaryCreditRate: 25,
+    special: Object.freeze({
+      pulen_gold: Object.freeze({ name: '普伦金币', symbol: 'Au', creditRate: 1000 }),
+    }),
+  }),
   'mushoku-tensei': Object.freeze({
     primaryName: '阿斯拉铜币',
     primarySymbol: 'Cu',
@@ -6013,7 +6021,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.5.25';
+const KS_CLOUD_WB_VERSION = '0.6.0';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -6582,6 +6590,7 @@ function initCloudWorldbookMounter(options = {}) {
       'eminence-in-shadow': '想要成为影之实力者！',
       'arknights-endfield': '明日方舟：终末地',
       'mushoku-tensei': '无职转生',
+      'extras-academy-survival': '三流反派的学院生存记',
     };
     return fallback[worldId] || worldId;
   }
@@ -14531,7 +14540,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.5.25';
+  const KS_OPENING_VERSION = '0.6.0';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -16068,6 +16077,7 @@ const KSSkills = (() => {
       faction: safeText(raw.faction || '').trim(),
       personality: safeText(raw.personality || '').trim(),
       appearance: raw.appearance || null,
+      initialLoadout: raw.initialLoadout,
       bio: safeText(raw.bio || '').trim(),
       isPrimaryProtagonist: Boolean(raw.isPrimaryProtagonist),
       tier: normalizeCombatTier(raw.tier || raw.combatPower || 'Lv.6'),
@@ -17645,6 +17655,11 @@ const KSSkills = (() => {
       draft.initialMoney = resolveWorldDefaultMoney(nextWorld);
     }
     draft.initialCurrencies = seedInitialCurrenciesForWorld(nextWorld, draft.initialCurrencies);
+    if (nextWorld.academy) resetAcademyOpening(nextWorld, draft);
+    if (prevWorld.academy && !nextWorld.academy) {
+      draft.initialMoney = resolveWorldDefaultMoney(nextWorld);
+      delete draft.initialCurrencies.pulen_gold;
+    }
 
     // Ensure canon protagonists of the newly selected world have valid default dispositions (only filling untouched IDs).
     if (!draft.protagonistDispositions || typeof draft.protagonistDispositions !== 'object') {
@@ -17910,6 +17925,77 @@ const KSSkills = (() => {
     };
   }
 
+  function academyDefaults(world, mode, chapter) {
+    const ed = mode === 'canon';
+    const zero = ed && chapter === 1;
+    return {
+      money: zero ? 0 : world.defaultMoney,
+      gold: zero ? 0 : world.currency.specialCurrencies.find(c => c.id === 'pulen_gold').defaultAmount,
+      housing: ed ? 'EAS-CAMP' : 'EAS-DEX10',
+      tuitionWaiver: ed && chapter >= 5 ? '首席' : '',
+    };
+  }
+
+  function resetAcademyOpening(world, target) {
+    const defaults = academyDefaults(world, target.identityMode, target.chapterNum);
+    target.initialMoney = defaults.money;
+    target.initialCurrencies.pulen_gold = defaults.gold;
+    target.housing = defaults.housing;
+    target.tuitionWaiver = defaults.tuitionWaiver;
+    target.roomWaiver = '';
+    target.assistantPay = 0;
+  }
+
+  function academyMoney(world, silver, gold, short = false) {
+    const credits = ecoConvertToCredits(silver, 'primary', world) + ecoConvertToCredits(gold, 'pulen_gold', world);
+    const total = fmtGroupedInt(credits) + ' ◈';
+    return short ? total : fmtGroupedInt(silver) + ' 特洛斯银币 + ' + fmtGroupedInt(gold) + ' 普伦金币（' + total + '）';
+  }
+
+  function academyHousing(world, d) {
+    const room = world.starterAssetsCatalog.find(a => a.id === d.housing);
+    const fee = (amount, waiver) => waiver ? waiver + '免除，应付 0' : amount + ' 普伦金币';
+    const rent = room.semesterFee ? '学期宿费' + fee(room.semesterFee, d.roomWaiver)
+      : room.id === 'EAS-CAMP' ? '自有自建，月租 0' : '宿费由皇室安排';
+    const paid = d.identityMode === 'canon' && d.chapterNum === 1 ? '本期已预缴，下学期起' : '';
+    return room.name + ' · ' + rent + ' · ' + paid + '学费' + fee(world.academy.tuition, d.tuitionWaiver)
+      + (d.assistantPay ? ' · 助教每月补贴 ' + d.assistantPay + ' 普伦金币' : '');
+  }
+
+  function academyStarterPack(world, d) {
+    const { semesterDays, tuition } = world.academy;
+    const room = world.starterAssetsCatalog.find(a => a.id === d.housing);
+    const camp = room.id === 'EAS-CAMP';
+    const stage = d.chapterNum;
+    const layout = !camp || stage === 1 ? room.description
+      : stage === 6 ? '榉树旁的二层木屋，楼下有炉灶与工坊，楼上有客房。毕业后可增建个人木制研究室。'
+        : '原木小屋、储藏地窖、简易木仓库和木工工作台';
+    const assets = {
+      [room.id]: {
+        显示名: room.name, 类型: room.type, 资产分类: room.category, 持有方式: camp ? '自有' : '租住',
+        房东: camp ? '' : '西尔维尼亚学院', 月租: 0, 位置: room.location, 格局摘要: layout,
+        状态: camp ? '自有自建' : '入住', 描述: layout, 估值: 0, 估值币种: 'primary',
+      },
+    };
+    const recurringCashflows = {};
+    function charge(key, label, amount, waiver, note) {
+      const rent = key === 'EAS-ROOM';
+      recurringCashflows[key] = {
+        显示名: label + (waiver ? '（已免除）' : ''), 分类: rent ? '房租' : '其他', 方向: '支出',
+        金额: amount, 币种: 'pulen_gold', 周期天数: semesterDays, 关联对象: rent ? room.id : '',
+        备注: waiver ? waiver + '减免' : note, 启用: !waiver,
+      };
+    }
+    charge('EAS-TUITION', '学期学费', tuition, d.tuitionWaiver,
+      d.identityMode === 'canon' && stage === 1 ? '本学期已预缴，下学期起收取' : '按学期结算');
+    if (room.semesterFee) charge('EAS-ROOM', room.name + '宿费', room.semesterFee, d.roomWaiver, '按学期结算');
+    if (d.assistantPay) recurringCashflows['EAS-ASSISTANT'] = {
+      显示名: '学务助教补贴', 分类: '职业进账', 方向: '收入', 金额: d.assistantPay, 币种: 'pulen_gold',
+      周期天数: 30, 启用: true,
+    };
+    return { assets, recurringCashflows };
+  }
+
   function normalizeDraft(raw) {
     const base = createDefaultDraft();
     if (!raw || typeof raw !== 'object') return base;
@@ -18042,14 +18128,16 @@ const KSSkills = (() => {
     });
     enforceExclusiveGenderCounterparts(companions, allCharsNorm, '', { identityMode, protagonistDispositions });
 
+    const academy = world.academy ? academyDefaults(world, identityMode, chapterNum) : null;
     const initialMoney = clampInt(
-      raw.initialMoney !== undefined ? raw.initialMoney : resolveWorldDefaultMoney(world),
+      raw.initialMoney ?? academy?.money ?? resolveWorldDefaultMoney(world),
       0,
       MAX_SAFE_MONEY,
       resolveWorldDefaultMoney(world),
     );
     const initialCredits = ecoNormalizeCredit(raw.initialCredits ?? 0, 4);
     const initialCurrencies = seedInitialCurrenciesForWorld(world, raw.initialCurrencies);
+    if (academy && raw.initialCurrencies?.pulen_gold == null) initialCurrencies.pulen_gold = academy.gold;
     const rawVisualUrlCheck = normalizeCustomImageUrl(raw.playerVisualUrl);
     const playerVisualUrl = rawVisualUrlCheck.ok ? rawVisualUrlCheck.url : '';
     const playerVisualLocalId = isSafeVisualKey(raw.playerVisualLocalId) ? safeText(raw.playerVisualLocalId).trim() : '';
@@ -18090,6 +18178,12 @@ const KSSkills = (() => {
       customItems: normalizeCustomItems(raw.customItems, false),
       customEquipment: normalizeCustomEquipment(raw.customEquipment, false),
       customAssets: normalizeCustomAssets(raw.customAssets, false),
+      ...(academy ? {
+        housing: world.starterAssetsCatalog.some(a => a.id === raw.housing) ? raw.housing : academy.housing,
+        tuitionWaiver: raw.tuitionWaiver ?? academy.tuitionWaiver,
+        roomWaiver: raw.roomWaiver || '',
+        assistantPay: Number(raw.assistantPay || 0),
+      } : {}),
       customRelations: normalizeCustomRelations(raw.customRelations, false),
       includeStarterGear: raw.includeStarterGear !== false,
       initialMoney,
@@ -18660,8 +18754,9 @@ const KSSkills = (() => {
       ? Boolean(stat?.世界线?.是否是原著主角)
       : (normalizeIdentityMode(d.identityMode, d.protagonistMode) === 'canon');
     const protags = getWorldProtagonists(world);
+    const playedId = stat?.世界线?.扮演原著主角ID || d.playedProtagonistId;
     const playedProtag = isCanonPlay
-      ? (protags.find(p => p.id === (stat?.世界线?.扮演原著主角ID || d.playedProtagonistId)) || null)
+      ? (protags.find(p => p.id === playedId || p.charId === playedId) || null)
       : null;
     const playedCharId = playedProtag && !playedProtag.isCustom ? (playedProtag.charId || playedProtag.id) : '';
     const excludedSet = new Set(
@@ -18764,7 +18859,11 @@ const KSSkills = (() => {
       ? clampInt(stat.持有.金钱, 0, MAX_SAFE_MONEY, resolveWorldDefaultMoney(world))
       : clampInt(d.initialMoney, 0, MAX_SAFE_MONEY, resolveWorldDefaultMoney(world));
     const defaultMoney = resolveWorldDefaultMoney(world);
-    if (resolvedMoney !== defaultMoney) {
+    if (world.academy) {
+      const gold = stat?.持有?.多币种?.pulen_gold ?? d.initialCurrencies.pulen_gold;
+      lines.push('- 初始资金：' + academyMoney(world, resolvedMoney, gold) + '。');
+      lines.push('- 住处与收支：' + academyHousing(world, d) + '。');
+    } else if (resolvedMoney !== defaultMoney) {
       lines.push(`- 初始资金：${resolvedMoney === 0 ? `身无分文（0 ${currency.primaryName}）` : `${fmtGroupedInt(resolvedMoney)} ${currency.primaryName}`}。`);
     }
 
@@ -19069,7 +19168,7 @@ const KSSkills = (() => {
       多形态支持: hasMultiForm,
       突破阶: 0,
       专属装配: '',
-      阵营: charDef.faction || '',
+      阵营: presentation.hasExplicitMask && charDef.initialLoadout ? presentation.identityTag : charDef.faction || '',
       战力基准: baseTier,
       战力折损: 0,
       _战斗力: baseTier,
@@ -19114,6 +19213,11 @@ const KSSkills = (() => {
       资产: {},
       背包: { 装备: {}, 背包: {}, 素材: {} },
       初始装备已载入: false,
+      ...(charDef.initialLoadout ? {
+        金钱: charDef.initialLoadout.金钱, 多币种: cloneJson(charDef.initialLoadout.多币种),
+        背包: cloneJson({ 装备: charDef.initialLoadout.装备, 背包: charDef.initialLoadout.背包, 素材: charDef.initialLoadout.素材 }),
+        初始装备已载入: true,
+      } : {}),
       私密档案: {
         性爱经验: '',
         持久痕迹: '',
@@ -19318,7 +19422,7 @@ const KSSkills = (() => {
 
     const chapterVisibleChars = getCharactersForView(world.id, isFreeMode, playedCharId, chapter.num);
     const visibleCharMap = new Map(chapterVisibleChars.map(c => [c.id, c]));
-    // v0.5.25: Also include any same-world full-roster character explicitly opted in by the player in Step 3.
+    // v0.6.0: Also include any same-world full-roster character explicitly opted in by the player in Step 3.
     const explicitFullRosterIds = new Set();
     getAllCharacters().forEach(ch => {
       if (visibleCharMap.has(ch.id) || excludedSet.has(ch.id) || ch.id === playedCharId) return;
@@ -19570,7 +19674,8 @@ const KSSkills = (() => {
         : {}),
     };
     const isFreshOpening = existingStat?.元数据?.身份锁定 !== true;
-    const starterPackByChapter = world?.defaultStarterAssetsByChapter && typeof world.defaultStarterAssetsByChapter === 'object'
+    const starterPackByChapter = world.academy ? academyStarterPack(world, d)
+      : world?.defaultStarterAssetsByChapter && typeof world.defaultStarterAssetsByChapter === 'object'
       ? (world.defaultStarterAssetsByChapter[chapter.num] || world.defaultStarterAssetsByChapter[String(chapter.num)] || null)
       : (world?.id === 'silver-palace' && (chapter.num === 2 || chapter.num === 3)
         ? {
@@ -20720,7 +20825,7 @@ const KSSkills = (() => {
 }
 
 /* =========================================================================
- * Unified High-Contrast Deep Obsidian + Soft Champagne Gold Palette (v0.5.25)
+ * Unified High-Contrast Deep Obsidian + Soft Champagne Gold Palette (v0.6.0)
  * Unified palette across all worlds; opaque/translucent layering with 0 blur
  * ========================================================================= */
 #ks-opening-root {
@@ -25175,7 +25280,7 @@ const KSSkills = (() => {
     setChip('ks-chip-world', world.name || world.id);
     setChip('ks-chip-mode', isFreeMode ? '自由模式' : `主线 · ${chapter.title}`);
     setChip('ks-chip-identity', summarizeIdentityChip(world, playedProtag));
-    setChip('ks-chip-money', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, resolveWorldDefaultMoney(world)))} ${currency.primaryName}`);
+    setChip('ks-chip-money', world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold, true) : `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, resolveWorldDefaultMoney(world)))} ${currency.primaryName}`);
     setChip('ks-chip-companions', `${selectedCompCount} 位`);
   }
 
@@ -26018,7 +26123,8 @@ const KSSkills = (() => {
       return Boolean(draft.companions[ch.id]?.present);
     }).length;
     const crossWorldEffective = isFreeMode ? true : (draft.crossWorldEnabled !== false);
-    const defaultWorldMoney = resolveWorldDefaultMoney(world);
+    const academy = world.academy ? academyDefaults(world, draft.identityMode, chapter.num) : null;
+    const defaultWorldMoney = academy?.money ?? resolveWorldDefaultMoney(world);
 
     const root = el('div', 'ks-opening-root');
     root.id = ROOT_ID;
@@ -26116,6 +26222,7 @@ const KSSkills = (() => {
 
     const setActiveStep = nextStepNum => {
       const clamped = clampInt(nextStepNum, 1, 4, 1);
+      const changed = clamped !== activeStep;
       activeStep = clamped;
       stepTabBtns.forEach((tabBtn, num) => {
         const isAct = num === clamped;
@@ -26145,6 +26252,7 @@ const KSSkills = (() => {
       if (clamped === 4 && typeof refreshStep4SummaryFn === 'function') {
         refreshStep4SummaryFn();
       }
+      if (changed) root.scrollIntoView?.({ block: 'start' });
     };
 
     STEP_DEFS.forEach(st => {
@@ -26191,6 +26299,7 @@ const KSSkills = (() => {
       makeInteractiveChip(
         'ks-chip-money',
         '资金',
+        world.academy ? academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold, true) :
         `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`,
         () => jumpToStepAndSection(1, 'ks-opening-money-block', '', 'ks-money-primary'),
         { key: 'money', money: true, cue: '✎' },
@@ -26667,7 +26776,14 @@ const KSSkills = (() => {
     chapterSelect.value = String(draftChNum);
     chapterSelect.disabled = isFreeMode;
     onUi(chapterSelect, 'change', () => {
+      const previousAcademy = world.academy && academyDefaults(world, draft.identityMode, draft.chapterNum);
       draft.chapterNum = normalizeChapterNumber(chapterSelect.value, resolveDefaultChapterNum(world));
+      if (previousAcademy) {
+        const next = academyDefaults(world, draft.identityMode, draft.chapterNum);
+        if (draft.initialMoney === previousAcademy.money) draft.initialMoney = next.money;
+        if (draft.initialCurrencies.pulen_gold === previousAcademy.gold) draft.initialCurrencies.pulen_gold = next.gold;
+        if (draft.tuitionWaiver === previousAcademy.tuitionWaiver) draft.tuitionWaiver = next.tuitionWaiver;
+      }
       compPage = 1;
       if (!isMtCleanPrequelEligible(world.id, draft.chapterNum, draft.identityMode === 'canon')) {
         draft.mtCleanPrequel = false;
@@ -26931,6 +27047,7 @@ const KSSkills = (() => {
               draft.initialCurrencies = {};
             }
             draft.initialCurrencies[sc.id] = val;
+            if (world.academy) updateTopSummaryChips();
             persistDraft();
             refreshWalletCreditReadouts();
             updateLivePreviewPanel();
@@ -26997,6 +27114,7 @@ const KSSkills = (() => {
       draft.initialCredits = 0;
       moneyInput.value = String(defaultWorldMoney);
       draft.initialCurrencies = seedInitialCurrenciesForWorld(world, null);
+      if (academy) draft.initialCurrencies.pulen_gold = academy.gold;
       currInputs.forEach(({ input, def }) => {
         const v = draft.initialCurrencies[def.id] ?? def.defaultAmount;
         input.value = String(v);
@@ -27044,6 +27162,11 @@ const KSSkills = (() => {
       } else if (prevPlayed && draft.playerName === (prevPlayed.defaultName || prevPlayed.name)) {
         draft.playerName = getHostUserName();
       }
+      if (world.academy) {
+        resetAcademyOpening(world, draft);
+        const ed = draft.companions[world.academy.edId];
+        if (ed && !ed.presentCustomized) ed.present = resolveDefaultPresenceForChapter(REGISTRY.characters[world.academy.edId], chapter.num, isFreeMode) === true;
+      }
       syncCompanionDefaultsForIdentityMode('self');
       syncDraftWithExclusions(draft, world);
       draft.protagonistMode = deriveLegacyProtagonistMode(draft, world);
@@ -27067,6 +27190,7 @@ const KSSkills = (() => {
         applyProtagonistPreset(chosen, true);
         applyTwinSelectionRules(world, chosen);
       }
+      if (world.academy) resetAcademyOpening(world, draft);
       syncCompanionDefaultsForIdentityMode('canon');
       syncDraftWithExclusions(draft, world);
       draft.protagonistMode = '扮演原著主角';
@@ -27635,7 +27759,7 @@ const KSSkills = (() => {
       protagSec.appendChild(cleanBox);
     }
 
-    // Collapsed Accordion: 进阶：剔除指定配角 (v0.5.25: full world non-protagonist roster + search + scope pills)
+    // Collapsed Accordion: 进阶：剔除指定配角 (v0.6.0: full world non-protagonist roster + search + scope pills)
     const canonProtagIds = new Set(getCanonProtagonistsForDisposition(world).map(p => p.charId || p.id));
     const chapterNpcIdSet = new Set(allViewChars.map(c => c.id));
     const excludableNpcs = getAllCharacters().filter(ch => {
@@ -27804,6 +27928,37 @@ const KSSkills = (() => {
       makeField('当前目标', goalInput),
     ]);
     charSec.appendChild(charGrid);
+    if (world.academy) {
+      const group = el('div', charGrid.className);
+      const choose = (key, label, choices) => {
+        const input = el('select', 'ks-opening-select');
+        input.setAttribute('data-ks-field', key);
+        for (const [value, text] of choices) {
+          const opt = el('option', '', text);
+          opt.value = String(value);
+          input.appendChild(opt);
+        }
+        input.value = String(draft[key]);
+        onUi(input, 'change', () => {
+          draft[key] = key === 'assistantPay' ? Number(input.value) : input.value;
+          if (key === 'housing') draft.roomWaiver = '';
+          persistDraft();
+          renderLobby();
+        });
+        group.appendChild(makeField(label, input));
+      };
+      const waivers = [['首席', '首席免除'], ['奖学金', '奖学金免除'], ['格洛克特基金会', '格洛克特基金会免除']];
+      choose('housing', '住处', world.starterAssetsCatalog.map(a => [a.id, a.name]));
+      const room = world.starterAssetsCatalog.find(a => a.id === draft.housing);
+      if (room.semesterFee) choose('roomWaiver', '学期宿费', [['', room.semesterFee + ' 普伦金币'], ...waivers]);
+      choose('tuitionWaiver', '学期学费', [['', world.academy.tuition + ' 普伦金币'], ...waivers]);
+      choose('assistantPay', '学务助教', [[0, '未任职'], ...world.academy.assistantPay.map(v => [v, '每月补贴 ' + v + ' 普伦金币'])]);
+      charSec.appendChild(group);
+      group.id = 'ks-academy-housing';
+      charSec.appendChild(el('div', 'ks-opening-sec-hint', academyHousing(world, draft) + ' · 每学期按 ' + world.academy.semesterDays + ' 天结算'));
+    }
+
+
 
     // Accordion 4.1: 外观与衣着 + 说话习惯 + 摘要
     const countFilledAppearance = () => [
@@ -28286,10 +28441,10 @@ const KSSkills = (() => {
     // Accordion 4.3C: Stage 3.1 初始房产、载具与经营资产（按世界预案 + 手动自定义，锁定写入 /持有/资产）
     if (!Array.isArray(draft.customAssets)) draft.customAssets = [];
     const assetScope = makeScopedRegistry();
-    const worldAssetCatalog = Array.isArray(world?.starterAssetsCatalog) ? world.starterAssetsCatalog : [];
+    const worldAssetCatalog = !world.academy && Array.isArray(world?.starterAssetsCatalog) ? world.starterAssetsCatalog : [];
     const assetPageCfg = world?.assetPageConfig && typeof world.assetPageConfig === 'object' ? world.assetPageConfig : null;
     const assetCategories = Array.isArray(assetPageCfg?.categories) ? assetPageCfg.categories : [];
-    const assetSectionTitle = safeText(assetPageCfg?.title).trim() || '初始房产、载具与经营资产';
+    const assetSectionTitle = world.academy ? '其他自定义资产' : safeText(assetPageCfg?.title).trim() || '初始房产、载具与经营资产';
     const assetAcc = makeAccordion(
       'custom-assets',
       assetSectionTitle,
@@ -30068,7 +30223,17 @@ const KSSkills = (() => {
       addSumCell('目标世界', world.name || world.id);
       addSumCell('游玩模式', isFreeMode ? '自由模式（跨界沙盒）' : `主线 · ${chapter.title}`);
       addSumCell('主角身份', `${safeText(draft.playerName).trim() || getHostUserName()}（${summarizeIdentityChip(world, playedProtag)}）`);
-      addSumCell('初始资金', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`);
+      if (world.academy) {
+        addSumCell('初始资金', academyMoney(world, draft.initialMoney, draft.initialCurrencies.pulen_gold));
+        addSumCell('住处与收支', academyHousing(world, draft));
+        const edit = el('button', 'ks-opening-btn ks-opening-btn-xs', '修改住处与收支');
+        edit.type = 'button';
+        onUi(edit, 'click', () => jumpToStepAndSection(2, 'ks-academy-housing'));
+        edit.setAttribute('data-ks-academy-edit', '1');
+        sumGrid.appendChild(edit);
+      } else {
+        addSumCell('初始资金', `${fmtGroupedInt(clampInt(draft.initialMoney, 0, MAX_SAFE_MONEY, defaultWorldMoney))} ${currency.primaryName}`);
+      }
       addSumCell('起始地点', safeText(draft.location).trim() || chapter.defaultLocation?.name || '默认地点');
       addSumCell('跨界结缘池', (isFreeMode ? true : draft.crossWorldEnabled !== false) ? '已启用' : '休眠中（纯原著）');
       step4SummaryCard.appendChild(sumGrid);
@@ -30286,6 +30451,12 @@ const KSSkills = (() => {
           if (cid) nextDisps[cid] = mapped;
         });
         merged.protagonistDispositions = nextDisps;
+      }
+    }
+    const target = getWorldById(merged.worldId);
+    if (target?.academy && (prevWorldId !== merged.worldId || merged.identityMode !== draft.identityMode || merged.chapterNum !== draft.chapterNum)) {
+      for (const key of ['initialMoney', 'initialCurrencies', 'housing', 'tuitionWaiver', 'roomWaiver', 'assistantPay']) {
+        if (!(key in patch)) delete merged[key];
       }
     }
     draft = normalizeDraft(merged);

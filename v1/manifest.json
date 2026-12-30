@@ -1,55 +1,55 @@
 {
-  "version": "0.5.25",
+  "version": "0.6.0",
   "schemaVersion": 1,
-  "generatedAt": "v0.5.25+3e96503d0e87",
+  "generatedAt": "v0.6.0+e3c9f48b2db9",
   "changelog": {
-    "file": "changelog.ba62e0f9.json",
-    "sha256": "ba62e0f9874d46707f4eef26ff0853fb3d2d18923ea463bc58b525c4b5df35a3",
-    "bytes": 12351,
-    "latestVersion": "0.5.25",
-    "latestTitle": "开局捏人大厅焕新：四步分页、高清世界壁纸与角色立绘画廊"
+    "file": "changelog.629c6802.json",
+    "sha256": "629c680258d8e1f605572fffa6a30277e5f714d5ab08f78f48b8a7d60a63c382",
+    "bytes": 13446,
+    "latestVersion": "0.6.0",
+    "latestTitle": "第五个世界开放，去西尔维尼亚学院报到"
   },
   "latestNotes": [
-    "开局大厅拆分为四步分页向导（选世界、定主角、挑同伴、看总览启程），不用再在一长页里来回翻找，随时可点顶部步骤条或上下一步自由跳转，已填档案与设定全都会保留。",
-    "全屏换上统一深色高对比界面，彻底消除切换不同世界时的文字撞色；每个世界都配有专属高清场景壁纸，点右上角还能随时切换同世界不同场景图。",
-    "初始同行者升级为大图立绘画廊并支持翻页与搜索，点立绘就能弹出角色档案窗欣赏高清大图、预览不同形态并微调好感与信任；终末地男、女管理员清晰区分，自建开局默认仅启用一位，同时也支持手动双开。"
+    "《三流反派的学院生存记》来了。六章故事、30 位角色，你可以扮演刚被除名的埃德，也可以自建学院生。",
+    "埃德带着两口旧木箱和一把匕首从北林起家。住营地或选宿舍，用特洛斯银币和普伦金币安排生活费、宿费和学费。",
+    "五个世界都能结识其他世界的伙伴、抽到异界奇物。学院角色的高清立绘还在精修，先用姓名徽章认人，后续可一键更新补齐。"
   ],
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.72a19200.js",
-      "sha256": "72a1920091918563625dc374fbcf261bbb4c287c83e8c73ec927ecb6cd73211f",
-      "shortHash": "72a19200",
-      "bytes": 1352746,
+      "file": "scripts/ks-opening.4ac0d129.js",
+      "sha256": "4ac0d129b896d87553d40b8e4cb835766092673e8e64d1856d2bd0f934eaca0e",
+      "shortHash": "4ac0d129",
+      "bytes": 1362610,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.7b9f89c8.js",
-      "sha256": "7b9f89c8c342e8a0fd4bf47ec38f83d37d812fb43dd2edd4e679516dbeea97b0",
-      "shortHash": "7b9f89c8",
-      "bytes": 1972777,
+      "file": "scripts/ks-console.85ec3ae4.js",
+      "sha256": "85ec3ae4cb4514280dcd875b41f7f6366df7bb34720b58e0573bf518658b1a6a",
+      "shortHash": "85ec3ae4",
+      "bytes": 1974262,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
-      "file": "scripts/ks-zod.5c69ef78.js",
-      "sha256": "5c69ef78ff659aebffb7995feaec3332dc246585db791961b538e0cef6ad5c3d",
-      "shortHash": "5c69ef78",
-      "bytes": 56802,
+      "file": "scripts/ks-zod.3ac99e1f.js",
+      "sha256": "3ac99e1f65b646099d86d4e2312d0b45b62ce42ac771b0170f0d2b8be038dda0",
+      "shortHash": "3ac99e1f",
+      "bytes": 56800,
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.2a1b1542.js",
-      "sha256": "2a1b15424f237fd4b85ef55973c45807e1359c3c38484af760b99c5452b7650e",
-      "shortHash": "2a1b1542",
-      "bytes": 1428557,
+      "file": "scripts/ks-phone.eb1b6fbf.js",
+      "sha256": "eb1b6fbf2753df0771008386f77addf5dd71a14f12edc1b19913b3f206c03b34",
+      "shortHash": "eb1b6fbf",
+      "bytes": 1428822,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
   "registry": {
     "core": {
-      "file": "registry/core.bd2eeca4.json",
-      "sha256": "bd2eeca44531ad523e540ea5d347814e4eb282d9a93915cdc471ee42f61780fa",
-      "shortHash": "bd2eeca4",
-      "bytes": 7103,
+      "file": "registry/core.db36e6cc.json",
+      "sha256": "db36e6cc6d75568cc89c63ea92180a088a6b00c0b5fc084184a944cefe11418c",
+      "shortHash": "db36e6cc",
+      "bytes": 7128,
       "verifyToken": "schemaVersion"
     },
     "worlds": {
@@ -80,16 +80,23 @@
         "shortHash": "d94ee7da",
         "bytes": 211319,
         "verifyToken": "mushoku-tensei"
+      },
+      "extras-academy-survival": {
+        "file": "registry/worlds/extras-academy-survival.f41a2417.json",
+        "sha256": "f41a24176d59a05f87df8b30aa15553852885db6509ce748704ee9dace979413",
+        "shortHash": "f41a2417",
+        "bytes": 124752,
+        "verifyToken": "extras-academy-survival"
       }
     }
   },
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.14d1875e.json",
-      "sha256": "14d1875e911ec5100bf3f4534c1fb5eeb52e2d4da0ea6502ab5a99199f855322",
-      "shortHash": "14d1875e",
-      "bytes": 165524,
+      "file": "worldbooks/core.a65cc2d6.json",
+      "sha256": "a65cc2d6c10f5d69bc703d7e4ecac2e8b6581fbb257379d9251252ffb6b038a4",
+      "shortHash": "a65cc2d6",
+      "bytes": 165557,
       "entryCount": 17,
       "uids": [
         10,
@@ -114,10 +121,10 @@
     },
     "worlds": {
       "silver-palace": {
-        "file": "worldbooks/worlds/silver-palace.8aeae081.json",
-        "sha256": "8aeae081df1d24553214db4a09f6fe59129e9df789e14c23ba90ab773afe2def",
-        "shortHash": "8aeae081",
-        "bytes": 416671,
+        "file": "worldbooks/worlds/silver-palace.926ac6bd.json",
+        "sha256": "926ac6bdf9618120fb074287615baf9715342b47031b069caa729e4528e628db",
+        "shortHash": "926ac6bd",
+        "bytes": 416670,
         "entryCount": 65,
         "uids": [
           200,
@@ -189,10 +196,10 @@
         "verifyToken": "\"worldId\":\"silver-palace\""
       },
       "eminence-in-shadow": {
-        "file": "worldbooks/worlds/eminence-in-shadow.90117269.json",
-        "sha256": "90117269f57755b65bd75a630fd89c39856fd35497485b429d90eaf261eccf7b",
-        "shortHash": "90117269",
-        "bytes": 602728,
+        "file": "worldbooks/worlds/eminence-in-shadow.7ac3d5f9.json",
+        "sha256": "7ac3d5f9bddee1b440cd0f053186dad14b56e8becc26d293ec64d6e6bfcb0990",
+        "shortHash": "7ac3d5f9",
+        "bytes": 602727,
         "entryCount": 91,
         "uids": [
           300,
@@ -290,10 +297,10 @@
         "verifyToken": "\"worldId\":\"eminence-in-shadow\""
       },
       "arknights-endfield": {
-        "file": "worldbooks/worlds/arknights-endfield.3be55e01.json",
-        "sha256": "3be55e019163e10487467750df372aefec7759cb35743299034458f734ad708e",
-        "shortHash": "3be55e01",
-        "bytes": 763243,
+        "file": "worldbooks/worlds/arknights-endfield.0af2eec1.json",
+        "sha256": "0af2eec1dcfb0cea5c02540b7d7cc52b22087eb1d82d2b606823fafb50f69f3a",
+        "shortHash": "0af2eec1",
+        "bytes": 763242,
         "entryCount": 114,
         "uids": [
           400,
@@ -414,10 +421,10 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.1aff23c2.json",
-        "sha256": "1aff23c288b0f727dcb65e1fa2a4088c6e7136d2a9ad5aef60434fd534d9d71e",
-        "shortHash": "1aff23c2",
-        "bytes": 701440,
+        "file": "worldbooks/worlds/mushoku-tensei.1352ff85.json",
+        "sha256": "1352ff85e833e6dcc78019958affaf4db8b63f77e1c1ee55026c27520d423066",
+        "shortHash": "1352ff85",
+        "bytes": 701439,
         "entryCount": 108,
         "uids": [
           500,
@@ -530,6 +537,96 @@
           661
         ],
         "verifyToken": "\"worldId\":\"mushoku-tensei\""
+      },
+      "extras-academy-survival": {
+        "file": "worldbooks/worlds/extras-academy-survival.c44dce0e.json",
+        "sha256": "c44dce0ebb608b4ff5d4569482690f780d7421819acf179b1fe730a1c22dbe55",
+        "shortHash": "c44dce0e",
+        "bytes": 220617,
+        "entryCount": 80,
+        "uids": [
+          700,
+          701,
+          702,
+          703,
+          704,
+          705,
+          706,
+          707,
+          708,
+          709,
+          710,
+          711,
+          712,
+          713,
+          714,
+          715,
+          716,
+          717,
+          718,
+          719,
+          720,
+          721,
+          722,
+          723,
+          724,
+          725,
+          726,
+          727,
+          728,
+          729,
+          730,
+          731,
+          732,
+          733,
+          734,
+          735,
+          736,
+          737,
+          738,
+          739,
+          740,
+          741,
+          742,
+          743,
+          744,
+          745,
+          746,
+          747,
+          748,
+          749,
+          750,
+          751,
+          752,
+          753,
+          754,
+          755,
+          756,
+          757,
+          758,
+          759,
+          760,
+          761,
+          762,
+          763,
+          764,
+          765,
+          766,
+          767,
+          768,
+          769,
+          770,
+          771,
+          772,
+          773,
+          774,
+          775,
+          776,
+          777,
+          778,
+          779
+        ],
+        "verifyToken": "\"worldId\":\"extras-academy-survival\""
       }
     }
   }
