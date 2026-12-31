@@ -13494,7 +13494,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.2';
+  const KS_PHONE_VERSION = '0.7.3';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -19688,7 +19688,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       seenCharKeys.add(cid);
       const regChar = allCharsMap[cid] || null;
       const originWorld = worldsMap[originId] || FALLBACK_REGISTRY.worlds[originId] || null;
-      const originName = safeText(raw.originWorldName || originWorld?.name || fallbackOriginName || originId).trim();
+      const originSource = reg.crossWorldSources?.[originId] || null;
+      const originName = safeText(raw.originWorldName || originWorld?.name || originSource?.worldName || fallbackOriginName || originId).trim();
+      const originWork = safeText(raw.originWork || regChar?.originWork || '').trim();
       const displayName = safeText(raw.displayName || regChar?.displayName || regChar?.name || raw.name || cid).trim();
       const rawRarity = safeText(raw.rarity || 'SSR').toUpperCase();
       const rarity = ['SR','R'].includes(rawRarity) ? rawRarity : 'SSR';
@@ -19697,6 +19699,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         charId: cid,
         originWorldId: originId,
         originWorldName: originName,
+        ...(originWork ? { originWork } : {}),
         name: safeText(raw.name || `${displayName}${originName ? ` · ${originName}` : ''}`).trim(),
         displayName,
         rarity,
@@ -20251,7 +20254,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     const isChar = isPoolCharacterItem(picked);
     const charId = isChar ? safeText(picked.charId || picked.id).trim() : '';
     const originWorldId = safeText(picked.originWorldId || picked.worldId || '').trim();
-    const originWorldName = safeText(picked.originWorldName || getRegWorldsMap()[originWorldId]?.name || originWorldId).trim();
+    const originWorldName = safeText(picked.originWorldName || getRegWorldsMap()[originWorldId]?.name || getRegistry()?.crossWorldSources?.[originWorldId]?.worldName || originWorldId).trim();
+    const originWork = safeText(picked.originWork || getRegCharactersMap()[charId]?.originWork || '').trim();
     const pickedAvatarUrl = isChar
       ? (resolveDualDomainAvatarUrl({ id: charId, defaultForm: picked.defaultForm || '', avatarUrl: picked.avatarUrl || '', portraitUrl: picked.portraitUrl || '' }, picked.defaultForm || '') || sanitizePortraitUrl(picked.avatarUrl || picked.portraitUrl || ''))
       : sanitizePortraitUrl(picked.avatarUrl || picked.portraitUrl || '');
@@ -20265,6 +20269,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       const isHomeBond = Boolean(picked.isHomeResonance);
       return {
         pullId:uid('pull'), poolId:pool.id, id:picked.id, charId, originWorldId, originWorldName,
+        ...(originWork ? { originWork } : {}),
         isHomeResonance: isHomeBond,
         homeBondTag: isHomeBond ? (picked.homeBondTag || '本家羁绊 · 共鸣') : '',
         homeBondReason: isHomeBond ? (picked.homeBondReason || '') : '',
@@ -20284,6 +20289,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       charId,
       originWorldId,
       originWorldName,
+      ...(originWork ? { originWork } : {}),
       avatarUrl: pickedAvatarUrl,
       portraitUrl: pickedPortraitUrl,
       portraitKind: pickedPortraitKind,
@@ -20332,12 +20338,13 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       let changed = false, ok = true;
       if (cloud) {
         const worlds = getRegWorldsMap();
+        const cwSources = getRegistry()?.crossWorldSources || {};
         const status = deploy && wb.getDetailedStatus
           ? await wb.getDetailedStatus({forceRefresh:true, isCurrent:current})
           : wb.getStatus?.();
         if (!current() || status?.aborted) return false;
         for (const id of new Set(ids)) {
-          if (!id || (Object.keys(worlds).length && !worlds[id])) continue;
+          if (!id || (Object.keys(worlds).length && !worlds[id] && !cwSources[id])) continue;
           if (gachaScene) await gachaScene.done;
           if (!current()) return false;
           const row = status?.worlds?.find?.(w => w.worldId === id);
@@ -20855,7 +20862,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       const rec = mvuRoles[cid] || null;
       const presence = resolvePhoneRolePresence({ id: cid, name: entry.name || rec?.显示名 || cid }, stat);
       const originWorldId = safeText(entry.originWorldId || entry.worldId || regInfo?.worldId || regInfo?.workId || '').trim();
-      const originWorldName = safeText(entry.originWorldName || worldsMap[originWorldId]?.name || originWorldId).trim();
+      const originWorldName = safeText(entry.originWorldName || regInfo?.originWorldName || worldsMap[originWorldId]?.name || getRegistry()?.crossWorldSources?.[originWorldId]?.worldName || originWorldId).trim();
+      const originWork = safeText(entry.originWork || regInfo?.originWork || '').trim();
       const name = safeText(entry.displayName || entry.name || regInfo?.displayName || regInfo?.name || rec?.显示名 || cid).trim();
       const defaultForm = safeText(entry.defaultForm || regInfo?.defaultForm || rec?.当前形态 || '').trim();
       const enteredStory = isGachaCharacterEnteredStory(cid, stat);
@@ -20878,6 +20886,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         rarity: safeText(entry.rarity || regInfo?.rarity || 'SR').trim(),
         originWorldId,
         originWorldName,
+        ...(originWork ? { originWork } : {}),
         defaultForm,
         avatarUrl,
         portraitUrl,
@@ -21172,7 +21181,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       ).trim();
       const originWorldName = safeText(
         (isObj ? itemOrCharId.originWorldName : '')
+        || regInfo?.originWorldName
         || getRegWorldsMap()[originWorldId]?.name
+        || getRegistry()?.crossWorldSources?.[originWorldId]?.worldName
         || originWorldId,
       ).trim();
 
@@ -25341,7 +25352,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       image,
       h('div',{className:'ks-p-caption'},[
         h('div',{className:'ks-p-grade',text:item.rarity}),
-        h('div',{className:'ks-p-origin',text:item.originWorldName}),
+        h('div',{className:'ks-p-origin',text:item.originWork ? `${item.originWorldName} · ${item.originWork}` : item.originWorldName}),
         h('h2',{text:hero ? item.displayName : item.name}),
         h('div',{className:'ks-p-ribbon',style:{color:hero?'':KSKit.tint(item.quality)},
           text:hero?(item.chestId?'共鸣礼匣':'新获得'):item.quality+' · '+item.type+' · 新获得'}),
@@ -25595,7 +25606,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
                 ]),
                 h('div', {
                   className: 'ks-p-muted',
-                  text: `${item.originWorldName || '跨界'}${item.defaultForm ? ` · ${item.defaultForm}` : ''}`,
+                  text: `${item.originWorldName || '跨界'}${item.originWork ? ` · ${item.originWork}` : ''}${item.defaultForm ? ` · ${item.defaultForm}` : ''}`,
                 }),
                 h('div', { className: 'ks-p-muted', dataset: { ksStandbyRelationPreview: item.charId }, text: relLine }),
               ]),
@@ -25843,7 +25854,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           label,
           !arsenal && it.isHomeResonance
             ? h('small',{className:'ks-p-home-bond-tag',dataset:{ksHomeBondBadge:id},text:`本家羁绊 · 共鸣${it.homeBondReason?`（${it.homeBondReason}）`:''}`})
-            : null,
+            : (!arsenal && it.originWork
+              ? h('small',{className:'ks-p-muted',text:`${it.originWorldName || '星海特邀'} · ${it.originWork}`})
+              : null),
           arsenal?h('small',{className:'ks-p-muted'},[h('span',{text:it.originWorldName+' · '}),h('span',{className:'ks-p-wish-price',text:price(it)})]):null,
         ])]);
         return choice;

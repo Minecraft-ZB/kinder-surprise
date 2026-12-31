@@ -521,6 +521,37 @@ function serializeCompactRegistry(fullRegistry) {
     worldOrder,
   };
 
+  // 独立跨界嘉宾包（如 guest-stars）：随 core 精简压缩，不加入 worldOrder / KS_WORLDS / KS_WORLD_LIST
+  const worldOrderSet = new Set(worldOrder);
+  const fullCharsObj = fullRegistry.characters && typeof fullRegistry.characters === 'object' ? fullRegistry.characters : {};
+  const fullSourcesObj = fullRegistry.crossWorldSources && typeof fullRegistry.crossWorldSources === 'object' ? fullRegistry.crossWorldSources : {};
+  const fullMonogramsObj = vf.characterMonograms && typeof vf.characterMonograms === 'object' ? vf.characterMonograms : {};
+  const guestPacks = {};
+  for (const [srcId, srcObj] of Object.entries(fullSourcesObj)) {
+    if (!srcId || worldOrderSet.has(srcId) || !srcObj || typeof srcObj !== 'object') continue;
+    const packChars = Object.values(fullCharsObj)
+      .filter((ch) => ch && typeof ch === 'object' && (ch.worldId === srcId || ch.originWorldId === srcId))
+      .map((ch) => {
+        const cloned = _ksHydrateClonePlain(ch);
+        if (Array.isArray(cloned.portraitVariants) && cloned.portraitVariants.length === 0) {
+          delete cloned.portraitVariants;
+        }
+        return cloned;
+      });
+    const firstMono = packChars.length ? fullMonogramsObj[packChars[0].id] : null;
+    guestPacks[srcId] = _ksHydrateCompressStrings({
+      worldId: srcObj.worldId || srcId,
+      worldName: srcObj.worldName || srcId,
+      accentColor: firstMono?.accent || '#f472b6',
+      characters: packChars,
+      poolCharacters: _ksHydrateClonePlain(Array.isArray(srcObj.characters) ? srcObj.characters : []),
+      poolCurios: _ksHydrateClonePlain(Array.isArray(srcObj.curios) ? srcObj.curios : []),
+    }, primaryPrefix, urlPrefixToken);
+  }
+  if (Object.keys(guestPacks).length > 0) {
+    core.guestPacks = guestPacks;
+  }
+
   const compactWorlds = {};
   for (const wId of worldOrder) {
     const wSrc = fullWorldsObj[wId];
@@ -823,6 +854,37 @@ function hydrateCompactRegistry(core, worldsMap) {
       characters: normalizedChars,
       curios: normalizedCurios,
     };
+  }
+
+  // 水合独立跨界嘉宾包（如 guest-stars）：仅写入 characters / characterMonograms / crossWorldSources，不进入 worlds / worldList
+  if (core.guestPacks && typeof core.guestPacks === 'object' && !Array.isArray(core.guestPacks)) {
+    for (const [packId, rawPack] of Object.entries(core.guestPacks)) {
+      if (!rawPack || typeof rawPack !== 'object') continue;
+      const expandedPack = _ksHydrateExpandStrings(rawPack, primaryPrefix, urlPrefixToken);
+      const packAccent = expandedPack.accentColor || '#f472b6';
+      for (const ch of (Array.isArray(expandedPack.characters) ? expandedPack.characters : [])) {
+        if (!ch || typeof ch !== 'object' || !ch.id) continue;
+        const hydratedChar = Object.prototype.hasOwnProperty.call(ch, 'portraitVariants')
+          ? ch
+          : { ...ch, portraitVariants: [] };
+        characters[hydratedChar.id] = hydratedChar;
+        const bg = hydratedChar.avatarBg || '#818cf8';
+        const monogram = hydratedChar.monogram || String(hydratedChar.displayName || hydratedChar.name || '?').slice(0, 1);
+        characterMonograms[hydratedChar.id] = {
+          id: hydratedChar.id,
+          monogram,
+          bg,
+          accent: packAccent,
+          svgDataUri: createMonogramSvgDataUri(monogram, bg, packAccent),
+        };
+      }
+      crossWorldSources[packId] = {
+        worldId: expandedPack.worldId || packId,
+        worldName: expandedPack.worldName || packId,
+        characters: Array.isArray(expandedPack.poolCharacters) ? expandedPack.poolCharacters : [],
+        curios: Array.isArray(expandedPack.poolCurios) ? expandedPack.poolCurios : [],
+      };
+    }
   }
 
   const vd = core.visualDefaults || {};
@@ -6052,7 +6114,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.2';
+const KS_CLOUD_WB_VERSION = '0.7.3';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -6616,6 +6678,8 @@ function initCloudWorldbookMounter(options = {}) {
     const reg = getRegistry();
     const w = reg?.worlds?.[worldId];
     if (w && typeof w.name === 'string' && w.name.trim()) return w.name.trim();
+    const cw = reg?.crossWorldSources?.[worldId];
+    if (cw && typeof cw.worldName === 'string' && cw.worldName.trim()) return cw.worldName.trim();
     const fallback = {
       'silver-palace': '白银之城',
       'eminence-in-shadow': '想要成为影之实力者！',
@@ -6623,6 +6687,7 @@ function initCloudWorldbookMounter(options = {}) {
       'mushoku-tensei': '无职转生',
       'extras-academy-survival': '三流反派的学院生存记',
       'rwby': 'RWBY',
+      'guest-stars': '星海特邀',
     };
     return fallback[worldId] || worldId;
   }
@@ -14698,7 +14763,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.2';
+  const KS_OPENING_VERSION = '0.7.3';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
