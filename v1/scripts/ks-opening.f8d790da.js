@@ -513,6 +513,7 @@ function serializeCompactRegistry(fullRegistry) {
     wallpapers: _ksHydrateClonePlain(Array.isArray(vf.wallpapers) ? vf.wallpapers : []),
     visualDefaults,
     affectionStages: _ksHydrateClonePlain(Array.isArray(fullRegistry.affectionStages) ? fullRegistry.affectionStages : []),
+    platonicAffectionStages: _ksHydrateClonePlain(Array.isArray(fullRegistry.platonicAffectionStages) ? fullRegistry.platonicAffectionStages : []),
     trustStages: _ksHydrateClonePlain(Array.isArray(fullRegistry.trustStages) ? fullRegistry.trustStages : []),
     desireStages: _ksHydrateClonePlain(Array.isArray(fullRegistry.desireStages) ? fullRegistry.desireStages : []),
     combatTiers: _ksHydrateClonePlain(fullRegistry.combatTiers || {}),
@@ -865,6 +866,7 @@ function hydrateCompactRegistry(core, worldsMap) {
     crossWorldSources,
     visualFallbacks,
     affectionStages: _ksHydrateClonePlain(Array.isArray(core.affectionStages) ? core.affectionStages : []),
+    platonicAffectionStages: _ksHydrateClonePlain(Array.isArray(core.platonicAffectionStages) ? core.platonicAffectionStages : []),
     trustStages: _ksHydrateClonePlain(Array.isArray(core.trustStages) ? core.trustStages : []),
     desireStages: _ksHydrateClonePlain(Array.isArray(core.desireStages) ? core.desireStages : []),
     combatTiers: _ksHydrateClonePlain(core.combatTiers || {}),
@@ -6050,7 +6052,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.0';
+const KS_CLOUD_WB_VERSION = '0.7.1';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14631,7 +14633,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.0';
+  const KS_OPENING_VERSION = '0.7.1';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 

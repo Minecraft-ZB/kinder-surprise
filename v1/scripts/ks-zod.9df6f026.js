@@ -129,7 +129,7 @@ const KSScale = (() => {
   return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.7.0';
+const KS_SCHEMA_VERSION = '0.7.1';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -297,23 +297,88 @@ const AFFECTION_STAGES = Object.freeze([
   }),
   Object.freeze({
     min: 51,
-    max: 70,
+    max: 69,
     name: '友善',
     attitude: '称呼：直呼玩家姓名；语气：语速放松，开心时加重尾音，不满时直接说明；行为：主动询问玩家状况，并在任务中先照顾玩家；边界：玩家越权替该角色承诺或索取时明确拒绝；变化原因：正文已经发生玩家稳定支持并成为可信伙伴的事件。',
   }),
   Object.freeze({
-    min: 71,
-    max: 90,
-    name: '亲近',
-    attitude: '称呼：直呼玩家姓名；语气：在普通对话中直接说出高兴、担心或不满，不再用客套话遮掩；行为：主动要求同行，遇险时先确认玩家安全；边界：玩家刻意疏远或试探感情时当场追问；变化原因：正文已经发生双方形成稳定特殊羁绊的事件。',
+    min: 70,
+    max: 84,
+    name: '心动',
+    attitude: '称呼：直呼玩家姓名；语气：说话放柔并主动留意对方情绪，偶尔流露偏袒与挂念；行为：优先确认玩家安危，愿寻找独处契机拉近距离；边界：玩家刻意疏远或冷落时流露失落并试探追问；变化原因：正文已经发生令该角色对玩家心生情愫的事件。',
   }),
   Object.freeze({
-    min: 91,
+    min: 85,
+    max: 94,
+    name: '深爱',
+    attitude: '称呼：直呼玩家姓名；语气：温柔笃定，不再用客套话遮掩挂念与爱意；行为：毫不犹豫站在玩家身侧，遇到危险时优先护住玩家并主动提出共同计划；边界：玩家伤害或背叛时停止亲近并当面质问；变化原因：正文已经发生双方心意相通并确认深厚情感的事件。',
+  }),
+  Object.freeze({
+    min: 95,
     max: 100,
-    name: '亲密',
-    attitude: '称呼：直呼玩家姓名；语气：用贴近的低声或放松笑声表达关心，也能直接说出害怕失去对方；行为：主动提出共同计划，遇到危险时优先拉回玩家；边界：玩家伤害或背叛时停止亲近，当面质问并拉开距离；变化原因：正文已经发生双方长期互相扶持并确认特殊关系的事件。',
+    name: '羁绊永恒',
+    attitude: '称呼：直呼玩家姓名；语气：贴近的低声与放松笑意里带着毫无保留的托付，直言珍视彼此；行为：视玩家为无可替代的生命同行者，事事与对方商量并始终并肩；边界：玩家触及原则底线或背叛承诺时正面摊牌；变化原因：正文已经发生双方长期相守并确立不可动摇羁绊的事件。',
   }),
 ]);
+
+const PLATONIC_HIGH_AFFECTION_STAGES = Object.freeze([
+  Object.freeze({
+    min: 70,
+    max: 84,
+    name: '知己',
+    attitude: '称呼：直呼玩家姓名；语气：熟稔爽朗、不端架子，说实话不绕弯子；行为：默契深厚、彼此照应，遇事主动搭手并分享要紧判断；边界：玩家越权替该角色做决定时直截了当说清楚；变化原因：正文已经发生双方多次并肩配合、建立深厚默契的事件。',
+  }),
+  Object.freeze({
+    min: 85,
+    max: 94,
+    name: '莫逆之交',
+    attitude: '称呼：直呼玩家姓名；语气：推心置腹、坦荡直率，护短时毫不客气；行为：毫不犹豫替玩家兜底撑腰，遇险优先替对方挡下麻烦并肩作战；边界：玩家踩到做人底线或隐瞒要命实情时当面骂醒；变化原因：正文已经发生双方共渡难关、建立过硬交情的事件。',
+  }),
+  Object.freeze({
+    min: 95,
+    max: 100,
+    name: '生死之交',
+    attitude: '称呼：直呼玩家姓名；语气：沉稳笃定、无需多言便心照不宣，全无客套见外；行为：过命袍泽、无条件托付后背，关键时刻愿拿性命替玩家断后开路；边界：玩家刻意自我牺牲或背弃共同誓言时强硬拦下；变化原因：正文已经发生双方多次同生共死、缔结过命情谊的事件。',
+  }),
+]);
+
+const ROMANCE_PREF_OPTIONS = Object.freeze(['异性优先', '仅女性', '仅男性', '全员可恋爱']);
+const ROMANTIC_TAG_RE = /恋人|伴侣|夫妻|爱人|暧昧/;
+
+const normalizeRomancePref = value => {
+  const s = String(value ?? '').trim();
+  return ROMANCE_PREF_OPTIONS.includes(s) ? s : '异性优先';
+};
+
+const parseBinaryGender = raw => {
+  const s = String(raw ?? '').trim();
+  if (!s || /非二元|中性|无性别|双性|未知|未设定|保密|非人/.test(s)) return '';
+  const hasFemale = /女|她|\bfemale\b|\bwoman\b|\bgirl\b|\bshe\b/i.test(s);
+  const hasMale = /男|他|\bmale\b|\bman\b|\bboy\b|\bhe\b/i.test(s);
+  if (hasFemale && !hasMale) return '女';
+  if (hasMale && !hasFemale) return '男';
+  if (/^女/.test(s)) return '女';
+  if (/^男/.test(s)) return '男';
+  return '';
+};
+
+const hasRomanticRelationTag = relTags => {
+  if (!relTags || typeof relTags !== 'object' || Array.isArray(relTags)) return false;
+  if (relTags.恋人 || relTags.伴侣 || relTags.夫妻 || relTags.爱人 || relTags.暧昧) return true;
+  return Object.entries(relTags).some(([k, v]) => v === true && ROMANTIC_TAG_RE.test(k));
+};
+
+const isRomanceTrack = (record, state = null, roleId = '', reg = getRegistry()) => {
+  if (hasRomanticRelationTag(record?.当前关系标签)) return true;
+  const pref = normalizeRomancePref(state?.控制?.恋爱偏好);
+  if (pref === '全员可恋爱') return true;
+  const npcGender = parseBinaryGender(record?.性别) || parseBinaryGender(reg?.characters?.[roleId]?.gender);
+  if (pref === '仅女性') return npcGender === '女';
+  if (pref === '仅男性') return npcGender === '男';
+  const playerGender = parseBinaryGender(state?.身份?.性别与代词 || state?.身份?.性别);
+  if (!playerGender) return true;
+  return playerGender === '男' ? npcGender === '女' : npcGender === '男';
+};
 
 const TRUST_STAGES = Object.freeze([
   Object.freeze({ min: 0, max: 19, name: '戒备观望' }),
@@ -387,10 +452,29 @@ const getDesireStages = () => {
   return Array.isArray(list) && list.length > 0 ? list : DESIRE_STAGES;
 };
 
-const affectionStageFor = value => {
-  const stages = getAffectionStages();
+const getPlatonicAffectionStages = () => {
+  const list = getRegistry()?.platonicAffectionStages;
+  return Array.isArray(list) && list.length > 0 ? list : PLATONIC_HIGH_AFFECTION_STAGES;
+};
+
+const affectionStageFor = (value, opts = null) => {
   const score = clampNumber(Number.isFinite(Number(value)) ? Number(value) : 0, -100, 100);
+  const isRomance = opts && typeof opts === 'object'
+    ? (typeof opts.isRomance === 'boolean' ? opts.isRomance : isRomanceTrack(opts.record, opts.state, opts.roleId, opts.registry || getRegistry()))
+    : true;
+  if (!isRomance && score >= 70) {
+    const pStages = getPlatonicAffectionStages();
+    return pStages.findLast(stage => score >= stage.min) ?? pStages[0] ?? PLATONIC_HIGH_AFFECTION_STAGES[0];
+  }
+  const stages = getAffectionStages();
   return stages.findLast(stage => score >= stage.min) ?? stages[Math.min(5, stages.length - 1)] ?? AFFECTION_STAGES[5];
+};
+
+const isBuiltInStageAttitude = value => {
+  const text = String(value ?? '').trim();
+  if (!text) return true;
+  const all = [...AFFECTION_STAGES, ...getAffectionStages(), ...PLATONIC_HIGH_AFFECTION_STAGES, ...getPlatonicAffectionStages()];
+  return all.some(s => String(s?.attitude ?? '').trim() === text);
 };
 
 const trustStageFor = value => {
@@ -415,7 +499,7 @@ const normalizePlayerAttitude = (value, fallback = '') => {
     : String(fallback ?? '').trim();
 };
 
-const attitudeForAffection = value => normalizePlayerAttitude(affectionStageFor(value).attitude);
+const attitudeForAffection = (value, opts = null) => normalizePlayerAttitude(affectionStageFor(value, opts).attitude);
 
 const NON_APPLICABLE_AFFINITY = '不适用';
 const NO_AFFINITY_STATUS = '无链接';
@@ -741,7 +825,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.7.0'),
+      卡版本: z.string().prefault('0.7.1'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
@@ -851,6 +935,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
       世界书条目覆盖: z.record(z.string(), z.string()).prefault({}),
       手动固定详细角色: z.record(z.string(), z.boolean()).prefault({}),
       跨作品启用: z.boolean().prefault(true),
+      恋爱偏好: z.preprocess(value => normalizeRomancePref(value), z.enum(ROMANCE_PREF_OPTIONS)).prefault('异性优先'),
     }).prefault({}),
   });
 };
@@ -870,8 +955,15 @@ const finalizeState = state => {
     const canParticipate = (rec, roleId = '') => !isUnavailableRole(rec, state, roleId) && rec.当前在场 === true && !rec.即时状态?.据点待命;
     Object.entries(roles).forEach(([id, record]) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+      const reg = getRegistry();
+      const romanceFlag = isRomanceTrack(record, state, id, reg);
+      const trackStage = affectionStageFor(record.好感度, { isRomance: romanceFlag });
+      record._关系阶段 = trackStage.name;
+      if (!record.当前态度 || isBuiltInStageAttitude(record.当前态度)) {
+        record.当前态度 = normalizePlayerAttitude(trackStage.attitude, trackStage.attitude);
+      }
       const link = parseAffinityStatus(record.羁绊契合度);
-      KSScale.migrate(id, record, state, getRegistry(), link.kind === 'unlinked' ? 'NO_AFFINITY' : link.grade);
+      KSScale.migrate(id, record, state, reg, link.kind === 'unlinked' ? 'NO_AFFINITY' : link.grade);
       // 首次会合只以现场事实为准，不随结缘、回合或好感自动增长。
       const history = record.已知信息;
       if (canParticipate(record, id) && ['旅途伏笔', '远端初联', '据点待命'].includes(history?.接触进展)) {
