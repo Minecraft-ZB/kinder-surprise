@@ -13460,7 +13460,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.4';
+  const KS_PHONE_VERSION = '0.6.5';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13604,7 +13604,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.4',
+      version: '0.6.5',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -17426,18 +17426,27 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       entry.formAvatars = filterFormMap(info.formAvatars);
       entry.formPortraits = filterFormMap(info.formPortraits);
       entry.formPortraitsWide = filterFormMap(info.formPortraitsWide);
+      const singleFormDisguiseKey = (isSpoilerMasked && maskedDisplayName && !entry.currentForm && entry.formPortraits[maskedDisplayName])
+        ? maskedDisplayName
+        : '';
+      if (singleFormDisguiseKey) {
+        entry.avatarUrl = entry.formAvatars[singleFormDisguiseKey] || entry.formPortraits[singleFormDisguiseKey] || entry.avatarUrl;
+        entry.portraitUrl = entry.formPortraits[singleFormDisguiseKey] || entry.portraitUrl;
+      }
       entry.portraitWideUrl = resolveDualDomainWidePortraitUrl({
         id: cid,
-        currentForm: entry.currentForm,
+        currentForm: singleFormDisguiseKey || entry.currentForm,
         portraitUrl: entry.portraitUrl,
         portraitWideUrl: info.portraitWideUrl || '',
         formPortraits: entry.formPortraits,
         formPortraitsWide: entry.formPortraitsWide,
-      }, entry.currentForm, stat);
-      entry.portraitVariants = getSafeVariantCatalog(cid, entry.currentForm, stat, {
-        safeMode: readSafeMode(),
-        includeDefault: false,
-      });
+      }, singleFormDisguiseKey || entry.currentForm, stat);
+      entry.portraitVariants = singleFormDisguiseKey
+        ? []
+        : getSafeVariantCatalog(cid, entry.currentForm, stat, {
+            safeMode: readSafeMode(),
+            includeDefault: false,
+          });
       // UI-02 / AI-03: NEVER fall back to third-person wiki summary! Only use explicit spoiler-free phoneGreeting / greeting.
       const cleanGreet = safeText(info.phoneGreeting || info.greeting || '').trim();
       entry.phoneGreeting = cleanGreet;

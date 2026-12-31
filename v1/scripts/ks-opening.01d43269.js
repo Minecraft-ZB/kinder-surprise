@@ -6031,7 +6031,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.6.4';
+const KS_CLOUD_WB_VERSION = '0.6.5';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14597,7 +14597,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.6.4';
+  const KS_OPENING_VERSION = '0.6.5';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -25720,6 +25720,7 @@ const KSSkills = (() => {
     'eminence-in-shadow': Object.freeze(['season1', 'season2', 'movie']),
     'arknights-endfield': Object.freeze(['keyVisual', 'dijiang', 'valleyIv', 'wuling']),
     'mushoku-tensei': Object.freeze(['season3Key', 'season2', 'season3Teaser']),
+    'extras-academy-survival': Object.freeze(['academy', 'camp', 'ophelis', 'street']),
   });
 
   const WORLD_SCENE_LABELS = Object.freeze({
@@ -25735,6 +25736,10 @@ const KSSkills = (() => {
     wuling: '武陵城',
     season3Key: '第三季主视觉',
     season3Teaser: '第三季先导',
+    academy: '西尔维尼亚学院全景',
+    camp: '北部森林埃德营地',
+    ophelis: '奥菲利斯馆正厅',
+    street: '阿肯岛学生商业街',
   });
 
   function getWorldSceneList(world) {
@@ -29669,8 +29674,15 @@ const KSSkills = (() => {
         });
       };
 
-      const initPortraitUrl = resolvePortraitUrlSafe(ch.id, modalForm, ch.portraitUrl, ch.avatarUrl);
-      const initCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalForm, initPortraitUrl);
+      const modalVisualForm = modalForm || (pres.hasExplicitMask ? pres.openingName : '');
+      const hasSingleFormDisguisePortrait = Boolean(
+        pres.hasExplicitMask
+        && pres.openingName
+        && pres.openingName !== ch.name
+        && lookupFormMediaUrl(ch.formPortraits, pres.openingName),
+      );
+      const initPortraitUrl = resolvePortraitUrlSafe(ch.id, modalVisualForm, ch.portraitUrl, ch.avatarUrl);
+      const initCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalVisualForm, initPortraitUrl);
       applyModalPortrait(initPortraitUrl, initCrop);
       appendAll(visualCol, [modalFallback, modalImg]);
 
@@ -29699,7 +29711,7 @@ const KSSkills = (() => {
           const vUrl = safeText(v.v || v.url || v.h).trim();
           if (!vUrl) return false;
           const scope = safeText(v.formScope).trim();
-          if (!scope) return true;
+          if (!scope) return !hasSingleFormDisguisePortrait;
           const canonicalScope = resolveCanonicalFormName(ch, scope);
           if (
             pres.unlockedForms.length > 0
@@ -29767,8 +29779,9 @@ const KSSkills = (() => {
           baseBtn.setAttribute('data-ks-char-modal-variant', '');
           onVariant(baseBtn, 'click', () => {
             activeVariantId = '';
-            const baseUrl = resolvePortraitUrlSafe(ch.id, modalForm, ch.portraitUrl, ch.avatarUrl);
-            applyModalPortrait(baseUrl, resolveAvatarCropSafe(ch.id, ch.avatarCrop, modalForm, baseUrl));
+            const baseForm = modalForm || (pres.hasExplicitMask ? pres.openingName : '');
+            const baseUrl = resolvePortraitUrlSafe(ch.id, baseForm, ch.portraitUrl, ch.avatarUrl);
+            applyModalPortrait(baseUrl, resolveAvatarCropSafe(ch.id, ch.avatarCrop, baseForm, baseUrl));
             syncVarBtnStates();
           });
           allVarBtns.push({ btn: baseBtn, kind: 'variant', val: '' });
@@ -30097,8 +30110,9 @@ const KSSkills = (() => {
           if (fallbackMono.style) fallbackMono.style.background = safeCssColor(ch.avatarBg, '#334155');
           portraitBox.appendChild(fallbackMono);
 
-          const pUrl = resolvePortraitUrlSafe(ch.id, currentForm, ch.portraitUrl, ch.avatarUrl);
-          const pCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, currentForm, pUrl);
+          const cardVisualForm = currentForm || (pres.hasExplicitMask ? pres.openingName : '');
+          const pUrl = resolvePortraitUrlSafe(ch.id, cardVisualForm, ch.portraitUrl, ch.avatarUrl);
+          const pCrop = resolveAvatarCropSafe(ch.id, ch.avatarCrop, cardVisualForm, pUrl);
           if (pUrl) {
             const img = el('img', 'ks-comp-portrait-img');
             img.alt = pres.openingName;
