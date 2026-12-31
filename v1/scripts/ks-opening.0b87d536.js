@@ -402,13 +402,13 @@ function buildReverseCrossWorldPools(activeWorldId, registry) {
     cost: 1,
     tenPullCost: 10,
     pityGroup: 'ks_cross_world_shared',
-    softPityStart: 7,
-    hardPity: 10,
-    pityHard: 10,
+    softPityStart: 22,
+    hardPity: 30,
+    pityHard: 30,
     defaultRates: {
-      SSR: 5,
-      SR: 20,
-      R: 75,
+      SSR: 2,
+      SR: 12,
+      R: 86,
     },
     wishConfig: {
       enabled: true,
@@ -422,8 +422,8 @@ function buildReverseCrossWorldPools(activeWorldId, registry) {
       id: 'cross_character_up',
       poolKind: 'character_up',
       name: '跨界角色 UP 池',
-      subtitle: '异界同伴、一次性卷轴、战备药剂与制式装备',
-      items: [...otherChars, ...otherCurios.filter(it=>it.filler)],
+      subtitle: '异界精选 SSR 与本家羁绊共鸣、跨界 SR 武装秘典及补给',
+      items: [...otherChars, ...otherCurios.filter(it=>it.filler || it.rarity==='SR')],
     },
     {
       ...sharedBase,
@@ -1006,12 +1006,31 @@ function _ksBridgeMergeInitializedLorebooks(existingVal, incomingVal) {
   const hasIncoming = incomingVal !== undefined && incomingVal !== null;
   if (!hasExisting) return hasIncoming ? _ksBridgeCloneClean(incomingVal) : undefined;
   if (!hasIncoming) return _ksBridgeCloneClean(existingVal);
-  if (Array.isArray(existingVal) && Array.isArray(incomingVal)) {
+  const existingIsArr = Array.isArray(existingVal);
+  const incomingIsArr = Array.isArray(incomingVal);
+  const existingIsObj = typeof existingVal === 'object' && !existingIsArr;
+  const incomingIsObj = typeof incomingVal === 'object' && !incomingIsArr;
+  if (existingIsArr && incomingIsArr) {
     return [...new Set([...existingVal, ...incomingVal])];
   }
-  if (typeof existingVal === 'object' && !Array.isArray(existingVal)
-    && typeof incomingVal === 'object' && !Array.isArray(incomingVal)) {
+  if (existingIsObj && incomingIsObj) {
     return { ..._ksBridgeCloneClean(existingVal), ..._ksBridgeCloneClean(incomingVal) };
+  }
+  if (existingIsObj && incomingIsArr) {
+    const merged = { ..._ksBridgeCloneClean(existingVal) };
+    for (const name of incomingVal) {
+      if (typeof name === 'string' && name && !Object.prototype.hasOwnProperty.call(merged, name)) {
+        merged[name] = [];
+      }
+    }
+    return merged;
+  }
+  if (existingIsArr && incomingIsObj) {
+    const merged = {};
+    for (const name of existingVal) {
+      if (typeof name === 'string' && name) merged[name] = [];
+    }
+    return { ...merged, ..._ksBridgeCloneClean(incomingVal) };
   }
   return _ksBridgeCloneClean(incomingVal);
 }
@@ -6031,7 +6050,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.6.6';
+const KS_CLOUD_WB_VERSION = '0.6.7';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14597,7 +14616,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.6.6';
+  const KS_OPENING_VERSION = '0.6.7';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -20679,21 +20698,46 @@ const KSSkills = (() => {
         }
       }
 
-      // P0 #1: Preserve FULL MVU envelope (initialized_lorebooks, schema, etc.) so editing floor 0
-      // NEVER triggers MagVarUpdate [InitVar] re-initialization wipe.
-      const baseEnvelope = (existingData && typeof existingData === 'object' && !Array.isArray(existingData))
+      // P0 #1: Re-read latest Floor 0 MVU envelope AFTER async cloud worldbook mount/sync so any
+      // initialized_lorebooks (e.g., global lorebooks) written by MVU during the async gap are merged and NEVER lost.
+      const latestData = bridge.getMvuDataSafe(targetOption);
+      const earlyEnv = (existingData && typeof existingData === 'object' && !Array.isArray(existingData) && !existingData.__ksFallback)
         ? cloneJson(existingData)
         : {};
+      const latestEnv = (latestData && typeof latestData === 'object' && !Array.isArray(latestData) && !latestData.__ksFallback)
+        ? cloneJson(latestData)
+        : {};
+      const baseEnvelope = { ...earlyEnv, ...latestEnv };
       delete baseEnvelope.__ksFallback;
+      const mergedPrevInitLb = _ksBridgeMergeInitializedLorebooks(
+        earlyEnv.initialized_lorebooks,
+        latestEnv.initialized_lorebooks,
+      );
+      if (mergedPrevInitLb !== undefined) {
+        baseEnvelope.initialized_lorebooks = mergedPrevInitLb;
+      }
+      if ((baseEnvelope.schema === undefined || baseEnvelope.schema === null)
+        && earlyEnv.schema !== undefined && earlyEnv.schema !== null) {
+        baseEnvelope.schema = cloneJson(earlyEnv.schema);
+      }
+      if ((!baseEnvelope.display_data || typeof baseEnvelope.display_data !== 'object' || Array.isArray(baseEnvelope.display_data))
+        && earlyEnv.display_data && typeof earlyEnv.display_data === 'object' && !Array.isArray(earlyEnv.display_data)) {
+        baseEnvelope.display_data = cloneJson(earlyEnv.display_data);
+      }
+      if ((!baseEnvelope.delta_data || typeof baseEnvelope.delta_data !== 'object' || Array.isArray(baseEnvelope.delta_data))
+        && earlyEnv.delta_data && typeof earlyEnv.delta_data === 'object' && !Array.isArray(earlyEnv.delta_data)) {
+        baseEnvelope.delta_data = cloneJson(earlyEnv.delta_data);
+      }
+
       const wbName = getRegistryMeta().worldbookName || 'KinderSurprise';
       const prevInitLb = baseEnvelope.initialized_lorebooks;
       let initializedLorebooks;
-      if (Array.isArray(prevInitLb)) {
-        initializedLorebooks = prevInitLb.includes(wbName) ? prevInitLb : [...prevInitLb, wbName];
-      } else if (prevInitLb && typeof prevInitLb === 'object') {
+      if (prevInitLb && typeof prevInitLb === 'object' && !Array.isArray(prevInitLb)) {
         initializedLorebooks = { ...prevInitLb, [wbName]: prevInitLb[wbName] ?? [] };
+      } else if (Array.isArray(prevInitLb)) {
+        initializedLorebooks = prevInitLb.includes(wbName) ? [...prevInitLb] : [...prevInitLb, wbName];
       } else {
-        initializedLorebooks = [wbName];
+        initializedLorebooks = { [wbName]: [] };
       }
 
       const nextMvuPayload = {

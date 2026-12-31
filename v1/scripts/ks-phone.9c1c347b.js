@@ -7034,12 +7034,31 @@ function _ksBridgeMergeInitializedLorebooks(existingVal, incomingVal) {
   const hasIncoming = incomingVal !== undefined && incomingVal !== null;
   if (!hasExisting) return hasIncoming ? _ksBridgeCloneClean(incomingVal) : undefined;
   if (!hasIncoming) return _ksBridgeCloneClean(existingVal);
-  if (Array.isArray(existingVal) && Array.isArray(incomingVal)) {
+  const existingIsArr = Array.isArray(existingVal);
+  const incomingIsArr = Array.isArray(incomingVal);
+  const existingIsObj = typeof existingVal === 'object' && !existingIsArr;
+  const incomingIsObj = typeof incomingVal === 'object' && !incomingIsArr;
+  if (existingIsArr && incomingIsArr) {
     return [...new Set([...existingVal, ...incomingVal])];
   }
-  if (typeof existingVal === 'object' && !Array.isArray(existingVal)
-    && typeof incomingVal === 'object' && !Array.isArray(incomingVal)) {
+  if (existingIsObj && incomingIsObj) {
     return { ..._ksBridgeCloneClean(existingVal), ..._ksBridgeCloneClean(incomingVal) };
+  }
+  if (existingIsObj && incomingIsArr) {
+    const merged = { ..._ksBridgeCloneClean(existingVal) };
+    for (const name of incomingVal) {
+      if (typeof name === 'string' && name && !Object.prototype.hasOwnProperty.call(merged, name)) {
+        merged[name] = [];
+      }
+    }
+    return merged;
+  }
+  if (existingIsArr && incomingIsObj) {
+    const merged = {};
+    for (const name of existingVal) {
+      if (typeof name === 'string' && name) merged[name] = [];
+    }
+    return { ...merged, ..._ksBridgeCloneClean(incomingVal) };
   }
   return _ksBridgeCloneClean(incomingVal);
 }
@@ -13460,7 +13479,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.6';
+  const KS_PHONE_VERSION = '0.6.7';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13604,7 +13623,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.6',
+      version: '0.6.7',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -16639,20 +16658,20 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return base;
   }
 
-  function normalizeGachaRates(raw, fallback = { SSR: 5, SR: 20, R: 75, wishDirectRate: 55 }) {
+  function normalizeGachaRates(raw, fallback = { SSR: 2, SR: 12, R: 86, wishDirectRate: 55 }) {
     const fb = {
-      SSR: Math.max(0, Number(fallback?.SSR ?? 5) || 0),
-      SR: Math.max(0, Number(fallback?.SR ?? 20) || 0),
-      R: Math.max(0, Number(fallback?.R ?? 75) || 0),
+      SSR: Math.max(0, Number(fallback?.SSR ?? 2) || 0),
+      SR: Math.max(0, Number(fallback?.SR ?? 12) || 0),
+      R: Math.max(0, Number(fallback?.R ?? 86) || 0),
       wishDirectRate: clamp(Number(fallback?.wishDirectRate ?? 55), 0, 100),
     };
     let ssr = clamp(Number(raw?.SSR ?? raw?.ssr ?? fb.SSR), 0, 1000);
     let sr = clamp(Number(raw?.SR ?? raw?.sr ?? fb.SR), 0, 1000);
     let r = clamp(Number(raw?.R ?? raw?.r ?? fb.R), 0, 1000);
     if (ssr + sr + r <= 0) {
-      ssr = fb.SSR || 5;
-      sr = fb.SR || 20;
-      r = fb.R || 75;
+      ssr = fb.SSR || 2;
+      sr = fb.SR || 12;
+      r = fb.R || 86;
     }
     const wishDirectRaw = raw?.wishDirectRate ?? raw?.wishRate ?? fb.wishDirectRate;
     const wishDirectRate = Number(clamp(Number(wishDirectRaw), 0, 100).toFixed(2));
@@ -16816,6 +16835,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         pityByPool: {},
         wishTargets: {},
         totalPulls: 0,
+        firstTenGoldenUsed: false,
         history: [],
       },
       gachaRates: loadPersistedGachaRates(),
@@ -16903,6 +16923,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           pityByPool: raw.gacha?.pityByPool && typeof raw.gacha.pityByPool === 'object' ? raw.gacha.pityByPool : {},
           wishTargets: raw.gacha?.wishTargets && typeof raw.gacha.wishTargets === 'object' ? raw.gacha.wishTargets : {},
           totalPulls: Math.max(0, Math.trunc(Number(raw.gacha?.totalPulls) || 0)),
+          firstTenGoldenUsed: typeof raw.gacha?.firstTenGoldenUsed === 'boolean'
+            ? raw.gacha.firstTenGoldenUsed
+            : Math.max(0, Math.trunc(Number(raw.gacha?.totalPulls) || 0)) > 0,
           history: Array.isArray(raw.gacha?.history) ? raw.gacha.history : [],
         },
         gachaRates: {
@@ -19755,13 +19778,86 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return { chars, curios };
   }
 
+  function collectHomeBondResonanceChars(activeWorldId, stat, excludedSet, seenCharKeys) {
+    const out = [];
+    if (!activeWorldId || !stat || typeof stat !== 'object') return out;
+    const roles = stat.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : null;
+    if (!roles) return out;
+    const allCharsMap = getRegCharactersMap();
+    const worldsMap = getRegWorldsMap();
+    const activeWorld = worldsMap[activeWorldId] || FALLBACK_REGISTRY.worlds[activeWorldId] || null;
+    const activeWorldName = safeText(activeWorld?.name || activeWorldId).trim();
+    const playingCanonId = safeText(
+      stat?.身份?.扮演原著主角ID || stat?.世界线?.扮演原著主角ID || '',
+    ).trim();
+
+    for (const [cid, rec] of Object.entries(roles)) {
+      if (!cid || !rec || typeof rec !== 'object') continue;
+      if (cid === playingCanonId) continue;
+      if (excludedSet.has(cid) || seenCharKeys.has(cid)) continue;
+      const regChar = allCharsMap[cid] || null;
+      const charWorldId = safeText(regChar?.worldId || regChar?.workId || rec.来源世界 || activeWorldId).trim();
+      if (charWorldId !== activeWorldId) continue;
+
+      const affection = Number(rec.好感度 ?? 0);
+      const isInParty = rec.当前在场 === true
+        || rec.在场 === true
+        || rec.同行 === true
+        || rec.是否同行 === true
+        || /随行|同行|在队|入队/.test(safeText(rec.关系阶段 || rec.入队状态 || rec.接触阶段 || ''));
+      const highAffection = Number.isFinite(affection) && affection >= 80;
+      if (!isInParty && !highAffection) continue;
+
+      seenCharKeys.add(cid);
+      const displayName = safeText(rec.显示名 || regChar?.displayName || regChar?.name || cid).trim();
+      const bondReason = isInParty && highAffection
+        ? `同行 · 好感 ${Math.floor(affection)}`
+        : (isInParty ? '已入队同行' : `好感 ${Math.floor(affection)}`);
+      out.push({
+        id: `HOME-RESONANCE-${cid}`,
+        charId: cid,
+        originWorldId: activeWorldId,
+        originWorldName: activeWorldName,
+        isHomeResonance: true,
+        homeBondTag: '本家羁绊 · 共鸣',
+        homeBondReason: bondReason,
+        name: `${displayName} · 本家羁绊共鸣`,
+        displayName,
+        rarity: 'SSR',
+        kind: 'character',
+        type: 'character',
+        gender: regChar?.gender || rec.性别 || '',
+        faction: safeText(regChar?.faction || rec.阵营 || '').trim(),
+        tier: safeText(regChar?.tier || '').trim(),
+        multiForm: Boolean(regChar?.multiForm ?? ((regChar?.forms?.length || 0) > 1)),
+        defaultForm: safeText(rec.当前形态 || regChar?.defaultForm || regChar?.forms?.[0] || '').trim(),
+        forms: Array.isArray(regChar?.forms) ? [...regChar.forms] : [],
+        avatarUrl: sanitizePortraitUrl(regChar?.avatarUrl || regChar?.portraitUrl || ''),
+        formAvatars: (regChar?.formAvatars && typeof regChar.formAvatars === 'object') ? { ...regChar.formAvatars } : {},
+        portraitUrl: sanitizePortraitUrl(regChar?.portraitUrl || regChar?.avatarUrl || ''),
+        formPortraits: (regChar?.formPortraits && typeof regChar.formPortraits === 'object') ? { ...regChar.formPortraits } : {},
+        portraitWideUrl: sanitizePortraitUrl(regChar?.portraitWideUrl || ''),
+        formPortraitsWide: (regChar?.formPortraitsWide && typeof regChar.formPortraitsWide === 'object') ? { ...regChar.formPortraitsWide } : {},
+        portraitKind: resolvePortraitKind({ id: cid, portraitKind: regChar?.portraitKind || '' }),
+        wbProId: regChar?.wbProId ?? null,
+        wbLiteId: regChar?.wbLiteId ?? null,
+        avatarBg: safeText(regChar?.avatarBg || activeWorld?.themeColor || '#d8b46a').trim(),
+        description: `本家羁绊共鸣目标（${bondReason}）：抽中即发放「${displayName}的共鸣礼匣」，可用于共鸣突破战力、拓印/升品技能或领取专武。`,
+      });
+    }
+    return out;
+  }
+
   function getRegistryGachaPools(workId = null) {
     const reg = getRegistry();
-    const wId = workId || getActiveWorkId();
+    const liveStat = getLiveStatData();
+    const activeW = getActiveWorkId(liveStat);
+    const wId = workId || activeW;
     const allCharsMap = getRegCharactersMap();
     const pools = [];
     const filterReverseItems = items => (Array.isArray(items) ? items : []).filter(it => {
       if (!it || typeof it !== 'object') return false;
+      if (it.isHomeResonance) return true;
       const origin = safeText(it.originWorldId || it.worldId || it.workId || '').trim();
       if (origin && origin === wId) return false;
       const cid = safeText(it.charId || it.targetId || '').trim();
@@ -19776,8 +19872,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       if (!raw || typeof raw !== 'object') return;
       const pid = safeText(raw.id || 'cross_character_up').trim();
       if (pools.some(p => p.id === pid)) return;
-      const hardPity = Math.max(2, Math.trunc(Number(raw.hardPity ?? raw.pityHard ?? 10) || 10));
-      const softPityStart = clamp(Math.trunc(Number(raw.softPityStart ?? Math.max(1, hardPity - 3)) || 7), 1, hardPity);
+      const hardPity = Math.max(2, Math.trunc(Number(raw.hardPity ?? raw.pityHard ?? 30) || 30));
+      const softPityStart = clamp(Math.trunc(Number(raw.softPityStart ?? Math.max(1, hardPity - 8)) || 22), 1, hardPity);
       const wishDefault = clamp(Number(raw.wishConfig?.defaultDirectRate ?? 55), 0, 100);
       const filteredItems = filterReverseItems(raw.items);
       if (!filteredItems.length) return;
@@ -19798,18 +19894,23 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           defaultDirectRate: wishDefault,
         },
         defaultWeights: normalizeGachaRates(
-          { ...(raw.defaultRates || raw.defaultWeights || raw.weights || { SSR: 5, SR: 20, R: 75 }), wishDirectRate: wishDefault },
-          { SSR: 5, SR: 20, R: 75, wishDirectRate: wishDefault },
+          { ...(raw.defaultRates || raw.defaultWeights || raw.weights || { SSR: 2, SR: 12, R: 86 }), wishDirectRate: wishDefault },
+          { SSR: 2, SR: 12, R: 86, wishDirectRate: wishDefault },
         ),
         items: filteredItems,
       });
     };
 
-    // 按当前世界重建反向池。沿用原池 ID，让旧存档的定轨、概率与保底计数继续有效。
+    // 按当前世界重建反向池，并动态合入当前世界已入队同行或好感>=80 的本家羁绊共鸣目标（SSR）。
     const { chars, curios } = collectReverseCrossWorldSources(wId);
+    const excludedSet = new Set(getExcludedCharacterIds(liveStat) || []);
+    const seenForHome = new Set(chars.map(c => c.charId || c.id));
+    const homeBondChars = (!workId || workId === activeW)
+      ? collectHomeBondResonanceChars(wId, liveStat, excludedSet, seenForHome)
+      : [];
     const groups = [
-      ['cross_character_up', '跨界角色 UP 池', [...chars,...curios.filter(x=>x.filler)]],
-      ['cross_curio_mixed', '跨界武装与秘典池', curios.filter(x=>x.itemType!=='战备药剂')],
+      ['cross_character_up', '跨界角色 UP 池', [...chars, ...homeBondChars, ...curios.filter(x => x.filler || x.rarity === 'SR')]],
+      ['cross_curio_mixed', '跨界武装与秘典池', curios.filter(x => x.itemType !== '战备药剂')],
     ];
     for (const [id,name,items] of groups) {
       const config = reg.gachaPools?.find(p=>p.id===id);
@@ -19992,6 +20093,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     const tierProb = {SSR:effectiveSsrProb, SR:effectiveSrProb, R:effectiveRProb}[wishTier] || 0;
     const wishTargetHitProb = tierProb * (sameTier.length===1 ? 1 : wishDirectRate/100);
 
+    const firstTenGoldenAvailable = !((draft || phoneState.gacha)?.firstTenGoldenUsed)
+      && remaining.some(x => safeText(x.rarity).toUpperCase().startsWith('SSR'));
+
     return {
       poolId: pool.id,
       poolName: pool.name,
@@ -20003,6 +20107,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       hardPity,
       inSoftPity: nextPull >= softPityStart && nextPull < hardPity,
       isHardPityNext: nextPull >= hardPity && effectiveSsrProb>0,
+      firstTenGoldenAvailable,
       baseSsrPct: rates.pct.SSR,
       effectiveSsrPct: Number((effectiveSsrProb * 100).toFixed(2)),
       effectiveSrPct: Number((effectiveSrProb * 100).toFixed(2)),
@@ -20141,11 +20246,17 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
 
     if (isChar && ownedCharSet.has(charId)) {
       const displayName = safeText(picked.displayName || picked.name || charId);
+      const isHomeBond = Boolean(picked.isHomeResonance);
       return {
         pullId:uid('pull'), poolId:pool.id, id:picked.id, charId, originWorldId, originWorldName,
+        isHomeResonance: isHomeBond,
+        homeBondTag: isHomeBond ? (picked.homeBondTag || '本家羁绊 · 共鸣') : '',
+        homeBondReason: isHomeBond ? (picked.homeBondReason || '') : '',
         name:displayName+'的共鸣礼匣', displayName, rarity, kind:'item', type:'共鸣礼匣', wishHit,
         chestId:[pool.workId,pool.id,g.totalPulls,charId].join('/'), slot:'背包',
-        desc:'重复结缘 · 可拓印、升品、领取专武或共鸣突破，也可折算跨界信标。',
+        desc:isHomeBond
+          ? '本家羁绊共鸣 · 可共鸣突破提升战力、拓印/升品技能或领取专武，也可折算跨界信标。'
+          : '重复结缘 · 可拓印、升品、领取专武或共鸣突破，也可折算跨界信标。',
         quality:({SSR:'传说',SR:'稀有',R:'精良'})[rarity], quantity:1, value:0, time:getGameTimeLabel(),
       };
     }
@@ -20314,8 +20425,14 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         ]);
         pulls=[];
         draft=deepClone(phoneState.gacha);
+        const poolHasSsr=(pool.items||[]).some(x=>safeText(x.rarity).toUpperCase().startsWith('SSR'));
+        const newbieTenActive=n===10 && !draft.firstTenGoldenUsed && poolHasSsr;
         for(let i=0;i<n;i++) {
-          const forceMin=n===10 && i===9 && pulls.every(p=>p.rarity==='R')?'SR':'';
+          let forceMin='';
+          if(n===10 && i===9) {
+            if(newbieTenActive && !pulls.some(p=>p.rarity==='SSR')) forceMin='SSR';
+            else if(pulls.every(p=>p.rarity==='R')) forceMin='SR';
+          }
           const p=rollSingleFromPool(pool,rates,forceMin,owned,draft);
           if(p.kind==='character')p.registered=true;
           if (p.kind==='character'||p.chestId&&!roles[p.charId]) {
@@ -20342,12 +20459,13 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           if(p.kind!=='character')creditGachaItem(s,pool,p);
           pulls.push(p);
         }
+        if(newbieTenActive) draft.firstTenGoldenUsed=true;
         return true;
       },{source:'phone-gacha-pull',refreshStatus:false,chatEpoch:epoch,deferSave:true});
       if (!result.ok || isDestroyed || epoch!==chatEpoch || branch!==KSTactics.branch(liveContext())) {
         return {ok:false,error:failReason || result.error || '结缘未完成，请核对当前楼层'};
       }
-      for(const key of ['pity','srPity','pityByPool','pityByGroup','totalPulls']) phoneState.gacha[key]=draft[key];
+      for(const key of ['pity','srPity','pityByPool','pityByGroup','totalPulls','firstTenGoldenUsed']) phoneState.gacha[key]=draft[key];
       const records = pulls.map(({blocks,skill,...p})=>p);
       phoneState.gacha.history = [...records.reverse(), ...phoneState.gacha.history].slice(0,100);
       pulls.forEach(p => {
@@ -20601,6 +20719,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       phoneState.gacha.ownedChars = {};
     }
     const prev = phoneState.gacha.ownedChars[cid];
+    if (pullItem.isHomeResonance && !prev) return;
     const isChest = pullItem.type === '共鸣礼匣' || Boolean(pullItem.chestId);
     const regInfo = getRegCharactersMap()[cid] || null;
     const originWorldId = safeText(pullItem.originWorldId || prev?.originWorldId || regInfo?.worldId || regInfo?.workId || '').trim();
@@ -23248,6 +23367,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
 #${OVERLAY_ID} .ks-p-pity progress { width:100%; height:6px; border:0; border-radius:4px; accent-color:#d8b46a; overflow:hidden; background:#ffffff20; }
 #${OVERLAY_ID} .ks-p-pity progress::-webkit-progress-bar { background:#ffffff20; }
 #${OVERLAY_ID} .ks-p-pity progress::-webkit-progress-value { background:#d8b46a; }
+#${OVERLAY_ID} .ks-p-first-ten-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:650; letter-spacing:.3px; color:#18140d; background:linear-gradient(125deg,#f0d79f,#d5af69); border:1px solid #f7e4bc99; white-space:nowrap; }
+#${OVERLAY_ID} .ks-p-home-bond-tag { display:inline-flex; align-items:center; gap:4px; margin-top:4px; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:600; color:#f4dca8; background:#d8b46a24; border:1px solid #d8b46a66; }
+#${OVERLAY_ID} .ks-p-wish-choice.is-home-bond { border-color:#d8b46a55; background:linear-gradient(135deg,#2b2720,#20242a); }
 #${OVERLAY_ID} .ks-p-wish-card { display:flex; align-items:center; text-align:left; gap:12px; padding:12px; color:#eee8da; background:#15191dc9; border:1px solid #d8b46a40; border-radius:10px; cursor:pointer; }
 #${OVERLAY_ID} .ks-p-wish-card > span:nth-child(2) { flex:1; display:grid; gap:4px; }
 #${OVERLAY_ID} .ks-p-wish-star { font-size:32px; color:#d8b46a; }
@@ -25632,8 +25754,11 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           ? ' · '+(it.defaultForm||it.gender||'另一形态') : '';
         const label=h('span',{text:name+suffix+(blocked?' · 已屏蔽':'')});
         const choice=h('button',{
-          className:'ks-p-wish-choice'+(wish===it?' is-active':'')+(blocked?' is-blocked':''),
-          dataset:filter?{ksBlockTarget:id}:{ksWishTarget:id},
+          className:'ks-p-wish-choice'+(wish===it?' is-active':'')+(blocked?' is-blocked':'')+(it.isHomeResonance?' is-home-bond':''),
+          dataset:{
+            ...(filter?{ksBlockTarget:id}:{ksWishTarget:id}),
+            ...(it.isHomeResonance?{ksHomeResonance:'1'}:{}),
+          },
           'aria-pressed':String(filter?!!blocked:wish===it),disabled:settling,
           onClick:()=>{
             if(uiState.gachaSettling)return;
@@ -25650,6 +25775,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           }
         },[avatar(it),h('span',{},[
           label,
+          !arsenal && it.isHomeResonance
+            ? h('small',{className:'ks-p-home-bond-tag',dataset:{ksHomeBondBadge:id},text:`本家羁绊 · 共鸣${it.homeBondReason?`（${it.homeBondReason}）`:''}`})
+            : null,
           arsenal?h('small',{className:'ks-p-muted'},[h('span',{text:it.originWorldName+' · '}),h('span',{className:'ks-p-wish-price',text:price(it)})]):null,
         ])]);
         return choice;
@@ -25677,10 +25805,10 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         appendSheet(h('div',{className:'ks-p-wish-grid',dataset:{ksWishPicker:pool.id}},choices(wishCandidates,false)));
       }
       if(uiState.gachaTab==='rules')appendSheet(h('div',{className:'ks-p-rules',dataset:{ksGachaPityRule:'1'}},[
-        h('p',{text:hasGold?(odds.hardPity>10?'每 10 抽必出 SR 及以上。':'十连必出 SSR。'):'目前没有 SSR 可抽。保底进度保留到恢复 SSR 后使用。'}),
+        h('p',{text:hasGold?(odds.hardPity>10?'新手首次十连必出 SSR；常规每 10 抽必出 SR 及以上。':'十连必出 SSR。'):'目前没有 SSR 可抽。保底进度保留到恢复 SSR 后使用。'}),
         hasGold?h('p',{text:`第 ${odds.softPityStart} 抽起 SSR 概率递增，满 ${odds.hardPity} 抽必出 SSR。`}):null,
         h('p',{text:'开启共享保底后，双池共用保底计数。抽中目标所在档位时才判定心愿直达。'}),
-        h('p',{text:arsenal?'本池只出跨界武装、秘典与卷轴。可装备、学习、施放或赠予，不能直接折现。':'初次结缘可加入通讯录、随行入队或选择其他抵达方式。重复角色会送出共鸣礼匣，在持有页也能打开。'})
+        h('p',{text:arsenal?'本池只出跨界武装、秘典与卷轴。可装备、学习、施放或赠予，不能直接折现。':'角色池 SSR 含异界精选人气角色与本世界已入队/好感≥80 羁绊角色；SR 为跨界武装与秘典，R 为跨界补给与基础装备。初次结缘可加入通讯录、随行入队或选择其他抵达方式；抽中本家/重复角色会送出共鸣礼匣，在持有页也能打开。'})
       ]));
       if(uiState.gachaTab==='sources') {
         const rows=[['主线新节点','+5'],['完成角色事件','+3'],['好感或信任首次跨阶','+1 至 +3'],['战斗胜利或完成委托','+1 至 +2'],['共鸣礼匣折算','SSR +5 · SR +2 · R +1']];
@@ -25714,7 +25842,13 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           arsenal?h('span',{text:(phoneState.gacha.arsenalType||'全部类型')+' · '+pool.items.length+' 件可抽'}):null,
           h('div',{className:'ks-p-muted',dataset:{ksCrossWorldCoverage:'1'},text:coveredOriginNames.join(' · ')}),
           h('div',{className:'ks-p-pity'},[
-            h('div',{className:'ks-p-row-between'},[h('strong',{text:`SSR 保底 ${odds.currentPity}/${odds.hardPity}`}),
+            h('div',{className:'ks-p-row-between'},[
+              h('div',{className:'ks-p-row'},[
+                h('strong',{text:`SSR 保底 ${odds.currentPity}/${odds.hardPity}`}),
+                (!phoneState.gacha.firstTenGoldenUsed && hasGold)
+                  ? h('span',{className:'ks-p-first-ten-badge',dataset:{ksFirstTenGoldenBadge:'1'},text:'首次十连必出 SSR'})
+                  : null,
+              ]),
               h('label',{className:'ks-p-row'},[h('input',{type:'checkbox',checked:phoneState.gacha.sharedPityEnabled!==false,
                 onChange:e=>setSharedPityEnabled(Boolean(e.target.checked))}),h('span',{text:'共享保底'})])]),
             h('progress',{max:odds.hardPity,value:odds.currentPity,'aria-label':'SSR 保底进度',dataset:{ksPityProgress:'1'}}),
@@ -25722,8 +25856,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           ]),
           h('button',{className:'ks-p-wish-card',dataset:{ksWishOpen:pool.id},onClick:()=>openSheet('wish')},[
             wish?avatar(wish):h('span',{className:'ks-p-wish-star',text:'✧'}),
-            h('span',{},[h('strong',{text:wish?odds.wishTargetName:(arsenal?'选择心愿武装或秘典':'选择你的心愿角色')}),
-              h('span',{className:'ks-p-muted',dataset:{ksWishOddsPill:'1'},text:wish?`下一抽直达 ${odds.wishTargetHitPct}% · 抽中 ${odds.wishTier} 时 ${odds.wishDirectRate}%`:(arsenal?'从史诗和传说中定轨':'点击头像网格，定轨下一次相遇')})]),
+            h('span',{},[
+              h('strong',{text:wish?(wish.isHomeResonance?`${odds.wishTargetName} · 本家羁绊共鸣`:odds.wishTargetName):(arsenal?'选择心愿武装或秘典':'选择你的心愿角色')}),
+              h('span',{className:'ks-p-muted',dataset:{ksWishOddsPill:'1'},text:wish?`下一抽直达 ${odds.wishTargetHitPct}% · 抽中 ${odds.wishTier} 时 ${odds.wishDirectRate}%`:(arsenal?'从史诗和传说中定轨':'点击头像网格，定轨异界 SSR 或本家共鸣角色')})]),
             h('span',{text:'›'})
           ]),
           h('div',{className:'ks-p-standby-hero-row',dataset:{ksGachaRelationBar:'1'}},[
@@ -25767,10 +25902,12 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
             onClick:()=>deployCrossWorldCharacter(item,mode,{relationTier:resolveGachaRelationTier(itemCid,'',getLiveStatData()).tier})});
           const itemDeliveryKey = safeText(item.bagKey || item.pullId || item.id || item.name).trim();
           const curDelivery = normalizeItemDeliveryMode(phoneState?.gacha?.itemDeliveries?.[itemDeliveryKey]?.deliveryMode || item.deliveryMode || 'instant');
-          return h('article',{className:'ks-p-gacha-result is-'+item.rarity.toLowerCase(),dataset:{ksGachaResult:item.rarity},style:{animationDelay:index*48+'ms'}},[
+          return h('article',{className:'ks-p-gacha-result is-'+item.rarity.toLowerCase(),dataset:{ksGachaResult:item.rarity,...(item.isHomeResonance?{ksHomeResonance:'1'}:{})},style:{animationDelay:index*48+'ms'}},[
             character?createGachaPortraitShowcaseEl({charId:itemCid,name:item.displayName||item.name,
               formName:item.defaultForm||'',portraitUrl:item.portraitUrl||'',avatarUrl:item.avatarUrl||'',rarity:item.rarity}):h('div',{className:'ks-p-item-emblem',style:{color:KSKit.tint(item.quality)}},[gachaEmblem(item.type)]),
-            h('span',{className:'ks-p-rarity',text:item.rarity}),h('strong',{text:item.name}),
+            h('span',{className:'ks-p-rarity',text:item.rarity}),
+            item.isHomeResonance?h('span',{className:'ks-p-home-bond-tag',dataset:{ksHomeBondResult:'1'},text:'本家羁绊 · 共鸣礼匣'}):null,
+            h('strong',{text:item.name}),
             character?h('select',{
               className:'ks-p-select ks-p-result-rel-select',
               'aria-label':'初遇关系档位',
