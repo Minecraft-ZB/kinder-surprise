@@ -6031,7 +6031,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.6.5';
+const KS_CLOUD_WB_VERSION = '0.6.6';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -6349,7 +6349,7 @@ function _ksCwbIsKinderSurpriseCard(info, expectedWorldbookName) {
     .map((x) => _ksCwbSafeText(x).trim())
     .filter(Boolean)
     .join(' ');
-  if (/kindersurprise|kinder-surprise|多世界冒险/i.test(hay)) return true;
+  if (/kindersurprise|kinder-surprise|多世界冒险|健达情趣蛋|健达\u5947\u8da3蛋/i.test(hay)) return true;
   if (expectedWorldbookName && info.bookName && info.bookName === expectedWorldbookName) return true;
   if (info.hasKsScript) return true;
   return false;
@@ -14597,7 +14597,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.6.5';
+  const KS_OPENING_VERSION = '0.6.6';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -26544,7 +26544,7 @@ const KSSkills = (() => {
     const header = el('header', 'ks-opening-header');
     const headerTop = el('div', 'ks-opening-header-top');
     const titleGroup = el('div', 'ks-opening-title-group');
-    titleGroup.appendChild(el('h2', 'ks-opening-title', '多世界开局大厅'));
+    titleGroup.appendChild(el('h2', 'ks-opening-title', '健达情趣蛋 · 多世界开局大厅'));
     titleGroup.appendChild(el('span', 'ks-opening-ver-tag', `v${meta.version}`));
 
     const headerActions = el('div', 'ks-opening-header-actions');
