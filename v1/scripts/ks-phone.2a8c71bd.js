@@ -13494,7 +13494,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.1';
+  const KS_PHONE_VERSION = '0.7.2';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13638,7 +13638,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.7.1',
+      version: '0.7.2',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -14016,6 +14016,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     { id: 'forum', name: '社区论坛', short: '论坛', icon: '🌐', color: '#a78bfa', defaultPage: 0 },
     { id: 'bounty', name: '委托板', short: '委托', icon: '📋', color: '#f59e0b', defaultPage: 0 },
     { id: 'gacha', name: '跨界结缘', short: '结缘', icon: '✦', color: '#f472b6', defaultPage: 0 },
+    { id: 'codex', name: '见闻录', short: '见闻录', icon: '📖', color: '#60a5fa', defaultPage: 0 },
     { id: 'wallpaper', name: '壁纸与桌面', short: '壁纸', icon: '🎨', color: '#2dd4bf', defaultPage: 0 },
     { id: 'settings', name: '终端设置', short: '设置', icon: '⚙️', color: '#94a3b8', defaultPage: 0 },
   ]);
@@ -23493,6 +23494,51 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
 #${OVERLAY_ID} .ks-p-rel-pills, #${OVERLAY_ID} .custom-ks-p-rel-pills { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
 #${OVERLAY_ID} .ks-p-rel-pill, #${OVERLAY_ID} .custom-ks-p-rel-pill { padding:4px 9px; font-size:12px; border-radius:999px; border:1px solid #ffffff22; background:#1d2229; color:#d7d2c6; cursor:pointer; min-height:28px; white-space:normal; text-align:left; }
 #${OVERLAY_ID} .ks-p-rel-pill.is-active, #${OVERLAY_ID} .custom-ks-p-rel-pill.is-active { border-color:#d8b46a; background:#d8b46a24; color:#f4db9f; font-weight:600; }
+#${OVERLAY_ID} .ks-p-codex-head, #${OVERLAY_ID} .custom-ks-p-codex-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-controls, #${OVERLAY_ID} .custom-ks-p-codex-controls { display:flex; flex-direction:column; gap:8px; padding:10px; border-radius:12px; background:#161b22; border:1px solid #ffffff16; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-top-row, #${OVERLAY_ID} .custom-ks-p-codex-top-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-world-select, #${OVERLAY_ID} .custom-ks-p-codex-world-select { flex:1 1 140px; min-width:0; max-width:100%; }
+#${OVERLAY_ID} .ks-p-codex-search-wrap, #${OVERLAY_ID} .custom-ks-p-codex-search-wrap { display:flex; align-items:center; gap:6px; min-width:0; width:100%; }
+#${OVERLAY_ID} .ks-p-codex-search-wrap input, #${OVERLAY_ID} .custom-ks-p-codex-search-wrap input { flex:1 1 0%; min-width:0; width:100%; }
+#${OVERLAY_ID} .ks-p-codex-tabs, #${OVERLAY_ID} .custom-ks-p-codex-tabs { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-tab, #${OVERLAY_ID} .custom-ks-p-codex-tab { padding:5px 10px; font-size:12px; border-radius:999px; border:1px solid #ffffff1f; background:#1d232b; color:#cbd5e1; cursor:pointer; white-space:nowrap; }
+#${OVERLAY_ID} .ks-p-codex-tab.is-active, #${OVERLAY_ID} .custom-ks-p-codex-tab.is-active { border-color:#60a5fa; background:rgba(96,165,250,.18); color:#bfdbfe; font-weight:600; }
+#${OVERLAY_ID} .ks-p-codex-list, #${OVERLAY_ID} .custom-ks-p-codex-list { display:flex; flex-direction:column; gap:10px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-card, #${OVERLAY_ID} .custom-ks-p-codex-card { display:flex; flex-direction:column; gap:6px; padding:12px 12px 10px 13px; border-radius:12px; background:#161c24; border:1px solid #ffffff16; border-left:3px solid #60a5fa; color:#e2e8f0; text-align:left; min-width:0; overflow-wrap:anywhere; cursor:pointer; transition:transform .14s ease, border-color .14s ease, background .14s ease, box-shadow .14s ease; }
+#${OVERLAY_ID} .ks-p-codex-card.is-rule, #${OVERLAY_ID} .custom-ks-p-codex-card.is-rule { border-left-color:#60a5fa; }
+#${OVERLAY_ID} .ks-p-codex-card.is-res, #${OVERLAY_ID} .custom-ks-p-codex-card.is-res { border-left-color:#f59e0b; }
+#${OVERLAY_ID} .ks-p-codex-card.is-loc, #${OVERLAY_ID} .custom-ks-p-codex-card.is-loc { border-left-color:#34d399; }
+#${OVERLAY_ID} .ks-p-codex-card:hover, #${OVERLAY_ID} .custom-ks-p-codex-card:hover { border-color:#ffffff30; background:#1a222d; transform:translateY(-1px); box-shadow:0 6px 16px rgba(0,0,0,.28); }
+#${OVERLAY_ID} .ks-p-codex-card.is-rule:hover, #${OVERLAY_ID} .custom-ks-p-codex-card.is-rule:hover { border-left-color:#93c5fd; }
+#${OVERLAY_ID} .ks-p-codex-card.is-res:hover, #${OVERLAY_ID} .custom-ks-p-codex-card.is-res:hover { border-left-color:#fbbf24; }
+#${OVERLAY_ID} .ks-p-codex-card.is-loc:hover, #${OVERLAY_ID} .custom-ks-p-codex-card.is-loc:hover { border-left-color:#6ee7b7; }
+#${OVERLAY_ID} .ks-p-codex-card-foot, #${OVERLAY_ID} .custom-ks-p-codex-card-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:2px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-card-foot-right, #${OVERLAY_ID} .custom-ks-p-codex-card-foot-right { display:inline-flex; align-items:center; gap:6px; flex:none; }
+#${OVERLAY_ID} .ks-p-codex-chevron, #${OVERLAY_ID} .custom-ks-p-codex-chevron { color:#94a3b8; font-size:16px; line-height:1; padding-left:2px; }
+#${OVERLAY_ID} .ks-p-codex-card-head, #${OVERLAY_ID} .custom-ks-p-codex-card-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:6px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-card-title, #${OVERLAY_ID} .custom-ks-p-codex-card-title { font-size:14px; font-weight:700; color:#f8fafc; line-height:1.4; min-width:0; flex:1 1 160px; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-badge, #${OVERLAY_ID} .custom-ks-p-codex-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; border:1px solid #60a5fa55; background:rgba(96,165,250,.16); color:#bfdbfe; }
+#${OVERLAY_ID} .ks-p-codex-badge.is-res, #${OVERLAY_ID} .custom-ks-p-codex-badge.is-res { border-color:#f59e0b55; background:rgba(245,158,11,.16); color:#fde68a; }
+#${OVERLAY_ID} .ks-p-codex-badge.is-loc, #${OVERLAY_ID} .custom-ks-p-codex-badge.is-loc { border-color:#34d39955; background:rgba(16,185,129,.16); color:#a7f3d0; }
+#${OVERLAY_ID} .ks-p-codex-tags, #${OVERLAY_ID} .custom-ks-p-codex-tags { display:flex; flex-wrap:wrap; gap:5px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-tag, #${OVERLAY_ID} .custom-ks-p-codex-tag { display:inline-flex; align-items:center; padding:1px 7px; border-radius:6px; font-size:11px; background:#0f141b; border:1px solid #ffffff16; color:#94a3b8; max-width:100%; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-snippet, #${OVERLAY_ID} .custom-ks-p-codex-snippet { font-size:12.5px; color:#cbd5e1; line-height:1.55; margin:0; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-detail, #${OVERLAY_ID} .custom-ks-p-codex-detail { display:flex; flex-direction:column; gap:12px; padding:14px; border-radius:12px; background:#151b23; border:1px solid #60a5fa44; min-width:0; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-detail-title, #${OVERLAY_ID} .custom-ks-p-codex-detail-title { margin:0; font-size:16px; line-height:1.4; color:#f8fafc; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-quick-wrap, #${OVERLAY_ID} .custom-ks-p-codex-quick-wrap { display:flex; flex-direction:column; gap:6px; padding:9px 10px; border-radius:10px; background:#10151c; border:1px solid #ffffff12; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-quick-label, #${OVERLAY_ID} .custom-ks-p-codex-quick-label { font-size:11px; color:#94a3b8; font-weight:600; }
+#${OVERLAY_ID} .ks-p-codex-chips, #${OVERLAY_ID} .custom-ks-p-codex-chips { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-chip, #${OVERLAY_ID} .custom-ks-p-codex-chip { padding:3px 9px; font-size:12px; border-radius:999px; border:1px solid #d8b46a44; background:rgba(216,180,106,.10); color:#f3dfb2; cursor:pointer; max-width:100%; overflow-wrap:anywhere; transition:background .12s ease, border-color .12s ease; }
+#${OVERLAY_ID} .ks-p-codex-chip:hover, #${OVERLAY_ID} .custom-ks-p-codex-chip:hover { border-color:#d8b46a99; background:rgba(216,180,106,.24); color:#fff7df; }
+#${OVERLAY_ID} .ks-p-codex-mark, #${OVERLAY_ID} .custom-ks-p-codex-mark { background:rgba(216,180,106,.28); color:#fde68a; border-radius:3px; padding:0 2px; }
+#${OVERLAY_ID} .ks-p-codex-section, #${OVERLAY_ID} .custom-ks-p-codex-section { display:flex; flex-direction:column; gap:6px; padding-top:8px; border-top:1px solid #ffffff12; min-width:0; }
+#${OVERLAY_ID} .ks-p-codex-section h4, #${OVERLAY_ID} .custom-ks-p-codex-section h4 { margin:0; font-size:13px; color:#93c5fd; font-weight:700; }
+#${OVERLAY_ID} .ks-p-codex-section p, #${OVERLAY_ID} .custom-ks-p-codex-section p { margin:0; font-size:13px; line-height:1.68; color:#e2e8f0; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-ul, #${OVERLAY_ID} .custom-ks-p-codex-ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; }
+#${OVERLAY_ID} .ks-p-codex-ul li, #${OVERLAY_ID} .custom-ks-p-codex-ul li { font-size:13px; line-height:1.65; color:#e2e8f0; overflow-wrap:anywhere; }
+#${OVERLAY_ID} .ks-p-codex-copy-btn, #${OVERLAY_ID} .custom-ks-p-codex-copy-btn { padding:4px 10px; font-size:12px; border-radius:8px; border:1px solid #60a5fa66; background:rgba(96,165,250,.14); color:#bfdbfe; cursor:pointer; white-space:nowrap; }
+#${OVERLAY_ID} .ks-p-codex-copy-btn:hover, #${OVERLAY_ID} .custom-ks-p-codex-copy-btn:hover { background:rgba(96,165,250,.26); color:#eff6ff; }
+#${OVERLAY_ID} .ks-p-codex-empty, #${OVERLAY_ID} .custom-ks-p-codex-empty { display:flex; flex-direction:column; align-items:center; gap:10px; padding:26px 14px; text-align:center; color:#94a3b8; font-size:13px; border:1px dashed #ffffff1e; border-radius:12px; }
 #${OVERLAY_ID} .ks-p-standby-filters, #${OVERLAY_ID} .custom-ks-p-standby-filters { display:flex; flex-wrap:wrap; gap:6px; }
 #${OVERLAY_ID} .ks-p-standby-list, #${OVERLAY_ID} .custom-ks-p-standby-list { display:grid; gap:10px; min-width:0; }
 #${OVERLAY_ID} .ks-p-standby-card, #${OVERLAY_ID} .custom-ks-p-standby-card { display:flex; flex-direction:column; gap:10px; padding:12px; border-radius:10px; background:#1c2128; border:1px solid #ffffff1a; min-width:0; overflow-wrap:anywhere; }
@@ -23551,7 +23597,12 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const uiState = {
     open: false,
     activeApp: ['messages','tactics','gacha','wallet','more'].includes(readStorage(LS_PREFIX+'last-core'))?readStorage(LS_PREFIX+'last-core'):'messages',
-    messageSearch:'', showDmPicker:false, showComposerTools:false, showThreadMenu:false, transferDraft:null, // 'home' | 'messages' | 'contacts' | 'wallet' | 'forum' | 'bounty' | 'gacha' | 'wallpaper' | 'settings'
+    messageSearch:'', showDmPicker:false, showComposerTools:false, showThreadMenu:false, transferDraft:null, // 'home' | 'messages' | 'contacts' | 'wallet' | 'forum' | 'bounty' | 'gacha' | 'codex' | 'wallpaper' | 'settings'
+    codexWorldId: '',
+    codexCategory: 'all',
+    codexQuery: '',
+    codexOpenId: '',
+    codexScrollTop: 0,
     desktopPage: wallpaperPrefs.desktopLayout.defaultPage || 0,
     freeDragEditMode: false,
     draggingAppId: '',
@@ -26196,10 +26247,850 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return h('div',{className:'ks-p-scroll'},[
       h('h3',{className:'ks-p-app-title',text:'更多'}),
       h('div',{className:'ks-p-more-grid'},[
+        ['codex','见闻录','法则、道具与地标图鉴'],
         ['contacts','通讯录','查看伙伴档案'],['forum','社区论坛','帖子与动态'],['bounty','委托板','接取与结算委托'],
         ['wallpaper','壁纸主题','背景与外观'],['settings','终端设置','通用插头与来信'],['home','自由桌面与排序','保留自己的布局'],
       ].map(([id,title,detail])=>h('button',{className:'ks-p-more-entry',dataset:{ksMoreApp:id},onClick:()=>switchApp(id)},[h('strong',{text:title}),h('span',{className:'ks-p-muted',text:detail})]))),
     ]);
+  }
+
+  // =========================================================================
+  // 10b. APP 9: 见闻录 (Zero-Spoiler World Codex — Pure Frontend Read-Only)
+  // =========================================================================
+  const CODEX_CATEGORIES = Object.freeze([
+    { id: 'all', label: '全部' },
+    { id: 'rule', label: '体系法则' },
+    { id: 'res', label: '货币道具' },
+    { id: 'loc', label: '地点风物' },
+  ]);
+  const CODEX_CATEGORY_LABELS = Object.freeze({
+    rule: '体系法则',
+    res: '货币道具',
+    loc: '地点风物',
+  });
+  const CODEX_CATEGORY_ORDER = Object.freeze({ rule: 0, res: 1, loc: 2 });
+  const CODEX_BLACKLIST_TEXT_RE = /表里身份|剧透隔离|表里马甲|生死时间线|保密铁律/;
+  const CODEX_BLACKLIST_RULE_RE = /(?:^|[^A-Z0-9])(?:[A-Z]{2,5}-RULE-00[45]|EIS-RULE-003)(?:$|[^A-Z0-9])/i;
+  const CODEX_BLACKLIST_TYPE_RE = /\[(?:mvu_update|mvu_extra|mvu_plot|InitVar|系统|章节|剧情|角色|人物|连线)\]|(?:^|[^A-Z0-9])(?:[A-Z]{2,5}-(?:CHAR|PLOT|ARC|CHAPTER|EDGE|C\d{2})\b|PLOT|ARC|CHAPTER|CHAR)(?:$|[^A-Z0-9])/i;
+  const CODEX_WHITELIST_RULE_RE = /(?:^|[^A-Z0-9])(?:[A-Z]{2,5}-RULE-00[123]|MT-RULE-006)(?:$|[^A-Z0-9])/i;
+  const CODEX_WHITELIST_RES_RE = /(?:^|[^A-Z0-9])[A-Z]{2,5}-RES-\d+(?:$|[^A-Z0-9])/i;
+  const CODEX_WHITELIST_LOC_RE = /(?:^|[^A-Z0-9])[A-Z]{2,5}-LOC-\d+(?:$|[^A-Z0-9])/i;
+  const CODEX_MACHINE_META_RE = /^(?:规则ID|资源ID|地点ID|作品ID|显示名|规则名|检索别名|首次可见|完整资料启用|关键度|可见阶段|叙事用途|重要度)\s*[：:]\s*(.*)$/;
+  const CODEX_SKIP_BLOCK_RE = /^(?:落笔约束|持有与叙事边界|叙事边界|演出边界|认知与边界|阶段解锁边界|规则校验|禁止事项|防通胀落笔提醒)\s*[：:]/;
+  const CODEX_TAG_META_RE = /^(?:适用范围|用途|类型|上位归属|完整地名)\s*[：:]\s*(.+)$/;
+  const CODEX_GENERIC_CHIP_SET = new Set([
+    '商店', '买东西', '魔法', '道具', '制作', '价格', '图书馆', '书店', '杂货店', '市场', '物价',
+    '采购', '购买', '装备', '武器', '药水', '药剂', '法阵', '卷轴', '技能', '战斗体系', '教材',
+    '课程', '铁匠铺', '改装', '图纸', '素材', '材料', '采集', '工坊', '货币', '金币', '银币',
+    '旅馆', '酬金', '房租', '魔力', '施法', '炼金', '魔导具', '委托', '地产', '房产', '据点',
+    '买房', '租房', '商铺', '扩建', '商业街', '商会', '学费', '宿费', '工资', '勤工', '助教',
+    '魔术', '法杖', '铜币', '神器', '名剑', '魔剑', '元气', '尘晶', '戮兽', '魔物', '圣物',
+    '图鉴', '精灵', '战斗', '体系', '规则', '资源', '地点', '墨水', '普通', '稀有', '非常稀有',
+    '传说', '防量产限制', '魔工学实体制品', '预刻法阵', '炼金药剂', '常规炼金药剂',
+  ]);
+  const codexWorldCache = new Map();
+  const codexAttemptState = new Map();
+  const codexInflightLoads = new Map();
+
+  function resetCodexTransientState({ clearCache = true } = {}) {
+    uiState.codexWorldId = '';
+    uiState.codexOpenId = '';
+    uiState.codexScrollTop = 0;
+    if (clearCache) {
+      codexWorldCache.clear();
+      codexAttemptState.clear();
+      codexInflightLoads.clear();
+    }
+  }
+
+  function extractCodexQuickCopies(aliases, sections, title = '') {
+    const out = [];
+    const seen = new Set();
+    const cleanTitle = safeText(title).trim();
+    const pushCandidate = raw => {
+      let s = safeText(raw)
+        .replace(/^[「」『』《》【】"'"'（）()\s]+|[「」『』《》【】"'"'（）()：:\s]+$/g, '')
+        .replace(/\s*[（(][^）)]{1,24}[）)]\s*$/g, '')
+        .trim();
+      if (!s || s === cleanTitle) return;
+      if (s.length < 2 || s.length > 22) return;
+      if (/[。！？；，,:：]/.test(s)) return;
+      if (/^(?:第?\d+[章节档级阶]?|\d+(?:[~-]\d+)?)$/.test(s)) return;
+      if (CODEX_GENERIC_CHIP_SET.has(s)) return;
+      const norm = s.toLowerCase();
+      if (seen.has(norm)) return;
+      seen.add(norm);
+      out.push(s);
+    };
+
+    if (Array.isArray(aliases)) {
+      aliases.forEach(a => pushCandidate(a));
+    }
+    if (Array.isArray(sections)) {
+      for (const sec of sections) {
+        if (!Array.isArray(sec?.items)) continue;
+        for (const it of sec.items) {
+          const text = safeText(it?.text || '');
+          const matches = text.matchAll(/\*\*([^*]{2,36})\*\*/g);
+          for (const m of matches) {
+            const inner = safeText(m[1]).trim();
+            if (inner.includes(' / ')) {
+              inner.split(/\s*\/\s*/).forEach(part => pushCandidate(part));
+            } else {
+              pushCandidate(inner);
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function extractCodexEntryKeys(rawEntry) {
+    const out = [];
+    const pushList = list => {
+      if (!Array.isArray(list)) return;
+      list.forEach(item => {
+        const s = safeText(item).trim();
+        if (s && !out.includes(s)) out.push(s);
+      });
+    };
+    pushList(rawEntry?.keys);
+    pushList(rawEntry?.strategy?.keys);
+    return out;
+  }
+
+  function classifyCodexEntry(rawEntry, targetWorldId = '') {
+    if (!rawEntry || typeof rawEntry !== 'object') return null;
+    const uid = Number(rawEntry.uid ?? rawEntry.id);
+    const comment = safeText(rawEntry.comment || rawEntry.name).trim();
+    const content = safeText(rawEntry.content || '');
+    const contentFile = safeText(rawEntry.contentFile || '').trim();
+    if (!content.trim()) return null;
+
+    // 1. Hard Blacklist (unconditional anti-spoiler & anti-system isolation)
+    if (Number.isFinite(uid) && uid >= 0 && uid <= 17) return null;
+    if (content.includes('<%')) return null;
+    if (/(?:^|\/)core\//i.test(contentFile)) return null;
+    if (/\[InitVar\]/i.test(comment)) return null;
+    if (CODEX_BLACKLIST_TYPE_RE.test(comment)) return null;
+    if (CODEX_BLACKLIST_RULE_RE.test(comment) || CODEX_BLACKLIST_RULE_RE.test(content)) return null;
+    if (CODEX_BLACKLIST_TEXT_RE.test(comment) || CODEX_BLACKLIST_TEXT_RE.test(content)) return null;
+
+    // 2. World scope verification
+    const wantWorld = safeText(targetWorldId).trim().toLowerCase();
+    const bracketWorldMatch = comment.match(/^\[([a-z0-9-]+)\]/i);
+    const xmlWorkMatch = content.match(/work="([a-z0-9-]+)"/i);
+    const metaWorkMatch = content.match(/作品ID\s*[：:]\s*([a-z0-9-]+)/i);
+    const entryWorldId = safeText(bracketWorldMatch?.[1] || xmlWorkMatch?.[1] || metaWorkMatch?.[1] || '').trim().toLowerCase();
+    if (wantWorld && entryWorldId && entryWorldId !== wantWorld) return null;
+    if (wantWorld && !entryWorldId) return null;
+
+    // 3. Strict 3-Category Whitelist
+    if (CODEX_WHITELIST_RULE_RE.test(comment) || CODEX_WHITELIST_RULE_RE.test(content)) {
+      return { category: 'rule', worldId: entryWorldId || wantWorld };
+    }
+    if (CODEX_WHITELIST_RES_RE.test(comment) || CODEX_WHITELIST_RES_RE.test(content) || /\[资源\]/.test(comment)) {
+      return { category: 'res', worldId: entryWorldId || wantWorld };
+    }
+    if (CODEX_WHITELIST_LOC_RE.test(comment) || CODEX_WHITELIST_LOC_RE.test(content) || /\[地点\]/.test(comment)) {
+      return { category: 'loc', worldId: entryWorldId || wantWorld };
+    }
+    return null;
+  }
+
+  function cleanCodexEntry(rawEntry, category, worldId = '') {
+    const uid = Number(rawEntry?.uid ?? rawEntry?.id);
+    const comment = safeText(rawEntry?.comment || rawEntry?.name).trim();
+    const rawContent = safeText(rawEntry?.content || '').replace(/\r\n?/g, '\n');
+    const xmlOpen = rawContent.match(/<(?:规则|资源|地点|世界|百科)\b([^>]*)>/);
+    const xmlId = safeText(xmlOpen?.[1]?.match(/\bid="([^"]+)"/)?.[1] || '').trim();
+    const xmlName = safeText(xmlOpen?.[1]?.match(/\bname="([^"]+)"/)?.[1] || '').trim();
+
+    const stripped = rawContent
+      .replace(/<\/?(?:规则|资源|地点|世界|百科)(?:\s+[^>]*)?>/g, '')
+      .trim();
+
+    const lines = stripped.split('\n');
+    let metaTitle = '';
+    let metaCode = xmlId;
+    const aliases = [];
+    const tags = [];
+    const sections = [];
+    let curSection = null;
+    let inMetaBlock = false;
+    let skipBlockIndent = -1;
+
+    const ensureSection = heading => {
+      const cleanH = safeText(heading).trim();
+      if (curSection && curSection.heading === cleanH) return curSection;
+      curSection = { heading: cleanH, items: [] };
+      sections.push(curSection);
+      return curSection;
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      const indent = (rawLine.match(/^(\s*)/) || ['', ''])[1].length;
+      const isIndented = indent > 0;
+
+      if (skipBlockIndent >= 0) {
+        if (indent > skipBlockIndent) {
+          continue;
+        }
+        if (skipBlockIndent === 0 && /^[-•*]\s+/.test(trimmed)) {
+          continue;
+        }
+        skipBlockIndent = -1;
+      }
+
+      if (/^元信息\s*[：:]\s*$/.test(trimmed)) {
+        inMetaBlock = true;
+        continue;
+      }
+      if (CODEX_SKIP_BLOCK_RE.test(trimmed)) {
+        inMetaBlock = false;
+        skipBlockIndent = indent;
+        continue;
+      }
+
+      const machMatch = trimmed.match(CODEX_MACHINE_META_RE);
+      if (machMatch) {
+        const keyName = trimmed.split(/[：:]/)[0].trim();
+        const val = safeText(machMatch[1]).trim();
+        if ((keyName === '显示名' || keyName === '规则名') && val) metaTitle = val;
+        else if ((keyName === '规则ID' || keyName === '资源ID' || keyName === '地点ID') && val) metaCode = val;
+        else if (keyName === '检索别名' && val) {
+          val.split(/[，,、;；]/).map(s => s.trim()).filter(Boolean).forEach(a => {
+            if (!aliases.includes(a)) aliases.push(a);
+          });
+        }
+        continue;
+      }
+
+      const tagMatch = trimmed.match(CODEX_TAG_META_RE);
+      if (tagMatch && (inMetaBlock || isIndented)) {
+        const tagVal = safeText(tagMatch[1]).trim();
+        if (tagVal && !tags.includes(tagVal)) tags.push(tagVal);
+        continue;
+      }
+
+      if (!isIndented) inMetaBlock = false;
+
+      if (/^[-•*]\s+/.test(trimmed)) {
+        const itemText = trimmed.replace(/^[-•*]\s+/, '').trim();
+        if (itemText && !CODEX_SKIP_BLOCK_RE.test(itemText)) {
+          const sec = curSection || ensureSection('');
+          sec.items.push({ kind: 'li', text: itemText });
+        }
+        continue;
+      }
+
+      const headingOnly = trimmed.match(/^([\u4e00-\u9fa5A-Za-z0-9·、/（）()\s]{2,20})\s*[：:]\s*$/);
+      if (headingOnly && !isIndented) {
+        ensureSection(headingOnly[1]);
+        continue;
+      }
+
+      const headingWithBody = trimmed.match(/^([\u4e00-\u9fa5A-Za-z0-9·、/]{2,12})\s*[：:]\s*(.+)$/);
+      if (headingWithBody && !isIndented) {
+        const sec = ensureSection(headingWithBody[1]);
+        sec.items.push({ kind: 'p', text: headingWithBody[2].trim() });
+        continue;
+      }
+
+      const sec = curSection || ensureSection('');
+      sec.items.push({ kind: isIndented ? 'li' : 'p', text: trimmed });
+    }
+
+    const nonEmptySections = sections.filter(s => s.items.length > 0);
+    const fallbackCommentTitle = comment
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .replace(/^\[[^\]]+\]\s*/g, '')
+      .replace(/^[A-Z]{2,5}-(?:RULE|RES|LOC)-\d+\s*/i, '')
+      .trim();
+    const title = metaTitle || xmlName || fallbackCommentTitle || comment || '未命名词条';
+    const keys = extractCodexEntryKeys(rawEntry);
+    const plainBody = nonEmptySections
+      .flatMap(s => [s.heading, ...s.items.map(i => i.text.replace(/\*\*/g, ''))])
+      .filter(Boolean)
+      .join('\n');
+    const firstItemText = nonEmptySections[0]?.items?.[0]?.text?.replace(/\*\*/g, '') || plainBody;
+    const snippet = firstItemText.length > 88 ? `${firstItemText.slice(0, 88)}…` : firstItemText;
+    const quickCopies = extractCodexQuickCopies(aliases, nonEmptySections, title);
+    const searchTerms = Array.from(new Set([title, metaCode, ...tags, ...aliases, ...keys, ...quickCopies].filter(Boolean)));
+    const searchBlob = `${searchTerms.join(' ')}\n${plainBody}`.toLowerCase();
+    const entryKey = `${worldId || 'world'}::${metaCode || (Number.isFinite(uid) ? uid : title)}`;
+
+    return {
+      key: entryKey,
+      uid: Number.isFinite(uid) ? uid : -1,
+      code: metaCode,
+      worldId,
+      category,
+      categoryLabel: CODEX_CATEGORY_LABELS[category] || '百科',
+      title,
+      tags,
+      aliases,
+      keys,
+      quickCopies,
+      sections: nonEmptySections,
+      snippet,
+      plainBody,
+      searchBlob,
+    };
+  }
+
+  function buildCodexEntriesFromRaw(rawEntries, worldId) {
+    if (!Array.isArray(rawEntries)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of rawEntries) {
+      const cls = classifyCodexEntry(raw, worldId);
+      if (!cls) continue;
+      const parsed = cleanCodexEntry(raw, cls.category, cls.worldId || worldId);
+      if (!parsed.sections.length) continue;
+      if (seen.has(parsed.key)) continue;
+      seen.add(parsed.key);
+      out.push(parsed);
+    }
+    out.sort((a, b) => {
+      const co = (CODEX_CATEGORY_ORDER[a.category] ?? 9) - (CODEX_CATEGORY_ORDER[b.category] ?? 9);
+      if (co !== 0) return co;
+      if (a.uid >= 0 && b.uid >= 0 && a.uid !== b.uid) return a.uid - b.uid;
+      return a.title.localeCompare(b.title, 'zh-Hans-CN');
+    });
+    return out;
+  }
+
+  async function readHostWorldbookEntriesReadOnly() {
+    try {
+      const cb = consoleBridge();
+      if (cb && typeof cb.getActiveWorldbookEntries === 'function') {
+        const list = await Promise.resolve(cb.getActiveWorldbookEntries());
+        if (Array.isArray(list) && list.length > 0) return list;
+      }
+    } catch {}
+    try {
+      const hh = helperHost();
+      if (typeof hh.getWorldbook === 'function') {
+        const wbName = safeText(hh.getCharWorldbookNames?.('current')?.primary || getRegMeta()?.worldbookName || 'KinderSurprise').trim();
+        const list = await Promise.resolve(hh.getWorldbook(wbName));
+        if (Array.isArray(list) && list.length > 0) return list;
+      }
+    } catch {}
+    return [];
+  }
+
+  async function loadCodexEntriesForWorld(worldId, { force = false } = {}) {
+    const wid = safeText(worldId || getActiveWorld()?.id || 'silver-palace').trim().toLowerCase();
+    if (!wid) return { ok: false, worldId: wid, entries: [], source: 'empty', error: '未知世界' };
+    if (force) {
+      codexWorldCache.delete(wid);
+      codexAttemptState.delete(wid);
+    }
+    if (!force && codexWorldCache.has(wid)) {
+      return codexWorldCache.get(wid);
+    }
+    if (!force && codexInflightLoads.has(wid)) {
+      return codexInflightLoads.get(wid);
+    }
+    const task = (async () => {
+      try {
+        // 1. Read-only scan of currently active SillyTavern worldbook (covers active world & offline backup card)
+        const liveEntries = await readHostWorldbookEntriesReadOnly();
+        const fromLive = buildCodexEntriesFromRaw(liveEntries, wid);
+        if (fromLive.length > 0) {
+          const result = { ok: true, worldId: wid, entries: fromLive, source: 'worldbook', mounted: true, error: '' };
+          codexWorldCache.set(wid, result);
+          codexAttemptState.delete(wid);
+          return result;
+        }
+
+        // 2. Cloud on-demand read-only shard preview (NEVER mutates SillyTavern worldbook!)
+        const cloudWb = cloudWorldbookBridge();
+        if (cloudWb && typeof cloudWb.previewWorldShardEntries === 'function') {
+          const preview = await Promise.resolve(cloudWb.previewWorldShardEntries(wid));
+          if (preview?.ok && Array.isArray(preview.entries)) {
+            const parsed = buildCodexEntriesFromRaw(preview.entries, wid);
+            const result = {
+              ok: true,
+              worldId: wid,
+              entries: parsed,
+              source: safeText(preview.source, 'cloud-preview'),
+              mounted: Boolean(preview.mounted),
+              error: '',
+            };
+            if (parsed.length > 0) {
+              codexWorldCache.set(wid, result);
+              codexAttemptState.delete(wid);
+            } else {
+              codexAttemptState.set(wid, { ok: true, empty: true, error: '' });
+            }
+            return result;
+          }
+          if (preview && preview.ok === false && preview.reason) {
+            const errMsg = safeText(preview.reason);
+            codexAttemptState.set(wid, { ok: false, empty: false, error: errMsg });
+            return { ok: false, worldId: wid, entries: [], source: 'cloud-error', mounted: false, error: errMsg };
+          }
+        }
+
+        // 3. Direct read-only cloud sync shard fallback when cloudWb preview is unavailable
+        const sync = HOST.__KS_CLOUD_SYNC__ || null;
+        if (sync && (typeof sync.readCachedWorldbookShard === 'function' || typeof sync.fetchWorldbookShard === 'function')) {
+          const shardKey = `world:${wid}`;
+          let shardRec = typeof sync.readCachedWorldbookShard === 'function'
+            ? await Promise.resolve(sync.readCachedWorldbookShard(shardKey)).catch(() => null)
+            : null;
+          if (!Array.isArray(shardRec?.data?.entries) && typeof sync.getManifest === 'function' && typeof sync.fetchWorldbookShard === 'function') {
+            const mRes = await Promise.resolve(sync.getManifest()).catch(() => null);
+            const manifest = mRes?.manifest || mRes;
+            const wMeta = manifest?.worldbooks?.worlds?.[wid];
+            if (wMeta?.file) {
+              const fetched = await Promise.resolve(sync.fetchWorldbookShard(shardKey, wMeta, manifest.version)).catch(() => null);
+              shardRec = fetched?.rec || fetched;
+            }
+          }
+          if (Array.isArray(shardRec?.data?.entries)) {
+            const parsed = buildCodexEntriesFromRaw(shardRec.data.entries, wid);
+            const result = { ok: true, worldId: wid, entries: parsed, source: 'cloud-sync-preview', mounted: false, error: '' };
+            if (parsed.length > 0) {
+              codexWorldCache.set(wid, result);
+              codexAttemptState.delete(wid);
+            } else {
+              codexAttemptState.set(wid, { ok: true, empty: true, error: '' });
+            }
+            return result;
+          }
+        }
+
+        codexAttemptState.set(wid, { ok: true, empty: true, error: '' });
+        return { ok: true, worldId: wid, entries: [], source: 'empty', mounted: false, error: '' };
+      } catch (err) {
+        const errMsg = safeText(err?.message || err);
+        codexAttemptState.set(wid, { ok: false, empty: false, error: errMsg });
+        return { ok: false, worldId: wid, entries: [], source: 'error', mounted: false, error: errMsg };
+      } finally {
+        codexInflightLoads.delete(wid);
+        if (uiState.open && uiState.activeApp === 'codex') {
+          renderPhone();
+        }
+      }
+    })();
+    codexInflightLoads.set(wid, task);
+    return task;
+  }
+
+  function filterCodexEntries(entries, { category = 'all', query = '' } = {}) {
+    const list = Array.isArray(entries) ? entries : [];
+    const cat = safeText(category || 'all').trim();
+    const terms = safeText(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return list.filter(item => {
+      if (!item) return false;
+      if (cat && cat !== 'all' && item.category !== cat) return false;
+      if (terms.length > 0 && !terms.every(t => item.searchBlob.includes(t))) return false;
+      return true;
+    });
+  }
+
+  async function copyCodexTitle(title) {
+    const clean = safeText(title).trim();
+    if (!clean) return false;
+    try {
+      const nav = HOST.navigator || (typeof navigator !== 'undefined' ? navigator : null);
+      if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+        await nav.clipboard.writeText(clean);
+        showToast(`已复制「${clean}」，可贴回对话打听`);
+        return true;
+      }
+    } catch {}
+    showToast(`词条名：${clean}`);
+    return false;
+  }
+
+  function renderCodexMarkedTextNodes(text, queryTerms) {
+    const str = safeText(text);
+    if (!str) return [];
+    if (!Array.isArray(queryTerms) || !queryTerms.length) {
+      return [DOC.createTextNode ? DOC.createTextNode(str) : h('span', { text: str })];
+    }
+    const escaped = queryTerms
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
+      .map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!escaped.length) {
+      return [DOC.createTextNode ? DOC.createTextNode(str) : h('span', { text: str })];
+    }
+    const re = new RegExp(`(${escaped.join('|')})`, 'gi');
+    const chunks = str.split(re);
+    const out = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const seg = chunks[i];
+      if (!seg) continue;
+      if (i % 2 === 1) {
+        out.push(h('mark', { className: 'ks-p-codex-mark', text: seg }));
+      } else {
+        out.push(DOC.createTextNode ? DOC.createTextNode(seg) : h('span', { text: seg }));
+      }
+    }
+    return out;
+  }
+
+  function renderCodexRichChildren(text, query = '') {
+    const raw = safeText(text);
+    const queryTerms = safeText(query).trim().split(/\s+/).filter(Boolean);
+    const parts = raw.split(/(\*\*[^*]+\*\*)/g);
+    const nodes = [];
+    parts.forEach(part => {
+      if (!part) return;
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        nodes.push(h('strong', {}, renderCodexMarkedTextNodes(part.slice(2, -2), queryTerms)));
+      } else {
+        renderCodexMarkedTextNodes(part, queryTerms).forEach(n => nodes.push(n));
+      }
+    });
+    return nodes;
+  }
+
+  function renderCodexApp(stat) {
+    const activeWorld = getActiveWorld(stat);
+    const regWorlds = getRegistry()?.worldList;
+    const worlds = Array.isArray(regWorlds) && regWorlds.length
+      ? regWorlds
+      : Object.values(getRegWorldsMap());
+    const targetWorldId = (uiState.codexWorldId && worlds.some(w => w.id === uiState.codexWorldId))
+      ? uiState.codexWorldId
+      : activeWorld.id;
+    const cached = codexWorldCache.get(targetWorldId) || null;
+    const attempt = codexAttemptState.get(targetWorldId) || null;
+    const isLoading = codexInflightLoads.has(targetWorldId) || (!cached && !attempt);
+    if (!cached && !attempt && !codexInflightLoads.has(targetWorldId)) {
+      loadCodexEntriesForWorld(targetWorldId);
+    }
+
+    const allEntries = cached?.entries || [];
+    const scroll = h('div', { className: 'ks-p-scroll', dataset: { ksCodexApp: '1', ksCodexWorldId: targetWorldId } });
+
+    const countBadge = h('span', {
+      className: 'ks-p-codex-tag',
+      dataset: { ksCodexCount: '1' },
+      text: isLoading ? '读取中…' : `共 ${allEntries.length} 条${cached && !cached.mounted && allEntries.length ? ' · 只读预览' : ''}`,
+    });
+
+    scroll.appendChild(h('div', { className: 'ks-p-codex-head' }, [
+      h('div', { className: 'ks-p-row' }, [
+        h('button', {
+          className: 'ks-p-icon-btn',
+          text: '←',
+          title: '返回更多',
+          onClick: () => {
+            if (uiState.codexOpenId) {
+              uiState.codexOpenId = '';
+              renderPhone();
+            } else {
+              switchApp('more');
+            }
+          },
+        }),
+        h('h3', { className: 'ks-p-app-title', text: '见闻录' }),
+      ]),
+      countBadge,
+    ]));
+
+    // Detail article view
+    const activeEntry = uiState.codexOpenId
+      ? allEntries.find(item => item.key === uiState.codexOpenId)
+      : null;
+    if (activeEntry) {
+      const activeQuery = safeText(uiState.codexQuery).trim();
+      const quickCopies = Array.isArray(activeEntry.quickCopies) ? activeEntry.quickCopies : [];
+      const detail = h('article', {
+        className: 'ks-p-codex-detail',
+        dataset: { ksCodexDetail: activeEntry.key, ksCodexCategory: activeEntry.category },
+      }, [
+        h('div', { className: 'ks-p-codex-card-head' }, [
+          h('span', { className: `ks-p-codex-badge is-${activeEntry.category}`, text: activeEntry.categoryLabel }),
+          h('button', {
+            className: 'ks-p-codex-copy-btn',
+            text: '复制名称',
+            dataset: { ksCodexCopy: activeEntry.key },
+            onClick: () => copyCodexTitle(activeEntry.title),
+          }),
+        ]),
+        h('h4', { className: 'ks-p-codex-detail-title' }, renderCodexRichChildren(activeEntry.title, activeQuery)),
+        activeEntry.tags.length
+          ? h('div', { className: 'ks-p-codex-tags' }, activeEntry.tags.map(t => h('span', { className: 'ks-p-codex-tag', text: t })))
+          : null,
+        quickCopies.length
+          ? h('div', { className: 'ks-p-codex-quick-wrap', dataset: { ksCodexQuickCopies: '1' } }, [
+            h('span', { className: 'ks-p-codex-quick-label', text: '快捷复制词条（轻点即可复制贴回正文）' }),
+            h('div', { className: 'ks-p-codex-chips' }, quickCopies.map(name => h('button', {
+              className: 'ks-p-codex-chip',
+              type: 'button',
+              dataset: { ksCodexChip: name },
+              text: name,
+              onClick: () => copyCodexTitle(name),
+            }))),
+          ])
+          : null,
+      ]);
+
+      activeEntry.sections.forEach(sec => {
+        const secNode = h('div', { className: 'ks-p-codex-section' });
+        if (sec.heading) secNode.appendChild(h('h4', {}, renderCodexRichChildren(sec.heading, activeQuery)));
+        let ul = null;
+        sec.items.forEach(it => {
+          if (it.kind === 'li') {
+            if (!ul) {
+              ul = h('ul', { className: 'ks-p-codex-ul' });
+              secNode.appendChild(ul);
+            }
+            ul.appendChild(h('li', {}, renderCodexRichChildren(it.text, activeQuery)));
+          } else {
+            ul = null;
+            secNode.appendChild(h('p', {}, renderCodexRichChildren(it.text, activeQuery)));
+          }
+        });
+        detail.appendChild(secNode);
+      });
+
+      detail.appendChild(h('button', {
+        className: 'ks-p-btn is-ghost',
+        text: '← 返回条目列表',
+        dataset: { ksCodexBack: '1' },
+        onClick: () => {
+          uiState.codexOpenId = '';
+          renderPhone();
+        },
+      }));
+      scroll.appendChild(detail);
+      return scroll;
+    }
+
+    // List + Controls view
+    const listBox = h('div', { className: 'ks-p-codex-list', dataset: { ksCodexList: '1' } });
+    const tabBtns = {};
+    const makeRetryBtn = () => h('button', {
+      className: 'ks-p-codex-copy-btn',
+      type: 'button',
+      text: '重新读取',
+      dataset: { ksCodexRetry: '1' },
+      onClick: () => {
+        loadCodexEntriesForWorld(targetWorldId, { force: true });
+        renderPhone();
+      },
+    });
+
+    const syncTabCountsAndActive = allQueryHits => {
+      const counts = {
+        all: allQueryHits.length,
+        rule: allQueryHits.filter(i => i.category === 'rule').length,
+        res: allQueryHits.filter(i => i.category === 'res').length,
+        loc: allQueryHits.filter(i => i.category === 'loc').length,
+      };
+      CODEX_CATEGORIES.forEach(c => {
+        const btn = tabBtns[c.id];
+        if (!btn) return;
+        const act = uiState.codexCategory === c.id;
+        btn.textContent = `${c.label} ${counts[c.id] ?? 0}`;
+        btn.classList?.toggle?.('is-active', act);
+        btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
+      });
+    };
+
+    const renderListInto = () => {
+      listBox.replaceChildren();
+      const allQueryHits = filterCodexEntries(allEntries, {
+        category: 'all',
+        query: uiState.codexQuery,
+      });
+      syncTabCountsAndActive(allQueryHits);
+
+      if (isLoading) {
+        listBox.appendChild(h('div', { className: 'ks-p-codex-empty', text: '正在读取该世界的公开见闻条目…' }));
+        return;
+      }
+      if (!cached && attempt && !attempt.ok && attempt.error) {
+        listBox.appendChild(h('div', { className: 'ks-p-codex-empty' }, [
+          h('span', { text: `暂时无法加载该世界见闻（${attempt.error}）` }),
+          makeRetryBtn(),
+        ]));
+        return;
+      }
+      if (!allEntries.length) {
+        listBox.appendChild(h('div', { className: 'ks-p-codex-empty' }, [
+          h('span', { text: '暂未读取到该世界的公开见闻条目（世界书可能仍在挂载中）' }),
+          makeRetryBtn(),
+        ]));
+        return;
+      }
+
+      const filtered = filterCodexEntries(allEntries, {
+        category: uiState.codexCategory,
+        query: uiState.codexQuery,
+      });
+      const qTrim = uiState.codexQuery.trim();
+      countBadge.textContent = qTrim
+        ? `命中 ${filtered.length} / ${allEntries.length} 条`
+        : `共 ${filtered.length} 条${cached && !cached.mounted && allEntries.length ? ' · 只读预览' : ''}`;
+
+      if (!filtered.length) {
+        if (qTrim && uiState.codexCategory !== 'all' && allQueryHits.length > 0) {
+          listBox.appendChild(h('div', { className: 'ks-p-codex-empty', dataset: { ksCodexOtherHits: String(allQueryHits.length) } }, [
+            h('span', { text: `当前分类暂无「${qTrim}」命中，其他分类有 ${allQueryHits.length} 条命中` }),
+            h('button', {
+              className: 'ks-p-codex-copy-btn',
+              type: 'button',
+              text: '查看全部命中',
+              dataset: { ksCodexSwitchAll: '1' },
+              onClick: () => {
+                uiState.codexCategory = 'all';
+                renderListInto();
+              },
+            }),
+          ]));
+          return;
+        }
+        listBox.appendChild(h('div', {
+          className: 'ks-p-codex-empty',
+          text: qTrim
+            ? `未找到与「${qTrim}」相关的公开词条`
+            : '当前分类暂无可查阅的公开见闻条目',
+        }));
+        return;
+      }
+
+      const openCard = item => {
+        uiState.codexScrollTop = Number(scroll.scrollTop) || 0;
+        uiState.codexOpenId = item.key;
+        renderPhone();
+      };
+
+      filtered.forEach(item => {
+        const card = h('div', {
+          className: `ks-p-codex-card is-${item.category}`,
+          role: 'button',
+          tabIndex: 0,
+          dataset: { ksCodexItem: item.key, ksCodexCategory: item.category, ksCodexCode: item.code || '' },
+          onClick: () => openCard(item),
+          onKeydown: e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openCard(item);
+            }
+          },
+        }, [
+          h('div', { className: 'ks-p-codex-card-head' }, [
+            h('strong', { className: 'ks-p-codex-card-title', text: item.title }),
+            h('span', { className: `ks-p-codex-badge is-${item.category}`, text: item.categoryLabel }),
+          ]),
+          item.tags.length
+            ? h('div', { className: 'ks-p-codex-tags' }, item.tags.slice(0, 3).map(t => h('span', { className: 'ks-p-codex-tag', text: t })))
+            : null,
+          h('p', { className: 'ks-p-codex-snippet', text: item.snippet }),
+          h('div', { className: 'ks-p-codex-card-foot' }, [
+            h('span', { className: 'ks-p-muted', text: `${item.sections.length} 节要点` }),
+            h('div', { className: 'ks-p-codex-card-foot-right' }, [
+              h('button', {
+                className: 'ks-p-codex-copy-btn',
+                text: '复制名称',
+                dataset: { ksCodexCopy: item.key },
+                onClick: e => {
+                  e.stopPropagation();
+                  copyCodexTitle(item.title);
+                },
+              }),
+              h('span', { className: 'ks-p-codex-chevron', 'aria-hidden': 'true', text: '›' }),
+            ]),
+          ]),
+        ]);
+        listBox.appendChild(card);
+      });
+    };
+
+    const worldSelect = h('select', {
+      className: 'ks-p-select ks-p-codex-world-select',
+      'aria-label': '选择要查阅的世界',
+      dataset: { ksCodexWorld: '1' },
+      value: targetWorldId,
+      onChange: e => {
+        const nextW = safeText(e.target.value).trim();
+        uiState.codexWorldId = nextW;
+        uiState.codexOpenId = '';
+        uiState.codexScrollTop = 0;
+        loadCodexEntriesForWorld(nextW);
+        renderPhone();
+      },
+    }, worlds.map(w => h('option', {
+      value: w.id,
+      selected: w.id === targetWorldId,
+      text: w.id === activeWorld.id ? `${w.name}（当前）` : w.name,
+    })));
+
+    const clearSearchBtn = h('button', {
+      className: 'ks-p-icon-btn',
+      text: '×',
+      title: '清空搜索',
+      dataset: { ksCodexClearSearch: '1' },
+      onClick: () => {
+        uiState.codexQuery = '';
+        uiState.codexScrollTop = 0;
+        searchInput.value = '';
+        syncClearBtnVisibility();
+        renderListInto();
+        searchInput.focus?.();
+      },
+    });
+    const syncClearBtnVisibility = () => {
+      const hasQuery = Boolean(uiState.codexQuery.trim());
+      clearSearchBtn.hidden = !hasQuery;
+      if (clearSearchBtn.style) clearSearchBtn.style.display = hasQuery ? '' : 'none';
+    };
+
+    const searchInput = h('input', {
+      className: 'ks-p-input',
+      type: 'search',
+      'aria-label': '搜索见闻录词条',
+      placeholder: '搜体系、道具、药水、学费或地标…',
+      value: uiState.codexQuery,
+      dataset: { ksCodexSearch: '1' },
+      onInput: e => {
+        uiState.codexQuery = safeText(e.target.value);
+        uiState.codexScrollTop = 0;
+        syncClearBtnVisibility();
+        renderListInto();
+      },
+    });
+    syncClearBtnVisibility();
+
+    const tabsRow = h('div', { className: 'ks-p-codex-tabs', role: 'tablist', 'aria-label': '见闻分类' }, CODEX_CATEGORIES.map(c => {
+      const btn = h('button', {
+        className: `ks-p-codex-tab${uiState.codexCategory === c.id ? ' is-active' : ''}`,
+        role: 'tab',
+        'aria-selected': uiState.codexCategory === c.id ? 'true' : 'false',
+        dataset: { ksCodexCat: c.id },
+        text: `${c.label} 0`,
+        onClick: () => {
+          uiState.codexCategory = c.id;
+          uiState.codexScrollTop = 0;
+          renderListInto();
+        },
+      });
+      tabBtns[c.id] = btn;
+      return btn;
+    }));
+
+    scroll.appendChild(h('div', { className: 'ks-p-codex-controls' }, [
+      h('div', { className: 'ks-p-codex-top-row' }, [worldSelect]),
+      h('div', { className: 'ks-p-codex-search-wrap' }, [searchInput, clearSearchBtn]),
+      tabsRow,
+    ]));
+
+    renderListInto();
+    scroll.appendChild(listBox);
+    return scroll;
   }
 
   function openTransferComposer(chatKey='') {
@@ -27110,6 +28001,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       uiState.gachaStandbyFilter = 'all';
       uiState.lastGachaPulls = [];
       uiState.rateDraft = null;
+      resetCodexTransientState({ clearCache: true });
     }
     lastTrackedContextKey = nextKey;
   }
@@ -27255,6 +28147,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       case 'forum': bodyNode = renderForumApp(stat); break;
       case 'bounty': bodyNode = renderBountyApp(stat); break;
       case 'gacha': bodyNode = renderGachaApp(stat); break;
+      case 'codex': bodyNode = renderCodexApp(stat); break;
       case 'wallpaper': bodyNode = renderWallpaperApp(); break;
       case 'settings': bodyNode = renderSettingsApp(); break;
       default: bodyNode = renderHome(stat); break;
@@ -27271,6 +28164,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     const rateFocus=DOC.activeElement?.dataset?.ksRateInput, sliderFocus=DOC.activeElement?.dataset?.ksRateSlider;
     const previousGachaDialog=body.querySelector('[data-ks-gacha-dialog]')?.dataset.ksGachaDialog;
     body.replaceChildren(bodyNode);
+    if (uiState.activeApp === 'codex' && !uiState.codexOpenId && uiState.codexScrollTop > 0) {
+      bodyNode.scrollTop = uiState.codexScrollTop;
+    }
     const gachaDialog=body.querySelector('[data-ks-gacha-dialog]');
     if(rateFocus)gachaDialog?.querySelector('[data-ks-rate-input="'+rateFocus+'"]')?.focus?.({preventScroll:true});
     if(sliderFocus)gachaDialog?.querySelector('[data-ks-rate-slider="'+sliderFocus+'"]')?.focus?.({preventScroll:true});
@@ -27717,6 +28613,12 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       uiState.inspectContactId = '';
       uiState.portraitLightbox = null;
     }
+    if (appId === 'codex') {
+      syncActiveContextReset();
+      uiState.codexOpenId = '';
+      const targetWid = uiState.codexWorldId || getActiveWorld()?.id || 'silver-palace';
+      loadCodexEntriesForWorld(targetWid);
+    }
     if (uiState.open) renderPhone();
     return { ok: true, activeApp: uiState.activeApp };
   }
@@ -27863,6 +28765,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     uiState.gachaStandbyFilter = 'all';
     uiState.rateDraft = null;
     uiState.worldbookDigestPreview = '';
+    resetCodexTransientState({ clearCache: true });
     inFlightActions.clear();
     gachaWorldQueue = Promise.resolve();
   }
@@ -28243,6 +29146,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     uiState.open = false;
 
     flushRenderMediaCleanups();
+    codexWorldCache.clear();
+    codexAttemptState.clear();
+    codexInflightLoads.clear();
     uiState.dmSendingByChat = {};
     if (toastTimer) {
       hostClearTimeout(toastTimer);
@@ -28506,6 +29412,21 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     getGachaItemDeliveryModes: () => ITEM_DELIVERY_MODES,
     getGachaDrawnItems,
     setGachaItemDeliveryMode,
+    // App 9: Codex (Zero-Spoiler World Encyclopedia)
+    classifyCodexEntry,
+    cleanCodexEntry,
+    loadCodexEntriesForWorld,
+    filterCodexEntries,
+    copyCodexTitle,
+    getCodexEntries: worldId => {
+      const wid = safeText(worldId || uiState.codexWorldId || getActiveWorld()?.id || 'silver-palace').trim().toLowerCase();
+      return codexWorldCache.get(wid)?.entries || [];
+    },
+    clearCodexCache: () => {
+      codexWorldCache.clear();
+      codexAttemptState.clear();
+      codexInflightLoads.clear();
+    },
     // App 6: Wallpaper & Dual Desktop (Free-Drag)
     getTerminalTitle,
     getWallpapers: () => WALLPAPER_PRESETS,

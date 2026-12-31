@@ -6052,7 +6052,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.1';
+const KS_CLOUD_WB_VERSION = '0.7.2';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -8283,12 +8283,77 @@ function initCloudWorldbookMounter(options = {}) {
     }
   }
 
+  async function previewWorldShardEntries(worldId) {
+    const wid = _ksCwbSafeText(worldId).trim().toLowerCase();
+    if (!wid) {
+      return { ok: false, worldId: wid, entries: [], mounted: false, reason: '缺少世界 ID' };
+    }
+    const worldTagPrefix = `[${wid}]`;
+    const matchesWorld = (entry) => {
+      if (!entry || typeof entry !== 'object') return false;
+      const comment = _ksCwbSafeText(entry.comment || entry.name).trim().toLowerCase();
+      if (comment.startsWith(worldTagPrefix)) return true;
+      const content = _ksCwbSafeText(entry.content);
+      return content.includes(`work="${wid}"`) || content.includes(`作品ID: ${wid}`);
+    };
+    // 1. Prefer already-loaded entries from active SillyTavern worldbook (read-only, covers offline card & mounted worlds)
+    try {
+      const wbApi = _ksCwbGetWbApi(H);
+      const liveRes = await readCurrentWorldbook(wbApi);
+      if (Array.isArray(liveRes?.entries) && liveRes.entries.length > 0) {
+        const matched = liveRes.entries.filter(matchesWorld);
+        if (matched.length > 0) {
+          return {
+            ok: true,
+            worldId: wid,
+            entries: _ksCwbClone(matched),
+            source: 'worldbook',
+            mounted: true,
+          };
+        }
+      }
+    } catch {
+      // ignore read failure and try cloud shard preview below
+    }
+    // 2. Cloud on-demand mode: pure in-memory read-only shard preview (NEVER mutates SillyTavern worldbooks or mountedWorlds)
+    if (!isCloudMode()) {
+      return { ok: true, worldId: wid, entries: [], source: 'offline-empty', mounted: false };
+    }
+    try {
+      const resolved = await resolveManifest(null);
+      const manifest = resolved?.manifest;
+      const version = resolved?.version || manifest?.version || KS_CLOUD_WB_VERSION;
+      const wMeta = manifest?.worldbooks?.worlds?.[wid];
+      if (!_ksCwbIsPlainObject(wMeta) || !wMeta.file) {
+        return { ok: false, worldId: wid, entries: [], mounted: false, reason: `未找到世界分片元数据: ${wid}` };
+      }
+      const loaded = await loadShard(`world:${wid}`, wMeta, version, { preferCacheOnError: true });
+      const rawEntries = Array.isArray(loaded?.data?.entries) ? loaded.data.entries : [];
+      return {
+        ok: true,
+        worldId: wid,
+        entries: _ksCwbClone(rawEntries),
+        source: _ksCwbSafeText(loaded?.source, 'cloud-preview'),
+        mounted: false,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        worldId: wid,
+        entries: [],
+        mounted: false,
+        reason: _ksCwbSafeText(err?.message || err),
+      };
+    }
+  }
+
   const api = {
     version: KS_CLOUD_WB_VERSION,
     isCloudMode,
     getStatus,
     getDetailedStatus,
     prefetchWorldShards,
+    previewWorldShardEntries,
     ensureWorldsMounted,
     mountWorld,
     mountAllWorlds,
@@ -14633,7 +14698,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.1';
+  const KS_OPENING_VERSION = '0.7.2';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
