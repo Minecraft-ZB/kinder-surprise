@@ -13479,7 +13479,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.7';
+  const KS_PHONE_VERSION = '0.6.8';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13623,7 +13623,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.7',
+      version: '0.6.8',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
@@ -25658,9 +25658,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           : null,
         bar,
       ]));
-      appendSheet(makeSliderRow('SSR', arsenal?'SSR（史诗 / 传说）':'SSR（角色）', '#fbbf24'));
-      appendSheet(makeSliderRow('SR', arsenal?'SR（稀有）':'SR（角色 / 战备）', '#c084fc'));
-      appendSheet(makeSliderRow('R', arsenal?'R（普通 / 精良）':'R（战备）', '#d8b46a'));
+      appendSheet(makeSliderRow('SSR', arsenal?'SSR（史诗 / 传说）':'SSR（角色 / 本家共鸣）', '#fbbf24'));
+      appendSheet(makeSliderRow('SR', arsenal?'SR（稀有）':'SR（武装 / 秘典）', '#c084fc'));
+      appendSheet(makeSliderRow('R', arsenal?'R（普通 / 精良）':'R（补给 / 装备）', '#d8b46a'));
       appendSheet(h('div', { className: 'ks-p-card' }, [
         h('div', { className: 'ks-p-row-between' }, [
           h('strong', { text: '🎯 心愿定轨直达率（0–100%）', style: { color: '#d8b46a' } }),
@@ -25811,7 +25811,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         h('p',{text:arsenal?'本池只出跨界武装、秘典与卷轴。可装备、学习、施放或赠予，不能直接折现。':'角色池 SSR 含异界精选人气角色与本世界已入队/好感≥80 羁绊角色；SR 为跨界武装与秘典，R 为跨界补给与基础装备。初次结缘可加入通讯录、随行入队或选择其他抵达方式；抽中本家/重复角色会送出共鸣礼匣，在持有页也能打开。'})
       ]));
       if(uiState.gachaTab==='sources') {
-        const rows=[['主线新节点','+5'],['完成角色事件','+3'],['好感或信任首次跨阶','+1 至 +3'],['战斗胜利或完成委托','+1 至 +2'],['共鸣礼匣折算','SSR +5 · SR +2 · R +1']];
+        const rows=[['主线新节点','+5'],['完成角色事件','+3'],['好感或信任首次跨阶','+1 至 +3'],['战斗胜利或完成委托','+1 至 +2'],['共鸣礼匣折算','SSR +5']];
         const line=([title,count])=>h('div',{className:'ks-p-receipt-row'},[h('span',{text:title}),h('strong',{text:count})]);
         appendSheet(h('div',{className:'ks-p-card'},[h('span',{text:'推进剧情、关系跨阶和战斗胜利自动到账。委托在领奖时发放，礼匣需选择折算。'}),...rows.map(line)]));
         appendSheet(h('strong',{text:'领取记录'}));
