@@ -6050,7 +6050,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.6.9';
+const KS_CLOUD_WB_VERSION = '0.7.0';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -8532,10 +8532,10 @@ const KSKit = (() => {
   const paths=['装备','背包','素材'];
   const own=(map,k)=>Object.hasOwn(map || {},k)?map[k]:null;
   const role=(s,id)=>own(s.角色状态,id);
-  function compileItemBlocks(item,name='') {
+  function compileItemBlocks(item,name='',bucket='') {
     if(item?.类型==='永久秘典'&&Array.isArray(item.技能定义?.blocks))return clone(item.技能定义.blocks);
     if(Array.isArray(item?.积木)&&item.积木.length)return clone(item.积木);
-    if(Array.isArray(item?.技能定义?.blocks))return clone(item.技能定义.blocks);
+    if(Array.isArray(item?.技能定义?.blocks)&&item.技能定义.blocks.length)return clone(item.技能定义.blocks);
     if(isToken(item))return [];
     if(!item)return [];
     const text=[name,item.显示名,item.名称,item.部位,item.类型,item.品质,item.标签,item.效果,item.描述,item.说明].flat().filter(Boolean).map(v=>typeof v==='object'?JSON.stringify(v):v).join(' ');
@@ -8600,7 +8600,22 @@ const KSKit = (() => {
     if(/抗性|耐性/.test(text)&&!blocks.some(b=>b.key==='抗性'))add(perk('抗性'));
     if(/防重创/.test(text))add({op:'改写结果',key:'重创',yes:false,side:'守方'});
     if(/免疫打断/.test(text))add(perk('免疫专注打断'));
-    return blocks.length?blocks:[perk(/衣|靴|帽|面罩|斗篷|披风|甲/.test(category)?'护具':'情报')];
+    if(blocks.length)return blocks;
+    const rawType=String(item.类型||'').trim();
+    const rawSlot=String(item.部位||item.位置||'').trim();
+    const isEverydayType=/^(?:消耗品|物品|道具|素材|杂物|书籍|食物|文具|日常|日用品|材料|票据|证件|钥匙|信件)$/.test(rawType);
+    const isEverydayTool=/(?:羊皮纸|教材|课本|笔记本|手记|笔记|杂志|日记|书信|信件|羽毛笔|墨水|文具|干粮|食物|水壶|茶|酒|咖啡|面包|饭团|钱袋|钱包|零钱|票据|地图|钥匙|毛巾|火柴|蜡烛|绳索|工具箱|卷尺|刷子|清洁|杂物|生活用品|日常|日用|普通工具)/.test(identity);
+    const isCombatType=/(?:武器|防具|护甲|护具|饰品|反应釜|一次性卷轴|永久秘典|战备药剂|核心装置|主武器|副武器|主手|副手|上装|下装|身体|头部)/.test(rawType)
+      ||/(?:主武器|副武器|主手|副手|上装|下装|身体|头部|核心装置)/.test(rawSlot);
+    const isEquipBucket=bucket==='装备'||rawType==='装备'||item.已装备===true;
+    const isWearableArmor=!isEverydayType&&/衣|靴|帽|面罩|斗篷|披风|甲/.test(category);
+    if(!isEverydayType&&isCombatType){
+      return [perk(/衣|靴|帽|面罩|斗篷|披风|甲/.test(category)?'护具':'情报')];
+    }
+    if(!isEverydayType&&(isEquipBucket||isWearableArmor)&&!isEverydayTool){
+      return [perk(/衣|靴|帽|面罩|斗篷|披风|甲/.test(category)?'护具':'情报')];
+    }
+    return [];
   }
   function inventory(s,id,includeEmpty=false) {
     const bag=id==='玩家'?s.持有:role(s,id)?.背包;
@@ -14616,7 +14631,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.6.9';
+  const KS_OPENING_VERSION = '0.7.0';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -16364,6 +16379,7 @@ const KSSkills = (() => {
     return {
       hasSpoilerMask,
       hasExplicitMask,
+      hasScopedChapterMask,
       openingName,
       codename,
       identityTag,
@@ -29755,7 +29771,7 @@ const KSSkills = (() => {
           const vUrl = safeText(v.v || v.url || v.h).trim();
           if (!vUrl) return false;
           const scope = safeText(v.formScope).trim();
-          if (!scope) return !hasSingleFormDisguisePortrait;
+          if (!scope) return !hasSingleFormDisguisePortrait && !pres.hasScopedChapterMask;
           const canonicalScope = resolveCanonicalFormName(ch, scope);
           if (
             pres.unlockedForms.length > 0
