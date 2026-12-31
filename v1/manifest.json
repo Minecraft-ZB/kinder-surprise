@@ -1,54 +1,53 @@
 {
-  "version": "0.6.8",
+  "version": "0.6.9",
   "schemaVersion": 1,
-  "generatedAt": "v0.6.8+5941e1f20368",
+  "generatedAt": "v0.6.9+67b890eaa864",
   "changelog": {
-    "file": "changelog.61f94b2b.json",
-    "sha256": "61f94b2b82b5fe12ff09b0f755a20384f5e3f4c0a9521e567a882bef0491f12e",
-    "bytes": 24730,
-    "latestVersion": "0.6.8",
-    "latestTitle": "在场同行角色一律加载详版档案，跨界池换上爱丽儿达成全女 SSR 精选"
+    "file": "changelog.2b324f60.json",
+    "sha256": "2b324f60fbc3a44fad618994b836ff32dd9f0fa2b09376e830d1bd93caa584dc",
+    "bytes": 26126,
+    "latestVersion": "0.6.9",
+    "latestTitle": "据点盖房扩建与改造自动同步资产列表，补全六世界主币变量规则"
   },
   "latestNotes": [
-    "修复多位角色同时在场时，排在字母表后面的在场同伴（如耶妮卡）被自动详细角色上限误降级为略版的问题，现在所有真正在场参与剧情的角色一律直接启用完整详版档案。",
-    "「自动详细角色上限」改为只限制不在场但近期被提及或刚离开的角色，并优先按近期提及与好感/信任亲密度排序，不再只按编号字母顺序排挤热门角色。",
-    "跨界角色池将无职转生名额中的奥尔斯蒂德替换为爱丽儿，六座世界 32 位跨界精选 SSR 现已全员为高人气女角色，同时统一更新了概率调节面板与信标获取页的档位文案。"
+    "补全了核心变量更新规则中对房产与据点资产的动态维护要求：以后在剧情里盖新房、扩建翻修、施工打地基、加装设施、损坏重建、买断或搬家，都会当轮同步更新资产列表里的名称、格局、状态与估值，不再卡在开局初始模板。",
+    "同步补全了全部六座世界的本地主币更新规则（新增《三流反派的学院生存记》特洛斯银币与《RWBY》连），并兼容「房产」与「住房/店铺/载具」资产类型写法。"
   ],
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.a6a17517.js",
-      "sha256": "a6a175173531d28f975d0045569390231da5034e737acb7c931e13e8d401bb43",
-      "shortHash": "a6a17517",
+      "file": "scripts/ks-opening.a2586b6b.js",
+      "sha256": "a2586b6bcec1e6ef239d8ba72051211ae0e9dce9eb1c4366419754433d20dda0",
+      "shortHash": "a2586b6b",
       "bytes": 1382872,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.449edd61.js",
-      "sha256": "449edd61444a49232439203779caf8acec07141df5f02cede0ea8c8cc86b40f3",
-      "shortHash": "449edd61",
-      "bytes": 1989880,
+      "file": "scripts/ks-console.694d9aaf.js",
+      "sha256": "694d9aaf5916dfb1862db4e49e1212fccd8b1b0e88bde8f387b4726128433c7e",
+      "shortHash": "694d9aaf",
+      "bytes": 1991276,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
-      "file": "scripts/ks-zod.b1adb32f.js",
-      "sha256": "b1adb32fdc90ac9e8d89b2e00741cba91584af3d685b925d4351c20805d4fc59",
-      "shortHash": "b1adb32f",
+      "file": "scripts/ks-zod.682013f3.js",
+      "sha256": "682013f3901f613be7efe06f6b1a6a4dbdc0e8689b13b334aaecf42eec281180",
+      "shortHash": "682013f3",
       "bytes": 56800,
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.e61b53a1.js",
-      "sha256": "e61b53a1db26ae5ac3959796fe6e28ee022ce0b1f66cb049d885cdd70a747aa9",
-      "shortHash": "e61b53a1",
+      "file": "scripts/ks-phone.efdc9c9b.js",
+      "sha256": "efdc9c9b915e84c04c7e6e488623cea870bfc0c087164efe4f3549bdf45a259a",
+      "shortHash": "efdc9c9b",
       "bytes": 1440011,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
   "registry": {
     "core": {
-      "file": "registry/core.9a1ef9f5.json",
-      "sha256": "9a1ef9f5affd26e680d2c8f4dd9768b8c913c94bd780633ea49c70d197e9e24f",
-      "shortHash": "9a1ef9f5",
+      "file": "registry/core.e932e70a.json",
+      "sha256": "e932e70a1950b1d8ece72ace3c73a8537aa7c1cbf2de4fcedcd9ca839f87ff58",
+      "shortHash": "e932e70a",
       "bytes": 7135,
       "verifyToken": "schemaVersion"
     },
@@ -100,10 +99,10 @@
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.bd35b391.json",
-      "sha256": "bd35b3915d80c72763307fd03691febeebaf6d30bed1712828cb40855294500e",
-      "shortHash": "bd35b391",
-      "bytes": 165573,
+      "file": "worldbooks/core.dc807fbe.json",
+      "sha256": "dc807fbef2360706f5b2ec4a42c705aa84ee88605f5861f93a71fd16aa821832",
+      "shortHash": "dc807fbe",
+      "bytes": 166240,
       "entryCount": 17,
       "uids": [
         10,
@@ -128,9 +127,9 @@
     },
     "worlds": {
       "silver-palace": {
-        "file": "worldbooks/worlds/silver-palace.11a5415b.json",
-        "sha256": "11a5415b09fbcd56c3cafd3412047d8b578eb3704b7e3930cf6e83b54eb34e08",
-        "shortHash": "11a5415b",
+        "file": "worldbooks/worlds/silver-palace.f275e7d5.json",
+        "sha256": "f275e7d5a603f8113499c101891c4b3a3bb5a61c2799b086f3debbbbc101a2a8",
+        "shortHash": "f275e7d5",
         "bytes": 416670,
         "entryCount": 65,
         "uids": [
@@ -203,9 +202,9 @@
         "verifyToken": "\"worldId\":\"silver-palace\""
       },
       "eminence-in-shadow": {
-        "file": "worldbooks/worlds/eminence-in-shadow.f88e85cd.json",
-        "sha256": "f88e85cd1973a6ec46cadc025040a716b4496698e21ade4b1d863d028f4151bd",
-        "shortHash": "f88e85cd",
+        "file": "worldbooks/worlds/eminence-in-shadow.7f18dcc1.json",
+        "sha256": "7f18dcc1bcfd903f2d25f5e88bf4a428ea5a662ed8b1176b327c02dfd5a7a3a5",
+        "shortHash": "7f18dcc1",
         "bytes": 602727,
         "entryCount": 91,
         "uids": [
@@ -304,9 +303,9 @@
         "verifyToken": "\"worldId\":\"eminence-in-shadow\""
       },
       "arknights-endfield": {
-        "file": "worldbooks/worlds/arknights-endfield.55fc20fd.json",
-        "sha256": "55fc20fd6249e0c96f89cb9de39ffe1af6727caa918fda55b19cd8d794e0e4a4",
-        "shortHash": "55fc20fd",
+        "file": "worldbooks/worlds/arknights-endfield.6eb82e3d.json",
+        "sha256": "6eb82e3d01523853af1e484506756a82d7855e3b8dcd0bd402884434c35c55e1",
+        "shortHash": "6eb82e3d",
         "bytes": 763242,
         "entryCount": 114,
         "uids": [
@@ -428,9 +427,9 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.7ff2769d.json",
-        "sha256": "7ff2769d566cf9e18438c7d78c85aa87afc4ab038337daba6836efffc6eb5a96",
-        "shortHash": "7ff2769d",
+        "file": "worldbooks/worlds/mushoku-tensei.a1470be2.json",
+        "sha256": "a1470be21e4f9eb0ff3e013b27f689a603de9842eb8465c887000bd2248fca5a",
+        "shortHash": "a1470be2",
         "bytes": 701439,
         "entryCount": 108,
         "uids": [
@@ -546,9 +545,9 @@
         "verifyToken": "\"worldId\":\"mushoku-tensei\""
       },
       "extras-academy-survival": {
-        "file": "worldbooks/worlds/extras-academy-survival.42559323.json",
-        "sha256": "4255932321193cabaa6add5d4597a995a5b3279da58c9d036c6d7844e7c3ed54",
-        "shortHash": "42559323",
+        "file": "worldbooks/worlds/extras-academy-survival.a1dfb9e2.json",
+        "sha256": "a1dfb9e286ad591a87d53b83bfab0370a4ec5b5e742340df022aac4e11bb21a1",
+        "shortHash": "a1dfb9e2",
         "bytes": 332028,
         "entryCount": 80,
         "uids": [
@@ -636,9 +635,9 @@
         "verifyToken": "\"worldId\":\"extras-academy-survival\""
       },
       "rwby": {
-        "file": "worldbooks/worlds/rwby.c82df60a.json",
-        "sha256": "c82df60aa0c2430298bf063f17d5696c09a38d87012b420fc2cd9c3e44d569cc",
-        "shortHash": "c82df60a",
+        "file": "worldbooks/worlds/rwby.3bf7e942.json",
+        "sha256": "3bf7e942ff4e07192af03fc4d788eafcd936e830e28145f64562f4847b5d86e2",
+        "shortHash": "3bf7e942",
         "bytes": 362594,
         "entryCount": 80,
         "uids": [

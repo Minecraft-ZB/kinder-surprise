@@ -13479,7 +13479,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.6.8';
+  const KS_PHONE_VERSION = '0.6.9';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13623,7 +13623,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   const FALLBACK_REGISTRY = Object.freeze({
     meta: {
       cardName: 'KinderSurprise',
-      version: '0.6.8',
+      version: '0.6.9',
       worldbookName: 'KinderSurprise',
       namespace: 'ks',
       defaultWorldId: 'silver-palace',
