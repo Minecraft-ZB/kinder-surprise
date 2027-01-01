@@ -9704,6 +9704,14 @@ function _ksMediaGetCache(hostRef) {
   if (!cache.loadedUrls || typeof cache.loadedUrls !== 'object') cache.loadedUrls = {};
   if (!Number.isFinite(Number(cache.primaryFailCount))) cache.primaryFailCount = 0;
   cache.preferFallbackOrigin = Boolean(cache.preferFallbackOrigin);
+  if (!(cache.preloadLru instanceof Map)) cache.preloadLru = new Map();
+  if (!(cache.preloadedUrls instanceof Set)) cache.preloadedUrls = new Set();
+  if (!Array.isArray(cache.preloadQueue)) cache.preloadQueue = [];
+  if (!(cache.preloadInFlight instanceof Map)) cache.preloadInFlight = new Map();
+  if (!(cache.activeImageCleanups instanceof Map)) cache.activeImageCleanups = new Map();
+  if (!Object.prototype.hasOwnProperty.call(cache, 'preloadIdleHandle')) cache.preloadIdleHandle = null;
+  if (typeof cache.preloadIdleKind !== 'string') cache.preloadIdleKind = '';
+  if (!Number.isFinite(Number(cache.preloadMaxCache))) cache.preloadMaxCache = 24;
   return cache;
 }
 
@@ -9798,7 +9806,20 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
   }
 
   const hostRef = options.hostRef;
+  const host = _ksMediaResolveHost(hostRef);
   const hideOnFail = options.hideOnFail !== false;
+  const rawSlowMs = options.slowTimeoutMs === undefined ? 4500 : Number(options.slowTimeoutMs);
+  const slowTimeoutMs = Number.isFinite(rawSlowMs) && rawSlowMs > 0 ? Math.floor(rawSlowMs) : 0;
+  const setTimer = typeof options.setTimeout === 'function'
+    ? options.setTimeout
+    : (typeof setTimeout === 'function'
+      ? setTimeout
+      : (host && typeof host.setTimeout === 'function' ? host.setTimeout.bind(host) : null));
+  const clearTimer = typeof options.clearTimeout === 'function'
+    ? options.clearTimeout
+    : (typeof clearTimeout === 'function'
+      ? clearTimeout
+      : (host && typeof host.clearTimeout === 'function' ? host.clearTimeout.bind(host) : null));
   const cache = _ksMediaGetCache(hostRef);
   const candidates = resolveImageCandidates(primaryUrl, hostRef);
   const token = (Number(imgEl.__ksMediaToken) || 0) + 1;
@@ -9867,11 +9888,51 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
   let idx = 0;
   let lastLoadEvent = null;
   let lastErrorEvent = null;
+  let slowTimerId = null;
   let active = true;
   const fallbackPrefix = `${KS_MEDIA_FALLBACK_ORIGIN}/`;
   const primaryPrefix = `${KS_MEDIA_PRIMARY_ORIGIN}/`;
 
+  function clearSlowTimer() {
+    cache.activeImageCleanups.delete(cleanup);
+    if (slowTimerId !== null) {
+      const timerId = slowTimerId;
+      slowTimerId = null;
+      if (typeof clearTimer === 'function') {
+        try {
+          clearTimer(timerId);
+        } catch {
+          // 忽略定时器清理异常
+        }
+      }
+    }
+  }
+
+  function armSlowTimer() {
+    clearSlowTimer();
+    if (!active || slowTimeoutMs <= 0 || typeof setTimer !== 'function') return;
+    if (candidates.length <= 1 || idx + 1 >= candidates.length) return;
+    if (imgEl.complete === true && Number(imgEl.naturalWidth) > 0) return;
+    const armedIdx = idx;
+    try {
+      slowTimerId = setTimer(() => {
+        slowTimerId = null;
+        cache.activeImageCleanups.delete(cleanup);
+        if (!active || imgEl.__ksMediaToken !== token || idx !== armedIdx) return;
+        if (imgEl.complete === true && Number(imgEl.naturalWidth) > 0) return;
+        onError({ type: 'timeout', timedOut: true });
+      }, slowTimeoutMs);
+      cache.activeImageCleanups.set(cleanup, imgEl);
+      if (slowTimerId && typeof slowTimerId.unref === 'function') {
+        slowTimerId.unref();
+      }
+    } catch {
+      slowTimerId = null;
+    }
+  }
+
   function cleanup() {
+    clearSlowTimer();
     if (!active) return;
     active = false;
     if (typeof imgEl.removeEventListener === 'function') {
@@ -9887,6 +9948,7 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
     if (!active || imgEl.__ksMediaToken !== token) return;
     if (ev && ev === lastLoadEvent) return;
     lastLoadEvent = ev || null;
+    clearSlowTimer();
 
     if (imgEl.complete === true && typeof imgEl.naturalWidth === 'number' && imgEl.naturalWidth === 0) {
       onError(ev);
@@ -9914,6 +9976,7 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
     if (!active || imgEl.__ksMediaToken !== token) return;
     if (ev && ev === lastErrorEvent) return;
     lastErrorEvent = ev || null;
+    clearSlowTimer();
 
     const failedUrl = candidates[idx] || '';
     if (failedUrl) {
@@ -9931,6 +9994,7 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
       const nextUrl = candidates[idx];
       setMediaState('fallback');
       imgEl.src = nextUrl;
+      armSlowTimer();
       if (typeof options.onFallback === 'function') {
         options.onFallback(nextUrl, imgEl);
       }
@@ -9967,11 +10031,321 @@ function attachDualDomainImage(imgEl, primaryUrl, options = {}) {
   const initialState = firstUrl.startsWith(fallbackPrefix) ? 'fallback' : 'loaded';
   setMediaState(initialState);
   imgEl.src = firstUrl;
+  armSlowTimer();
 
   return {
     candidates: candidates.slice(),
     state: initialState,
     cleanup,
+  };
+}
+
+function isPortraitPreloaded(url, hostRef) {
+  if (!_ksMediaIsSafeUrl(url)) return false;
+  const trimmed = url.trim();
+  const cache = _ksMediaGetCache(hostRef);
+  if (cache.preloadLru.has(trimmed) || cache.preloadedUrls.has(trimmed) || cache.loadedUrls[trimmed]) {
+    return true;
+  }
+  const alt = toFallbackMediaUrl(trimmed);
+  if (alt && (cache.preloadLru.has(alt) || cache.preloadedUrls.has(alt) || cache.loadedUrls[alt])) {
+    return true;
+  }
+  return false;
+}
+
+function getPortraitPreloadStats(hostRef) {
+  const cache = _ksMediaGetCache(hostRef);
+  return {
+    cacheSize: cache.preloadLru.size,
+    maxCache: Number(cache.preloadMaxCache) || 24,
+    inFlight: cache.preloadInFlight.size,
+    queued: cache.preloadQueue.length,
+    preloadedCount: cache.preloadedUrls.size,
+  };
+}
+
+function clearPortraitPreloadQueue(hostRef, options = {}) {
+  const host = _ksMediaResolveHost(hostRef);
+  const cache = _ksMediaGetCache(hostRef);
+  const opts = options && typeof options === 'object' ? options : {};
+
+  if (cache.preloadIdleHandle !== null) {
+    const handle = cache.preloadIdleHandle;
+    const kind = cache.preloadIdleKind;
+    cache.preloadIdleHandle = null;
+    cache.preloadIdleKind = '';
+    try {
+      if (kind === 'idle') {
+        const cancelIdle = typeof opts.cancelIdleCallback === 'function'
+          ? opts.cancelIdleCallback
+          : (host && typeof host.cancelIdleCallback === 'function'
+            ? host.cancelIdleCallback.bind(host)
+            : (typeof cancelIdleCallback === 'function' ? cancelIdleCallback : null));
+        cancelIdle?.(handle);
+      } else {
+        const clearT = typeof opts.clearTimeout === 'function'
+          ? opts.clearTimeout
+          : (typeof clearTimeout === 'function'
+            ? clearTimeout
+            : (host && typeof host.clearTimeout === 'function' ? host.clearTimeout.bind(host) : null));
+        clearT?.(handle);
+      }
+    } catch {
+      // 忽略清理异常
+    }
+  }
+
+  cache.preloadQueue.length = 0;
+
+  for (const [, entry] of cache.preloadInFlight) {
+    try {
+      entry?.cleanup?.();
+    } catch {
+      // 忽略
+    }
+    try {
+      if (entry?.img) {
+        if (typeof entry.img.removeAttribute === 'function') entry.img.removeAttribute('src');
+        else entry.img.src = '';
+      }
+    } catch {
+      // 忽略
+    }
+  }
+  cache.preloadInFlight.clear();
+
+  if (opts.clearAllActiveImages === true) {
+    for (const [fn] of [...cache.activeImageCleanups]) {
+      try {
+        fn();
+      } catch {
+        // 忽略
+      }
+    }
+    cache.activeImageCleanups.clear();
+  } else if (opts.pruneDetachedImages === true) {
+    for (const [fn, img] of [...cache.activeImageCleanups]) {
+      if (img && img.isConnected === false) {
+        try {
+          fn();
+        } catch {
+          // 忽略
+        }
+      }
+    }
+  }
+
+  if (opts.clearCache === true) {
+    for (const [, entry] of cache.preloadLru) {
+      try {
+        entry?.cleanup?.();
+      } catch {
+        // 忽略
+      }
+    }
+    cache.preloadLru.clear();
+    cache.preloadedUrls.clear();
+  }
+}
+
+function preloadPortraitUrls(urls, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const hostRef = opts.hostRef;
+  const host = _ksMediaResolveHost(hostRef);
+  const cache = _ksMediaGetCache(hostRef);
+  const maxConcurrency = Math.max(1, Math.min(4, Math.floor(Number(opts.maxConcurrency) || 2)));
+  const maxCache = Math.max(1, Math.floor(Number(opts.maxCache) || 24));
+  cache.preloadMaxCache = maxCache;
+  const idleDelayMs = opts.idleDelayMs === undefined ? 180 : Math.max(0, Math.floor(Number(opts.idleDelayMs) || 0));
+  const slowTimeoutMs = opts.slowTimeoutMs === undefined ? 4500 : Number(opts.slowTimeoutMs);
+
+  const setTimer = typeof opts.setTimeout === 'function'
+    ? opts.setTimeout
+    : (typeof setTimeout === 'function'
+      ? setTimeout
+      : (host && typeof host.setTimeout === 'function' ? host.setTimeout.bind(host) : null));
+  const clearTimer = typeof opts.clearTimeout === 'function'
+    ? opts.clearTimeout
+    : (typeof clearTimeout === 'function'
+      ? clearTimeout
+      : (host && typeof host.clearTimeout === 'function' ? host.clearTimeout.bind(host) : null));
+  const reqIdle = typeof opts.requestIdleCallback === 'function'
+    ? opts.requestIdleCallback
+    : (host && typeof host.requestIdleCallback === 'function'
+      ? host.requestIdleCallback.bind(host)
+      : (typeof requestIdleCallback === 'function' ? requestIdleCallback : null));
+
+  const createImage = () => {
+    if (typeof opts.imageFactory === 'function') return opts.imageFactory();
+    const ImgCtor = (host && typeof host.Image === 'function')
+      ? host.Image
+      : (typeof Image === 'function' ? Image : null);
+    if (!ImgCtor) return null;
+    try {
+      return new ImgCtor();
+    } catch {
+      return null;
+    }
+  };
+
+  const list = Array.isArray(urls) ? urls : (typeof urls === 'string' ? [urls] : []);
+  const queuedSet = new Set(cache.preloadQueue.map(it => it.url));
+  const enqueued = [];
+
+  for (const raw of list) {
+    if (!_ksMediaIsSafeUrl(raw)) continue;
+    const url = raw.trim();
+    const alt = toFallbackMediaUrl(url);
+    if (
+      cache.preloadLru.has(url)
+      || cache.preloadedUrls.has(url)
+      || (alt && (cache.preloadLru.has(alt) || cache.preloadedUrls.has(alt)))
+      || cache.preloadInFlight.has(url)
+      || queuedSet.has(url)
+    ) {
+      if (cache.preloadLru.has(url)) {
+        const hit = cache.preloadLru.get(url);
+        cache.preloadLru.delete(url);
+        cache.preloadLru.set(url, hit);
+      }
+      continue;
+    }
+    queuedSet.add(url);
+    cache.preloadQueue.push({
+      url,
+      slowTimeoutMs,
+      onItemSettled: typeof opts.onItemSettled === 'function' ? opts.onItemSettled : null,
+    });
+    enqueued.push(url);
+  }
+
+  function touchLru(key, img, loadedUrl, cleanupFn) {
+    cache.preloadLru.delete(key);
+    cache.preloadLru.set(key, {
+      img,
+      loadedUrl: loadedUrl || key,
+      cleanup: cleanupFn || null,
+      at: Date.now(),
+    });
+    while (cache.preloadLru.size > maxCache) {
+      const oldestKey = cache.preloadLru.keys().next().value;
+      const evicted = cache.preloadLru.get(oldestKey);
+      cache.preloadLru.delete(oldestKey);
+      try {
+        evicted?.cleanup?.();
+      } catch {
+        // 忽略
+      }
+    }
+  }
+
+  function drain() {
+    while (cache.preloadInFlight.size < maxConcurrency && cache.preloadQueue.length > 0) {
+      const item = cache.preloadQueue.shift();
+      if (!item || !item.url) continue;
+      const alt = toFallbackMediaUrl(item.url);
+      if (
+        cache.preloadLru.has(item.url)
+        || cache.preloadedUrls.has(item.url)
+        || (alt && (cache.preloadLru.has(alt) || cache.preloadedUrls.has(alt)))
+        || cache.preloadInFlight.has(item.url)
+      ) {
+        continue;
+      }
+
+      const img = createImage();
+      if (!img) {
+        // 无 Image 构造器环境（如未提供 Image mock 的无头测试）时清空剩余队列，避免挂起
+        cache.preloadQueue.length = 0;
+        return;
+      }
+      try {
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+      } catch {
+        // 忽略只读属性
+      }
+
+      const flight = { img, cleanup: null };
+      cache.preloadInFlight.set(item.url, flight);
+
+      const finish = (ok, loadedUrl, elImg) => {
+        if (cache.preloadInFlight.get(item.url) !== flight) return;
+        cache.preloadInFlight.delete(item.url);
+        try {
+          flight.cleanup?.();
+        } catch {
+          // 忽略
+        }
+        if (ok) {
+          cache.preloadedUrls.add(item.url);
+          if (loadedUrl) cache.preloadedUrls.add(loadedUrl);
+          touchLru(item.url, elImg || img, loadedUrl || item.url, null);
+          try {
+            const p = (elImg || img)?.decode?.();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch {
+            // 忽略离屏解码异常
+          }
+        }
+        try {
+          item.onItemSettled?.(ok, loadedUrl || item.url, elImg || img);
+        } catch {
+          // 忽略回调异常
+        }
+        drain();
+      };
+
+      const res = attachDualDomainImage(img, item.url, {
+        hostRef,
+        hideOnFail: false,
+        loading: false,
+        decoding: 'async',
+        slowTimeoutMs: item.slowTimeoutMs,
+        setTimeout: setTimer,
+        clearTimeout: clearTimer,
+        onLoaded: (loadedUrl, elImg) => finish(true, loadedUrl, elImg),
+        onAllFailed: () => finish(false, '', img),
+      });
+      flight.cleanup = res.cleanup;
+      if (img.complete === true && Number(img.naturalWidth) > 0 && cache.preloadInFlight.get(item.url) === flight) {
+        finish(true, img.src || res.candidates[0] || item.url, img);
+      }
+    }
+  }
+
+  if (enqueued.length > 0 && cache.preloadInFlight.size < maxConcurrency) {
+    if (opts.immediate === true) {
+      drain();
+    } else if (cache.preloadIdleHandle === null) {
+      if (typeof reqIdle === 'function') {
+        cache.preloadIdleKind = 'idle';
+        cache.preloadIdleHandle = reqIdle(() => {
+          cache.preloadIdleHandle = null;
+          cache.preloadIdleKind = '';
+          drain();
+        }, { timeout: Math.max(idleDelayMs, 600) });
+      } else if (typeof setTimer === 'function') {
+        cache.preloadIdleKind = 'timeout';
+        cache.preloadIdleHandle = setTimer(() => {
+          cache.preloadIdleHandle = null;
+          cache.preloadIdleKind = '';
+          drain();
+        }, idleDelayMs);
+        if (cache.preloadIdleHandle && typeof cache.preloadIdleHandle.unref === 'function') {
+          cache.preloadIdleHandle.unref();
+        }
+      } else {
+        drain();
+      }
+    }
+  }
+
+  return {
+    enqueued,
+    stats: getPortraitPreloadStats(hostRef),
+    cancel: () => clearPortraitPreloadQueue(hostRef, { clearTimeout: clearTimer, cancelIdleCallback: opts.cancelIdleCallback }),
   };
 }
 
@@ -13495,7 +13869,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.9';
+  const KS_PHONE_VERSION = '0.7.10';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
