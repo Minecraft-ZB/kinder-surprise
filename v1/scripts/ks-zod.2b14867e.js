@@ -37,7 +37,8 @@ const KSScale = (() => {
     const fresh = !info.上次 || raw !== info.上次;
     if (fresh) {
       info.等待校准 = !spec && (!raw || /^T[0-7]/.test(raw));
-      info.跟随档案 = !raw || spec?.legacy?.includes(raw) || raw === 'Lv.' + spec?.level;
+      const formLevels = Object.values(spec?.forms || {}).map(v => 'Lv.' + v);
+      info.跟随档案 = !raw || spec?.legacy?.includes(raw) || raw === 'Lv.' + spec?.level || formLevels.includes(raw);
     } else if (spec && info.等待校准) {
       info.跟随档案 = !info.原值 || spec.legacy?.includes(info.原值);
       info.等待校准 = false;
@@ -129,7 +130,7 @@ const KSScale = (() => {
   return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.7.4';
+const KS_SCHEMA_VERSION = '0.7.5';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -825,7 +826,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.7.4'),
+      卡版本: z.string().prefault('0.7.5'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),

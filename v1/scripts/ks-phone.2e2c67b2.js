@@ -37,7 +37,8 @@ const KSScale = (() => {
     const fresh = !info.上次 || raw !== info.上次;
     if (fresh) {
       info.等待校准 = !spec && (!raw || /^T[0-7]/.test(raw));
-      info.跟随档案 = !raw || spec?.legacy?.includes(raw) || raw === 'Lv.' + spec?.level;
+      const formLevels = Object.values(spec?.forms || {}).map(v => 'Lv.' + v);
+      info.跟随档案 = !raw || spec?.legacy?.includes(raw) || raw === 'Lv.' + spec?.level || formLevels.includes(raw);
     } else if (spec && info.等待校准) {
       info.跟随档案 = !info.原值 || spec.legacy?.includes(info.原值);
       info.等待校准 = false;
@@ -13494,7 +13495,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.4';
+  const KS_PHONE_VERSION = '0.7.5';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
