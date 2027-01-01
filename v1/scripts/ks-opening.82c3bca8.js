@@ -6115,7 +6115,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.5';
+const KS_CLOUD_WB_VERSION = '0.7.6';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -14764,7 +14764,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.5';
+  const KS_OPENING_VERSION = '0.7.6';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 
@@ -20752,6 +20752,85 @@ const KSSkills = (() => {
     return { ok: true, filled: true, sent: false };
   }
 
+  function collectBoundWorldbookNames() {
+    const names = [];
+    const seen = new Set();
+    const pushName = raw => {
+      const s = safeText(raw).trim();
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      names.push(s);
+    };
+
+    const getWbNamesFn = typeof getCharWorldbookNames === 'function'
+      ? getCharWorldbookNames
+      : (typeof HOST?.getCharWorldbookNames === 'function'
+        ? HOST.getCharWorldbookNames
+        : (typeof HOST?.TavernHelper?.getCharWorldbookNames === 'function'
+          ? HOST.TavernHelper.getCharWorldbookNames
+          : null));
+    if (getWbNamesFn) {
+      try {
+        const bound = getWbNamesFn('current');
+        if (bound && typeof bound === 'object') {
+          pushName(bound.primary);
+          if (Array.isArray(bound.additional)) {
+            bound.additional.forEach(pushName);
+          }
+        }
+      } catch {}
+    }
+
+    const ctx = liveContext();
+    const meta = ctx?.chatMetadata ?? ctx?.chat_metadata;
+    pushName(meta?.world_info);
+
+    pushName(getRegistryMeta().worldbookName || 'KinderSurprise');
+
+    const charId = ctx?.characterId ?? ctx?.this_chid;
+    const activeChar = Array.isArray(ctx?.characters) && charId !== undefined && charId !== null
+      ? ctx.characters[charId]
+      : null;
+    pushName(activeChar?.name);
+    pushName(activeChar?.data?.name);
+    pushName(activeChar?.data?.extensions?.world);
+    pushName(ctx?.name2);
+
+    return names;
+  }
+
+  function syncNumericInputsFromDom() {
+    if (!activeRoot || typeof activeRoot.querySelector !== 'function') return;
+    const moneyEl = activeRoot.querySelector('[data-ks-field="initialMoney"]');
+    if (moneyEl && moneyEl.value !== undefined && moneyEl.value !== null) {
+      const raw = safeText(moneyEl.value).trim();
+      if (raw !== '') {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          draft.initialMoney = clampInt(parsed, 0, MAX_SAFE_MONEY, draft.initialMoney);
+        }
+      }
+    }
+    const currEls = typeof activeRoot.querySelectorAll === 'function'
+      ? activeRoot.querySelectorAll('[data-ks-currency-id]')
+      : [];
+    if (currEls && currEls.length > 0) {
+      if (!draft.initialCurrencies || typeof draft.initialCurrencies !== 'object') {
+        draft.initialCurrencies = {};
+      }
+      currEls.forEach(inp => {
+        const cid = safeText(inp?.getAttribute?.('data-ks-currency-id')).trim();
+        if (!cid) return;
+        const raw = safeText(inp.value).trim();
+        if (raw === '') return;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed < 0) return;
+        const fallback = draft.initialCurrencies[cid] ?? (cid === 'cross_beacon' ? 10 : 0);
+        draft.initialCurrencies[cid] = clampInt(parsed, 0, MAX_SAFE_MONEY, fallback);
+      });
+    }
+  }
+
   async function lockOpening(overrideDraft = null, options = {}) {
     if (destroyed) return { ok: false, reason: '实例已卸载' };
     if (lockBusy) return { ok: false, reason: '正在锁定开局，请稍候…' };
@@ -20760,6 +20839,7 @@ const KSSkills = (() => {
       return { ok: true, alreadyLocked: true, stat_data: readCurrentMvuStatData() };
     }
 
+    syncNumericInputsFromDom();
     const opts = (options && typeof options === 'object') ? options : {};
     const candidate = overrideDraft ? normalizeDraft({ ...draft, ...overrideDraft }) : normalizeDraft(draft);
     if (!safeText(candidate.playerName).trim()) {
@@ -20878,15 +20958,32 @@ const KSSkills = (() => {
         baseEnvelope.delta_data = cloneJson(earlyEnv.delta_data);
       }
 
-      const wbName = getRegistryMeta().worldbookName || 'KinderSurprise';
-      const prevInitLb = baseEnvelope.initialized_lorebooks;
+      const boundWbNames = collectBoundWorldbookNames();
+      const ctxForSlot = liveContext();
+      const metaForSlot = ctxForSlot?.chatMetadata ?? ctxForSlot?.chat_metadata;
+      const existingChatSlot = (metaForSlot && metaForSlot.variables && typeof metaForSlot.variables === 'object' && !Array.isArray(metaForSlot.variables)
+        && (metaForSlot.variables.stat_data || metaForSlot.variables.initialized_lorebooks))
+        ? metaForSlot.variables
+        : null;
+      const prevInitLb = existingChatSlot?.initialized_lorebooks !== undefined
+        ? _ksBridgeMergeInitializedLorebooks(existingChatSlot.initialized_lorebooks, baseEnvelope.initialized_lorebooks)
+        : baseEnvelope.initialized_lorebooks;
+
       let initializedLorebooks;
       if (prevInitLb && typeof prevInitLb === 'object' && !Array.isArray(prevInitLb)) {
-        initializedLorebooks = { ...prevInitLb, [wbName]: prevInitLb[wbName] ?? [] };
+        initializedLorebooks = { ...prevInitLb };
+        boundWbNames.forEach(name => {
+          if (!Object.prototype.hasOwnProperty.call(initializedLorebooks, name) || initializedLorebooks[name] === undefined) {
+            initializedLorebooks[name] = [];
+          }
+        });
       } else if (Array.isArray(prevInitLb)) {
-        initializedLorebooks = prevInitLb.includes(wbName) ? [...prevInitLb] : [...prevInitLb, wbName];
+        initializedLorebooks = [...new Set([...prevInitLb, ...boundWbNames])];
       } else {
-        initializedLorebooks = { [wbName]: [] };
+        initializedLorebooks = {};
+        boundWbNames.forEach(name => {
+          initializedLorebooks[name] = [];
+        });
       }
 
       const nextMvuPayload = {
@@ -20905,6 +21002,14 @@ const KSSkills = (() => {
       }
       await bridge.replaceMvuDataSafe(nextMvuPayload, targetOption);
       if (!current()) return cancelled;
+      if (existingChatSlot) {
+        try {
+          await bridge.replaceMvuDataSafe(cloneJson(nextMvuPayload), { type: 'chat' });
+        } catch (chatSlotErr) {
+          console.warn('[KinderSurprise] Opening chat-slot MVU sync warning:', chatSlotErr);
+        }
+        if (!current()) return cancelled;
+      }
 
       const configSnapshot = {
         version: getRegistryMeta().version,
@@ -27681,14 +27786,22 @@ const KSSkills = (() => {
     refreshWalletCreditReadouts();
 
     onUi(moneyResetBtn, 'click', () => {
+      const preservedBeacon = draft.initialCurrencies?.cross_beacon !== undefined
+        ? clampInt(draft.initialCurrencies.cross_beacon, 0, MAX_SAFE_MONEY, beaconDef.defaultAmount)
+        : clampInt(beaconIn.value, 0, MAX_SAFE_MONEY, beaconDef.defaultAmount);
       delete draft.openingEdits?.initialMoney;
       delete draft.openingEdits?.pulen_gold;
       draft.initialMoney = defaultWorldMoney;
       draft.initialCredits = 0;
       moneyInput.value = String(defaultWorldMoney);
       draft.initialCurrencies = seedInitialCurrenciesForWorld(world, null);
+      draft.initialCurrencies.cross_beacon = preservedBeacon;
       if (academy) draft.initialCurrencies.pulen_gold = academy.gold;
       currInputs.forEach(({ input, def }) => {
+        if (def.id === 'cross_beacon') {
+          input.value = String(preservedBeacon);
+          return;
+        }
         const v = draft.initialCurrencies[def.id] ?? def.defaultAmount;
         input.value = String(v);
       });
@@ -27696,7 +27809,7 @@ const KSSkills = (() => {
       refreshWalletCreditReadouts();
       updateTopSummaryChips();
       updateLivePreviewPanel();
-      showOpeningToast('已恢复当前世界的默认初始资金与币种。', false);
+      showOpeningToast('已恢复当前世界的默认初始资金与本地币种（已保留抽卡券数量）。', false);
     });
 
     const funds = el('section', 'ks-opening-section ks-funds');
@@ -30882,8 +30995,13 @@ const KSSkills = (() => {
       if ((prevWorldId !== merged.worldId || merged.chapterNum !== draft.chapterNum) && !('housing' in patch)) delete merged.housing;
     }
     if (target?.academy && (prevWorldId !== merged.worldId || merged.identityMode !== draft.identityMode || merged.chapterNum !== draft.chapterNum)) {
-      for (const key of ['initialMoney', 'initialCurrencies', 'housing', 'tuitionWaiver', 'roomWaiver', 'assistantPay']) {
+      for (const key of ['initialMoney', 'housing', 'tuitionWaiver', 'roomWaiver', 'assistantPay']) {
         if (!(key in patch)) delete merged[key];
+      }
+      if (!('initialCurrencies' in patch) && merged.initialCurrencies && typeof merged.initialCurrencies === 'object') {
+        const nextCurrencies = { ...merged.initialCurrencies };
+        delete nextCurrencies.pulen_gold;
+        merged.initialCurrencies = nextCurrencies;
       }
     }
     draft = normalizeDraft(merged);
