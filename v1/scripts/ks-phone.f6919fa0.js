@@ -13869,7 +13869,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.10';
+  const KS_PHONE_VERSION = '0.7.11';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -18697,14 +18697,37 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   }
 
   function buildStoryPhoneContext(contact,thread,stat=getLiveStatData()) {
-    const rec=stat?.角色状态?.[contact.id]||{};
+    const rawRec=stat?.角色状态?.[contact.id];
+    const hasMvuRec=Boolean(rawRec&&typeof rawRec==='object');
+    const rec=hasMvuRec?rawRec:{};
+    const hasPriorChat=Boolean(Array.isArray(thread?.messages)&&thread.messages.length>0);
     const binding=resolvePhoneContactBinding(contact,stat);
     const story=(liveContext()?.chat||[]).filter(m=>!m.is_system&&typeof m.mes==='string').slice(-6).map(m=>{
       const body=m.mes.replace(/<(think|thinking|reasoning|UpdateVariable|JSONPatch)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,'').replace(/<[^>]+>/g,'').trim();
       return body?(m.is_user?'玩家':'主剧情')+'：'+body:'';
     }).filter(Boolean).join('\n\n');
+    const affectionNum=hasMvuRec&&Number.isFinite(Number(rec.好感度))
+      ? Number(rec.好感度)
+      : (Number.isFinite(Number(contact.affection))?Number(contact.affection):0);
+    const trustNum=hasMvuRec&&Number.isFinite(Number(rec.信任度))
+      ? Number(rec.信任度)
+      : (Number.isFinite(Number(contact.trust))?Number(contact.trust):0);
+    const desireNum=hasMvuRec&&Number.isFinite(Number(rec.情欲度))
+      ? Number(rec.情欲度)
+      : (Number.isFinite(Number(contact.desire))?Number(contact.desire):0);
+    const affectionStage=safeText(rec._关系阶段||affectionStageFor(affectionNum)?.name||affectionStageFor(affectionNum)?.label||'陌生').trim();
+    const trustStage=safeText(rec._信任阶段||trustStageFor(trustNum)?.name||trustStageFor(trustNum)?.label||'陌生').trim();
+    const attitudeText=safeText(rec.当前态度).trim()||(hasMvuRec||hasPriorChat?'按既有交情谨慎交流':'初识观望');
     const publicRole={
-      姓名:contact.name,身份:contact.identity||contact.faction||rec.身份标签,态度:rec.当前态度,好感:rec.好感度,信任:rec.信任度,情欲:rec.情欲度,心里话:rec.即时状态?.心里话||rec.心里话||rec.最新心里话,在场:!!rec.当前在场,
+      姓名:contact.name,
+      身份:contact.identity||contact.faction||rec.身份标签||'未知',
+      已结识:Boolean(hasMvuRec||hasPriorChat),
+      态度:attitudeText,
+      好感:`${affectionNum}（${affectionStage}）`,
+      信任:`${trustNum}（${trustStage}）`,
+      情欲:desireNum,
+      心里话:rec.即时状态?.心里话||rec.心里话||rec.最新心里话||'',
+      在场:!!rec.当前在场,
       ...(binding.isPossessed?{当前主导意识:binding.voiceOwnerName,接管来源:binding.bindName||binding.controllerName}:{}),
       ...(binding.isShell?{意识状态:'原身空壳（暂无人自主回应）'}:{}),
     };
@@ -18713,7 +18736,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       : (binding.isShell
         ? `空壳状态：「${contact.name}」的意识当前离体${binding.shellTargetName ? `（移入「${binding.shellTargetName}」）` : ''}，原肉身处于静止空壳状态，暂无人自主操作终端回信（仅可体现未接听、无回应或由旁人代查看，严禁虚构其本人意识回复）。`
         : '');
-    return ['当前世界 / 时间 / 地点：'+[stat?.世界?.大版本,getGameTimeLabel(stat),stat?.世界?.地点?.显示名].filter(Boolean).join(' / '),'当前事件与节点：'+JSON.stringify({事件:stat?.剧情状态?.当前事件,节点:stat?.剧情状态?.当前节点}),'角色当前资料：'+JSON.stringify(publicRole),bindingHint,rec.当前在场?'角色在场，私信可自然承接暗中交流或眼神互动。':'角色离场，按其实际知情范围异地联络、分享日常或报告进展。','主剧情最近正文：\n'+story,'近期通讯：\n'+(thread.messages||[]).slice(-6).map(m=>m.senderName+'：'+m.text).join('\n'),buildThreadMemoryContext(thread),'以上都是剧情资料，按角色有限视角使用，不能把玩家或他人的隐秘经历当成角色已知；不得预告未发生章节。'].filter(Boolean).join('\n\n');
+    const relationRestraint='关系分寸要求：严格依据当前好感阶段、信任阶段与态度把握称呼和语气——低好感或初识阶段（好感 < 30）必须保持礼貌克制或公事公办，严禁自来熟寒暄（如“早安醒了吗”等亲昵日常套近乎）；只有好感与关系真实升温后才可自然亲近。';
+    return ['当前世界 / 时间 / 地点：'+[stat?.世界?.大版本,getGameTimeLabel(stat),stat?.世界?.地点?.显示名].filter(Boolean).join(' / '),'当前事件与节点：'+JSON.stringify({事件:stat?.剧情状态?.当前事件,节点:stat?.剧情状态?.当前节点}),'角色当前资料：'+JSON.stringify(publicRole),bindingHint,relationRestraint,rec.当前在场?'角色在场，私信可自然承接暗中交流或眼神互动。':'角色离场，按其实际知情范围与当前关系分寸异地联络或汇报进展。','主剧情最近正文：\n'+story,'近期通讯：\n'+(thread.messages||[]).slice(-6).map(m=>m.senderName+'：'+m.text).join('\n'),buildThreadMemoryContext(thread),'以上都是剧情资料，按角色有限视角使用，不能把玩家或他人的隐秘经历当成角色已知；不得预告未发生章节。'].filter(Boolean).join('\n\n');
   }
   let proactiveAutoRunning=null,proactiveLastStory='';
   // Prefix identity remains stable as new floors append, but invalidates edits and swipes.
@@ -19152,7 +19176,10 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       }
       const scopedContacts = getProactiveSettingsContacts(stat);
       const allAvailContacts = getMergedContacts(stat).filter(c => !c.unavailable && !c.notYetIntroduced && !excludedSet.has(c.id));
-      const contacts = opts.respectRules ? scopedContacts : allAvailContacts;
+      if (!roleId && !scopedContacts.length) {
+        return { ok: false, blocked: true, reason: 'no_acquainted_contacts', error: '当前暂无已结识的联系人可主动来信' };
+      }
+      const contacts = (!roleId || opts.respectRules) ? scopedContacts : allAvailContacts;
       if (opts.respectRules) {
         const elig = evaluateProactiveEligibility({ roleId, stat, ignoreInterval: Boolean(opts.ignoreInterval) });
         if (!elig.eligible) return { ok: false, blocked: true, reason: elig.reason };
@@ -19176,8 +19203,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         ? { ...chosen, voiceOwnerName: chosenPresence.voiceOwnerName }
         : chosen;
       const proactiveSys = chosenPresence.isPossessed
-        ? `当前「${chosen.name}」的肉身正由「${chosenPresence.voiceOwnerName}」接管${chosenPresence.bindName ? `（${chosenPresence.bindName}）` : ''}，请严格以「${chosenPresence.voiceOwnerName}」的口吻与视角主动联络玩家，长度随交流需要。`
-        : `你是角色「${chosen.name}」，请根据眼下剧情与关系自然主动联络玩家，长度随交流需要。`;
+        ? `当前「${chosen.name}」的肉身正由「${chosenPresence.voiceOwnerName}」接管${chosenPresence.bindName ? `（${chosenPresence.bindName}）` : ''}，请严格以「${chosenPresence.voiceOwnerName}」的口吻与视角主动联络玩家，严格依据当前好感阶段、信任阶段与态度把握分寸（低好感或初识阶段保持礼貌克制，严禁自来熟寒暄），长度随交流需要。`
+        : `你是角色「${chosen.name}」，请根据眼下剧情与关系自然主动联络玩家。严格依据当前好感阶段、信任阶段与态度把握称呼和语气：低好感或初识阶段（好感 < 30）必须保持礼貌克制或公事公办，严禁自来熟寒暄（如“早安醒了吗”等亲昵日常套近乎）；只有好感与关系真实升温后才可自然亲近，长度随交流需要。`;
       const llmRes = await callPhoneLlm({
         systemPrompt: proactiveSys,
         userPrompt: buildStoryPhoneContext(chosen,dm,stat),
@@ -24425,8 +24452,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
 
   function getProactiveSettingsContacts(statOverride = null) {
     const stat = statOverride || getLiveStatData();
-    const activeW = getActiveWorkId(stat);
     const mvuRoles = stat?.角色状态 && typeof stat.角色状态 === 'object' ? stat.角色状态 : {};
+    const savedContacts = phoneState?.contacts && typeof phoneState.contacts === 'object' ? phoneState.contacts : {};
     const dmChats = phoneState?.chats && typeof phoneState.chats === 'object' ? phoneState.chats : {};
     const excludedSet = getExcludedIdSet(stat);
     const absentCanonSet = getReplacedAbsentCanonIdSet(stat);
@@ -24434,12 +24461,13 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       if (!c || !c.id) return false;
       if (excludedSet.has(c.id) || absentCanonSet.has(c.id)) return false;
       if (c.notYetIntroduced || c.unavailable) return false;
-      const cWorld = safeText(c.worldId || c.workId || '').trim();
-      const inActiveWorld = Boolean(cWorld && cWorld === activeW);
+      const pres = resolvePhoneRolePresence(c, stat);
+      if (pres.isDead || pres.isShell) return false;
       const inCurrentSaveMvu = Boolean(c.inMvu || Object.prototype.hasOwnProperty.call(mvuRoles, c.id));
+      const inPhoneContacts = Boolean(Object.prototype.hasOwnProperty.call(savedContacts, c.id));
       const chatRec = dmChats[c.id];
       const hasExistingChat = Boolean(chatRec && Array.isArray(chatRec.messages) && chatRec.messages.length > 0);
-      return inActiveWorld || inCurrentSaveMvu || hasExistingChat;
+      return inCurrentSaveMvu || inPhoneContacts || hasExistingChat;
     });
   }
 
@@ -24585,7 +24613,13 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
             }),
           ]);
         })
-        : [h('div', { className: 'ks-p-muted', text: '当前世界暂无可匹配的活跃联系人。' })]),
+        : [h('div', {
+          className: 'ks-p-muted',
+          dataset: { ksProactiveEmptyHint: '1' },
+          text: contacts.length
+            ? '没有匹配的已结识联系人。'
+            : '在正文结识伙伴或添加联系人后，可在此配置主动来信名单。',
+        })]),
     ]);
   }
 
@@ -24621,7 +24655,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     scroll.appendChild(h('div',{className:'ks-p-list-actions'},[
       h('button',{className:'ks-p-icon-btn',text:'+ 群聊',onClick:()=>{uiState.showGroupCreator=!uiState.showGroupCreator;renderPhone();}}),
       h('button',{className:'ks-p-icon-btn',text:'发起私聊',onClick:()=>{uiState.showDmPicker=!uiState.showDmPicker;renderPhone();}}),
-      h('button',{className:'ks-p-icon-btn',text:'触发来信',dataset:{ksAction:'trigger-proactive'},disabled:isActionBusy('proactive-trigger'),onClick:()=>triggerProactiveMessage()}),
+      h('button',{className:'ks-p-icon-btn',text:'触发来信',dataset:{ksAction:'trigger-proactive'},disabled:isActionBusy('proactive-trigger'),onClick:async()=>{const res=await triggerProactiveMessage();if(!res?.ok&&res?.error)showToast(res.error);}}),
     ]));
     if(uiState.showDmPicker)scroll.appendChild(h('div',{className:'ks-p-dm-picker'},contacts.map(c=>h('button',{className:'ks-p-contact-choice',onClick:()=>selectPhoneThread(ensureDmThread(c.id,stat).chatKey)},[phoneContactAvatar(c,stat),h('span',{text:c.name})]))));
 
