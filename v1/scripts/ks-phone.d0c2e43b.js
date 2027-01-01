@@ -13869,7 +13869,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.11';
+  const KS_PHONE_VERSION = '0.7.12';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -18741,11 +18741,87 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   }
   let proactiveAutoRunning=null,proactiveLastStory='';
   // Prefix identity remains stable as new floors append, but invalidates edits and swipes.
+  // 增量前缀哈希缓存：100% 保持与原全量 JSON.stringify + FNV-1a/DJB2 算法逐字节一致，长存档平摊 O(1)。
+  function feedPhoneBranchHash(state, str) {
+    let { len, a, b } = state;
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str.charCodeAt(i);
+      a = Math.imul(a ^ ch, 16777619);
+      b = Math.imul(b, 33) ^ ch;
+    }
+    return { len: len + str.length, a, b };
+  }
+  let phoneBranchCache = null;
+  let phoneBranchCacheStats = { computedFloors: 0, cacheHits: 0, cacheMisses: 0 };
+  function clearPhoneBranchCache() {
+    phoneBranchCache = null;
+  }
+  function getPhoneBranchCacheStats() {
+    return {
+      computedFloors: phoneBranchCacheStats.computedFloors,
+      cacheHits: phoneBranchCacheStats.cacheHits,
+      cacheMisses: phoneBranchCacheStats.cacheMisses,
+      cachedFloors: phoneBranchCache?.entries?.length || 0,
+      worldKey: phoneBranchCache?.worldKey || '',
+    };
+  }
   function phoneSourceBranch(floor){
     const chat=liveContext()?.chat||[],stat=getLiveStatData();
-    const source=JSON.stringify([stat?.世界?.作品ID,chat.slice(0,floor+1).map(m=>[m?.is_user,m?.swipe_id,m?.mes])]);
-    let a=2166136261,b=5381;for(let i=0;i<source.length;i++){a=Math.imul(a^source.charCodeAt(i),16777619);b=Math.imul(b,33)^source.charCodeAt(i);}
-    return [source.length,a>>>0,b>>>0].join(':');
+    const worldId=stat?.世界?.作品ID;
+    const worldKey=JSON.stringify(worldId)??'null';
+    const rawEnd=Number(floor)+1;
+    const sliceLen=!Number.isFinite(rawEnd)
+      ? chat.length
+      : (rawEnd<0 ? Math.max(0, chat.length+Math.trunc(rawEnd)) : Math.min(chat.length, Math.trunc(rawEnd)));
+
+    if (!phoneBranchCache || phoneBranchCache.worldKey !== worldKey) {
+      phoneBranchCache = {
+        worldKey,
+        headState: feedPhoneBranchHash({ len: 0, a: 2166136261, b: 5381 }, `[${worldKey},[`),
+        entries: [],
+      };
+    }
+
+    const entries = phoneBranchCache.entries;
+    if (entries.length > chat.length) entries.length = chat.length;
+    let validLen = Math.min(entries.length, sliceLen);
+    for (let i = 0; i < validLen; i += 1) {
+      const prev = entries[i];
+      const m = chat[i];
+      if (!prev || prev.is_user !== m?.is_user || prev.swipe_id !== m?.swipe_id || prev.mes !== m?.mes) {
+        validLen = i;
+        break;
+      }
+    }
+    if (validLen < entries.length && validLen < sliceLen) {
+      entries.length = validLen;
+    }
+
+    if (validLen >= sliceLen) {
+      phoneBranchCacheStats.cacheHits += 1;
+    } else {
+      phoneBranchCacheStats.cacheMisses += 1;
+      let cur = validLen > 0 ? entries[validLen - 1] : phoneBranchCache.headState;
+      for (let i = validLen; i < sliceLen; i += 1) {
+        const m = chat[i];
+        const chunk = (i > 0 ? ',' : '') + JSON.stringify([m?.is_user, m?.swipe_id, m?.mes]);
+        const next = feedPhoneBranchHash(cur, chunk);
+        entries[i] = {
+          is_user: m?.is_user,
+          swipe_id: m?.swipe_id,
+          mes: m?.mes,
+          len: next.len,
+          a: next.a,
+          b: next.b,
+        };
+        cur = entries[i];
+        phoneBranchCacheStats.computedFloors += 1;
+      }
+    }
+
+    const base = sliceLen > 0 ? entries[sliceLen - 1] : phoneBranchCache.headState;
+    const finalState = feedPhoneBranchHash(base, ']]');
+    return [finalState.len, finalState.a >>> 0, finalState.b >>> 0].join(':');
   }
   const phoneStoryBranch=()=>JSON.stringify([chatEpoch,phoneSourceBranch(getCurrentLastFloor()),getLiveStatData()?.剧情状态?.当前节点]);
   // 暂存的操作直接比对全楼层原值。字符串不可变，无需每次回执都拼接并逐字哈希整聊。
@@ -24070,6 +24146,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
 
   let toastTimer = null;
   let longPressTimer = null;
+  let postGenIdleHandle = null;
+  let postGenIdleKind = '';
   const bootTimers = new Set();
   const disposers = [];
 
@@ -24082,6 +24160,46 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     }, ms);
     bootTimers.add(id);
     return id;
+  }
+
+  function cancelPostGenerationIdle() {
+    if (postGenIdleHandle === null) return;
+    const handle = postGenIdleHandle;
+    const kind = postGenIdleKind;
+    postGenIdleHandle = null;
+    postGenIdleKind = '';
+    try {
+      if (kind === 'idle') {
+        const cancelIdle = typeof HOST?.cancelIdleCallback === 'function'
+          ? HOST.cancelIdleCallback.bind(HOST)
+          : (typeof cancelIdleCallback === 'function' ? cancelIdleCallback : null);
+        cancelIdle?.(handle);
+      } else {
+        bootTimers.delete(handle);
+        hostClearTimeout(handle);
+      }
+    } catch {}
+  }
+
+  function schedulePostGenerationIdle(epoch, fn) {
+    cancelPostGenerationIdle();
+    if (isDestroyed || epoch !== chatEpoch) return;
+    const run = () => {
+      postGenIdleHandle = null;
+      postGenIdleKind = '';
+      if (isDestroyed || epoch !== chatEpoch) return;
+      try { fn(); } catch {}
+    };
+    const reqIdle = typeof HOST?.requestIdleCallback === 'function'
+      ? HOST.requestIdleCallback.bind(HOST)
+      : (typeof requestIdleCallback === 'function' ? requestIdleCallback : null);
+    if (reqIdle) {
+      postGenIdleKind = 'idle';
+      postGenIdleHandle = reqIdle(run, { timeout: 450 });
+    } else {
+      postGenIdleKind = 'timeout';
+      postGenIdleHandle = scheduleBootTimer(run, 220);
+    }
   }
 
   function clearLongPressTimer() {
@@ -29316,6 +29434,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       bind(events.CHAT_CHANGED || 'chat_id_changed', () => {
         KSSkills.dismiss();
         chatEpoch += 1;
+        cancelPostGenerationIdle();
+        clearPhoneBranchCache();
         resetAllChatTransientState();
         phoneState = null;
         loadPhoneState();
@@ -29336,10 +29456,16 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         scheduleRenderPhone();
       });
       bind(events.GENERATION_ENDED, () => {
-        Promise.resolve().then(checkStoryProactive).catch(()=>showToast('主动来信未完成，请检查当前连接。',true));
-        reconcileStoryTags({ afterAiReply: true });
+        const epoch = chatEpoch;
+        const guard = capturePhoneBranch(getLiveStatData(), { settling: true });
         syncFabOpeningVisibility();
         scheduleRenderPhone();
+        // 错峰让出宿主渲染收尾主线程帧：在空闲时机再执行主动来信判定与剧情标签回执巡检
+        schedulePostGenerationIdle(epoch, () => {
+          if (isDestroyed || epoch !== chatEpoch || !guard()) return;
+          reconcileStoryTags({ afterAiReply: true });
+          Promise.resolve().then(checkStoryProactive).catch(()=>showToast('主动来信未完成，请检查当前连接。',true));
+        });
       });
       bind(events.MESSAGE_SWIPED, () => {
         uiState.lastGachaPulls=[];
@@ -29565,6 +29691,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     isDestroyed = true;
     KSSkills.dismiss();
     chatEpoch += 1;
+    cancelPostGenerationIdle();
+    clearPhoneBranchCache();
     lastTrackedContextKey = '';
     resetAllChatTransientState();
     uiState.open = false;
@@ -29775,6 +29903,9 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     saveProactiveSettings,
     evaluateProactiveEligibility,
     pruneStaleProactiveMessages,
+    phoneSourceBranch,
+    getPhoneBranchCacheStats,
+    clearPhoneBranchCache,
     syncThreadToStory,
     pushPhoneSyncToStory,
     getUnreadCount,
