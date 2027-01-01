@@ -13494,7 +13494,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.3';
+  const KS_PHONE_VERSION = '0.7.4';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -13922,17 +13922,19 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   function buildZodValidAttitude(affection = 15, reason = '') {
     const stage = affectionStageFor(affection);
     const base = safeText(stage?.attitude || '').trim();
+    const isValidBase = ATTITUDE_FORMAT_RE.test(base) && !VAGUE_ATTITUDE_RE.test(base) && !INDETERMINATE_ATTITUDE_RE.test(base);
+    const fallbackTemplate = '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：通过通讯终端完成初次联络并建立合作意向。';
+    const effectiveBase = isValidBase ? base : fallbackTemplate;
     if (reason) {
-      const cleanReason = safeText(reason).replace(/[；;\r\n]+/g, '，').trim();
-      const custom = `称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：${cleanReason}。`;
-      if (ATTITUDE_FORMAT_RE.test(custom) && !VAGUE_ATTITUDE_RE.test(custom) && !INDETERMINATE_ATTITUDE_RE.test(custom)) {
-        return custom;
+      const cleanReason = safeText(reason).replace(/[；;\r\n]+/g, '，').replace(/[。.]+\s*$/, '').trim();
+      if (cleanReason) {
+        const custom = effectiveBase.replace(/；变化原因：.*$/, `；变化原因：${cleanReason}。`);
+        if (ATTITUDE_FORMAT_RE.test(custom) && !VAGUE_ATTITUDE_RE.test(custom) && !INDETERMINATE_ATTITUDE_RE.test(custom)) {
+          return custom;
+        }
       }
     }
-    if (ATTITUDE_FORMAT_RE.test(base) && !VAGUE_ATTITUDE_RE.test(base) && !INDETERMINATE_ATTITUDE_RE.test(base)) {
-      return base;
-    }
-    return '称呼：直呼玩家姓名；语气：平稳交流，关键处主动追问一句；行为：愿意完成一次有限合作，并在事后观察玩家反应；边界：玩家索取重要秘密或要求站队时保留答复；变化原因：通过通讯终端完成初次联络并建立合作意向。';
+    return effectiveBase;
   }
 
   // Coerce all values in a record to String (fixes D-02)
@@ -29461,6 +29463,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     reconcileConsumedSyncQueues,
     buildStoryPhoneContext,
     resolvePhoneRolePresence,
+    buildZodValidAttitude,
     // Sanitizers, Media & Lifecycle
     isOpeningPreLockActive,
     syncFabOpeningVisibility,
