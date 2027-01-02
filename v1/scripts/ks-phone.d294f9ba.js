@@ -13877,7 +13877,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.15';
+  const KS_PHONE_VERSION = '0.7.16';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -18853,6 +18853,21 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return new Promise(resolve=>HOST.setTimeout(resolve,0));
   }
 
+  function isIntimateSceneLocked(stat) {
+    if (!stat || typeof stat !== 'object') return false;
+    if (safeText(stat.世界?.模式).trim() === '性爱场景') return true;
+    const roles = stat.角色状态 && typeof stat.角色状态 === 'object' && !Array.isArray(stat.角色状态)
+      ? stat.角色状态
+      : {};
+    return Object.entries(roles).some(([id, rec]) => (
+      id && !id.startsWith('$') && id !== '__player__'
+      && rec && typeof rec === 'object' && !Array.isArray(rec)
+      && rec.当前在场 === true
+      && rec.即时状态?.据点待命 !== true
+      && rec.即时状态?.性爱进行中 === true
+    ));
+  }
+
   async function checkStoryProactive(){
     // 回合回执还要结算状态栏。主动来信在下一任务读取落定的变量，先核对发起回合。
     if (HOST.scheduler?.yield || HOST.MessageChannel) {
@@ -18862,6 +18877,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       if (!current()) return;
     }
     if(isDestroyed||proactiveAutoRunning?.epoch===chatEpoch||phoneMode()==='offline'||!phoneSettings.proactiveGlobalEnabled)return;
+    const liveStat = getLiveStatData();
+    if (isIntimateSceneLocked(liveStat)) return;
     const last=liveContext()?.chat?.at(-1);
     if(!last||last.is_user||!safeText(last.mes).trim())return;
     const story=phoneStoryBranch();if(story===proactiveLastStory)return;proactiveLastStory=story;
@@ -19243,6 +19260,15 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         roleId = safeText(roleIdOrOpts || '').trim();
       }
       const stat = getLiveStatData();
+      if ((!roleId || opts.respectRules) && isIntimateSceneLocked(stat)) {
+        return {
+          ok: false,
+          skipped: true,
+          blocked: true,
+          reason: 'intimate_scene_dnd',
+          error: '当前处于亲密场景，小手机主动来信已自动免打扰静音',
+        };
+      }
       const excludedSet = getExcludedIdSet(stat);
       if (roleId && excludedSet.has(roleId)) {
         return { ok: false, blocked: true, reason: 'excluded_from_worldline', error: '该角色已从当前世界线剔除，无法发来消息' };
@@ -30009,6 +30035,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     resetPhoneState,
     reconcileStoryTags,
     reconcileConsumedSyncQueues,
+    checkStoryProactive,
+    isIntimateSceneLocked,
     buildStoryPhoneContext,
     resolvePhoneRolePresence,
     buildZodValidAttitude,

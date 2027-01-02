@@ -6357,13 +6357,27 @@ function classifyWorldbookEntryShard(entry) {
   return { kind: 'custom', worldId: null };
 }
 
-function buildCloudStampPayload({ cardVersion = '', coreSha256 = '', mountedWorlds = {} } = {}) {
+function normalizeProtectedWorldbookUids(raw, stampUid = KS_CLOUD_WB_STAMP_UID) {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set();
+  for (const item of raw) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n >= 0 && n !== stampUid) {
+      set.add(n);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function buildCloudStampPayload({ cardVersion = '', coreSha256 = '', mountedWorlds = {}, protectedUids = [] } = {}) {
+  const normalizedProtected = normalizeProtectedWorldbookUids(protectedUids, KS_CLOUD_WB_STAMP_UID);
   return {
     schemaVersion: 1,
     cardVersion: String(cardVersion || '').trim(),
     mode: 'cloud-sharded',
     coreSha256: String(coreSha256 || '').trim().toLowerCase(),
     mountedWorlds: _ksWbCodecSortPlainObject(mountedWorlds),
+    ...(normalizedProtected.length > 0 ? { protectedUids: normalizedProtected } : {}),
   };
 }
 
@@ -6371,10 +6385,11 @@ function createCcv3CloudStampEntry({
   cardVersion = '',
   coreSha256 = '',
   mountedWorlds = {},
+  protectedUids = [],
   entryKeyOrder = null,
   displayIndex = KS_CLOUD_WB_CORE_UIDS.length,
 } = {}) {
-  const payload = buildCloudStampPayload({ cardVersion, coreSha256, mountedWorlds });
+  const payload = buildCloudStampPayload({ cardVersion, coreSha256, mountedWorlds, protectedUids });
   const extensions = {
     position: 1,
     exclude_recursion: true,
@@ -6446,10 +6461,11 @@ function createTavernHelperCloudStampEntry({
   cardVersion = '',
   coreSha256 = '',
   mountedWorlds = {},
+  protectedUids = [],
   displayIndex = KS_CLOUD_WB_CORE_UIDS.length,
 } = {}) {
   return ccv3EntryToTavernHelperEntry(
-    createCcv3CloudStampEntry({ cardVersion, coreSha256, mountedWorlds, displayIndex }),
+    createCcv3CloudStampEntry({ cardVersion, coreSha256, mountedWorlds, protectedUids, displayIndex }),
   );
 }
 
@@ -6474,6 +6490,7 @@ function parseCloudStampEntry(entryOrEntries) {
     const parsed = JSON.parse(target.content.trim());
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     if (parsed.schemaVersion !== 1 || parsed.mode !== 'cloud-sharded') return null;
+    const normalizedProtected = normalizeProtectedWorldbookUids(parsed.protectedUids, KS_CLOUD_WB_STAMP_UID);
     return {
       schemaVersion: 1,
       cardVersion: typeof parsed.cardVersion === 'string' ? parsed.cardVersion.trim() : '',
@@ -6482,6 +6499,7 @@ function parseCloudStampEntry(entryOrEntries) {
       mountedWorlds: parsed.mountedWorlds && typeof parsed.mountedWorlds === 'object' && !Array.isArray(parsed.mountedWorlds)
         ? { ...parsed.mountedWorlds }
         : {},
+      ...(normalizedProtected.length > 0 ? { protectedUids: normalizedProtected } : {}),
     };
   } catch {
     return null;
@@ -6490,7 +6508,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.15';
+const KS_CLOUD_WB_VERSION = '0.7.16';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -6654,6 +6672,26 @@ function _ksCwbSortPlainObject(obj) {
   return out;
 }
 
+function _ksCwbNormalizeProtectedUids(raw, stampUid = _ksCwbDefaultStampUid) {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set();
+  for (const item of raw) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n >= 0 && n !== stampUid) {
+      set.add(n);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function _ksCwbIsCoreOrEjsEntry(uid, shardKey, curEntry, baseEntry, coreUids = _ksCwbDefaultCoreUids) {
+  if (shardKey === 'core') return true;
+  if (Array.isArray(coreUids) && coreUids.includes(Number(uid))) return true;
+  const curContent = _ksCwbSafeText(curEntry?.content);
+  const baseContent = _ksCwbSafeText(baseEntry?.content);
+  return curContent.includes('<%') || baseContent.includes('<%');
+}
+
 function _ksCwbReadRawStampObj(entries, stampUid, stampComment) {
   const list = _ksCwbEntryList(entries);
   const target = list.find((item) => {
@@ -6686,19 +6724,23 @@ function _ksCwbResolveCodec(optionsCodec) {
       : _ksCwbDefaultCoreUids);
   const coreCount = coreUids.length;
 
-  const fallbackBuildPayload = ({ cardVersion = '', coreSha256 = '', mountedWorlds = {} } = {}) => ({
-    schemaVersion: 1,
-    cardVersion: _ksCwbSafeText(cardVersion).trim(),
-    mode: 'cloud-sharded',
-    coreSha256: _ksCwbSafeText(coreSha256).trim().toLowerCase(),
-    mountedWorlds: _ksCwbSortPlainObject(mountedWorlds),
-  });
+  const fallbackBuildPayload = ({ cardVersion = '', coreSha256 = '', mountedWorlds = {}, protectedUids = [] } = {}) => {
+    const normalizedProtected = _ksCwbNormalizeProtectedUids(protectedUids, stampUid);
+    return {
+      schemaVersion: 1,
+      cardVersion: _ksCwbSafeText(cardVersion).trim(),
+      mode: 'cloud-sharded',
+      coreSha256: _ksCwbSafeText(coreSha256).trim().toLowerCase(),
+      mountedWorlds: _ksCwbSortPlainObject(mountedWorlds),
+      ...(normalizedProtected.length > 0 ? { protectedUids: normalizedProtected } : {}),
+    };
+  };
 
   const buildPayload = typeof c.buildCloudStampPayload === 'function'
     ? c.buildCloudStampPayload
     : (typeof buildCloudStampPayload === 'function' ? buildCloudStampPayload : fallbackBuildPayload);
 
-  const fallbackCreateThStamp = ({ cardVersion = '', coreSha256 = '', mountedWorlds = {} } = {}) => ({
+  const fallbackCreateThStamp = ({ cardVersion = '', coreSha256 = '', mountedWorlds = {}, protectedUids = [] } = {}) => ({
     uid: stampUid,
     name: stampComment,
     enabled: false,
@@ -6714,7 +6756,7 @@ function _ksCwbResolveCodec(optionsCodec) {
       depth: 4,
       order: 99999,
     },
-    content: JSON.stringify(buildPayload({ cardVersion, coreSha256, mountedWorlds })),
+    content: JSON.stringify(buildPayload({ cardVersion, coreSha256, mountedWorlds, protectedUids })),
     probability: 100,
     recursion: {
       prevent_incoming: true,
@@ -6769,12 +6811,14 @@ function _ksCwbResolveCodec(optionsCodec) {
       const parsed = JSON.parse(target.content.trim());
       if (!_ksCwbIsPlainObject(parsed)) return null;
       if (parsed.schemaVersion !== 1 || parsed.mode !== 'cloud-sharded') return null;
+      const normalizedProtected = _ksCwbNormalizeProtectedUids(parsed.protectedUids, stampUid);
       return {
         schemaVersion: 1,
         cardVersion: _ksCwbSafeText(parsed.cardVersion).trim(),
         mode: 'cloud-sharded',
         coreSha256: _ksCwbSafeText(parsed.coreSha256).trim().toLowerCase(),
         mountedWorlds: _ksCwbIsPlainObject(parsed.mountedWorlds) ? { ...parsed.mountedWorlds } : {},
+        ...(normalizedProtected.length > 0 ? { protectedUids: normalizedProtected } : {}),
         ...(parsed.legacy === true ? { legacy: true } : {}),
       };
     } catch {
@@ -6933,25 +6977,58 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen
     const desc = doc.createElement('div');
     const shardLabels = candidates.map((c) => c.label).join('、');
     desc.textContent = (uncertain ? '没有完整的旧版对照记录，有些差异可能来自你的修改。' : '')
-      + `「${wbName}」的${shardLabels}有 ${dirtyEntries.length} 条内容或关键词不同。立即更新会覆盖这些官方词条，自建词条和开关保持不变。选「暂不更新」可保留本地内容。`;
+      + `「${wbName}」的${shardLabels}有 ${dirtyEntries.length} 条内容或关键词不同。默认勾选保留你的修改，仅更新其余官方词条；你也可以取消个别勾选，或直接全量覆盖为官方新版（自建词条和开关始终保持不变）。`;
     desc.style.cssText = 'color:#cbd5e1;margin-bottom:10px;';
 
     const list = doc.createElement('ul');
-    list.style.cssText = 'margin:0 0 14px 18px;padding:0;color:#fde68a;font-size:12px;';
+    list.style.cssText = 'margin:0 0 14px 0;padding:0;list-style:none;color:#fde68a;font-size:12px;display:flex;flex-direction:column;gap:8px;';
+    const checkboxByUid = new Map();
     dirtyEntries.forEach((item) => {
       const li = doc.createElement('li');
-      li.textContent = `[UID ${item.uid}] ${item.name || '(未命名条目)'}`;
+      li.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding:6px 8px;border-radius:8px;background:rgba(30,41,59,0.58);border:1px solid rgba(148,163,184,0.2);';
+      const label = doc.createElement('label');
+      label.style.cssText = 'display:flex;align-items:flex-start;gap:8px;cursor:pointer;color:#f8fafc;line-height:1.45;';
+      const cb = doc.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      cb.dataset.ksWbKeepUid = String(item.uid);
+      cb.style.cssText = 'margin-top:2px;flex:0 0 auto;cursor:pointer;';
+      checkboxByUid.set(Number(item.uid), cb);
+      const nameSpan = doc.createElement('span');
+      nameSpan.textContent = `[UID ${item.uid}] ${item.name || '(未命名条目)'}`;
+      label.appendChild(cb);
+      label.appendChild(nameSpan);
+      li.appendChild(label);
+      if (item.isCoreOrEjs) {
+        const warn = doc.createElement('div');
+        warn.dataset.ksWbCoreWarn = '1';
+        warn.textContent = '核心系统/EJS 规则条，长期保留旧版可能影响新功能生效';
+        warn.style.cssText = 'color:#fbbf24;font-size:11px;padding-left:22px;line-height:1.4;';
+        li.appendChild(warn);
+      }
       list.appendChild(li);
     });
 
     const details = doc.createElement('details');
     const summary = doc.createElement('summary');
-    summary.textContent = '查看条目名称（可能包含后续剧情）';
+    summary.textContent = '查看并勾选要保留的条目（默认全选保留，可能包含后续剧情名称）';
     summary.style.cssText = 'cursor:pointer;padding:10px 0;';
     details.appendChild(summary);
     details.appendChild(list);
     const actions = doc.createElement('div');
-    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;padding-top:8px;position:sticky;bottom:0;background:#0f172a;';
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding-top:10px;position:sticky;bottom:0;background:#0f172a;';
+
+    const keepBtn = doc.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.textContent = '保留已选修改，仅更新其余词条';
+    keepBtn.dataset.ksCloudWbAction = 'keep-selected';
+    keepBtn.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid rgba(94,234,212,0.55);background:#0f766e;color:#f0fdfa;cursor:pointer;font-weight:600;font-size:13px;';
+
+    const updateBtn = doc.createElement('button');
+    updateBtn.type = 'button';
+    updateBtn.textContent = '全部覆盖为官方新版';
+    updateBtn.dataset.ksCloudWbAction = 'update';
+    updateBtn.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid rgba(248,113,113,0.45);background:#3f1d2e;color:#fecdd3;cursor:pointer;font-size:13px;';
 
     const deferBtn = doc.createElement('button');
     deferBtn.type = 'button';
@@ -6959,11 +7036,13 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen
     deferBtn.dataset.ksCloudWbAction = 'defer';
     deferBtn.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid rgba(148,163,184,0.4);background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:13px;';
 
-    const updateBtn = doc.createElement('button');
-    updateBtn.type = 'button';
-    updateBtn.textContent = '立即更新';
-    updateBtn.dataset.ksCloudWbAction = 'update';
-    updateBtn.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid rgba(94,234,212,0.5);background:#0f766e;color:#f0fdfa;cursor:pointer;font-weight:600;font-size:13px;';
+    const collectKeepUids = () => {
+      const kept = [];
+      checkboxByUid.forEach((cb, uid) => {
+        if (cb.checked) kept.push(uid);
+      });
+      return kept.sort((a, b) => a - b);
+    };
 
     let settled = false;
     const finish = (choice) => {
@@ -6977,23 +7056,25 @@ function _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen
       resolve(choice);
     };
 
-    onOpen(() => finish('abort'));
-    deferBtn.style.minHeight = updateBtn.style.minHeight = '44px';
-    deferBtn.addEventListener('click', () => finish('defer'));
-    updateBtn.addEventListener('click', () => finish('update'));
+    onOpen(() => finish({ action: 'abort', keepUids: [] }));
+    keepBtn.style.minHeight = deferBtn.style.minHeight = updateBtn.style.minHeight = '44px';
+    keepBtn.addEventListener('click', () => finish({ action: 'keep-selected', keepUids: collectKeepUids() }));
+    updateBtn.addEventListener('click', () => finish({ action: 'update', keepUids: [] }));
+    deferBtn.addEventListener('click', () => finish({ action: 'defer', keepUids: [] }));
     overlay.addEventListener('click', (ev) => {
-      if (ev.target === overlay) finish('defer');
+      if (ev.target === overlay) finish({ action: 'defer', keepUids: [] });
     });
 
     actions.appendChild(deferBtn);
     actions.appendChild(updateBtn);
+    actions.appendChild(keepBtn);
     card.appendChild(title);
     card.appendChild(desc);
     card.appendChild(details);
     card.appendChild(actions);
     overlay.appendChild(card);
     doc.body.appendChild(overlay);
-    deferBtn.focus?.({ preventScroll: true });
+    keepBtn.focus?.({ preventScroll: true });
   });
 }
 
@@ -7023,6 +7104,8 @@ function initCloudWorldbookMounter(options = {}) {
     coreSha256: '',
     mountedWorlds: {},
     mountedWorldIds: [],
+    protectedUids: [],
+    protectedEntries: [],
     customEntryCount: 0,
     hasPendingUpdate: false,
     pendingModules: [],
@@ -7315,6 +7398,10 @@ function initCloudWorldbookMounter(options = {}) {
     const wbManifest = manifest?.worldbooks || {};
     const stampUid = Number(wbManifest.stampUid ?? codec.stampUid);
     const rawStamp = _ksCwbReadRawStampObj(list, stampUid, codec.stampComment);
+    const protectedUids = _ksCwbNormalizeProtectedUids(
+      Array.isArray(stamp?.protectedUids) ? stamp.protectedUids : rawStamp?.protectedUids,
+      stampUid,
+    );
     const stampTopLegacy = Boolean(stamp?.legacy === true || rawStamp?.legacy === true);
     const coreMeta = wbManifest.core || { uids: [], entryCount: codec.coreCount, sha256: '' };
     const worldsMap = _ksCwbIsPlainObject(wbManifest.worlds) ? wbManifest.worlds : {};
@@ -7432,10 +7519,46 @@ function initCloudWorldbookMounter(options = {}) {
       ),
     );
 
+    const entryByUid = new Map();
+    for (const item of list) {
+      const uid = _ksCwbEntryUid(item);
+      if (Number.isFinite(uid)) entryByUid.set(uid, item);
+    }
+    const uidToShard = new Map();
+    for (const u of coreUids) {
+      uidToShard.set(u, { shardKey: 'core', shardLabel: '核心规则', worldId: null });
+    }
+    for (const wid of worldIds) {
+      const wLabel = getWorldDisplayName(wid);
+      const uList = Array.isArray(worldsMap[wid]?.uids) ? worldsMap[wid].uids : [];
+      for (const u of uList) {
+        const num = Number(u);
+        if (Number.isFinite(num)) uidToShard.set(num, { shardKey: `world:${wid}`, shardLabel: wLabel, worldId: wid });
+      }
+    }
+    const protectedEntries = protectedUids.map((uid) => {
+      const liveEntry = entryByUid.get(uid) || null;
+      const shardInfo = uidToShard.get(uid) || {
+        shardKey: codec.coreUids.includes(uid) ? 'core' : 'unknown',
+        shardLabel: codec.coreUids.includes(uid) ? '核心规则' : '官方分片',
+        worldId: null,
+      };
+      return {
+        uid,
+        name: _ksCwbSafeText(liveEntry?.name ?? liveEntry?.comment).trim() || `UID ${uid}`,
+        shardKey: shardInfo.shardKey,
+        shardLabel: shardInfo.shardLabel,
+        worldId: shardInfo.worldId,
+        isCoreOrEjs: _ksCwbIsCoreOrEjsEntry(uid, shardInfo.shardKey, liveEntry, null, coreUids.length ? coreUids : codec.coreUids),
+      };
+    });
+
     return {
       stamp,
       stampUid,
       allManagedUids,
+      protectedUids,
+      protectedEntries,
       customEntryCount,
       core: {
         mounted: coreMounted,
@@ -7484,6 +7607,8 @@ function initCloudWorldbookMounter(options = {}) {
         };
       }
       statusSnapshot.mountedWorldIds = [...inspection.mountedWorldIds];
+      statusSnapshot.protectedUids = [...(inspection.protectedUids || [])];
+      statusSnapshot.protectedEntries = _ksCwbClone(inspection.protectedEntries || []);
       statusSnapshot.customEntryCount = inspection.customEntryCount;
     }
     if (pendingOverride && _ksCwbIsPlainObject(pendingOverride)) {
@@ -7646,7 +7771,11 @@ function initCloudWorldbookMounter(options = {}) {
     stampPayload,
     stampUid,
     activeWorldId,
+    skipUids = null,
   }) {
+    const skipSet = skipUids instanceof Set
+      ? skipUids
+      : (Array.isArray(skipUids) ? new Set(skipUids.map(Number).filter(Number.isFinite)) : null);
     const existingByUid = new Map();
     for (const item of liveEntries) {
       const uid = _ksCwbEntryUid(item);
@@ -7663,12 +7792,14 @@ function initCloudWorldbookMounter(options = {}) {
       for (const u of uids) {
         const num = Number(u);
         if (pkg.fillMissingOnly && existingByUid.has(num)) continue;
+        if (skipSet?.has(num) && existingByUid.has(num)) continue;
         if (!supplied.has(num)) throw new Error('云端或缓存中的世界书分片条目不完整');
         if (Number.isFinite(num)) replaceUids.add(num);
       }
       for (const rawEntry of entries) {
         const uid = _ksCwbEntryUid(rawEntry);
         if (pkg.fillMissingOnly && existingByUid.has(uid)) continue;
+        if (skipSet?.has(uid) && existingByUid.has(uid)) continue;
         const cloned = _ksCwbClone(rawEntry);
         if (preserveEnabled && existingByUid.has(uid)) {
           cloned.enabled = _ksCwbEntryEnabled(existingByUid.get(uid));
@@ -7767,7 +7898,7 @@ function initCloudWorldbookMounter(options = {}) {
     }
   }
 
-  async function detectSafeDirtyEntriesForShard(sync, liveEntries, shardKey, uids, installedSha, unverifiedLegacy, missingBaseline) {
+  async function detectSafeDirtyEntriesForShard(sync, liveEntries, shardKey, uids, installedSha, unverifiedLegacy, missingBaseline, protectedUidSet = null) {
     // 严禁对未验证旧世界书或哈希不匹配基线执行脏比对，避免把旧版官方正文误判为玩家手改而阻断自愈
     if (unverifiedLegacy || !installedSha || typeof sync?.readCachedWorldbookShard !== 'function') {
       return missingBaseline ? missingBaseline() : [];
@@ -7776,7 +7907,7 @@ function initCloudWorldbookMounter(options = {}) {
       const prevCached = await sync.readCachedWorldbookShard(shardKey);
       const prevSha = _ksCwbSafeText(prevCached?.sha256).trim().toLowerCase();
       if (prevCached?.data?.entries && prevSha && prevSha === installedSha.toLowerCase()) {
-        return detectDirtyEntries(liveEntries, prevCached.data.entries, uids)
+        return detectDirtyEntries(liveEntries, prevCached.data.entries, uids, { shardKey, protectedUidSet })
           .map((item) => ({ ...item, shardKey }));
       }
     } catch {
@@ -7854,6 +7985,7 @@ function initCloudWorldbookMounter(options = {}) {
         const primaryRes = await ensurePrimaryWorldbook(wbApi, manifest, lockBefore);
         const wbName = primaryRes.wbName;
         const inspection = inspectWorldbookState(primaryRes.entries, manifest);
+        const protectedUidSet = new Set(inspection.protectedUids || []);
         const activeWorldId = resolveActiveWorldId();
         const sync = getCloudSync();
         const autoUpdateOn = typeof sync?.isAutoUpdateEnabled === 'function'
@@ -7883,6 +8015,8 @@ function initCloudWorldbookMounter(options = {}) {
                 wMeta.uids,
                 wState.sha256,
                 wState.unverifiedLegacy,
+                null,
+                protectedUidSet,
               );
               if (dirty.length > 0) {
                 alreadyMounted.push(wid);
@@ -7909,6 +8043,8 @@ function initCloudWorldbookMounter(options = {}) {
             manifest.worldbooks.core.uids,
             inspection.core.sha256,
             inspection.core.unverifiedLegacy,
+            null,
+            protectedUidSet,
           );
           if (coreDirty.length > 0) {
             dirtyConflictModules.push('worldbook:core');
@@ -8025,6 +8161,7 @@ function initCloudWorldbookMounter(options = {}) {
             cardVersion: version || KS_CLOUD_WB_VERSION,
             coreSha256: nextCoreSha,
             mountedWorlds: nextMountedMap,
+            protectedUids: inspection.protectedUids || [],
           });
           finalEntries = await writeWorldbookAtomic(wbApi, wbName, lockBefore, (liveEntries) => (
             mergeShardsIntoEntries(liveEntries, {
@@ -8032,6 +8169,7 @@ function initCloudWorldbookMounter(options = {}) {
               stampPayload,
               stampUid: inspection.stampUid,
               activeWorldId,
+              skipUids: protectedUidSet,
             })
           ));
           mirrorStampMetadata(stampPayload, wbName);
@@ -8204,11 +8342,13 @@ function initCloudWorldbookMounter(options = {}) {
         }
         const nextMountedMap = { ...inspection.effectiveMountedStampMap };
         delete nextMountedMap[wid];
+        const remainingProtected = (inspection.protectedUids || []).filter((u) => !removeUidSet.has(u));
 
         const stampPayload = codec.buildPayload({
           cardVersion: version || KS_CLOUD_WB_VERSION,
           coreSha256: inspection.core.unverifiedLegacy ? '' : inspection.core.sha256,
           mountedWorlds: nextMountedMap,
+          protectedUids: remainingProtected,
         });
 
         let removedCount = 0;
@@ -8262,7 +8402,7 @@ function initCloudWorldbookMounter(options = {}) {
     });
   }
 
-  function detectDirtyEntries(liveEntries, baselineEntries, uids) {
+  function detectDirtyEntries(liveEntries, baselineEntries, uids, { shardKey = '', protectedUidSet = null } = {}) {
     const uidSet = new Set((uids || []).map(Number).filter(Number.isFinite));
     const baseByUid = new Map();
     for (const b of _ksCwbEntryList(baselineEntries)) {
@@ -8273,6 +8413,7 @@ function initCloudWorldbookMounter(options = {}) {
     for (const cur of _ksCwbEntryList(liveEntries)) {
       const u = _ksCwbEntryUid(cur);
       if (!Number.isFinite(u) || !baseByUid.has(u)) continue;
+      if (protectedUidSet?.has(u)) continue;
       const base = baseByUid.get(u);
       const curContent = _ksCwbSafeText(cur.content);
       const baseContent = _ksCwbSafeText(base.content);
@@ -8282,6 +8423,7 @@ function initCloudWorldbookMounter(options = {}) {
         dirty.push({
           uid: u,
           name: _ksCwbSafeText(cur.name ?? cur.comment ?? base.name ?? base.comment).trim(),
+          isCoreOrEjs: _ksCwbIsCoreOrEjsEntry(u, shardKey, cur, base, codec.coreUids),
         });
       }
     }
@@ -8401,7 +8543,9 @@ function initCloudWorldbookMounter(options = {}) {
         }
 
         // Detect manually modified official entries ONLY against verified matching cached baseline
+        // Already-protected UIDs in stamp.protectedUids are silently skipped; missing baseline (uncertain) never silently skips!
         const sync = getCloudSync();
+        const existingProtectedSet = new Set(inspection.protectedUids || []);
         const dirtyEntries = [];
         for (const cand of candidates) {
           // 同版本可用重拉文件还原比对基准。版本不同且旧缓存缺失时只能确认存在差异。
@@ -8410,8 +8554,10 @@ function initCloudWorldbookMounter(options = {}) {
               ? await reqOpts.fetchFresh(cand.shardKey, cand.meta)
               : await loadShard(cand.shardKey, cand.meta, version, { preferCacheOnError: false });
             const uncertain = cand.installedSha !== cand.meta.sha256;
-            return detectDirtyEntries(liveEntries, cand.incoming.data.entries, cand.meta.uids)
-              .map(item => ({ ...item, shardKey: cand.shardKey, uncertain }));
+            return detectDirtyEntries(liveEntries, cand.incoming.data.entries, cand.meta.uids, {
+              shardKey: cand.shardKey,
+              protectedUidSet: existingProtectedSet,
+            }).map(item => ({ ...item, shardKey: cand.shardKey, uncertain }));
           };
           const found = await detectSafeDirtyEntriesForShard(
             sync,
@@ -8421,12 +8567,16 @@ function initCloudWorldbookMounter(options = {}) {
             cand.installedSha,
             cand.unverifiedLegacy,
             interactive ? compareIncoming : null,
+            existingProtectedSet,
           );
           for (const item of found) {
             dirtyEntries.push(item);
           }
         }
         assertCardLock(lockBefore, wbApi);
+
+        const nextProtectedSet = new Set(existingProtectedSet);
+        let keptUidsThisSync = [];
 
         if (dirtyEntries.length > 0 || reqOpts.requireConfirm === true) {
           const pendingReason = dirtyEntries.length > 0 ? 'dirty-conflict' : 'outdated';
@@ -8446,13 +8596,36 @@ function initCloudWorldbookMounter(options = {}) {
               details: [],
             };
           }
-          const confirmChoice = typeof opts.confirmUpgrade === 'function'
+          const rawChoice = typeof opts.confirmUpgrade === 'function'
             ? await opts.confirmUpgrade({ wbName, targetHash: targetCompositeHash, dirtyEntries, candidates })
             : await _ksCwbShowDomUpgradeModal(H, { wbName, dirtyEntries, candidates, onOpen: cancel => { cancelConfirmation = cancel; } });
           cancelConfirmation = null;
-          if (confirmChoice === 'abort') throw _ksCwbMakeCardSwitchedError();
+          const choiceAction = _ksCwbIsPlainObject(rawChoice)
+            ? _ksCwbSafeText(rawChoice.action).trim()
+            : (rawChoice === true ? 'update' : _ksCwbSafeText(rawChoice).trim());
+          const chosenKeepUids = _ksCwbIsPlainObject(rawChoice)
+            ? _ksCwbNormalizeProtectedUids(rawChoice.keepUids, inspection.stampUid)
+            : [];
+          if (choiceAction === 'abort') throw _ksCwbMakeCardSwitchedError();
           assertCardLock(lockBefore, wbApi);
-          if (confirmChoice !== 'update' && confirmChoice !== true) {
+          if (choiceAction === 'keep-selected') {
+            const dirtyUidSet = new Set(dirtyEntries.map((d) => Number(d.uid)).filter(Number.isFinite));
+            for (const u of dirtyUidSet) {
+              if (chosenKeepUids.includes(u)) {
+                nextProtectedSet.add(u);
+              } else {
+                nextProtectedSet.delete(u);
+              }
+            }
+            keptUidsThisSync = chosenKeepUids.filter((u) => dirtyUidSet.has(u));
+          } else if (choiceAction === 'update') {
+            // Full overwrite of candidate shards: unprotect candidate shard UIDs
+            for (const cand of candidates) {
+              for (const u of (cand.meta.uids || [])) {
+                nextProtectedSet.delete(Number(u));
+              }
+            }
+          } else {
             try {
               storage?.setItem?.(deferKey, '1');
             } catch {
@@ -8515,10 +8688,12 @@ function initCloudWorldbookMounter(options = {}) {
           });
         }
 
+        const finalProtectedUids = _ksCwbNormalizeProtectedUids(Array.from(nextProtectedSet), inspection.stampUid);
         const stampPayload = codec.buildPayload({
           cardVersion: version || KS_CLOUD_WB_VERSION,
           coreSha256: nextCoreSha,
           mountedWorlds: nextMountedMap,
+          protectedUids: finalProtectedUids,
         });
 
         const activeWorldId = resolveActiveWorldId();
@@ -8528,6 +8703,7 @@ function initCloudWorldbookMounter(options = {}) {
             stampPayload,
             stampUid: inspection.stampUid,
             activeWorldId,
+            skipUids: nextProtectedSet,
           })
         ));
 
@@ -8568,6 +8744,8 @@ function initCloudWorldbookMounter(options = {}) {
           updated: updatedModules.length > 0,
           updatedModules,
           details,
+          keptUids: keptUidsThisSync,
+          protectedUids: finalProtectedUids,
           hasPendingUpdate: remainingPending.length > 0,
           customEntryCount: finalInspection.customEntryCount,
         };
@@ -8587,6 +8765,148 @@ function initCloudWorldbookMounter(options = {}) {
     });
   }
 
+  function unprotectAndSyncEntries(uidsOrAll = 'all', optionsArg = {}) {
+    if (!isCloudMode()) {
+      return Promise.resolve({ ok: false, mode: 'offline', reason: '离线备份卡不支持云端还原' });
+    }
+    const reqOpts = _ksCwbIsPlainObject(optionsArg) ? optionsArg : {};
+    const wbApi = getWbApi();
+    const lockBefore = captureLock(wbApi, reqOpts.isCurrent);
+
+    return enqueueMutation(async () => {
+      if (lockBefore.hasIdentity && !lockBefore.isKinderSurprise) {
+        return { ok: false, aborted: true, reason: 'card-switched', restoredUids: [], remainingProtectedUids: [] };
+      }
+      try {
+        const { manifest, version } = await loadManifest({
+          force: Boolean(reqOpts.force),
+          providedManifest: reqOpts.manifest || null,
+        });
+        assertCardLock(lockBefore, wbApi);
+
+        const primaryRes = await ensurePrimaryWorldbook(wbApi, manifest, lockBefore);
+        const wbName = primaryRes.wbName;
+        const liveEntries = primaryRes.entries;
+        const inspection = inspectWorldbookState(liveEntries, manifest);
+        const currentProtected = inspection.protectedUids || [];
+
+        const targetUids = (uidsOrAll === 'all' || uidsOrAll === null || uidsOrAll === undefined)
+          ? [...currentProtected]
+          : _ksCwbNormalizeProtectedUids(Array.isArray(uidsOrAll) ? uidsOrAll : [uidsOrAll], inspection.stampUid);
+        if (!targetUids.length) {
+          return {
+            ok: true,
+            mode: 'cloud',
+            wbName,
+            restoredUids: [],
+            remainingProtectedUids: [...currentProtected],
+          };
+        }
+
+        const targetSet = new Set(targetUids);
+        const wbManifest = manifest.worldbooks || {};
+        const coreUids = new Set((wbManifest.core?.uids || []).map(Number).filter(Number.isFinite));
+        const worldsMap = _ksCwbIsPlainObject(wbManifest.worlds) ? wbManifest.worlds : {};
+
+        const shardsToLoad = new Map();
+        for (const uid of targetUids) {
+          if (coreUids.has(uid)) {
+            if (!shardsToLoad.has('core')) {
+              shardsToLoad.set('core', { kind: 'core', worldId: null, meta: wbManifest.core, targetUids: [] });
+            }
+            shardsToLoad.get('core').targetUids.push(uid);
+            continue;
+          }
+          for (const [wid, wMeta] of Object.entries(worldsMap)) {
+            const uSet = new Set((wMeta?.uids || []).map(Number).filter(Number.isFinite));
+            if (uSet.has(uid)) {
+              const sk = `world:${wid}`;
+              if (!shardsToLoad.has(sk)) {
+                shardsToLoad.set(sk, { kind: 'world', worldId: wid, meta: wMeta, targetUids: [] });
+              }
+              shardsToLoad.get(sk).targetUids.push(uid);
+              break;
+            }
+          }
+        }
+
+        const shardPackages = [];
+        const restoredUids = [];
+        for (const [shardKey, info] of shardsToLoad.entries()) {
+          const loaded = await loadShard(shardKey, info.meta, version, { preferCacheOnError: true });
+          assertCardLock(lockBefore, wbApi);
+          const wantedSet = new Set(info.targetUids);
+          const subsetEntries = (loaded.data.entries || []).filter((e) => wantedSet.has(_ksCwbEntryUid(e)));
+          if (subsetEntries.length > 0) {
+            shardPackages.push({
+              kind: info.kind,
+              worldId: info.worldId,
+              uids: subsetEntries.map(_ksCwbEntryUid),
+              entries: subsetEntries,
+              preserveEnabled: true,
+              isInitialNonActiveWorld: false,
+            });
+            for (const e of subsetEntries) restoredUids.push(_ksCwbEntryUid(e));
+          }
+        }
+
+        const remainingProtectedUids = currentProtected.filter((u) => !targetSet.has(u));
+        const stampPayload = codec.buildPayload({
+          cardVersion: version || inspection.stamp?.cardVersion || KS_CLOUD_WB_VERSION,
+          coreSha256: inspection.core.unverifiedLegacy ? '' : inspection.core.sha256,
+          mountedWorlds: inspection.effectiveMountedStampMap,
+          protectedUids: remainingProtectedUids,
+        });
+
+        const previousEntries = _ksCwbClone(liveEntries);
+        const activeWorldId = resolveActiveWorldId();
+        const finalEntries = await writeWorldbookAtomic(wbApi, wbName, lockBefore, (curEntries) => (
+          mergeShardsIntoEntries(curEntries, {
+            shardPackages,
+            stampPayload,
+            stampUid: inspection.stampUid,
+            activeWorldId,
+          })
+        ));
+        mirrorStampMetadata(stampPayload, wbName);
+
+        const finalInspection = inspectWorldbookState(finalEntries, manifest);
+        updateStatusSnapshot(wbName, manifest, finalInspection);
+
+        const upgradeId = _ksCwbNextUpgradeId();
+        await notifyPostMutation({
+          action: 'unprotect-sync',
+          upgradeId,
+          wbName,
+          restoredUids,
+          remainingProtectedUids,
+          previousEntries,
+          nextEntries: _ksCwbClone(finalEntries),
+          customEntryCount: finalInspection.customEntryCount,
+        }, {
+          skipConsoleSync: Boolean(reqOpts.skipConsoleSync),
+          lockBefore,
+        });
+
+        return {
+          ok: true,
+          mode: 'cloud',
+          wbName,
+          upgradeId,
+          restoredUids: restoredUids.sort((a, b) => a - b),
+          remainingProtectedUids,
+        };
+      } catch (err) {
+        if (err?.code === _ksCwbCardSwitchedCode) {
+          return { ok: false, aborted: true, reason: 'card-switched', restoredUids: [], remainingProtectedUids: [] };
+        }
+        const msg = _ksCwbSafeText(err?.message || err);
+        statusSnapshot.lastError = msg;
+        return { ok: false, mode: 'cloud', reason: msg, restoredUids: [], remainingProtectedUids: [] };
+      }
+    });
+  }
+
   function getStatus() {
     const cloud = isCloudMode();
     return {
@@ -8596,6 +8916,8 @@ function initCloudWorldbookMounter(options = {}) {
       isCloudMode: cloud,
       mountedWorlds: _ksCwbClone(statusSnapshot.mountedWorlds),
       mountedWorldIds: [...statusSnapshot.mountedWorldIds],
+      protectedUids: [...(statusSnapshot.protectedUids || [])],
+      protectedEntries: _ksCwbClone(statusSnapshot.protectedEntries || []),
       hasPendingUpdate: Boolean(statusSnapshot.hasPendingUpdate),
       pendingModules: [...statusSnapshot.pendingModules],
       pendingReason: _ksCwbSafeText(statusSnapshot.pendingReason),
@@ -8635,6 +8957,8 @@ function initCloudWorldbookMounter(options = {}) {
         mountedWorlds: {},
         mountedWorldIds: worldList.map((w) => w.id),
         unmountedWorldIds: [],
+        protectedUids: [],
+        protectedEntries: [],
         allMounted: true,
         customEntryCount: 0,
         hasPendingUpdate: false,
@@ -8671,6 +8995,8 @@ function initCloudWorldbookMounter(options = {}) {
         mountedWorlds: _ksCwbClone(statusSnapshot.mountedWorlds),
         mountedWorldIds: [...inspection.mountedWorldIds],
         unmountedWorldIds: [...inspection.unmountedWorldIds],
+        protectedUids: [...(inspection.protectedUids || [])],
+        protectedEntries: _ksCwbClone(inspection.protectedEntries || []),
         allMounted: inspection.unmountedWorldIds.length === 0,
         customEntryCount: inspection.customEntryCount,
         hasPendingUpdate: Boolean(statusSnapshot.hasPendingUpdate),
@@ -8800,6 +9126,7 @@ function initCloudWorldbookMounter(options = {}) {
     mountAllWorlds,
     unmountWorld,
     checkAndSyncMountedWorldbooks,
+    unprotectAndSyncEntries,
     cancelUpgradeConfirmation: () => cancelConfirmation?.(),
     destroy,
   };
@@ -15146,7 +15473,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.15';
+  const KS_OPENING_VERSION = '0.7.16';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 

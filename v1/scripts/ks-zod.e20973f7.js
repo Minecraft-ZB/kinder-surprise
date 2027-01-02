@@ -131,7 +131,7 @@ const KSScale = (() => {
   return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.7.15';
+const KS_SCHEMA_VERSION = '0.7.16';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -684,6 +684,7 @@ const 私密档案 = z.object({
   性爱经验: z.string().prefault(''),
   持久痕迹: z.string().prefault(''),
   _总高潮次数: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 9999)).prefault(0),
+  _本场高潮次数: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 99)).prefault(0),
 }).prefault({});
 
 const 性爱日志条目 = z.object({
@@ -849,7 +850,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.7.15'),
+      卡版本: z.string().prefault('0.7.16'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
