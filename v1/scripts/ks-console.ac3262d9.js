@@ -46,7 +46,8 @@ const KSScale = (() => {
     const n = info.跟随档案 && spec ? role(id,rec,state,reg) : level(raw);
     rec.战力基准 = info.上次 = label(n);
     const offset = ({A:1,B:2,C:3,D:4,E:5,NO_AFFINITY:6})[grade] || 0;
-    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
+    const limitPenalty = clamp(rec?.力量受限?.折损等级);
+    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0) - limitPenalty));
   }
   // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
   const UNAVAILABLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
@@ -520,16 +521,23 @@ const KSKit = (() => {
     const ch=own(reg?.characters,id), rec=role(s,id), p=profile(t,id);
     const recovered=t.statuses.filter(e=>e.owner===id && expired(s,e)).reduce((n,e)=>n+(e.loss||0),0);
     const loss=Math.max(0,(rec?.战力折损||0)-recovered);
-    if (p.real!=null) return scale.clamp(p.real-loss);
+    const limitPenalty=scale.clamp(rec?.力量受限?.折损等级);
+    if (p.real!=null) return scale.clamp(p.real-loss-limitPenalty);
     const form=publicForm(s,id,ch);
     if (!ch?.combat?.hidden && mainline(s,ch) && form!==rec?.当前形态 && ch?.combat?.forms?.[form]!=null) {
-      return scale.clamp(ch.combat.forms[form]-loss);
+      return scale.clamp(ch.combat.forms[form]-loss-limitPenalty);
     }
     if (ch?.combat?.hidden && (!rec?.当前形态 || rec.当前形态===ch.defaultForm)) {
-      return scale.clamp(ch.combat.hidden-loss);
+      return scale.clamp(ch.combat.hidden-loss-limitPenalty);
     }
-    const active=scale.level(rec?._战斗力 || rec?.战力基准 || ch?.tier);
-    return recovered?Math.min(scale.level(rec?.战力基准),active+recovered):active;
+    const hasActive=!!String(rec?._战斗力 || '').trim();
+    const active=hasActive
+      ? scale.level(rec._战斗力)
+      : scale.clamp(scale.level(rec?.战力基准 || ch?.tier) - loss - limitPenalty);
+    const hasBase=!!String(rec?.战力基准 || '').trim();
+    const maxCap=hasBase ? Math.max(0,scale.level(rec.战力基准)-limitPenalty) : active;
+    if (recovered) return Math.min(maxCap,active+recovered);
+    return hasBase && limitPenalty ? Math.min(maxCap,active) : active;
   }
   function veil(s,t,id,reg,scale,lethal=false) {
     const r=role(s,id), ch=own(reg?.characters,id);
@@ -11022,7 +11030,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     summaryText: summaryParts.join('；'),
   };
 }
-  const KS_STATUS_SHELL_HTML = "<div class=\"ks-status-root\" data-ks-status=\"1\" data-ks-v=\"3\" data-ui-visible=\"true\" data-tab=\"overview\" data-ks-stage-mode=\"layout-a\" data-ks-has-portrait=\"false\" data-ks-has-custom-bg=\"false\" data-ks-safe-mode=\"false\" data-ks-readonly=\"false\" data-swipe-ignore=\"true\">\n  <div class=\"ks-status-topbar\" data-ks-status-action=\"toggle-collapse\" aria-expanded=\"true\">\n    <div class=\"ks-status-facts\">\n      <span class=\"ks-status-world-tag\" data-field=\"worldName\">当前世界</span>\n      <strong data-field=\"location\" data-ks-micro-edit=\"location\" title=\"编辑当前地点\">未记录地点</strong>\n      <span data-field=\"time\" data-ks-micro-edit=\"time\" title=\"编辑当前时间\">时间未知</span>\n    </div>\n    <button type=\"button\" data-ks-fold=\"1\" aria-label=\"折叠或展开状态栏\" aria-expanded=\"true\"><span class=\"ks-status-collapse-chevron\" aria-hidden=\"true\">▴</span></button>\n  </div>\n  <div class=\"ks-status-stage-body\" data-ks-stage-body=\"1\">\n    <div class=\"ks-status-portrait-stage\" data-field=\"portraitStage\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" role=\"button\" tabindex=\"0\" title=\"点击放大查看立绘\" aria-label=\"放大查看角色立绘\">\n      <img class=\"ks-status-portrait-image ks-portrait-layer-prev\" data-field=\"portraitPrev\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <img class=\"ks-status-portrait-image ks-portrait-layer-curr\" data-field=\"portrait\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <span class=\"ks-status-portrait-scrim\" aria-hidden=\"true\"></span>\n      <span class=\"ks-status-zoom-hint ks-status-portrait-zoom-hint\" data-field=\"portraitZoomHint\" aria-hidden=\"true\">🔍 点击放大</span>\n    </div>\n    <div class=\"ks-status-art-controls\">\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" aria-label=\"显示状态栏面板\">\n        <span data-field=\"uiToggleLabel\">显示面板</span>\n      </button>\n    </div>\n    <div class=\"ks-variant-stage-dock\" data-field=\"variantDock\" data-ks-variant-dock=\"stage\" hidden>\n      <div class=\"ks-variant-capsule\" data-field=\"variantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n        <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"variantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\">\n          <span class=\"ks-variant-label\" data-field=\"variantLabel\">默认常服</span>\n          <span class=\"ks-variant-counter\" data-field=\"variantCounter\">1/1</span>\n        </button>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n      </div>\n      <button type=\"button\" class=\"ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"maskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n    </div>\n    <div class=\"ks-variant-popover\" data-field=\"variantPopover\" data-ks-variant-popover=\"1\" role=\"dialog\" aria-label=\"立绘分组选单\" hidden>\n      <div class=\"ks-variant-popover-head\">\n        <div class=\"ks-variant-popover-title-wrap\">\n          <strong class=\"ks-variant-popover-title\" data-field=\"variantPopoverTitle\">立绘切换</strong>\n          <span class=\"ks-variant-mode-tag\" data-field=\"variantModeTag\">自动匹配</span>\n        </div>\n        <div class=\"ks-variant-popover-tools\">\n          <button type=\"button\" class=\"ks-variant-auto-btn\" data-ks-status-action=\"variant-reset-auto\" data-field=\"variantAutoBtn\" aria-pressed=\"true\" title=\"恢复按剧情与状态自动匹配立绘\" aria-label=\"恢复自动匹配\">恢复自动</button>\n          <button type=\"button\" class=\"ks-variant-close-btn\" data-ks-status-action=\"close-variant-menu\" title=\"关闭立绘选单\" aria-label=\"关闭立绘选单\">✕</button>\n        </div>\n      </div>\n      <div class=\"ks-variant-popover-body\" data-field=\"variantPopoverBody\"></div>\n    </div>\n  <div class=\"ks-status-scroll\">\n    <span class=\"ks-status-badge\" data-field=\"readonlyBadge\" hidden>历史记录 · 只读</span>\n    <div class=\"ks-status-panes\">\n      <section class=\"ks-status-pane\" data-ks-pane=\"overview\" role=\"tabpanel\">\n        <div class=\"ks-status-status-content\" data-field=\"overviewContent\">\n          <section class=\"ks-status-section\">\n            <h4>主角概览</h4>\n            <div class=\"ks-status-player-hero\">\n              <div class=\"ks-status-player-portrait-box\" data-ks-player-portrait-box=\"1\" data-action=\"open-lightbox\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-target=\"player\" data-ks-lightbox-source=\"player\" role=\"button\" tabindex=\"0\" title=\"点击放大查看主角立绘\" aria-label=\"点击放大查看主角立绘\">\n                <img class=\"ks-status-player-portrait-img\" data-field=\"playerPortrait\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n                <div class=\"ks-status-player-monogram\" data-field=\"playerMonogram\">?</div>\n                <span class=\"ks-status-player-portrait-tag\" data-field=\"playerPortraitTag\">上传立绘</span>\n              </div>\n              <div class=\"ks-status-detail-grid\">\n                <div class=\"ks-status-detail\"><span>姓名</span><strong data-field=\"playerName\">尚未创建身份</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerGender\"><span>性别与代词</span><strong data-field=\"playerGender\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerAge\"><span>年龄或外观年龄</span><strong data-field=\"playerAge\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerRaceOrigin\"><span>种族或出身</span><strong data-field=\"playerRaceOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerIdentityOrigin\"><span>身份来历</span><strong data-field=\"playerIdentityOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerLocation\" hidden><span>所在地点</span><strong data-field=\"playerLocation\">未记录</strong></div>\n                <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-micro-edit=\"goal\">\n                  <span>当前目标</span>\n                  <strong data-field=\"playerGoal\">未设置</strong>\n                </div>\n                <div class=\"ks-status-detail ks-status-detail--wide\"><span>身份档案</span><strong data-field=\"playerSummary\">未记录</strong></div>\n              </div>\n            </div>\n          </section>\n          <div data-field=\"playerBattle\"></div>\n        </div>\n        <details class=\"ks-pref\">\n          <summary>偏好设置</summary>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-safe-btn\" data-ks-status-action=\"toggle-safe-mode\" data-field=\"safeModeBtn\" aria-pressed=\"false\" title=\"安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服\" aria-label=\"切换安全模式（老板键）\"><span class=\"ks-safe-dot\" aria-hidden=\"true\"></span><span data-field=\"safeModeLabel\">安全模式</span></button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-visual-entry\" data-ks-status-action=\"open-visuals\" title=\"自定义头像、立绘与状态栏背景\" aria-label=\"自定义头像、立绘与状态栏背景\">视觉自定义</button>\n        </details>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"roles\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-relation-rail\"><div class=\"ks-status-rail-items\" data-field=\"relationRail\" data-swipe-ignore=\"true\"></div><button type=\"button\" class=\"ks-rail-more\" data-ks-rail-more=\"1\" aria-expanded=\"false\" aria-label=\"展开全部已结识角色\">▾</button></div>\n        <div class=\"ks-role-mobile-hero\" data-ks-mobile-hero=\"1\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"点击放大查看立绘\">\n          <div class=\"ks-role-mobile-hero-actions\">\n            <div class=\"ks-variant-capsule ks-variant-capsule--mobile\" data-field=\"mobileVariantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n              <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"mobileVariantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\"><span class=\"ks-variant-counter\" data-field=\"mobileVariantCounter\">1/1</span></button>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n            </div>\n            <button type=\"button\" class=\"ks-role-hero-pill ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"mobileMaskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，纯赏立绘\" aria-label=\"隐藏状态栏面板，纯赏立绘\">纯赏</button>\n          </div>\n        </div>\n        <div class=\"ks-status-status-content\" data-field=\"roleContent\">\n          <div class=\"ks-status-current\">\n            <div class=\"ks-status-monogram ks-status-avatar-frame\" data-field=\"avatarFrame\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"avatar\" role=\"button\" tabindex=\"0\" title=\"点击放大查看头像与立绘\" aria-label=\"放大查看角色头像与立绘\">\n              <img class=\"ks-status-avatar-image\" data-field=\"avatar\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n              <span data-field=\"monogram\">?</span>\n              <span class=\"ks-status-zoom-hint ks-status-avatar-zoom-hint\" aria-hidden=\"true\">🔍</span>\n            </div>\n            <div class=\"ks-status-identity-col\">\n              <div class=\"ks-status-name-row\">\n                <strong class=\"ks-status-name\" data-field=\"name\">尚未邂逅角色</strong>\n                <span class=\"ks-status-codename\" data-field=\"roleCodename\"></span>\n                <span class=\"ks-status-role\" data-field=\"characterRoles\">角色</span>\n              </div>\n              <div class=\"ks-status-subtitle\" data-field=\"characterSubtitle\">在对话中结识伙伴后将在此展示档案</div>\n              <div class=\"ks-status-form-bar\" data-field=\"roleFormBar\" hidden></div>\n            </div>\n            <div class=\"ks-status-affection\">\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"affection\">\n                <span class=\"ks-status-meter-label\">好感度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterAffection\">--</strong><span class=\"ks-status-affection-stage\" data-field=\"characterRelationshipStage\">阶段未记录</span></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"trust\">\n                <span class=\"ks-status-meter-label\">信任度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterTrust\">--</strong></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"desire\">\n                <span class=\"ks-status-meter-label\">情欲值</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterDesire\">--</strong></span>\n\n              </div>\n            </div>\n          </div>\n          <div data-field=\"roleWallet\" hidden></div>\n          <div class=\"ks-status-badges\">\n            <span class=\"ks-status-badge\" data-field=\"roleAge\" hidden></span>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-view-art=\"1\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\">纯赏</button>\n            <div class=\"ks-status-badge\" data-field=\"presence\">当前在场</div>\n            <div class=\"ks-status-badge\" data-field=\"intimacy\" hidden>非性爱状态</div>\n          </div>\n          <section class=\"ks-status-section\">\n            <h4>心里话</h4>\n            <blockquote class=\"ks-status-quote\" data-field=\"innerThought\">本轮心里话尚未更新</blockquote>\n          </section>\n          <section class=\"ks-status-section\" data-ks-micro-edit=\"attitude\">\n            <div class=\"ks-status-sec-head\">\n              <h4>当前态度</h4>\n\n            </div>\n            <div class=\"ks-status-attitude\" data-field=\"characterAttitude\">未记录</div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>战力与特征</h4>\n            <div data-field=\"roleBattle\"></div>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail\" data-ks-detail=\"combatPower\"><span>当前战斗力</span><strong data-field=\"combatPower\">未评定</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"bondAffinity\" hidden><span>羁绊契合度</span><strong data-field=\"affinity\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"signatureGear\" hidden><span>专属装配</span><strong data-field=\"exclusiveGear\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"specialMark\" hidden><span>特殊印记</span><strong data-field=\"specialMark\">—</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"extraTraits\" hidden>\n            <h4>扩展特征</h4>\n            <div class=\"ks-status-chips\" data-field=\"roleExtensions\" hidden></div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"appearanceOutfit\" data-ks-micro-edit=\"outfit\">\n            <div class=\"ks-status-sec-head\">\n              <div class=\"ks-status-sec-title-group\">\n                <h4>外貌与衣着</h4>\n                <span class=\"ks-outfit-variant-badge\" data-field=\"roleOutfitVariantBadge\" hidden></span>\n                <span class=\"ks-outfit-override-badge\" data-field=\"roleOutfitOverrideBadge\" hidden>已微调</span>\n              </div>\n\n            </div>\n            <div class=\"ks-status-outfit-grid\" data-field=\"roleOutfitGrid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"appearance\"><span>外貌</span><strong data-field=\"roleAppearance\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"top\"><span>上装</span><strong data-field=\"outfitTop\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"bottom\"><span>下装</span><strong data-field=\"outfitBottom\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"accessory\"><span>饰品</span><strong data-field=\"outfitAccessory\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"other\" hidden><span>其他</span><strong data-field=\"outfitOther\">未记录</strong></div>\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"fallbackOutfit\" hidden><span>服装</span><strong data-field=\"roleOutfitFallback\">未记录</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>能力与特长</h4>\n            <div class=\"ks-status-list\" data-field=\"roleAbilities\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>人际关系线索</h4>\n            <div class=\"ks-status-list\" data-field=\"roleRelationships\"></div>\n          </section>\n          <div data-field=\"roleLink\"></div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"inventory\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"inventoryContent\">\n          <div data-field=\"bagView\" class=\"ks-hub-row\"></div>\n          <section class=\"ks-status-section\">\n            <h4>技能与战前准备</h4>\n            <div data-field=\"inventorySkills\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备与背包</h4>\n            <div class=\"ks-inv-toolbar\">\n              <input type=\"search\" class=\"ks-inv-search\" data-ks-inv-search=\"1\" placeholder=\"搜索装备 / 背包 / 素材…\" aria-label=\"搜索物品\">\n              <div class=\"ks-inv-filters\" role=\"group\" aria-label=\"物品筛选\">\n                <button type=\"button\" class=\"ks-inv-chip is-active\" data-ks-inv-filter=\"all\" aria-pressed=\"true\">全部</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipped\" aria-pressed=\"false\">已装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"starred\" aria-pressed=\"false\">已标星</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipment\" aria-pressed=\"false\">装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"backpack\" aria-pressed=\"false\">背包</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"materials\" aria-pressed=\"false\">素材</button>\n              </div>\n            </div>\n            <div class=\"ks-status-list ks-inv-list\" data-field=\"inventoryItems\"></div>\n          </section>\n          <div data-field=\"playerWealth\">\n          <section class=\"ks-status-section\">\n            <h4 data-field=\"walletTitle\">我的钱包</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section ks-assets-section\" data-ks-assets-section=\"1\">\n            <div class=\"ks-status-sec-head\">\n              <h4 data-field=\"assetsSectionTitle\">名下资产与经营</h4>\n              <button type=\"button\" class=\"ks-status-quick-button ks-asset-settle-btn\" data-ks-action=\"settle-assets\" data-ks-status-action=\"settle-assets\" hidden>领取到期收益</button>\n            </div>\n            <div class=\"ks-assets-subtitle\" data-field=\"assetsSectionSubtitle\" hidden></div>\n            <div class=\"ks-assets-due-banner\" data-field=\"assetsDueBanner\" hidden></div>\n            <div class=\"ks-asset-groups\" data-field=\"assetGroups\"></div>\n          </section>\n          </div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"plot\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"plotContent\">\n          <section class=\"ks-status-section\">\n            <h4>当前世界与章节</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-kv=\"version\"><span>原著设定基准</span><strong data-field=\"version\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"chapter\"><span>当前章节</span><strong data-field=\"chapter\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyLocation\" hidden><span>当前地点</span><strong data-field=\"storyLocation\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyTime\" hidden><span>当前时间</span><strong data-field=\"storyTime\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyMode\" hidden><span>游玩模式</span><strong data-field=\"storyMode\">主线</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>剧情推进</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-micro-edit=\"goal\"><span>当前目标</span><div class=\"ks-status-inline-edit\"><strong data-field=\"goal\">未设置</strong></div></div>\n              <div class=\"ks-status-kv\"><span>当前事件</span><strong data-field=\"event\">暂无进行中事件</strong></div>\n              <div class=\"ks-status-kv\"><span>上一事件</span><strong data-field=\"lastEvent\">无</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>已激活暗线 / 关键节点</h4>\n            <div class=\"ks-status-list\" data-field=\"storyTriggers\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>世界线变化</h4>\n            <div class=\"ks-status-list\" data-field=\"worldlineChanges\"></div>\n          </section>\n        </div>\n      </section>\n    </div>\n  </div>\n  <nav class=\"ks-status-footer\" style=\"--ks-status-tab-count:5\" role=\"tablist\" aria-label=\"状态栏分区\">\n    <button type=\"button\" class=\"ks-status-tab is-active\" data-ks-tab=\"overview\" role=\"tab\" aria-selected=\"true\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◎</span><span>概览</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"roles\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◉</span><span>角色</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"inventory\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▣</span><span>持有</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-status-action=\"open-options-drawer\" aria-haspopup=\"dialog\" title=\"本轮行动选项\"><span>选项</span><span data-field=\"actionOptionsCount\">0</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"plot\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▤</span><span>剧情</span></button>\n  </nav>\n  </div>\n</div>\n";
+  const KS_STATUS_SHELL_HTML = "<div class=\"ks-status-root\" data-ks-status=\"1\" data-ks-v=\"3\" data-ui-visible=\"true\" data-tab=\"overview\" data-ks-stage-mode=\"layout-a\" data-ks-has-portrait=\"false\" data-ks-has-custom-bg=\"false\" data-ks-safe-mode=\"false\" data-ks-readonly=\"false\" data-swipe-ignore=\"true\">\n  <div class=\"ks-status-topbar\" data-ks-status-action=\"toggle-collapse\" aria-expanded=\"true\">\n    <div class=\"ks-status-facts\">\n      <span class=\"ks-status-world-tag\" data-field=\"worldName\">当前世界</span>\n      <strong data-field=\"location\" data-ks-micro-edit=\"location\" title=\"编辑当前地点\">未记录地点</strong>\n      <span data-field=\"time\" data-ks-micro-edit=\"time\" title=\"编辑当前时间\">时间未知</span>\n    </div>\n    <button type=\"button\" data-ks-fold=\"1\" aria-label=\"折叠或展开状态栏\" aria-expanded=\"true\"><span class=\"ks-status-collapse-chevron\" aria-hidden=\"true\">▴</span></button>\n  </div>\n  <div class=\"ks-status-stage-body\" data-ks-stage-body=\"1\">\n    <div class=\"ks-status-portrait-stage\" data-field=\"portraitStage\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" role=\"button\" tabindex=\"0\" title=\"点击放大查看立绘\" aria-label=\"放大查看角色立绘\">\n      <img class=\"ks-status-portrait-image ks-portrait-layer-prev\" data-field=\"portraitPrev\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <img class=\"ks-status-portrait-image ks-portrait-layer-curr\" data-field=\"portrait\" data-ks-portrait-fit=\"feathered-contain\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n      <span class=\"ks-status-portrait-scrim\" aria-hidden=\"true\"></span>\n      <span class=\"ks-status-zoom-hint ks-status-portrait-zoom-hint\" data-field=\"portraitZoomHint\" aria-hidden=\"true\">🔍 点击放大</span>\n    </div>\n    <div class=\"ks-status-art-controls\">\n      <button type=\"button\" class=\"ks-status-quick-button ks-status-ui-toggle ks-status-ui-restore\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" aria-label=\"显示状态栏面板\">\n        <span data-field=\"uiToggleLabel\">显示面板</span>\n      </button>\n    </div>\n    <div class=\"ks-variant-stage-dock\" data-field=\"variantDock\" data-ks-variant-dock=\"stage\" hidden>\n      <div class=\"ks-variant-capsule\" data-field=\"variantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n        <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"variantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\">\n          <span class=\"ks-variant-label\" data-field=\"variantLabel\">默认常服</span>\n          <span class=\"ks-variant-counter\" data-field=\"variantCounter\">1/1</span>\n        </button>\n        <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n      </div>\n      <button type=\"button\" class=\"ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"maskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n    </div>\n    <div class=\"ks-variant-popover\" data-field=\"variantPopover\" data-ks-variant-popover=\"1\" role=\"dialog\" aria-label=\"立绘分组选单\" hidden>\n      <div class=\"ks-variant-popover-head\">\n        <div class=\"ks-variant-popover-title-wrap\">\n          <strong class=\"ks-variant-popover-title\" data-field=\"variantPopoverTitle\">立绘切换</strong>\n          <span class=\"ks-variant-mode-tag\" data-field=\"variantModeTag\">自动匹配</span>\n        </div>\n        <div class=\"ks-variant-popover-tools\">\n          <button type=\"button\" class=\"ks-variant-auto-btn\" data-ks-status-action=\"variant-reset-auto\" data-field=\"variantAutoBtn\" aria-pressed=\"true\" title=\"恢复按剧情与状态自动匹配立绘\" aria-label=\"恢复自动匹配\">恢复自动</button>\n          <button type=\"button\" class=\"ks-variant-close-btn\" data-ks-status-action=\"close-variant-menu\" title=\"关闭立绘选单\" aria-label=\"关闭立绘选单\">✕</button>\n        </div>\n      </div>\n      <div class=\"ks-variant-popover-body\" data-field=\"variantPopoverBody\"></div>\n    </div>\n  <div class=\"ks-status-scroll\">\n    <span class=\"ks-status-badge\" data-field=\"readonlyBadge\" hidden>历史记录 · 只读</span>\n    <div class=\"ks-status-panes\">\n      <section class=\"ks-status-pane\" data-ks-pane=\"overview\" role=\"tabpanel\">\n        <div class=\"ks-status-status-content\" data-field=\"overviewContent\">\n          <section class=\"ks-status-section\">\n            <h4>主角概览</h4>\n            <div class=\"ks-status-player-hero\">\n              <div class=\"ks-status-player-portrait-box\" data-ks-player-portrait-box=\"1\" data-action=\"open-lightbox\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-target=\"player\" data-ks-lightbox-source=\"player\" role=\"button\" tabindex=\"0\" title=\"点击放大查看主角立绘\" aria-label=\"点击放大查看主角立绘\">\n                <img class=\"ks-status-player-portrait-img\" data-field=\"playerPortrait\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n                <div class=\"ks-status-player-monogram\" data-field=\"playerMonogram\">?</div>\n                <span class=\"ks-status-player-portrait-tag\" data-field=\"playerPortraitTag\">上传立绘</span>\n              </div>\n              <div class=\"ks-status-detail-grid\">\n                <div class=\"ks-status-detail\"><span>姓名</span><strong data-field=\"playerName\">尚未创建身份</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerGender\"><span>性别与代词</span><strong data-field=\"playerGender\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerAge\"><span>年龄或外观年龄</span><strong data-field=\"playerAge\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerRaceOrigin\"><span>种族或出身</span><strong data-field=\"playerRaceOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerIdentityOrigin\"><span>身份来历</span><strong data-field=\"playerIdentityOrigin\">未记录</strong></div>\n                <div class=\"ks-status-detail\" data-ks-detail=\"playerLocation\" hidden><span>所在地点</span><strong data-field=\"playerLocation\">未记录</strong></div>\n                <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-micro-edit=\"goal\">\n                  <span>当前目标</span>\n                  <strong data-field=\"playerGoal\">未设置</strong>\n                </div>\n                <div class=\"ks-status-detail ks-status-detail--wide\"><span>身份档案</span><strong data-field=\"playerSummary\">未记录</strong></div>\n              </div>\n            </div>\n          </section>\n          <div data-field=\"playerBattle\"></div>\n        </div>\n        <details class=\"ks-pref\">\n          <summary>偏好设置</summary>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-safe-btn\" data-ks-status-action=\"toggle-safe-mode\" data-field=\"safeModeBtn\" aria-pressed=\"false\" title=\"安全模式（老板键）：一键隐藏全部私密立绘并回落安全常服\" aria-label=\"切换安全模式（老板键）\"><span class=\"ks-safe-dot\" aria-hidden=\"true\"></span><span data-field=\"safeModeLabel\">安全模式</span></button>\n        <button type=\"button\" class=\"ks-status-quick-button ks-status-visual-entry\" data-ks-status-action=\"open-visuals\" title=\"自定义头像、立绘与状态栏背景\" aria-label=\"自定义头像、立绘与状态栏背景\">视觉自定义</button>\n        </details>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"roles\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-relation-rail\"><div class=\"ks-status-rail-items\" data-field=\"relationRail\" data-swipe-ignore=\"true\"></div><button type=\"button\" class=\"ks-rail-more\" data-ks-rail-more=\"1\" aria-expanded=\"false\" aria-label=\"展开全部已结识角色\">▾</button></div>\n        <div class=\"ks-role-mobile-hero\" data-ks-mobile-hero=\"1\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"portrait\" title=\"点击放大查看立绘\">\n          <div class=\"ks-role-mobile-hero-actions\">\n            <div class=\"ks-variant-capsule ks-variant-capsule--mobile\" data-field=\"mobileVariantCapsule\" role=\"group\" aria-label=\"立绘切换\" hidden>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-prev\" title=\"上一张立绘\" aria-label=\"上一张立绘\">‹</button>\n              <button type=\"button\" class=\"ks-variant-trigger-btn\" data-ks-status-action=\"toggle-variant-menu\" data-field=\"mobileVariantTrigger\" aria-haspopup=\"dialog\" aria-expanded=\"false\" title=\"展开立绘分组选单\" aria-label=\"展开立绘分组选单\"><span class=\"ks-variant-counter\" data-field=\"mobileVariantCounter\">1/1</span></button>\n              <button type=\"button\" class=\"ks-variant-nav-btn\" data-ks-status-action=\"variant-next\" title=\"下一张立绘\" aria-label=\"下一张立绘\">›</button>\n            </div>\n            <button type=\"button\" class=\"ks-role-hero-pill ks-variant-mask-btn\" data-ks-status-action=\"toggle-mask\" data-field=\"mobileMaskToggleBtn\" aria-pressed=\"false\" title=\"一键戴上或摘下面具\" aria-label=\"切换面具状态\" hidden>面具: 摘</button>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\" title=\"隐藏状态栏面板，纯赏立绘\" aria-label=\"隐藏状态栏面板，纯赏立绘\">纯赏</button>\n          </div>\n        </div>\n        <div class=\"ks-status-status-content\" data-field=\"roleContent\">\n          <div class=\"ks-status-current\">\n            <div class=\"ks-status-monogram ks-status-avatar-frame\" data-field=\"avatarFrame\" data-ks-status-action=\"open-lightbox\" data-ks-lightbox-source=\"avatar\" role=\"button\" tabindex=\"0\" title=\"点击放大查看头像与立绘\" aria-label=\"放大查看角色头像与立绘\">\n              <img class=\"ks-status-avatar-image\" data-field=\"avatar\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" hidden>\n              <span data-field=\"monogram\">?</span>\n              <span class=\"ks-status-zoom-hint ks-status-avatar-zoom-hint\" aria-hidden=\"true\">🔍</span>\n            </div>\n            <div class=\"ks-status-identity-col\">\n              <div class=\"ks-status-name-row\">\n                <strong class=\"ks-status-name\" data-field=\"name\">尚未邂逅角色</strong>\n                <span class=\"ks-status-codename\" data-field=\"roleCodename\"></span>\n                <span class=\"ks-status-role\" data-field=\"characterRoles\">角色</span>\n              </div>\n              <div class=\"ks-status-subtitle\" data-field=\"characterSubtitle\">在对话中结识伙伴后将在此展示档案</div>\n              <div class=\"ks-status-form-bar\" data-field=\"roleFormBar\" hidden></div>\n            </div>\n            <div class=\"ks-status-affection\">\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"affection\">\n                <span class=\"ks-status-meter-label\">好感度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterAffection\">--</strong><span class=\"ks-status-affection-stage\" data-field=\"characterRelationshipStage\">阶段未记录</span></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"trust\">\n                <span class=\"ks-status-meter-label\">信任度</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterTrust\">--</strong></span>\n\n              </div>\n              <div class=\"ks-status-meter ks-status-meter-row\" data-ks-micro-edit=\"desire\">\n                <span class=\"ks-status-meter-label\">情欲值</span>\n                <span class=\"ks-status-meter-val\"><strong data-field=\"characterDesire\">--</strong></span>\n\n              </div>\n            </div>\n          </div>\n          <div data-field=\"roleWallet\" hidden></div>\n          <div class=\"ks-status-badges\">\n            <span class=\"ks-status-badge\" data-field=\"roleAge\" hidden></span>\n            <button type=\"button\" class=\"ks-role-hero-pill\" data-ks-view-art=\"1\" data-ks-status-action=\"toggle-ui\" aria-pressed=\"false\">纯赏</button>\n            <div class=\"ks-status-badge\" data-field=\"presence\">当前在场</div>\n            <div class=\"ks-status-badge\" data-field=\"intimacy\" hidden>非性爱状态</div>\n          </div>\n          <section class=\"ks-status-section\">\n            <h4>心里话</h4>\n            <blockquote class=\"ks-status-quote\" data-field=\"innerThought\">本轮心里话尚未更新</blockquote>\n          </section>\n          <section class=\"ks-status-section\" data-ks-micro-edit=\"attitude\">\n            <div class=\"ks-status-sec-head\">\n              <h4>当前态度</h4>\n\n            </div>\n            <div class=\"ks-status-attitude\" data-field=\"characterAttitude\">未记录</div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>战力与特征</h4>\n            <div data-field=\"roleBattle\"></div>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail\" data-ks-detail=\"combatPower\"><span>当前战斗力</span><strong data-field=\"combatPower\">未评定</strong><div class=\"ks-power-limit-badge\" data-field=\"powerRestrictionBadge\" hidden></div></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"bondAffinity\" hidden><span>羁绊契合度</span><strong data-field=\"affinity\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"signatureGear\" hidden><span>专属装配</span><strong data-field=\"exclusiveGear\">—</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"specialMark\" hidden><span>特殊印记</span><strong data-field=\"specialMark\">—</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"extraTraits\" hidden>\n            <h4>扩展特征</h4>\n            <div class=\"ks-status-chips\" data-field=\"roleExtensions\" hidden></div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"appearanceOutfit\" data-ks-micro-edit=\"outfit\">\n            <div class=\"ks-status-sec-head\">\n              <div class=\"ks-status-sec-title-group\">\n                <h4>外貌与衣着</h4>\n                <span class=\"ks-outfit-variant-badge\" data-field=\"roleOutfitVariantBadge\" hidden></span>\n                <span class=\"ks-outfit-override-badge\" data-field=\"roleOutfitOverrideBadge\" hidden>已微调</span>\n              </div>\n\n            </div>\n            <div class=\"ks-status-outfit-grid\" data-field=\"roleOutfitGrid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"appearance\"><span>外貌</span><strong data-field=\"roleAppearance\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"top\"><span>上装</span><strong data-field=\"outfitTop\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"bottom\"><span>下装</span><strong data-field=\"outfitBottom\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"accessory\"><span>饰品</span><strong data-field=\"outfitAccessory\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-outfit-cell=\"other\" hidden><span>其他</span><strong data-field=\"outfitOther\">未记录</strong></div>\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-outfit-cell=\"fallbackOutfit\" hidden><span>服装</span><strong data-field=\"roleOutfitFallback\">未记录</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>能力与特长</h4>\n            <div class=\"ks-status-list\" data-field=\"roleAbilities\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>人际关系线索</h4>\n            <div class=\"ks-status-list\" data-field=\"roleRelationships\"></div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"privateProfile\" data-ks-safe=\"false\" hidden>\n            <h4>私密档案</h4>\n            <div class=\"ks-status-detail-grid\">\n              <div class=\"ks-status-detail ks-status-detail--wide\" data-ks-detail=\"sexExperience\"><span>性爱经验</span><strong data-field=\"sexExperience\">未记录</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"persistentMarks\"><span>持久痕迹</span><strong data-field=\"persistentMarks\">无</strong></div>\n              <div class=\"ks-status-detail\" data-ks-detail=\"climaxTotal\"><span>累计高潮</span><strong data-field=\"climaxTotal\">0 次</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\" data-ks-section=\"sexLogs\" data-ks-safe=\"false\" hidden>\n            <h4>性爱日志</h4>\n            <div class=\"ks-status-log-summary\" data-field=\"sexLogSummary\">共 0 场 · 累计高潮 0 次</div>\n            <details class=\"ks-sex-log-details\" data-field=\"sexLogDetails\">\n              <summary class=\"ks-sex-log-toggle\">展开场次记录</summary>\n              <div class=\"ks-status-log\" data-field=\"sexLogs\"></div>\n            </details>\n          </section>\n          <div data-field=\"roleLink\"></div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"inventory\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"inventoryContent\">\n          <div data-field=\"bagView\" class=\"ks-hub-row\"></div>\n          <section class=\"ks-status-section\">\n            <h4>技能与战前准备</h4>\n            <div data-field=\"inventorySkills\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>装备与背包</h4>\n            <div class=\"ks-inv-toolbar\">\n              <input type=\"search\" class=\"ks-inv-search\" data-ks-inv-search=\"1\" placeholder=\"搜索装备 / 背包 / 素材…\" aria-label=\"搜索物品\">\n              <div class=\"ks-inv-filters\" role=\"group\" aria-label=\"物品筛选\">\n                <button type=\"button\" class=\"ks-inv-chip is-active\" data-ks-inv-filter=\"all\" aria-pressed=\"true\">全部</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipped\" aria-pressed=\"false\">已装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"starred\" aria-pressed=\"false\">已标星</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"equipment\" aria-pressed=\"false\">装备</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"backpack\" aria-pressed=\"false\">背包</button>\n                <button type=\"button\" class=\"ks-inv-chip\" data-ks-inv-filter=\"materials\" aria-pressed=\"false\">素材</button>\n              </div>\n            </div>\n            <div class=\"ks-status-list ks-inv-list\" data-field=\"inventoryItems\"></div>\n          </section>\n          <div data-field=\"playerWealth\">\n          <section class=\"ks-status-section\">\n            <h4 data-field=\"walletTitle\">我的钱包</h4>\n            <div class=\"ks-status-currencies\" data-field=\"currencies\"></div>\n            <div class=\"ks-portfolio-summary\" data-field=\"portfolioSummary\"></div>\n          </section>\n          <section class=\"ks-status-section ks-assets-section\" data-ks-assets-section=\"1\">\n            <div class=\"ks-status-sec-head\">\n              <h4 data-field=\"assetsSectionTitle\">名下资产与经营</h4>\n              <button type=\"button\" class=\"ks-status-quick-button ks-asset-settle-btn\" data-ks-action=\"settle-assets\" data-ks-status-action=\"settle-assets\" hidden>领取到期收益</button>\n            </div>\n            <div class=\"ks-assets-subtitle\" data-field=\"assetsSectionSubtitle\" hidden></div>\n            <div class=\"ks-assets-due-banner\" data-field=\"assetsDueBanner\" hidden></div>\n            <div class=\"ks-asset-groups\" data-field=\"assetGroups\"></div>\n          </section>\n          </div>\n        </div>\n      </section>\n      <section class=\"ks-status-pane\" data-ks-pane=\"plot\" role=\"tabpanel\" hidden>\n        <div class=\"ks-status-status-content\" data-field=\"plotContent\">\n          <section class=\"ks-status-section\">\n            <h4>当前世界与章节</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-kv=\"version\"><span>原著设定基准</span><strong data-field=\"version\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"chapter\"><span>当前章节</span><strong data-field=\"chapter\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyLocation\" hidden><span>当前地点</span><strong data-field=\"storyLocation\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyTime\" hidden><span>当前时间</span><strong data-field=\"storyTime\">未记录</strong></div>\n              <div class=\"ks-status-kv\" data-ks-kv=\"storyMode\" hidden><span>游玩模式</span><strong data-field=\"storyMode\">主线</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>剧情推进</h4>\n            <div class=\"ks-status-kv-list\">\n              <div class=\"ks-status-kv\" data-ks-micro-edit=\"goal\"><span>当前目标</span><div class=\"ks-status-inline-edit\"><strong data-field=\"goal\">未设置</strong></div></div>\n              <div class=\"ks-status-kv\"><span>当前事件</span><strong data-field=\"event\">暂无进行中事件</strong></div>\n              <div class=\"ks-status-kv\"><span>上一事件</span><strong data-field=\"lastEvent\">无</strong></div>\n            </div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>已激活暗线 / 关键节点</h4>\n            <div class=\"ks-status-list\" data-field=\"storyTriggers\"></div>\n          </section>\n          <section class=\"ks-status-section\">\n            <h4>世界线变化</h4>\n            <div class=\"ks-status-list\" data-field=\"worldlineChanges\"></div>\n          </section>\n        </div>\n      </section>\n    </div>\n  </div>\n  <nav class=\"ks-status-footer\" style=\"--ks-status-tab-count:5\" role=\"tablist\" aria-label=\"状态栏分区\">\n    <button type=\"button\" class=\"ks-status-tab is-active\" data-ks-tab=\"overview\" role=\"tab\" aria-selected=\"true\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◎</span><span>概览</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"roles\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">◉</span><span>角色</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"inventory\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▣</span><span>持有</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-status-action=\"open-options-drawer\" aria-haspopup=\"dialog\" title=\"本轮行动选项\"><span>选项</span><span data-field=\"actionOptionsCount\">0</span></button>\n    <button type=\"button\" class=\"ks-status-tab\" data-ks-tab=\"plot\" role=\"tab\" aria-selected=\"false\"><span class=\"ks-status-tab-icon\" aria-hidden=\"true\">▤</span><span>剧情</span></button>\n  </nav>\n  </div>\n</div>\n";
 
   // =========================================================================
   // 0. Hot-Reload Guard & Safe Runtime Fallbacks
@@ -11035,8 +11043,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     try { HOST.__KS_CONSOLE__.destroy(); } catch {}
   }
 
-  const KS_CONSOLE_VERSION = '0.7.14';
-  const KS_CHANGELOG = {"schemaVersion":1,"releases":[{"version":"0.7.14","date":"2027-01-02","title":"剥离状态栏与局部正则内联样式（彻底兼容第三方阅读/前端美化插件）","highlights":["彻底剥离状态栏正则模板（原 415 行内联 <style>）及全部 5 份局部正则模板中的内联样式，统一收归控制台 #ks-console-style 单一真源注入，保持桌面端与手机端视觉 1px 不变，同时每楼大幅瘦身。","解决手机端安装第三方阅读美化插件（如底部带目录/阅读/滚读/沉浸栏的扩展）或开启前端 HTML 渲染时，开局大厅与消息楼层被误判拦截而整楼白屏的问题（状态栏局部正则已去 <style> 瘦身，遇阅读插件白屏的旧卡玩家重导新版轻卡后生效）。"],"sections":{"第三方阅读与前端插件兼容性修复":["状态栏模板（status-bar-shell.html）与 5 份局部正则替换模板全面改为纯 HTML 骨架（0 个 <style>、0 个 <script>），彻底消除第三方扩展检测消息内联样式触发沙箱拦截/白屏的隐患。","原有状态栏基底布局、宿主主题变量、双前缀（.ks-*/.custom-ks-*）与 5 份正则挂件样式全部无损迁入 02_ks_console.js 统一注入，视觉排版与响应行为保持一致。"]}},{"version":"0.7.13","date":"2027-01-02","title":"重构好感度与信任度「前快、中稳、后重分量」梯度曲线","highlights":["优化好感度增长节奏：解除旧版 50 好感直接锁死成“仅重大事件变动”的硬墙，改为四段梯度（<30 破冰快熟、30~59 日常并肩稳步升温、60~84 走心独处与照拂推进、>=85 重大誓约与生死相托精修），前期 3~6 轮有效互动即可自然熟络，不再玩上百楼依然停在十几好感。","同步优化信任度三段梯度（<40 守诺搭手快速破冰、40~74 可靠配合稳步提升、>=75 重大考验精修），保留情欲度只增不减与三轴独立原则。"],"sections":{"数值成长节奏优化":["好感度更新规则升级为四段梯度（<30 / 30~59 / 60~84 / >=85），正面有效互动不再被压缩在 +0/+1，负面冒犯与背叛仍按轻重明确扣分。","信任度更新规则升级为三段梯度（<40 / 40~74 / >=75），撒谎违约与背叛仍保持 -10~-30 明显回落。"]}},{"version":"0.7.12","date":"2027-01-02","title":"修复思考块误提状态栏标签撑破灰框 + 根治长存档手机回复收尾卡顿","highlights":["收紧「状态栏界面」渲染正则边界：现在仅渲染独立成行的真正状态栏占位符，彻底杜绝 AI 在思考块或反引号说明里顺口提及 <StatusPlaceHolderImpl/> 时把整楼撑成一片全灰空白框。","为小手机楼层分支签名（phoneSourceBranch）实装零迁移的增量前缀哈希缓存，并将回复收尾后的主动来信与标签巡检错峰移至空闲帧执行，显著缓解 170 楼以上大存档在手机端回复结束时的卡顿。"],"sections":{"状态栏渲染正则防误触":["状态栏界面显示正则收紧为仅匹配独立整行（允许首尾空白与可选空格），不再误命中思考块行内文字或反引号中的占位标签示例。"],"长存档手机端流畅度优化":["小手机楼层分支签名改用增量前缀哈希缓存，结果与原公式 100% 逐字节一致（老存档零迁移），重复查询与追加新楼从 O(N×总字数) 降至平摊 O(1)，切档与销毁时自动释放缓存。","GENERATION_ENDED 后的主动来信判定与剧情标签回执巡检改为通过 requestIdleCallback / 220ms 错峰调度，让出宿主渲染收尾主线程帧并在切档/销毁时自动取消。"]}},{"version":"0.7.11","date":"2027-01-02","title":"收紧小手机主动来信至已结识角色 + 对话关系分寸硬约束防装熟","highlights":["修复小手机主动来信会把正文从未见过面的陌生角色拉进候选池的问题：现在只有正文已登场结识（在当前存档角色状态中）、已添加进手机联系人或已有私聊记录的角色，才会出现在主动来信名单并触发主动私信。","为小手机私聊与主动来信补齐明确的好感阶段、信任阶段与态度标注，并加入关系分寸硬约束：低好感或初识阶段（好感 < 30）必须保持礼貌克制或公事公办，不再无端“早安醒了吗”式自来熟寒暄。"],"sections":{"小手机主动来信与对话体验修复":["主动来信候选池与设置页名单严格收紧为已结识/已建立联络的角色，剔除仅因身处当前世界注册表而被无条件放行的陌生角色；未结识任何人时手动触发温和拦截并给出清晰大白话空态提示。","私聊与主动来信上下文显式带出已结识状态、好感与信任阶段名、默认初识态度（彻底消除裸 undefined）及防装熟分寸约束，让低好感与高好感语气层次分明。"]}},{"version":"0.7.10","date":"2027-01-01","title":"状态栏进档秒挂防“窄壳空板” + 慢源自动切备域与智能立绘预加载","highlights":["打开或切换存档时，状态栏会立刻全宽贴底并填入当前数据，不再苦等后台世界书与缓存任务；即使某项后台任务超时或报错，也不会把状态栏卡死成窄一截的空板子，且会在首屏短时间内自动补扫延迟出现的空壳。","立绘加载新增 4.5 秒慢源自动切换备用图床（国内主域卡顿转圈时自动切备域并记住最快线路），同时引入克制型智能预加载（优先预热当前角色的相邻变体、已解锁形态及在场同伴，严守安全模式不偷拉私密图，切换立绘更丝滑且不再 2 秒闪白）。"],"sections":{"状态栏首屏秒挂与自愈":["进档与切档时先同步执行全宽贴底与状态栏数据填充，再异步容错执行背景预热与世界书同步；后台有更新时再轻量补刷。","新增有限次渐进补扫（120ms / 450ms / 1200ms，就绪即停、零常驻轮询）与 #chat 重建自动重绑，消除偶发停在消息气泡内未水合的问题。"],"立绘双域慢源兜底与智能预加载":["双域图片加载超过 4.5 秒未完成时自动切换备用图床并记录慢源计数，解决海外或代理网络下主域转圈不报错导致立绘空白的问题。","当前主立绘加载完成后在空闲时段以最多 2 并发、24 张上限的 LRU 缓存预热相邻变体、其他已解锁形态、在场同伴（最多 4 人）及灯箱前后大图；开启安全模式时严格禁止预加载任何私密立绘，切换冷图不再 2 秒强切闪白。"]}},{"version":"0.7.9","date":"2027-01-01","title":"修复手机端状态栏展开角色列表后向上滑动顶部露出空白断层的问题","highlights":["修复手机端在「角色」页点击 ▾ 展开全部角色列表后，向上滑动时因底层立绘舞台被多行名单高度往下推而在顶部露出一截空白的问题：展开态立绘舞台现在自动归零贴顶，名单栏以不透明底色顺滑滚出视口、与立绘无缝衔接。","收起态单行吸顶角色栏保持原有 48px 避让高度不变，立绘头顶不会被吸顶栏遮挡。"],"sections":{"移动端状态栏显示修复":["手机端（mobile-hero）展开角色列表（.ks-hub-full / .custom-ks-hub-full）时，底层立绘舞台固定 top: 0 且不再写入展开高度到 --ks-roster-height，彻底消除上滑顶部空白断层。","保留收起态吸顶栏 48px 立绘顶距避让与角色栏不透明底色及 z-index: 16 层级，并补齐自动化防复发回归测试。"]}},{"version":"0.7.8","date":"2027-01-01","title":"卡提希娅「三权之剑独立拆装 + 完整双形态战斗技能组与主动显化机制技」三端对齐升级","highlights":["将卡提希娅的三权迅刀正式拆分为「神权之剑」「人权之剑」「异权之剑」三柄独立史诗武器，搭配「白蓝荆棘礼裙与离肩披袖」护甲及 3 件随身背包物品，注册表、详档与略档三端完全一致、支持各自独立穿戴与查看。","补齐卡提希娅完整 7 项精编战斗技能组：常态可用 4 项基础风潮技（分别绑定三柄迅刀与荆棘冠疗愈）+ 主动显化机制技「三权合一 · 显化芙露德莉斯」；切换至圣女「芙露德莉斯」后即时跃升 Lv.22、解锁「鸢尾风潮」与「看潮怒风哮之刃」并自动收起常态变身启动技。"],"sections":{"卡提希娅装备与双形态技能升级":["三端统一初始装备（4 件已装备：神权之剑 / 人权之剑 / 异权之剑 / 白蓝荆棘礼裙与离肩披袖）与背包（3 件：褪色旧木剑 / 刻名旧铜币 / 旅人麦饼干粮 ×3），彻底清零旧版合并写法。","常态技能栏含「以剑奉读此身」「此剑以人之名」「三剑之影」「圣女加冕之残响」与主动变身机制技「三权合一 · 显化芙露德莉斯」（含临时战力 +4、制空/抗性强化与大形态切换指引）；切至芙露德莉斯形态后自动解锁「鸢尾风潮」「看潮怒风哮之刃」并隐藏常态变身启动技。"]}},{"version":"0.7.7","date":"2027-01-01","title":"修复卡提希娅技能栏混入「异界探索反应」非技能文本 + 永久防复发门禁","highlights":["修复卡提希娅详档中自创非标一级标题「异界探索反应：」被角色解析器兜底识别并灌入状态栏技能栏的问题，将其下 3 条内容完整无损并入标准区块「特点：」，使技能栏严格仅保留 6 项真实战斗与共鸣能力。","在离线质量门禁 Gate D 中新增角色档案非标一级小节永久拦截校验，杜绝后续新角色或精修档案再次把非技能段落误塞进技能栏。"],"sections":{"角色档案与防复发门禁":["卡提希娅详档（0900）移除非标一级标题「异界探索反应：」，无损并入「特点：」，解析后 extraAbilities 归零、abilitiesMap 精确保留 6 项战斗/共鸣能力。","Gate D 永久拦截全卡任意角色档案中未在标准白名单内的一级小节标题，并补齐自动化正反回归测试。"]}},{"version":"0.7.6","date":"2027-01-01","title":"根治开局设置抽卡券后进局变成 15 枚的全部 4 处路径（重名世界书 / 聊天变量槽 / 恢复默认资金 / 学院切身份与未失焦提交）","highlights":["修复用户导入或重导角色卡后因世界书名变成「健达情趣蛋」「健达情趣蛋 (1)」等导致 MVU 在首轮重跑 [InitVar] 把自定义抽卡券覆盖回默认 10 枚（叠加首轮 5 枚变成 15 枚）的根因：0 楼锁定现在会动态收集并标记当前角色与聊天绑定的全部世界书名，并同步刷新已有聊天级变量槽。","修复开局大厅「恢复默认资金」按钮误重置抽卡券、《学院生存记》切身份/切章节整包删掉抽卡券、以及填完数字未失焦直接点「锁定开局」可能丢值的 3 处前端路径。"],"sections":{"开局抽卡券稳定性根治":["0 楼锁定开局时，动态收集角色当前绑定的主/附加世界书、聊天绑定世界书、默认世界书名与角色卡名，一并写入 initialized_lorebooks（保持新版 MVU 对象格式兼容），防止改名或重导卡后首轮被 MVU 重跑初始变量洗回 10 枚。","若酒馆启用了聊天级变量槽（兼容性：更新到聊天变量），锁定 0 楼后同步对齐写入聊天变量槽，杜绝旧 10 枚残留。","「恢复默认资金」现在仅重置当前世界的现金与本地特色币，保留玩家已填的初始抽卡券数量；《学院生存记》切换身份或章节时仅重置普伦金币，不再误删抽卡券；点击「锁定开局」前自动兜底回读输入框最新数值，无需先点空白处失焦。"]}},{"version":"0.7.5","date":"2027-01-01","title":"卡提希娅双形态战力/专属技能/旗舰详档升级 + 永久防返工与去 AI 味质量防线","highlights":["修复多形态角色在状态栏切换形态时战力等级未即时刷新的问题（卡提希娅 Lv.18 ↔ Lv.22、爱弥斯 Lv.17 ↔ Lv.20、叶瞬光 Lv.17 ↔ Lv.21、焰/光/觉醒圣杯 Lv.19 ↔ Lv.20 ↔ Lv.23 等全部多形态角色均即时同步），并为卡提希娅补齐芙露德莉斯专属大招「鸢尾风潮」与「看潮怒风哮之刃」。","对照官方立绘与游戏 3D 建模，彻底重写校准「星海特邀」全 16 位角色（重点修复卡提希娅黑蓝露肩礼裙/系带高跟凉鞋、芙露德莉斯裸足黑蓝镂空长裙、爱弥斯胸口发光波动爱心、叶瞬光绯红瞳/大垂耳/黄领枫叶旗袍、仪玄明黄云纹短外套与胸痣、星见雅黑领带、安柏红夹克红袜白靴、神裂棕白牛仔靴及异度诸位角色）三端装束，同步将卡提希娅详/略档升级为旗舰活人感版本并清理 7 处破第四面墙字眼。"],"sections":{"战斗与角色体验升级":["点击状态栏形态切换按钮时立即重算并刷新战力基准与当前战斗力（完整保留战力折损、契合度修正与玩家手动覆盖边界），无需等到下一轮对话。","卡提希娅双形态战斗招式正式区分：常态以「以剑奉读此身」三权迅刀风蚀连斩为主，显化为「芙露德莉斯」后即时解锁专属大招「鸢尾风潮」与「看潮怒风哮之刃」。","全面扩写卡提希娅详档并精修略档，补足二十年孤塔脱节细节、日常饮食偏好、缝手指偶与夜里擦鞘、双形态记忆连贯及多场景原声对白，同步清理星海特邀 7 处破第四面墙字眼。"],"星海特邀全员官方装束三端校准":["逐一核对官方图床实图与游戏 3D 建模，重写修复卡提希娅（彻底清除旧版误写的斗篷与深色长靴，还原精灵尖耳、额心声痕、黑蓝露肩挂脖礼裙、离肩星纱披袖与白蓝金系带高跟凉鞋）与芙露德莉斯（内挑冰蓝及踝金发、银灰刃片护肩护腕、镂空荆棘黑蓝露背长裙与赤足）双形态三端描述。","同步排查并校准其余 13 位星海特邀失实装束：爱弥斯（胸口发光波动爱心核与机兵心形声波核心）、叶瞬光（绯红双眸、棕色大垂耳、黄领黑底金枫叶削肩旗袍与明心境黑白霜雪配色）、仪玄（明黄浮雕云纹短外套、刘海黑色折线发夹与胸口黑痣）、星见雅（墨青羽织与黑色细领带、左臂粗红绳结）、安柏（鲜红连帽短夹克、深棕短裤、深红过膝袜与白底金边长靴）、神裂火织（棕白拼色长筒牛仔靴）、芙莉莲（黑白横条纹打底衫）及异度之刃角色（焰红短裤、光白金短裙、尼娅白红巫女装红靴、弥央长袖白夹克、优妮黑绿连体战服与运动鞋、火光巫女风短礼衣）。"],"质量防线":["新增去 AI 味静态扫描工具并加固破第四面墙元词、特邀角色装束防回退、多形态键名对齐与卡池 UI 文案一致自动校验门禁，把防返工机制固化进开发规范。"]}},{"version":"0.7.4","date":"2027-01-01","title":"视觉统一与体验热修：52 位高清头像同步、桌面竖版立绘左文右图防遮挡、跨界高好感态度修正","highlights":["修复《无职转生》（14 位）、《影之实力者》（19 位）、《明日方舟：终末地》（18 位）与《白银之城》绊生（1 位）共 52 位已换高清 .webp 立绘角色的头像及 17 项多形态头像仍停留在早期旧版 .png 抠图的问题，统一切换为对应高清竖版立绘并对齐头部居中裁切口径。","修复桌面端仅有竖版立绘（如星海特邀角色或无横图角色）时黑色状态栏卡片 100% 遮挡立绘的问题，改为「左文 53% / 右立绘 47%」分栏并配柔和过渡遮罩；同步修复「旧识挚友」「宿命结缘」入队时当前态度被硬覆盖成低好感文案的问题。"],"sections":{"视觉统一 · 头像与多形态同步":["同步替换《无职转生》希露菲叶特（幼年/菲兹学长/婚后）、洛琪希（家庭教师/魔大教授）、艾莉丝（少年旅途/狂剑王）、塞妮丝（常态）、七星静香（白面具/摘面具）与《影之实力者》贝塔、伽玛、伊普西隆、萝丝（萝丝·奥里亚纳/编号666）、西野茜（西野茜/编号712）等全部 17 项多形态头像及主角预设/跨界池头像。","《明日方舟：终末地》18 位已换高清立绘干员及《白银之城》绊生同步对齐头部居中裁切（fullbody）；清理图床中 59 条不再被引用的旧版 .png 头像条目（保留未换图男角色与塞妮丝静默期既有图床），并新增自动校验门禁防止后续同步新批次立绘时漏更头像。"],"问题修复 · 舞台分栏与态度档位":["桌面端在仅有竖版立绘（layout-a）的概览与角色页签启用与横版影院模式同级的「左文 53% / 右图 47%」分栏展示，彻底避免黑色面板盖住角色立绘主体，同时保持纯赏全居中与手机端布局不受影响。","修复跨界同伴入队与建立联络时传入原因后态度前四段被误覆盖为低好感模板的问题，现在「宿命结缘（60 友善）」「旧识挚友（75 心动）」入队时语气、行为与边界均完整匹配对应好感档位。"]}},{"version":"0.7.3","date":"2027-01-01","title":"新增「星海特邀」独立跨界嘉宾架构，16 位高人气特邀女角（21 形态）加入六界跨界抽卡池","highlights":["新增独立跨界嘉宾体系「星海特邀（guest-stars）」：不占用开局 6 大可玩世界与见闻录下拉框，专属云端世界书分片平时 0 挂载（0 上下文 Token），仅在抽中或召唤特邀角色时按需自动挂载。","16 位高人气特邀全女 SSR（共 21 个形态）全面加入全部 6 座世界的跨界角色 UP 池并支持心愿定轨：含卡提希娅/芙露德莉斯、爱弥斯/隧者兵装、叶瞬光/明心境、仪玄、星见雅、芙莉莲、安柏、神裂火织、御坂美琴、全新创作的稻妻烟花匠人宵宫，以及《异度之刃》精选 6 位（焰/光/觉醒圣杯三形态一体、觉醒异刃态尼娅、弥央、优妮、A、火光）。"],"sections":{"星海特邀 · 16 位跨界 SSR":["全 6 座世界的跨界角色 UP 池自动汇入全部 16 位星海特邀女角（全卡跨界精选 SSR 由 32 位扩充至 48 位，保持全女、全 SSR），抽卡结果、定轨清单与待命列表同步标注每位特邀角色的原作来源标签。","卡提希娅（卡提希娅 / 芙露德莉斯）、爱弥斯（爱弥斯 / 爱弥斯·隧者兵装）、叶瞬光（叶瞬光 / 叶瞬光·明心境）与焰（焰 / 光 / 觉醒圣杯）均支持在状态栏自由切换形态，形态外观与立绘同步联动。","为卡提希娅、爱弥斯、叶瞬光、仪玄、星见雅、芙莉莲、安柏、神裂火织与御坂美琴接入 24 条双域过渡头像与立绘；全新创作宵宫 5,000+ 字详档与精炼略档，并迁移《异度之刃》6 位精选角色（严禁外链失效图床，暂用主题姓名徽章兜底）。"],"按需云端分片挂载":["打包新增独立按需世界书分片 worldbooks/guest-stars.<hash>.json（32 份详略双档角色世界书），平时保持未挂载、零上下文负担；抽中或部署任意特邀角色（以及载入已有特邀同伴的存档）时自动补挂分片并启用对应详略档。"]}},{"version":"0.7.2","date":"2027-01-01","title":"通讯终端新增零剧透世界百科「见闻录」，随时查阅六界法则、道具与地标","highlights":["小手机（通讯终端）新增轻量纯前端应用「见闻录」（桌面图标与「更多」页同步提供入口，保留老用户既有桌面排序并自动显示新应用），零上下文 Token 占用、零 LLM 消耗，游玩途中随时查阅。","严格执行防剧透白名单 + 硬黑名单隔离：仅放行公开体系法则、货币道具与地点风物，彻底屏蔽表里身份/剧透隔离规则、剧情章节、角色秘密档案与系统脚本；支持一键切换六座世界只读预览、关键词秒搜（同步检索原触发词与别名）及一键复制词条名回对话打听。"],"sections":{"新增功能 · 见闻录":["直接复用现有世界书数据（云端轻卡切换未挂载世界时走纯内存只读分片预览，绝不污染或修改当前存档的酒馆世界书挂载状态；离线卡直接按世界筛选），零额外包体膨胀、零双重维护。","自动洗版去除 XML 外壳、机读元信息行与给 AI 看的落笔约束，展示清晰的分类徽章（体系法则 / 货币道具 / 地点风物）、适用范围/用途小标签、分段正文与「复制名称」快捷按钮。","顶部提供世界切换下拉框、分类页签（全部 / 体系法则 / 货币道具 / 地点风物）与实时关键词搜索框，兼容桌面宽屏与手机 360px 窄屏。"]}},{"version":"0.7.1","date":"2026-12-31","title":"新增「恋爱对象偏好」分轨控制，补全《学院生存记》道具体系并拓宽六界日常检索词","highlights":["新增「恋爱对象偏好」控制（默认「异性优先」，可在状态栏「概览 → 偏好设置」里随时切换「异性优先 / 仅女性 / 仅男性 / 全员可恋爱」），同性或非恋爱向角色高好感默认走知己 / 莫逆之交 / 生死之交挚友轨，不再硬发心动告白。","补全《三流反派的学院生存记》中低阶魔工制品、炼金药剂、三大学部课程书目与采买渠道（明确本世界主流以魔工学实体制品、预刻法阵与炼金药剂为主，极少传统施法纸卷轴）。","全面拓宽六个世界的力量规则（RULE-001）与货币道具资源（RES-001/002/003）日常触发词，逛商店、书店、图书馆、杂货店、铁匠铺或打听法阵药剂时不再漏触发世界书。"],"sections":{"情感关系分轨与偏好控制":["在状态栏「概览 → 偏好设置」新增「恋爱偏好」下拉框，支持「异性优先（同性走挚友轨）」「仅女性」「仅男性」「全员可恋爱」四档即时切换，切换后立即持久落盘并同步刷新全部角色的关系阶段显示；旧存档缺省自动按「异性优先」生效。","非恋爱轨高好感三档升级为知己（70~84，默契深厚、彼此照应）、莫逆之交（85~94，推心置腹、并肩护短）与生死之交（95~100，过命袍泽、无条件托付）；低/中好感（-100~69）与恋爱轨保持一致。","同步更新在场角色动态监视器（0005）与世界观行为规则（0012）：仅符合恋爱偏好或已带暧昧标签的角色在好感 > 80 时输出「心动告白窗口」，挚友轨角色改为挚友默契提示，杜绝给同性铁哥们强发告白提示。"],"世界书内容补全与日常触发优化":["扩充《三流反派的学院生存记》的魔导具与药剂图鉴（EAS-RES-002）、力量与课程体系（EAS-RULE-001）和工坊采买渠道（EAS-RES-003）：补入克雷格尔魔法墨水、钩爪手、投光球、微弱风力发生器、温室化水晶球、山回响噪音发生器、奥尼亚的火焰陷阱、特洛斯的寒霜祝福、赫尔戈的飞鞋、幻影圆盘、魔力相位转换器/分离器/净化器、烟雾云/镇静/聚集/钢铁岩石药剂及强化药剂瓶工艺，补齐魔工学四档品阶与防量产衰减、三大学部专业课与《元素学概论》《魔物生态学概论》书目。","保留原有全部专有名词与防剧透边界不变，为全六座世界的规则与货币/道具资源条目补齐商店、杂货店、书店、图书馆、商业街、物价、魔法、法阵、装备、药剂、铁匠铺等玩家探索高频日常触发词。"]}},{"version":"0.7.0","date":"2026-12-31","title":"第六世界《RWBY》首批 25 位角色高清立绘与 4 张大场景实装，修复日常物品误长情报技能树","highlights":["第六世界《RWBY》正式实装首批 25 位角色高清竖/横双版主立绘、210 套多场景换装变体与 4 张高清大场景（信标学院、溪谷市夜景、翡翠森林遗迹与擎天浮空都市），六座世界至此全部实现有图可赏。","《RWBY》跨界精选 5 位 SSR 女主同步接通高清立绘，全部 66 套亲密变体严格接入安全模式一键隐藏保护，余下 5 位暂未出图配角保持清爽姓名徽章兜底。","修复空白羊皮纸、基础魔法教材等普通日常消耗品/书籍/杂物在物品详情里凭空冒出「情报」技能树的问题，真实武器、护甲、卷轴、秘典与玩家手动编辑积木不受影响。"],"sections":{"RWBY 高清立绘与场景实装":["接入 474 条《RWBY》双域高清图床外链（235 竖版 + 235 横版 + 4 场景），覆盖露比、魏丝、布蕾克、阳、琵菈、妮奥、潘妮、诺拉、馨德、爱美拉德、温特、菲薇特、蕾文、格琳达、可可、桑玛、塞勒姆及强、烈莲、克罗、奥兹平、艾恩伍德、罗曼、亚当、孙共 25 位角色，并保持全卡规范中文译名一致。","开局大厅与场景轮换默认加载信标学院悬崖主校舍与中心广场，支持在信标学院、溪谷市夜景、翡翠森林古神殿与擎天浮空都市四张壁纸间自由切换。","210 套换装与差分变体（含 66 套严格受老板键安全模式保护的亲密变体）同步打通状态栏、开局同伴弹窗与通讯终端大图灯箱。"],"问题修复":["修正背包/持有物品的默认战斗积木编译逻辑：不再对未命中战斗特征的普通日常物品兜底塞入「情报」积木，空白羊皮纸、教材、日常杂物详情页不再凭空渲染技能树与招式解读，同时保留真实战斗装备/卷轴/秘典编译以及手动点击「编辑积木」自定义能力。"]}},{"version":"0.6.9","date":"2026-12-31","title":"据点盖房扩建与改造自动同步资产列表，补全六世界主币变量规则","highlights":["补全了核心变量更新规则中对房产与据点资产的动态维护要求：以后在剧情里盖新房、扩建翻修、施工打地基、加装设施、损坏重建、买断或搬家，都会当轮同步更新资产列表里的名称、格局、状态与估值，不再卡在开局初始模板。","同步补全了全部六座世界的本地主币更新规则（新增《三流反派的学院生存记》特洛斯银币与《RWBY》连），并兼容「房产」与「住房/店铺/载具」资产类型写法。"],"sections":{"变量规则更新":["在核心变量更新规则中明确：凡剧情对自有或租住据点、木屋、宅邸、店铺或载具发生新建、扩建、地基与结构施工、修缮升级、加装重要设施、损坏重建、买断或搬迁时，当轮必须同步更新对应资产条目的显示名、格局摘要、描述、状态、位置、估值与标签；买断后改为自有并同步调整房租收支。","核心经济标尺说明从四世界补齐为完整六世界本地主币（白银之城=盎司、影之实力者=索尼、终末地=折金票、无职转生=阿斯拉铜币、三流反派的学院生存记=特洛斯银币、RWBY=连），并同步兼容「房产」资产类型。"]}},{"version":"0.6.8","date":"2026-12-31","title":"在场同行角色一律加载详版档案，跨界池换上爱丽儿达成全女 SSR 精选","highlights":["修复多位角色同时在场时，排在字母表后面的在场同伴（如耶妮卡）被自动详细角色上限误降级为略版的问题，现在所有真正在场参与剧情的角色一律直接启用完整详版档案。","「自动详细角色上限」改为只限制不在场但近期被提及或刚离开的角色，并优先按近期提及与好感/信任亲密度排序，不再只按编号字母顺序排挤热门角色。","跨界角色池将无职转生名额中的奥尔斯蒂德替换为爱丽儿，六座世界 32 位跨界精选 SSR 现已全员为高人气女角色，同时统一更新了概率调节面板与信标获取页的档位文案。"],"sections":{"问题修复":["所有当前在场参与剧情的自动候选角色现在直接启用详版世界书、关闭略版，不再占用也不受自动详细角色上限截断。","不在场但因近期对话提及或驻留回合触发的额外详版候选仍受自动详细角色上限约束，同级排序改为优先参考近期提及、好感与信任亲密度、详版优先级及同世界权重，避免编号靠后的角色永久垫底。"],"卡池与文案微调":["无职转生跨界角色池将奥尔斯蒂德替换为爱丽儿·阿涅莫伊·阿斯拉（SSR），六界 32 位跨界精选 SSR 全员为高人气女角色；筛选页仍保留「仅抽女角色（屏蔽男角色）」开关以兼容本家入队男角色共鸣与未来扩展。","角色池概率调节面板标签统一修正为「SSR（角色 / 本家共鸣）」「SR（武装 / 秘典）」「R（补给 / 装备）」，信标获取说明中「共鸣礼匣折算」精简展示为「SSR +5」（底层继续兼容旧存档 SR/R 礼匣折算）。"]}},{"version":"0.6.7","date":"2026-12-31","title":"修复开局秒锁变量偶发重置，跨界结缘升级全 SSR 精选与本家羁绊共鸣","highlights":["修好了新聊天刚进大厅立刻点「锁定开局」时，0 楼变量偶发被新版 MVU 重置回白银之城默认 1500 盎司与 10 信标的问题，异步挂载世界书后再合入最新记录并采用新版对象格式。","六座世界跨界角色池精简为三十二位高人气全 SSR 精选，彻底清掉抽蓝抽紫蹦出的路人角色；同时当前世界已入队同行或好感满八十的本家角色会自动进池，抽中直发共鸣礼匣助你突破战力、拓印升品或领专武。","跨界结缘改为「新手首次十连必出 SSR」，首十连结束后恢复常规概率（SSR 2% / SR 12% / R 86%）与 30 抽硬保底（第 22 抽起递增，保留每 10 抽保底 SR 及以上），SR 档出跨界武装秘典、R 档出补给与基础装备。"],"sections":{"问题修复":["锁定开局时在云端世界书分片挂载与同步结束后会重新读取一次最新 0 楼 MVU 状态并合并既有世界书记录，空记录默认写入新版 MVU 原生对象格式，同时在桥接层防止对象与旧数组混并时意外降级覆盖，彻底杜绝新局秒锁后变量被洗白。"],"卡池重构与抽卡调优":["六座世界的跨界角色池精简为三十二位高人气顶流角色并统一升级为 SSR（白银 5 / 终末地 6 / 无职 5 / 影实 6 / 学院 5 / RWBY 5），角色池三档清爽分工：SSR 出异界精选角色与本家羁绊共鸣、SR 出跨界武装与秘典、R 出补给卷轴与基础装备，彻底告别蓝紫路人。","新增「本家羁绊共鸣」动态进池：当前世界中已入队同行或好感度达到 80 以上的本家角色（未被排除）会自动作为 SSR 出现在跨界角色 UP 池并支持心愿定轨，抽中后直接发放对应共鸣礼匣，且在定轨列表与抽卡结果页清晰标注「本家羁绊 · 共鸣」。","常规卡池默认基础概率调整为 SSR 2% / SR 12% / R 86%（仍可在概率面板自由修改），软保底第 22 抽起递增、硬保底 30 抽必出 SSR，保留每 10 抽至少 1 个 SR；新存档首次十连若前 9 抽未出金，第 10 抽必出 SSR，用过一次后自动隐藏海报提示标签，老存档按历史总抽数兼容。"]}},{"version":"0.6.6","date":"2026-12-31","title":"正式更名《健达情趣蛋》，换上红蔷薇无字专属新封面","highlights":["角色卡正式启用中文品牌名《健达情趣蛋》，开局大厅、剧情控制台、世界书控制台与云端更新窗口同步换上新门面标题。","换装红蔷薇无字专属高清封面，画面干净利落无遮挡文字，同步保留原有世界书绑定与老存档兼容不掉档。","角色卡简介同步更新为全部六座独立世界（白银之城、影之实力者、终末地、无职转生、学院生存记与 RWBY）。"],"sections":{"新增与优化":["角色卡封面替换为红蔷薇无字专属高清纯图，酒馆角色列表与卡面观感更完整统一。","角色卡展示名、开局加载提示、多世界开局大厅顶栏、剧情控制台、世界书控制与云端更新中心标题统一同步为《健达情趣蛋》品牌标识，底层世界书名、云端地址与存档键保持不变，老存档无缝延续。","云端世界书挂载识别同步兼容新旧中文卡名，同时将卡面简介补全为当前全部六座可玩世界。"]}},{"version":"0.6.5","date":"2026-12-31","title":"《三流反派的学院生存记》首批高清立绘与学院大场景上线","highlights":["《三流反派的学院生存记》首批十九位已登场角色接通了竖版全身立绘、宽屏横版大图与二百零三套多场景换装变体，开局选人、状态栏、通讯终端与跨界结缘池同步展示。","接入了西尔维尼亚学院全景、北部森林营地、奥菲利斯馆正厅与学生商业街四张高清大场景壁纸，开局大厅默认展示学院全景并支持右上角一键轮换。","克拉丽丝在第三章校内化名「凯莉·埃克内」期间会优先显示栗棕短发与红围巾风雪大衣的伪装形象，守住圣女真容不提前泄底；全部亲密立绘继续受安全模式一键隐藏保护。"],"sections":{"新增与优化":["耶妮卡、洛特尔、露西、克拉丽丝、贝尔、艾拉、佩妮亚、塔雅、埃尔维拉、安妮丝、阿黛尔、多萝西、塞拉哈、佩尔西卡、克莱尔、蕾切尔、埃德、泰利与直斯共十九位角色全部接入竖横双版高清图床与二百零三套差分变体，未出图的十一位配角继续保留清爽姓名徽章。","学院开局大厅默认加载西尔维尼亚学院全景大场景，可在右上角在学院全景、北林营地、奥菲利斯馆正厅与学生商业街之间自由切换，并同步保留主备双图床自动回退。","化名伪装期立绘机制打通开局同伴画廊、角色详情弹窗、状态栏与通讯终端：第三章主线查看「凯莉·埃克内」时只展示伪装立绘、不露出圣女真容与圣女变体标签，第四章起或自由模式自动解锁完整立绘与换装。"]}},{"version":"0.6.4","date":"2026-12-31","title":"《三流反派》与《RWBY》正文活人感与原作细节精修","highlights":["为《三流反派的学院生存记》与《RWBY》补齐了十二篇章节的场景氛围、日常物价与十处地点的空间细节，从北林营地、拉普拉斯面包店到信标学院宿舍和溪谷商业街都更有烟火气。","精修了这两个世界全部六十位角色的外貌描写、生活怪癖、人际分寸与原声语录，洗去生硬的提纲腔和套话，说话行事更贴近原作性格。","全篇严守原作正史译名与前期防剧透边界，早期章节和日常外貌绝不提前泄底关键身世与反转。"],"sections":{"新增与优化":["《三流反派的学院生存记》与《RWBY》十二篇章节补足了时令氛围、各方人物手头的琐事与真实事件脉络，十处重点地点补齐了建筑格局、室内陈设、常驻人群与日常消费物价。","两界全部六十位角色补写了源自原作的性格反差、行事习惯与三到四句高辨识度原声对白，区分平时、动怒与面对亲近之人时的语气节奏，同时保留原有的服装、随身行囊与身家设定不变。","统一清除了生硬套话、说明腔与翻译腔，严守信标、黑文、荫蔽、戮兽等正史译名及特洛斯银币、普伦金币等货币称呼，并守住早期章节的隐藏身份与伏笔防剧透底线。"]}},{"version":"0.6.3","date":"2026-12-31","title":"高阶技能评级更准，技能拼图顺眼不套娃","highlights":["复生、跨界再入、附身接管、灵魂互换与高额临时战力增幅现在会按实际分量评定品质，单次复生稳入史诗，复生加跨界再入稳入传说。","技能缩略拼图与节点画布改成了同一套顺序串联画法，不再把按步生效的效果画成分叉，也去掉了多余的重复起点框，分支排版居中对齐。"],"sections":{"修复与优化":["复生、跨界再入、附身接管、灵魂互换、高额临时战力增幅和余波延续补齐了评级分量，常规技能评级和预算不受影响。","技能缩略拼图按真实先后顺序逐个串联，只在条件、状态生效与退出、连招体等真正分支处分叉，并去掉了自带触发条件时多余的重复头节点。"]}},{"version":"0.6.2","date":"2026-12-30","title":"六页开局向导，电脑一屏看全","highlights":["开局大厅分成了六页。电脑上每页默认内容一屏看全，选世界、配资金、定身份都更从容。","同行伙伴每页展示六张大图。好感和信任只显示数字，点头像就能看全身立绘、切换形态，随手微调两人的关系。","住处和收支移到了资金旁边。启程前点总览里的任意一项，就能回去修改。"],"sections":{"新增与优化":["开局大厅分成了六页。电脑上每页默认内容一屏看全，选世界、配资金、定身份都更从容。","同行伙伴每页展示六张大图。好感和信任只显示数字，点头像就能看全身立绘、切换形态，随手微调两人的关系。","住处和收支移到了资金旁边。启程前点总览里的任意一项，就能回去修改。"]}},{"version":"0.6.1","date":"2026-12-30","title":"《RWBY》开放，去信标学院组队","highlights":["第六个世界《RWBY》开放了。扮演露比或自建猎人，从溪谷市的尘晶劫案出发，六章故事里有 30 位猎人、同伴和反派等你相遇。","带上连（Ⱡ）和精炼尘晶块，入住信标学院四人小队宿舍，或从帕奇岛木屋、溪谷公寓等住处里另挑一间。","六个世界的结缘池已互通。RWBY 高清立绘还在精修，暂用姓名徽章，后续可一键热更新补齐。"],"sections":{"新增与优化":["第六个世界《RWBY》开放了。扮演露比或自建猎人，从溪谷市的尘晶劫案出发，六章故事里有 30 位猎人、同伴和反派等你相遇。","带上连（Ⱡ）和精炼尘晶块，入住信标学院四人小队宿舍，或从帕奇岛木屋、溪谷公寓等住处里另挑一间。","六个世界的结缘池已互通。RWBY 高清立绘还在精修，暂用姓名徽章，后续可一键热更新补齐。"]}},{"version":"0.6.0","date":"2026-12-30","title":"第五个世界开放，去西尔维尼亚学院报到","highlights":["《三流反派的学院生存记》来了。六章故事、30 位角色，你可以扮演刚被除名的埃德，也可以自建学院生。","埃德带着两口旧木箱和一把匕首从北林起家。住营地或选宿舍，用特洛斯银币和普伦金币安排生活费、宿费和学费。","五个世界都能结识其他世界的伙伴、抽到异界奇物。学院角色的高清立绘还在精修，先用姓名徽章认人，后续可一键更新补齐。"],"sections":{"新增与优化":["《三流反派的学院生存记》来了。六章故事、30 位角色，你可以扮演刚被除名的埃德，也可以自建学院生。","埃德带着两口旧木箱和一把匕首从北林起家。住营地或选宿舍，用特洛斯银币和普伦金币安排生活费、宿费和学费。","五个世界都能结识其他世界的伙伴、抽到异界奇物。学院角色的高清立绘还在精修，先用姓名徽章认人，后续可一键更新补齐。"]}},{"version":"0.5.25","date":"2026-12-30","title":"开局捏人大厅焕新：四步分页、高清世界壁纸与角色立绘画廊","highlights":["开局大厅拆分为四步分页向导（选世界、定主角、挑同伴、看总览启程），不用再在一长页里来回翻找，随时可点顶部步骤条或上下一步自由跳转，已填档案与设定全都会保留。","全屏换上统一深色高对比界面，彻底消除切换不同世界时的文字撞色；每个世界都配有专属高清场景壁纸，点右上角还能随时切换同世界不同场景图。","初始同行者升级为大图立绘画廊并支持翻页与搜索，点立绘就能弹出角色档案窗欣赏高清大图、预览不同形态并微调好感与信任；终末地男、女管理员清晰区分，自建开局默认仅启用一位，同时也支持手动双开。"],"sections":{"新增与优化":["四步向导依次引导你选择世界与开篇章节、确定扮演身份与主角资料、挑选初始同行伙伴，并在最后一步集中核对进阶偏好与开局总览后一键启程。","四个世界默认铺满各自的高清场景壁纸（并支持一键轮换该世界其他经典场景），进入正式开局后的锁定摘要卡也会继续保留这份氛围。","同行者画廊每页展示六位角色的大图立绘，支持在「仅本章出场」「本世界全员」「仅看已选」间一键切换；就算停留在「仅本章出场」时输入搜索词，也会自动帮你跨全员查找并给出轻提示。","点击任意同行者立绘即可打开角色详情窗，查看高清大图、多形态预览、完整简介与中文态度阶梯，还能在窗内直接微调初始好感、信任与是否同行，修改即时同步到画廊。","原著主角去留里的「我顶替其剧情位」新增直白生效说明，一眼看懂谁的剧情由你接管、谁不会再重复出场；进阶选项里的「剔除指定配角」也开放了本世界全员非主角名单，支持搜索、筛选并把已剔除角色即时从同行者画廊移出。"],"问题修复":["修好了终末地同时出现两位「管理员」难以分辨、扮演自建角色时默认男女管理员同时在场的问题；现在明确标出男、女管理员并默认仅启用女管理员（仍允许按喜好手动同时保留两位），且不会误伤白银之城的双胞胎主角。","修好了切换不同世界后浅色字与浅色背景撞色发灰、难以看清的问题，同时去掉长列表上的重度透明模糊，在手机端滑动也更流畅清晰。"]}},{"version":"0.5.24","date":"2026-12-30","title":"待命名册、自由拼招与四世界身家房租重校","highlights":["小手机「结缘」有了专门的待命名册，抽到的同伴和奇物都长期记在账上，什么时候让他们露面、按「宿命结缘」「旧识挚友」还是「陌生初遇」开头，都由你自己挑。","战斗招式支持更自由的拼装玩法：能玩附身代打、灵魂互换、燃命爆发、有代价的复生，也能分别定下你和对手这回合要不要下死手。","真死了或跨去别的世界历练时，可以把眼前世界连同当时战局一并暂停冻住，去别处练完按需要带回成长再续上刚才那一幕；另外补齐了四个世界 149 位角色的身家，并加上租住据点和每月房租工资账本。"],"sections":{"新增与优化":["待命名册里能随时切换登场方式，重抽同行伙伴会持续累积共鸣层数（面板好感与信任仍按一百封顶）；奇物在安排和真正送到手前都会先核对背包里是不是还在手边。","技能工坊新添五套拿来就能改的示例招式，涵盖附身、互换、燃命和复生；状态栏、小手机与剧情提示同步统一判定谁在借体行动、谁此刻只是静止空壳。","「持有 → 资产」与小手机账本分开展示自有房产、租住据点和每月固定收支，房产估值、月租报价、买断扣款和房租结算均按各自所属世界的货币与时间分开算账；白银之城从事务所重开起步就会挂上莫格街三层带阁楼的租住洋楼和月租明细，跨越数月数年也会按到期顺序算清房租、收益、维护费与积蓄。","补全四个世界原本空钱包的 64 位角色并按各自身份重新校准全员身家与开局起步资金，同时给四个世界补齐了薪资、房租和整栋买断的参考物价。"],"问题修复":["修好了真死之后还能继续出手、原地冻结解冻就能复活、零库存或失败复生仍误扣道具和次数、冻结跨界与真结束战斗重复扣退场代价，以及切换世界时把不同货币当成同价或跨界错扣原世界房租的问题。","修好了渐进登场演完或跨界后反复提醒、阵亡角色与已消失奇物仍待演出、纯省略号占位回复提前消掉提醒、附身借招记错账、切模板串用每场次数限制、撤销跳章漏结战果，以及切换聊天或滑换回复时写错冻结存档的问题。"]}},{"version":"0.5.23","date":"2026-12-30","title":"云端更新中心与版本更新报告","highlights":["点「检查云端更新」就能看到当前版本、检查进度和同步结果。","一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"],"sections":{"新增与优化":["更新后可看本次亮点，选择继续对话或刷新页面。","断网时和离线备份卡上也能翻看历史日志。","世界书遇到冲突，可保留手改并打开世界书控制台。"],"问题修复":["同时核对多个来源，减少漏报刚发布的版本。","检查时再点一次，会回到进度窗口。"]}},{"version":"0.5.22","date":"2026-12-30","title":"四个世界的文风与角色对白精修","highlights":["新增可单独开关的「文风与去AI味规则」，按当前世界调整写法。","重写四个世界的部分设定与人物资料，减少套话，保留角色各自的脾气和说话习惯。"],"sections":{"新增与优化":["《明日方舟：终末地》24 份人物简介换回 37 句国服实录台词。","《想要成为影之实力者！》进一步区分希德在不同场合的口吻。《无职转生》调整了 11 位角色与玩家逐渐熟悉的过程。"],"问题修复":["修正《白银之城》四处可能提前透露后续案情的资料。","避免小手机把写作规则当成角色资料或剧情摘要。"]}},{"version":"0.5.21","date":"2026-12-29","title":"长对话里，发完消息跟住最新回复","highlights":["改善手机发送消息后画面突然往上跳、过一会儿又滑回来的问题。","回复还在生成时，想回看上文，直接往上翻就能停在阅读的位置。"],"sections":{"新增与优化":["最近四条状态栏提前排好，较早的记录滑到附近时再显示详情。","只有真正发出新消息才开始跟随回复。翻看旧消息不会触发自动滚底。"],"问题修复":["回复结束后才出现的状态栏也会计入页面高度，减少最后一段正文滑出视野的情况。"]}},{"version":"0.5.20","date":"2026-12-29","title":"打开长存档、切换页签和转账更顺手","highlights":["减少进入长对话、切换「角色」和「持有」时的卡顿。","小手机私聊和转账少了重复读取通讯录、保存聊天的等待。"],"sections":{"新增与优化":["先显示概览。点开人物档案或背包时，优先显示头像、基本信息和常用操作。","折叠的技能图第一次展开时再绘制，发送消息时也减少了旧状态栏的反复刷新。"],"问题修复":["打开转账核对单后切换回复，原来的操作不会再记到新分支。"]}},{"version":"0.5.19","date":"2026-12-29","title":"稳住发送消息前后的状态栏","highlights":["发送消息和逐段接收回复时，上一条状态栏尽量保持原来的高度和位置。","旧消息的状态栏会标明「只读」，仍能翻页查看当时的人物和物品。"],"sections":{"新增与优化":["状态栏转为只读时保留已打开的内容，停用微调、战前操作和旧选项。","缺少当时的存档会显示提示，避免把后来的人物状态算到之前的消息里。"],"问题修复":["修正较矮窗口里旧状态栏突然变高，以及翻页箭头移动时把聊天正文一起往上带的问题。"]}},{"version":"0.5.18","date":"2026-12-29","title":"两套抽卡演出与十连总览","highlights":["角色池点亮星门罗盘，武装与秘典池转动锻造星环，星轨颜色随抽到的奖励变化。","十连先结算再播放，可以随时跳过看总览，跳过不会重抽。"],"sections":{"新增与优化":["十连抽到 SSR 时可按顺序逐张看，没抽到时直接看十项奖励。手机总览分两列。","动效和提示音可分开设置。默认开启动效、关闭声音。"],"问题修复":["把新角色所需的世界书分开放到过场后加载，减少十连时的长时间卡顿。","切换聊天时隐藏上一档的抽卡结果，避免误操作。"]}},{"version":"0.5.17","date":"2026-12-29","title":"在线卡自动补齐旧存档的世界书","highlights":["重新导入在线卡后，进入旧对话会按当前作品和跨界角色补齐缺少的世界书。","进入或切换对话时，有更新才提醒。选「暂不更新」可以继续玩。"],"sections":{"新增与优化":["补齐资料后，按存档进度重新开启对应章节。下载失败可以重试。","《白银之城》第一章细化了角色在不同场景能亲眼看到的线索。"],"问题修复":["最后一条消息还没有状态时，会回看之前的有效记录。切换存档后，上一档的加载任务不会改动新档章节。"]}},{"version":"0.5.16","date":"2026-12-29","title":"双卡池、共鸣礼匣与技能工坊","highlights":["跨界角色与武装秘典分池抽取。抽到重复角色会得到共鸣礼匣，可选招、强化、领专武或换回抽卡券。","解锁新主线节点、完成角色事件、好感或信任首次达到指定数值、打赢正式战斗或领取委托奖励，都能获得跨界信标。"],"sections":{"新增与优化":["装备、技能和卷轴分为普通到传说五档。工坊会提示超出多少预算，也可开启自由编辑。","一次性卷轴在战斗中发动后消耗。永久秘典可以教给自己、在场角色或同行者。","抽卡页点「+ 获取」可查领券途径和记录。跨界信标单独列出，不再参与钱包换汇。","补充《白银之城》第一章线索，随调查进展逐步揭开。"],"问题修复":["学习目标已经会这招或已离开可选名单时，不会白白扣掉秘典。"]}},{"version":"0.5.15","date":"2026-12-29","title":"从角色页看钱包和关系变化","highlights":["点角色的钱包即可查看本人的现金、固定资产和总身家，抽卡券单独列出。","好感、信任和情欲会标出与上次记录相比涨了多少、降了多少。"],"sections":{"新增与优化":["首次见面或数值没变时不显示增减标记。手动微调后，差值也会跟着变。","头像栏换上独立底色。底栏依次为「概览、角色、持有、选项、剧情」，手机两侧给翻页箭头留出空间。"],"问题修复":["减少手机键盘弹出时状态栏被压矮的问题。","角色身份尚未揭晓时，钱包和搜索不会通过旧档代号泄露身份。"]}},{"version":"0.5.14","date":"2026-12-29","title":"装备效果、抽卡筛选与剧情来信","highlights":["装备穿上后生效，卸下或损坏后失效。技能和装备的效果可以在横向图里展开查看和编辑。","小手机来信会参考近期剧情和角色关系，每段会话都能单独设置背景。"],"sections":{"新增与优化":["点主角等级可以微调。查看持有物或选择技能归属时，可以按姓名、公开代号或作品搜索角色。","抽卡时可以把候选角色限定为女性，也可以单独屏蔽角色。所有角色都被屏蔽时不会扣券。","聊天背景可选角色立绘、图片链接或本地图片，也能调暗或恢复默认。"],"问题修复":["同步或重推聊天时保留完整消息，切换剧情分支后不再混入上一条分支迟到的来信。","修正部分衣物因描述里提到武器而被当成武器的问题。"]}}]};
+  const KS_CONSOLE_VERSION = '0.7.15';
+  const KS_CHANGELOG = {"schemaVersion":1,"releases":[{"version":"0.7.15","date":"2027-01-02","title":"AI切形态当轮即时同步、动态衣着显示、状态栏私密档案/性爱日志与剧情力量受限","highlights":["AI 本轮通过变量补丁切换角色多形态或施加/解除力量受限时，状态栏当轮即时重算战力等级、切换形态立绘与形态技能，不再慢一轮。","重排外貌与衣着展示优先级：玩家微调 > AI 随剧情更新的动态衣着（支持换装、解衣、赤裸、饰品摘除等「无/已摘除」变化）> 当前形态默认衣着，世界书升级对齐不再覆盖 AI 动态衣着。","状态栏角色页新增「私密档案」与「性爱日志」两个模块（无记录且非亲密状态自动隐藏、开启安全模式强制隐藏；老卡玩家若要获得新版状态栏里的「私密档案 / 性爱日志」DOM 骨架，请重导新版 v0.7.15 轻卡）。","新增剧情级「力量受限」机制（状态、折损等级 0~30、封禁技能/禁止变形、原因），状态栏实时显示受限徽章、扣减战力、置灰失效技能并锁定变形按钮；并同步校准卡提希娅荆棘冠摘除设定与芙露德莉斯 183cm 身高。"],"sections":{"多形态与衣着即时同步":["MVU 收尾链路（VARIABLE_UPDATE_ENDED / GENERATION_ENDED）新增全角色战力与形态当轮同步与落盘镜像，AI 切换当前形态或力量受限时无需等到下一轮即可刷新等级、形态高亮、立绘与技能列表。","修复外貌与衣着解析器在存在原著档案时忽略 AI 动态衣着的缺陷，明确区分占位词与「无 / 赤裸 / 已摘除」等真实脱卸状态；恢复默认按钮仍一键还原当前形态原装。"],"状态栏私密档案与剧情力量受限":["在状态栏角色页纯 HTML 骨架中新增「私密档案」（性爱经验、持久痕迹、累计高潮）与「性爱日志」（总场次汇总 + 倒序场次展开），无记录且非亲密状态自动隐藏，开启老板键安全模式立即隐藏；全部样式统一收归控制台单一真源，保持模板零 <style>/<script>。","在角色状态 Schema 与战力计算公式中新增「力量受限」支持，允许 AI 在失力、权能剥离、封印、魔力枯竭或重伤虚弱时实时扣减有效战力并置灰对应技能/变形按钮，剧情恢复后同轮还原。","校准星海特邀卡提希娅详档与注册表：补全荆棘冠被强行摘除后失去权能与力量极度退化的设定，并将芙露德莉斯常态身高统一修正为 183 厘米。"]}},{"version":"0.7.14","date":"2027-01-02","title":"剥离状态栏与局部正则内联样式（彻底兼容第三方阅读/前端美化插件）","highlights":["彻底剥离状态栏正则模板（原 415 行内联 <style>）及全部 5 份局部正则模板中的内联样式，统一收归控制台 #ks-console-style 单一真源注入，保持桌面端与手机端视觉 1px 不变，同时每楼大幅瘦身。","解决手机端安装第三方阅读美化插件（如底部带目录/阅读/滚读/沉浸栏的扩展）或开启前端 HTML 渲染时，开局大厅与消息楼层被误判拦截而整楼白屏的问题（状态栏局部正则已去 <style> 瘦身，遇阅读插件白屏的旧卡玩家重导新版轻卡后生效）。"],"sections":{"第三方阅读与前端插件兼容性修复":["状态栏模板（status-bar-shell.html）与 5 份局部正则替换模板全面改为纯 HTML 骨架（0 个 <style>、0 个 <script>），彻底消除第三方扩展检测消息内联样式触发沙箱拦截/白屏的隐患。","原有状态栏基底布局、宿主主题变量、双前缀（.ks-*/.custom-ks-*）与 5 份正则挂件样式全部无损迁入 02_ks_console.js 统一注入，视觉排版与响应行为保持一致。"]}},{"version":"0.7.13","date":"2027-01-02","title":"重构好感度与信任度「前快、中稳、后重分量」梯度曲线","highlights":["优化好感度增长节奏：解除旧版 50 好感直接锁死成“仅重大事件变动”的硬墙，改为四段梯度（<30 破冰快熟、30~59 日常并肩稳步升温、60~84 走心独处与照拂推进、>=85 重大誓约与生死相托精修），前期 3~6 轮有效互动即可自然熟络，不再玩上百楼依然停在十几好感。","同步优化信任度三段梯度（<40 守诺搭手快速破冰、40~74 可靠配合稳步提升、>=75 重大考验精修），保留情欲度只增不减与三轴独立原则。"],"sections":{"数值成长节奏优化":["好感度更新规则升级为四段梯度（<30 / 30~59 / 60~84 / >=85），正面有效互动不再被压缩在 +0/+1，负面冒犯与背叛仍按轻重明确扣分。","信任度更新规则升级为三段梯度（<40 / 40~74 / >=75），撒谎违约与背叛仍保持 -10~-30 明显回落。"]}},{"version":"0.7.12","date":"2027-01-02","title":"修复思考块误提状态栏标签撑破灰框 + 根治长存档手机回复收尾卡顿","highlights":["收紧「状态栏界面」渲染正则边界：现在仅渲染独立成行的真正状态栏占位符，彻底杜绝 AI 在思考块或反引号说明里顺口提及 <StatusPlaceHolderImpl/> 时把整楼撑成一片全灰空白框。","为小手机楼层分支签名（phoneSourceBranch）实装零迁移的增量前缀哈希缓存，并将回复收尾后的主动来信与标签巡检错峰移至空闲帧执行，显著缓解 170 楼以上大存档在手机端回复结束时的卡顿。"],"sections":{"状态栏渲染正则防误触":["状态栏界面显示正则收紧为仅匹配独立整行（允许首尾空白与可选空格），不再误命中思考块行内文字或反引号中的占位标签示例。"],"长存档手机端流畅度优化":["小手机楼层分支签名改用增量前缀哈希缓存，结果与原公式 100% 逐字节一致（老存档零迁移），重复查询与追加新楼从 O(N×总字数) 降至平摊 O(1)，切档与销毁时自动释放缓存。","GENERATION_ENDED 后的主动来信判定与剧情标签回执巡检改为通过 requestIdleCallback / 220ms 错峰调度，让出宿主渲染收尾主线程帧并在切档/销毁时自动取消。"]}},{"version":"0.7.11","date":"2027-01-02","title":"收紧小手机主动来信至已结识角色 + 对话关系分寸硬约束防装熟","highlights":["修复小手机主动来信会把正文从未见过面的陌生角色拉进候选池的问题：现在只有正文已登场结识（在当前存档角色状态中）、已添加进手机联系人或已有私聊记录的角色，才会出现在主动来信名单并触发主动私信。","为小手机私聊与主动来信补齐明确的好感阶段、信任阶段与态度标注，并加入关系分寸硬约束：低好感或初识阶段（好感 < 30）必须保持礼貌克制或公事公办，不再无端“早安醒了吗”式自来熟寒暄。"],"sections":{"小手机主动来信与对话体验修复":["主动来信候选池与设置页名单严格收紧为已结识/已建立联络的角色，剔除仅因身处当前世界注册表而被无条件放行的陌生角色；未结识任何人时手动触发温和拦截并给出清晰大白话空态提示。","私聊与主动来信上下文显式带出已结识状态、好感与信任阶段名、默认初识态度（彻底消除裸 undefined）及防装熟分寸约束，让低好感与高好感语气层次分明。"]}},{"version":"0.7.10","date":"2027-01-01","title":"状态栏进档秒挂防“窄壳空板” + 慢源自动切备域与智能立绘预加载","highlights":["打开或切换存档时，状态栏会立刻全宽贴底并填入当前数据，不再苦等后台世界书与缓存任务；即使某项后台任务超时或报错，也不会把状态栏卡死成窄一截的空板子，且会在首屏短时间内自动补扫延迟出现的空壳。","立绘加载新增 4.5 秒慢源自动切换备用图床（国内主域卡顿转圈时自动切备域并记住最快线路），同时引入克制型智能预加载（优先预热当前角色的相邻变体、已解锁形态及在场同伴，严守安全模式不偷拉私密图，切换立绘更丝滑且不再 2 秒闪白）。"],"sections":{"状态栏首屏秒挂与自愈":["进档与切档时先同步执行全宽贴底与状态栏数据填充，再异步容错执行背景预热与世界书同步；后台有更新时再轻量补刷。","新增有限次渐进补扫（120ms / 450ms / 1200ms，就绪即停、零常驻轮询）与 #chat 重建自动重绑，消除偶发停在消息气泡内未水合的问题。"],"立绘双域慢源兜底与智能预加载":["双域图片加载超过 4.5 秒未完成时自动切换备用图床并记录慢源计数，解决海外或代理网络下主域转圈不报错导致立绘空白的问题。","当前主立绘加载完成后在空闲时段以最多 2 并发、24 张上限的 LRU 缓存预热相邻变体、其他已解锁形态、在场同伴（最多 4 人）及灯箱前后大图；开启安全模式时严格禁止预加载任何私密立绘，切换冷图不再 2 秒强切闪白。"]}},{"version":"0.7.9","date":"2027-01-01","title":"修复手机端状态栏展开角色列表后向上滑动顶部露出空白断层的问题","highlights":["修复手机端在「角色」页点击 ▾ 展开全部角色列表后，向上滑动时因底层立绘舞台被多行名单高度往下推而在顶部露出一截空白的问题：展开态立绘舞台现在自动归零贴顶，名单栏以不透明底色顺滑滚出视口、与立绘无缝衔接。","收起态单行吸顶角色栏保持原有 48px 避让高度不变，立绘头顶不会被吸顶栏遮挡。"],"sections":{"移动端状态栏显示修复":["手机端（mobile-hero）展开角色列表（.ks-hub-full / .custom-ks-hub-full）时，底层立绘舞台固定 top: 0 且不再写入展开高度到 --ks-roster-height，彻底消除上滑顶部空白断层。","保留收起态吸顶栏 48px 立绘顶距避让与角色栏不透明底色及 z-index: 16 层级，并补齐自动化防复发回归测试。"]}},{"version":"0.7.8","date":"2027-01-01","title":"卡提希娅「三权之剑独立拆装 + 完整双形态战斗技能组与主动显化机制技」三端对齐升级","highlights":["将卡提希娅的三权迅刀正式拆分为「神权之剑」「人权之剑」「异权之剑」三柄独立史诗武器，搭配「白蓝荆棘礼裙与离肩披袖」护甲及 3 件随身背包物品，注册表、详档与略档三端完全一致、支持各自独立穿戴与查看。","补齐卡提希娅完整 7 项精编战斗技能组：常态可用 4 项基础风潮技（分别绑定三柄迅刀与荆棘冠疗愈）+ 主动显化机制技「三权合一 · 显化芙露德莉斯」；切换至圣女「芙露德莉斯」后即时跃升 Lv.22、解锁「鸢尾风潮」与「看潮怒风哮之刃」并自动收起常态变身启动技。"],"sections":{"卡提希娅装备与双形态技能升级":["三端统一初始装备（4 件已装备：神权之剑 / 人权之剑 / 异权之剑 / 白蓝荆棘礼裙与离肩披袖）与背包（3 件：褪色旧木剑 / 刻名旧铜币 / 旅人麦饼干粮 ×3），彻底清零旧版合并写法。","常态技能栏含「以剑奉读此身」「此剑以人之名」「三剑之影」「圣女加冕之残响」与主动变身机制技「三权合一 · 显化芙露德莉斯」（含临时战力 +4、制空/抗性强化与大形态切换指引）；切至芙露德莉斯形态后自动解锁「鸢尾风潮」「看潮怒风哮之刃」并隐藏常态变身启动技。"]}},{"version":"0.7.7","date":"2027-01-01","title":"修复卡提希娅技能栏混入「异界探索反应」非技能文本 + 永久防复发门禁","highlights":["修复卡提希娅详档中自创非标一级标题「异界探索反应：」被角色解析器兜底识别并灌入状态栏技能栏的问题，将其下 3 条内容完整无损并入标准区块「特点：」，使技能栏严格仅保留 6 项真实战斗与共鸣能力。","在离线质量门禁 Gate D 中新增角色档案非标一级小节永久拦截校验，杜绝后续新角色或精修档案再次把非技能段落误塞进技能栏。"],"sections":{"角色档案与防复发门禁":["卡提希娅详档（0900）移除非标一级标题「异界探索反应：」，无损并入「特点：」，解析后 extraAbilities 归零、abilitiesMap 精确保留 6 项战斗/共鸣能力。","Gate D 永久拦截全卡任意角色档案中未在标准白名单内的一级小节标题，并补齐自动化正反回归测试。"]}},{"version":"0.7.6","date":"2027-01-01","title":"根治开局设置抽卡券后进局变成 15 枚的全部 4 处路径（重名世界书 / 聊天变量槽 / 恢复默认资金 / 学院切身份与未失焦提交）","highlights":["修复用户导入或重导角色卡后因世界书名变成「健达情趣蛋」「健达情趣蛋 (1)」等导致 MVU 在首轮重跑 [InitVar] 把自定义抽卡券覆盖回默认 10 枚（叠加首轮 5 枚变成 15 枚）的根因：0 楼锁定现在会动态收集并标记当前角色与聊天绑定的全部世界书名，并同步刷新已有聊天级变量槽。","修复开局大厅「恢复默认资金」按钮误重置抽卡券、《学院生存记》切身份/切章节整包删掉抽卡券、以及填完数字未失焦直接点「锁定开局」可能丢值的 3 处前端路径。"],"sections":{"开局抽卡券稳定性根治":["0 楼锁定开局时，动态收集角色当前绑定的主/附加世界书、聊天绑定世界书、默认世界书名与角色卡名，一并写入 initialized_lorebooks（保持新版 MVU 对象格式兼容），防止改名或重导卡后首轮被 MVU 重跑初始变量洗回 10 枚。","若酒馆启用了聊天级变量槽（兼容性：更新到聊天变量），锁定 0 楼后同步对齐写入聊天变量槽，杜绝旧 10 枚残留。","「恢复默认资金」现在仅重置当前世界的现金与本地特色币，保留玩家已填的初始抽卡券数量；《学院生存记》切换身份或章节时仅重置普伦金币，不再误删抽卡券；点击「锁定开局」前自动兜底回读输入框最新数值，无需先点空白处失焦。"]}},{"version":"0.7.5","date":"2027-01-01","title":"卡提希娅双形态战力/专属技能/旗舰详档升级 + 永久防返工与去 AI 味质量防线","highlights":["修复多形态角色在状态栏切换形态时战力等级未即时刷新的问题（卡提希娅 Lv.18 ↔ Lv.22、爱弥斯 Lv.17 ↔ Lv.20、叶瞬光 Lv.17 ↔ Lv.21、焰/光/觉醒圣杯 Lv.19 ↔ Lv.20 ↔ Lv.23 等全部多形态角色均即时同步），并为卡提希娅补齐芙露德莉斯专属大招「鸢尾风潮」与「看潮怒风哮之刃」。","对照官方立绘与游戏 3D 建模，彻底重写校准「星海特邀」全 16 位角色（重点修复卡提希娅黑蓝露肩礼裙/系带高跟凉鞋、芙露德莉斯裸足黑蓝镂空长裙、爱弥斯胸口发光波动爱心、叶瞬光绯红瞳/大垂耳/黄领枫叶旗袍、仪玄明黄云纹短外套与胸痣、星见雅黑领带、安柏红夹克红袜白靴、神裂棕白牛仔靴及异度诸位角色）三端装束，同步将卡提希娅详/略档升级为旗舰活人感版本并清理 7 处破第四面墙字眼。"],"sections":{"战斗与角色体验升级":["点击状态栏形态切换按钮时立即重算并刷新战力基准与当前战斗力（完整保留战力折损、契合度修正与玩家手动覆盖边界），无需等到下一轮对话。","卡提希娅双形态战斗招式正式区分：常态以「以剑奉读此身」三权迅刀风蚀连斩为主，显化为「芙露德莉斯」后即时解锁专属大招「鸢尾风潮」与「看潮怒风哮之刃」。","全面扩写卡提希娅详档并精修略档，补足二十年孤塔脱节细节、日常饮食偏好、缝手指偶与夜里擦鞘、双形态记忆连贯及多场景原声对白，同步清理星海特邀 7 处破第四面墙字眼。"],"星海特邀全员官方装束三端校准":["逐一核对官方图床实图与游戏 3D 建模，重写修复卡提希娅（彻底清除旧版误写的斗篷与深色长靴，还原精灵尖耳、额心声痕、黑蓝露肩挂脖礼裙、离肩星纱披袖与白蓝金系带高跟凉鞋）与芙露德莉斯（内挑冰蓝及踝金发、银灰刃片护肩护腕、镂空荆棘黑蓝露背长裙与赤足）双形态三端描述。","同步排查并校准其余 13 位星海特邀失实装束：爱弥斯（胸口发光波动爱心核与机兵心形声波核心）、叶瞬光（绯红双眸、棕色大垂耳、黄领黑底金枫叶削肩旗袍与明心境黑白霜雪配色）、仪玄（明黄浮雕云纹短外套、刘海黑色折线发夹与胸口黑痣）、星见雅（墨青羽织与黑色细领带、左臂粗红绳结）、安柏（鲜红连帽短夹克、深棕短裤、深红过膝袜与白底金边长靴）、神裂火织（棕白拼色长筒牛仔靴）、芙莉莲（黑白横条纹打底衫）及异度之刃角色（焰红短裤、光白金短裙、尼娅白红巫女装红靴、弥央长袖白夹克、优妮黑绿连体战服与运动鞋、火光巫女风短礼衣）。"],"质量防线":["新增去 AI 味静态扫描工具并加固破第四面墙元词、特邀角色装束防回退、多形态键名对齐与卡池 UI 文案一致自动校验门禁，把防返工机制固化进开发规范。"]}},{"version":"0.7.4","date":"2027-01-01","title":"视觉统一与体验热修：52 位高清头像同步、桌面竖版立绘左文右图防遮挡、跨界高好感态度修正","highlights":["修复《无职转生》（14 位）、《影之实力者》（19 位）、《明日方舟：终末地》（18 位）与《白银之城》绊生（1 位）共 52 位已换高清 .webp 立绘角色的头像及 17 项多形态头像仍停留在早期旧版 .png 抠图的问题，统一切换为对应高清竖版立绘并对齐头部居中裁切口径。","修复桌面端仅有竖版立绘（如星海特邀角色或无横图角色）时黑色状态栏卡片 100% 遮挡立绘的问题，改为「左文 53% / 右立绘 47%」分栏并配柔和过渡遮罩；同步修复「旧识挚友」「宿命结缘」入队时当前态度被硬覆盖成低好感文案的问题。"],"sections":{"视觉统一 · 头像与多形态同步":["同步替换《无职转生》希露菲叶特（幼年/菲兹学长/婚后）、洛琪希（家庭教师/魔大教授）、艾莉丝（少年旅途/狂剑王）、塞妮丝（常态）、七星静香（白面具/摘面具）与《影之实力者》贝塔、伽玛、伊普西隆、萝丝（萝丝·奥里亚纳/编号666）、西野茜（西野茜/编号712）等全部 17 项多形态头像及主角预设/跨界池头像。","《明日方舟：终末地》18 位已换高清立绘干员及《白银之城》绊生同步对齐头部居中裁切（fullbody）；清理图床中 59 条不再被引用的旧版 .png 头像条目（保留未换图男角色与塞妮丝静默期既有图床），并新增自动校验门禁防止后续同步新批次立绘时漏更头像。"],"问题修复 · 舞台分栏与态度档位":["桌面端在仅有竖版立绘（layout-a）的概览与角色页签启用与横版影院模式同级的「左文 53% / 右图 47%」分栏展示，彻底避免黑色面板盖住角色立绘主体，同时保持纯赏全居中与手机端布局不受影响。","修复跨界同伴入队与建立联络时传入原因后态度前四段被误覆盖为低好感模板的问题，现在「宿命结缘（60 友善）」「旧识挚友（75 心动）」入队时语气、行为与边界均完整匹配对应好感档位。"]}},{"version":"0.7.3","date":"2027-01-01","title":"新增「星海特邀」独立跨界嘉宾架构，16 位高人气特邀女角（21 形态）加入六界跨界抽卡池","highlights":["新增独立跨界嘉宾体系「星海特邀（guest-stars）」：不占用开局 6 大可玩世界与见闻录下拉框，专属云端世界书分片平时 0 挂载（0 上下文 Token），仅在抽中或召唤特邀角色时按需自动挂载。","16 位高人气特邀全女 SSR（共 21 个形态）全面加入全部 6 座世界的跨界角色 UP 池并支持心愿定轨：含卡提希娅/芙露德莉斯、爱弥斯/隧者兵装、叶瞬光/明心境、仪玄、星见雅、芙莉莲、安柏、神裂火织、御坂美琴、全新创作的稻妻烟花匠人宵宫，以及《异度之刃》精选 6 位（焰/光/觉醒圣杯三形态一体、觉醒异刃态尼娅、弥央、优妮、A、火光）。"],"sections":{"星海特邀 · 16 位跨界 SSR":["全 6 座世界的跨界角色 UP 池自动汇入全部 16 位星海特邀女角（全卡跨界精选 SSR 由 32 位扩充至 48 位，保持全女、全 SSR），抽卡结果、定轨清单与待命列表同步标注每位特邀角色的原作来源标签。","卡提希娅（卡提希娅 / 芙露德莉斯）、爱弥斯（爱弥斯 / 爱弥斯·隧者兵装）、叶瞬光（叶瞬光 / 叶瞬光·明心境）与焰（焰 / 光 / 觉醒圣杯）均支持在状态栏自由切换形态，形态外观与立绘同步联动。","为卡提希娅、爱弥斯、叶瞬光、仪玄、星见雅、芙莉莲、安柏、神裂火织与御坂美琴接入 24 条双域过渡头像与立绘；全新创作宵宫 5,000+ 字详档与精炼略档，并迁移《异度之刃》6 位精选角色（严禁外链失效图床，暂用主题姓名徽章兜底）。"],"按需云端分片挂载":["打包新增独立按需世界书分片 worldbooks/guest-stars.<hash>.json（32 份详略双档角色世界书），平时保持未挂载、零上下文负担；抽中或部署任意特邀角色（以及载入已有特邀同伴的存档）时自动补挂分片并启用对应详略档。"]}},{"version":"0.7.2","date":"2027-01-01","title":"通讯终端新增零剧透世界百科「见闻录」，随时查阅六界法则、道具与地标","highlights":["小手机（通讯终端）新增轻量纯前端应用「见闻录」（桌面图标与「更多」页同步提供入口，保留老用户既有桌面排序并自动显示新应用），零上下文 Token 占用、零 LLM 消耗，游玩途中随时查阅。","严格执行防剧透白名单 + 硬黑名单隔离：仅放行公开体系法则、货币道具与地点风物，彻底屏蔽表里身份/剧透隔离规则、剧情章节、角色秘密档案与系统脚本；支持一键切换六座世界只读预览、关键词秒搜（同步检索原触发词与别名）及一键复制词条名回对话打听。"],"sections":{"新增功能 · 见闻录":["直接复用现有世界书数据（云端轻卡切换未挂载世界时走纯内存只读分片预览，绝不污染或修改当前存档的酒馆世界书挂载状态；离线卡直接按世界筛选），零额外包体膨胀、零双重维护。","自动洗版去除 XML 外壳、机读元信息行与给 AI 看的落笔约束，展示清晰的分类徽章（体系法则 / 货币道具 / 地点风物）、适用范围/用途小标签、分段正文与「复制名称」快捷按钮。","顶部提供世界切换下拉框、分类页签（全部 / 体系法则 / 货币道具 / 地点风物）与实时关键词搜索框，兼容桌面宽屏与手机 360px 窄屏。"]}},{"version":"0.7.1","date":"2026-12-31","title":"新增「恋爱对象偏好」分轨控制，补全《学院生存记》道具体系并拓宽六界日常检索词","highlights":["新增「恋爱对象偏好」控制（默认「异性优先」，可在状态栏「概览 → 偏好设置」里随时切换「异性优先 / 仅女性 / 仅男性 / 全员可恋爱」），同性或非恋爱向角色高好感默认走知己 / 莫逆之交 / 生死之交挚友轨，不再硬发心动告白。","补全《三流反派的学院生存记》中低阶魔工制品、炼金药剂、三大学部课程书目与采买渠道（明确本世界主流以魔工学实体制品、预刻法阵与炼金药剂为主，极少传统施法纸卷轴）。","全面拓宽六个世界的力量规则（RULE-001）与货币道具资源（RES-001/002/003）日常触发词，逛商店、书店、图书馆、杂货店、铁匠铺或打听法阵药剂时不再漏触发世界书。"],"sections":{"情感关系分轨与偏好控制":["在状态栏「概览 → 偏好设置」新增「恋爱偏好」下拉框，支持「异性优先（同性走挚友轨）」「仅女性」「仅男性」「全员可恋爱」四档即时切换，切换后立即持久落盘并同步刷新全部角色的关系阶段显示；旧存档缺省自动按「异性优先」生效。","非恋爱轨高好感三档升级为知己（70~84，默契深厚、彼此照应）、莫逆之交（85~94，推心置腹、并肩护短）与生死之交（95~100，过命袍泽、无条件托付）；低/中好感（-100~69）与恋爱轨保持一致。","同步更新在场角色动态监视器（0005）与世界观行为规则（0012）：仅符合恋爱偏好或已带暧昧标签的角色在好感 > 80 时输出「心动告白窗口」，挚友轨角色改为挚友默契提示，杜绝给同性铁哥们强发告白提示。"],"世界书内容补全与日常触发优化":["扩充《三流反派的学院生存记》的魔导具与药剂图鉴（EAS-RES-002）、力量与课程体系（EAS-RULE-001）和工坊采买渠道（EAS-RES-003）：补入克雷格尔魔法墨水、钩爪手、投光球、微弱风力发生器、温室化水晶球、山回响噪音发生器、奥尼亚的火焰陷阱、特洛斯的寒霜祝福、赫尔戈的飞鞋、幻影圆盘、魔力相位转换器/分离器/净化器、烟雾云/镇静/聚集/钢铁岩石药剂及强化药剂瓶工艺，补齐魔工学四档品阶与防量产衰减、三大学部专业课与《元素学概论》《魔物生态学概论》书目。","保留原有全部专有名词与防剧透边界不变，为全六座世界的规则与货币/道具资源条目补齐商店、杂货店、书店、图书馆、商业街、物价、魔法、法阵、装备、药剂、铁匠铺等玩家探索高频日常触发词。"]}},{"version":"0.7.0","date":"2026-12-31","title":"第六世界《RWBY》首批 25 位角色高清立绘与 4 张大场景实装，修复日常物品误长情报技能树","highlights":["第六世界《RWBY》正式实装首批 25 位角色高清竖/横双版主立绘、210 套多场景换装变体与 4 张高清大场景（信标学院、溪谷市夜景、翡翠森林遗迹与擎天浮空都市），六座世界至此全部实现有图可赏。","《RWBY》跨界精选 5 位 SSR 女主同步接通高清立绘，全部 66 套亲密变体严格接入安全模式一键隐藏保护，余下 5 位暂未出图配角保持清爽姓名徽章兜底。","修复空白羊皮纸、基础魔法教材等普通日常消耗品/书籍/杂物在物品详情里凭空冒出「情报」技能树的问题，真实武器、护甲、卷轴、秘典与玩家手动编辑积木不受影响。"],"sections":{"RWBY 高清立绘与场景实装":["接入 474 条《RWBY》双域高清图床外链（235 竖版 + 235 横版 + 4 场景），覆盖露比、魏丝、布蕾克、阳、琵菈、妮奥、潘妮、诺拉、馨德、爱美拉德、温特、菲薇特、蕾文、格琳达、可可、桑玛、塞勒姆及强、烈莲、克罗、奥兹平、艾恩伍德、罗曼、亚当、孙共 25 位角色，并保持全卡规范中文译名一致。","开局大厅与场景轮换默认加载信标学院悬崖主校舍与中心广场，支持在信标学院、溪谷市夜景、翡翠森林古神殿与擎天浮空都市四张壁纸间自由切换。","210 套换装与差分变体（含 66 套严格受老板键安全模式保护的亲密变体）同步打通状态栏、开局同伴弹窗与通讯终端大图灯箱。"],"问题修复":["修正背包/持有物品的默认战斗积木编译逻辑：不再对未命中战斗特征的普通日常物品兜底塞入「情报」积木，空白羊皮纸、教材、日常杂物详情页不再凭空渲染技能树与招式解读，同时保留真实战斗装备/卷轴/秘典编译以及手动点击「编辑积木」自定义能力。"]}},{"version":"0.6.9","date":"2026-12-31","title":"据点盖房扩建与改造自动同步资产列表，补全六世界主币变量规则","highlights":["补全了核心变量更新规则中对房产与据点资产的动态维护要求：以后在剧情里盖新房、扩建翻修、施工打地基、加装设施、损坏重建、买断或搬家，都会当轮同步更新资产列表里的名称、格局、状态与估值，不再卡在开局初始模板。","同步补全了全部六座世界的本地主币更新规则（新增《三流反派的学院生存记》特洛斯银币与《RWBY》连），并兼容「房产」与「住房/店铺/载具」资产类型写法。"],"sections":{"变量规则更新":["在核心变量更新规则中明确：凡剧情对自有或租住据点、木屋、宅邸、店铺或载具发生新建、扩建、地基与结构施工、修缮升级、加装重要设施、损坏重建、买断或搬迁时，当轮必须同步更新对应资产条目的显示名、格局摘要、描述、状态、位置、估值与标签；买断后改为自有并同步调整房租收支。","核心经济标尺说明从四世界补齐为完整六世界本地主币（白银之城=盎司、影之实力者=索尼、终末地=折金票、无职转生=阿斯拉铜币、三流反派的学院生存记=特洛斯银币、RWBY=连），并同步兼容「房产」资产类型。"]}},{"version":"0.6.8","date":"2026-12-31","title":"在场同行角色一律加载详版档案，跨界池换上爱丽儿达成全女 SSR 精选","highlights":["修复多位角色同时在场时，排在字母表后面的在场同伴（如耶妮卡）被自动详细角色上限误降级为略版的问题，现在所有真正在场参与剧情的角色一律直接启用完整详版档案。","「自动详细角色上限」改为只限制不在场但近期被提及或刚离开的角色，并优先按近期提及与好感/信任亲密度排序，不再只按编号字母顺序排挤热门角色。","跨界角色池将无职转生名额中的奥尔斯蒂德替换为爱丽儿，六座世界 32 位跨界精选 SSR 现已全员为高人气女角色，同时统一更新了概率调节面板与信标获取页的档位文案。"],"sections":{"问题修复":["所有当前在场参与剧情的自动候选角色现在直接启用详版世界书、关闭略版，不再占用也不受自动详细角色上限截断。","不在场但因近期对话提及或驻留回合触发的额外详版候选仍受自动详细角色上限约束，同级排序改为优先参考近期提及、好感与信任亲密度、详版优先级及同世界权重，避免编号靠后的角色永久垫底。"],"卡池与文案微调":["无职转生跨界角色池将奥尔斯蒂德替换为爱丽儿·阿涅莫伊·阿斯拉（SSR），六界 32 位跨界精选 SSR 全员为高人气女角色；筛选页仍保留「仅抽女角色（屏蔽男角色）」开关以兼容本家入队男角色共鸣与未来扩展。","角色池概率调节面板标签统一修正为「SSR（角色 / 本家共鸣）」「SR（武装 / 秘典）」「R（补给 / 装备）」，信标获取说明中「共鸣礼匣折算」精简展示为「SSR +5」（底层继续兼容旧存档 SR/R 礼匣折算）。"]}},{"version":"0.6.7","date":"2026-12-31","title":"修复开局秒锁变量偶发重置，跨界结缘升级全 SSR 精选与本家羁绊共鸣","highlights":["修好了新聊天刚进大厅立刻点「锁定开局」时，0 楼变量偶发被新版 MVU 重置回白银之城默认 1500 盎司与 10 信标的问题，异步挂载世界书后再合入最新记录并采用新版对象格式。","六座世界跨界角色池精简为三十二位高人气全 SSR 精选，彻底清掉抽蓝抽紫蹦出的路人角色；同时当前世界已入队同行或好感满八十的本家角色会自动进池，抽中直发共鸣礼匣助你突破战力、拓印升品或领专武。","跨界结缘改为「新手首次十连必出 SSR」，首十连结束后恢复常规概率（SSR 2% / SR 12% / R 86%）与 30 抽硬保底（第 22 抽起递增，保留每 10 抽保底 SR 及以上），SR 档出跨界武装秘典、R 档出补给与基础装备。"],"sections":{"问题修复":["锁定开局时在云端世界书分片挂载与同步结束后会重新读取一次最新 0 楼 MVU 状态并合并既有世界书记录，空记录默认写入新版 MVU 原生对象格式，同时在桥接层防止对象与旧数组混并时意外降级覆盖，彻底杜绝新局秒锁后变量被洗白。"],"卡池重构与抽卡调优":["六座世界的跨界角色池精简为三十二位高人气顶流角色并统一升级为 SSR（白银 5 / 终末地 6 / 无职 5 / 影实 6 / 学院 5 / RWBY 5），角色池三档清爽分工：SSR 出异界精选角色与本家羁绊共鸣、SR 出跨界武装与秘典、R 出补给卷轴与基础装备，彻底告别蓝紫路人。","新增「本家羁绊共鸣」动态进池：当前世界中已入队同行或好感度达到 80 以上的本家角色（未被排除）会自动作为 SSR 出现在跨界角色 UP 池并支持心愿定轨，抽中后直接发放对应共鸣礼匣，且在定轨列表与抽卡结果页清晰标注「本家羁绊 · 共鸣」。","常规卡池默认基础概率调整为 SSR 2% / SR 12% / R 86%（仍可在概率面板自由修改），软保底第 22 抽起递增、硬保底 30 抽必出 SSR，保留每 10 抽至少 1 个 SR；新存档首次十连若前 9 抽未出金，第 10 抽必出 SSR，用过一次后自动隐藏海报提示标签，老存档按历史总抽数兼容。"]}},{"version":"0.6.6","date":"2026-12-31","title":"正式更名《健达情趣蛋》，换上红蔷薇无字专属新封面","highlights":["角色卡正式启用中文品牌名《健达情趣蛋》，开局大厅、剧情控制台、世界书控制台与云端更新窗口同步换上新门面标题。","换装红蔷薇无字专属高清封面，画面干净利落无遮挡文字，同步保留原有世界书绑定与老存档兼容不掉档。","角色卡简介同步更新为全部六座独立世界（白银之城、影之实力者、终末地、无职转生、学院生存记与 RWBY）。"],"sections":{"新增与优化":["角色卡封面替换为红蔷薇无字专属高清纯图，酒馆角色列表与卡面观感更完整统一。","角色卡展示名、开局加载提示、多世界开局大厅顶栏、剧情控制台、世界书控制与云端更新中心标题统一同步为《健达情趣蛋》品牌标识，底层世界书名、云端地址与存档键保持不变，老存档无缝延续。","云端世界书挂载识别同步兼容新旧中文卡名，同时将卡面简介补全为当前全部六座可玩世界。"]}},{"version":"0.6.5","date":"2026-12-31","title":"《三流反派的学院生存记》首批高清立绘与学院大场景上线","highlights":["《三流反派的学院生存记》首批十九位已登场角色接通了竖版全身立绘、宽屏横版大图与二百零三套多场景换装变体，开局选人、状态栏、通讯终端与跨界结缘池同步展示。","接入了西尔维尼亚学院全景、北部森林营地、奥菲利斯馆正厅与学生商业街四张高清大场景壁纸，开局大厅默认展示学院全景并支持右上角一键轮换。","克拉丽丝在第三章校内化名「凯莉·埃克内」期间会优先显示栗棕短发与红围巾风雪大衣的伪装形象，守住圣女真容不提前泄底；全部亲密立绘继续受安全模式一键隐藏保护。"],"sections":{"新增与优化":["耶妮卡、洛特尔、露西、克拉丽丝、贝尔、艾拉、佩妮亚、塔雅、埃尔维拉、安妮丝、阿黛尔、多萝西、塞拉哈、佩尔西卡、克莱尔、蕾切尔、埃德、泰利与直斯共十九位角色全部接入竖横双版高清图床与二百零三套差分变体，未出图的十一位配角继续保留清爽姓名徽章。","学院开局大厅默认加载西尔维尼亚学院全景大场景，可在右上角在学院全景、北林营地、奥菲利斯馆正厅与学生商业街之间自由切换，并同步保留主备双图床自动回退。","化名伪装期立绘机制打通开局同伴画廊、角色详情弹窗、状态栏与通讯终端：第三章主线查看「凯莉·埃克内」时只展示伪装立绘、不露出圣女真容与圣女变体标签，第四章起或自由模式自动解锁完整立绘与换装。"]}},{"version":"0.6.4","date":"2026-12-31","title":"《三流反派》与《RWBY》正文活人感与原作细节精修","highlights":["为《三流反派的学院生存记》与《RWBY》补齐了十二篇章节的场景氛围、日常物价与十处地点的空间细节，从北林营地、拉普拉斯面包店到信标学院宿舍和溪谷商业街都更有烟火气。","精修了这两个世界全部六十位角色的外貌描写、生活怪癖、人际分寸与原声语录，洗去生硬的提纲腔和套话，说话行事更贴近原作性格。","全篇严守原作正史译名与前期防剧透边界，早期章节和日常外貌绝不提前泄底关键身世与反转。"],"sections":{"新增与优化":["《三流反派的学院生存记》与《RWBY》十二篇章节补足了时令氛围、各方人物手头的琐事与真实事件脉络，十处重点地点补齐了建筑格局、室内陈设、常驻人群与日常消费物价。","两界全部六十位角色补写了源自原作的性格反差、行事习惯与三到四句高辨识度原声对白，区分平时、动怒与面对亲近之人时的语气节奏，同时保留原有的服装、随身行囊与身家设定不变。","统一清除了生硬套话、说明腔与翻译腔，严守信标、黑文、荫蔽、戮兽等正史译名及特洛斯银币、普伦金币等货币称呼，并守住早期章节的隐藏身份与伏笔防剧透底线。"]}},{"version":"0.6.3","date":"2026-12-31","title":"高阶技能评级更准，技能拼图顺眼不套娃","highlights":["复生、跨界再入、附身接管、灵魂互换与高额临时战力增幅现在会按实际分量评定品质，单次复生稳入史诗，复生加跨界再入稳入传说。","技能缩略拼图与节点画布改成了同一套顺序串联画法，不再把按步生效的效果画成分叉，也去掉了多余的重复起点框，分支排版居中对齐。"],"sections":{"修复与优化":["复生、跨界再入、附身接管、灵魂互换、高额临时战力增幅和余波延续补齐了评级分量，常规技能评级和预算不受影响。","技能缩略拼图按真实先后顺序逐个串联，只在条件、状态生效与退出、连招体等真正分支处分叉，并去掉了自带触发条件时多余的重复头节点。"]}},{"version":"0.6.2","date":"2026-12-30","title":"六页开局向导，电脑一屏看全","highlights":["开局大厅分成了六页。电脑上每页默认内容一屏看全，选世界、配资金、定身份都更从容。","同行伙伴每页展示六张大图。好感和信任只显示数字，点头像就能看全身立绘、切换形态，随手微调两人的关系。","住处和收支移到了资金旁边。启程前点总览里的任意一项，就能回去修改。"],"sections":{"新增与优化":["开局大厅分成了六页。电脑上每页默认内容一屏看全，选世界、配资金、定身份都更从容。","同行伙伴每页展示六张大图。好感和信任只显示数字，点头像就能看全身立绘、切换形态，随手微调两人的关系。","住处和收支移到了资金旁边。启程前点总览里的任意一项，就能回去修改。"]}},{"version":"0.6.1","date":"2026-12-30","title":"《RWBY》开放，去信标学院组队","highlights":["第六个世界《RWBY》开放了。扮演露比或自建猎人，从溪谷市的尘晶劫案出发，六章故事里有 30 位猎人、同伴和反派等你相遇。","带上连（Ⱡ）和精炼尘晶块，入住信标学院四人小队宿舍，或从帕奇岛木屋、溪谷公寓等住处里另挑一间。","六个世界的结缘池已互通。RWBY 高清立绘还在精修，暂用姓名徽章，后续可一键热更新补齐。"],"sections":{"新增与优化":["第六个世界《RWBY》开放了。扮演露比或自建猎人，从溪谷市的尘晶劫案出发，六章故事里有 30 位猎人、同伴和反派等你相遇。","带上连（Ⱡ）和精炼尘晶块，入住信标学院四人小队宿舍，或从帕奇岛木屋、溪谷公寓等住处里另挑一间。","六个世界的结缘池已互通。RWBY 高清立绘还在精修，暂用姓名徽章，后续可一键热更新补齐。"]}},{"version":"0.6.0","date":"2026-12-30","title":"第五个世界开放，去西尔维尼亚学院报到","highlights":["《三流反派的学院生存记》来了。六章故事、30 位角色，你可以扮演刚被除名的埃德，也可以自建学院生。","埃德带着两口旧木箱和一把匕首从北林起家。住营地或选宿舍，用特洛斯银币和普伦金币安排生活费、宿费和学费。","五个世界都能结识其他世界的伙伴、抽到异界奇物。学院角色的高清立绘还在精修，先用姓名徽章认人，后续可一键更新补齐。"],"sections":{"新增与优化":["《三流反派的学院生存记》来了。六章故事、30 位角色，你可以扮演刚被除名的埃德，也可以自建学院生。","埃德带着两口旧木箱和一把匕首从北林起家。住营地或选宿舍，用特洛斯银币和普伦金币安排生活费、宿费和学费。","五个世界都能结识其他世界的伙伴、抽到异界奇物。学院角色的高清立绘还在精修，先用姓名徽章认人，后续可一键更新补齐。"]}},{"version":"0.5.25","date":"2026-12-30","title":"开局捏人大厅焕新：四步分页、高清世界壁纸与角色立绘画廊","highlights":["开局大厅拆分为四步分页向导（选世界、定主角、挑同伴、看总览启程），不用再在一长页里来回翻找，随时可点顶部步骤条或上下一步自由跳转，已填档案与设定全都会保留。","全屏换上统一深色高对比界面，彻底消除切换不同世界时的文字撞色；每个世界都配有专属高清场景壁纸，点右上角还能随时切换同世界不同场景图。","初始同行者升级为大图立绘画廊并支持翻页与搜索，点立绘就能弹出角色档案窗欣赏高清大图、预览不同形态并微调好感与信任；终末地男、女管理员清晰区分，自建开局默认仅启用一位，同时也支持手动双开。"],"sections":{"新增与优化":["四步向导依次引导你选择世界与开篇章节、确定扮演身份与主角资料、挑选初始同行伙伴，并在最后一步集中核对进阶偏好与开局总览后一键启程。","四个世界默认铺满各自的高清场景壁纸（并支持一键轮换该世界其他经典场景），进入正式开局后的锁定摘要卡也会继续保留这份氛围。","同行者画廊每页展示六位角色的大图立绘，支持在「仅本章出场」「本世界全员」「仅看已选」间一键切换；就算停留在「仅本章出场」时输入搜索词，也会自动帮你跨全员查找并给出轻提示。","点击任意同行者立绘即可打开角色详情窗，查看高清大图、多形态预览、完整简介与中文态度阶梯，还能在窗内直接微调初始好感、信任与是否同行，修改即时同步到画廊。","原著主角去留里的「我顶替其剧情位」新增直白生效说明，一眼看懂谁的剧情由你接管、谁不会再重复出场；进阶选项里的「剔除指定配角」也开放了本世界全员非主角名单，支持搜索、筛选并把已剔除角色即时从同行者画廊移出。"],"问题修复":["修好了终末地同时出现两位「管理员」难以分辨、扮演自建角色时默认男女管理员同时在场的问题；现在明确标出男、女管理员并默认仅启用女管理员（仍允许按喜好手动同时保留两位），且不会误伤白银之城的双胞胎主角。","修好了切换不同世界后浅色字与浅色背景撞色发灰、难以看清的问题，同时去掉长列表上的重度透明模糊，在手机端滑动也更流畅清晰。"]}},{"version":"0.5.24","date":"2026-12-30","title":"待命名册、自由拼招与四世界身家房租重校","highlights":["小手机「结缘」有了专门的待命名册，抽到的同伴和奇物都长期记在账上，什么时候让他们露面、按「宿命结缘」「旧识挚友」还是「陌生初遇」开头，都由你自己挑。","战斗招式支持更自由的拼装玩法：能玩附身代打、灵魂互换、燃命爆发、有代价的复生，也能分别定下你和对手这回合要不要下死手。","真死了或跨去别的世界历练时，可以把眼前世界连同当时战局一并暂停冻住，去别处练完按需要带回成长再续上刚才那一幕；另外补齐了四个世界 149 位角色的身家，并加上租住据点和每月房租工资账本。"],"sections":{"新增与优化":["待命名册里能随时切换登场方式，重抽同行伙伴会持续累积共鸣层数（面板好感与信任仍按一百封顶）；奇物在安排和真正送到手前都会先核对背包里是不是还在手边。","技能工坊新添五套拿来就能改的示例招式，涵盖附身、互换、燃命和复生；状态栏、小手机与剧情提示同步统一判定谁在借体行动、谁此刻只是静止空壳。","「持有 → 资产」与小手机账本分开展示自有房产、租住据点和每月固定收支，房产估值、月租报价、买断扣款和房租结算均按各自所属世界的货币与时间分开算账；白银之城从事务所重开起步就会挂上莫格街三层带阁楼的租住洋楼和月租明细，跨越数月数年也会按到期顺序算清房租、收益、维护费与积蓄。","补全四个世界原本空钱包的 64 位角色并按各自身份重新校准全员身家与开局起步资金，同时给四个世界补齐了薪资、房租和整栋买断的参考物价。"],"问题修复":["修好了真死之后还能继续出手、原地冻结解冻就能复活、零库存或失败复生仍误扣道具和次数、冻结跨界与真结束战斗重复扣退场代价，以及切换世界时把不同货币当成同价或跨界错扣原世界房租的问题。","修好了渐进登场演完或跨界后反复提醒、阵亡角色与已消失奇物仍待演出、纯省略号占位回复提前消掉提醒、附身借招记错账、切模板串用每场次数限制、撤销跳章漏结战果，以及切换聊天或滑换回复时写错冻结存档的问题。"]}},{"version":"0.5.23","date":"2026-12-30","title":"云端更新中心与版本更新报告","highlights":["点「检查云端更新」就能看到当前版本、检查进度和同步结果。","一次跨过好几个版本，也能逐版看完这次新增和修复的内容。"],"sections":{"新增与优化":["更新后可看本次亮点，选择继续对话或刷新页面。","断网时和离线备份卡上也能翻看历史日志。","世界书遇到冲突，可保留手改并打开世界书控制台。"],"问题修复":["同时核对多个来源，减少漏报刚发布的版本。","检查时再点一次，会回到进度窗口。"]}},{"version":"0.5.22","date":"2026-12-30","title":"四个世界的文风与角色对白精修","highlights":["新增可单独开关的「文风与去AI味规则」，按当前世界调整写法。","重写四个世界的部分设定与人物资料，减少套话，保留角色各自的脾气和说话习惯。"],"sections":{"新增与优化":["《明日方舟：终末地》24 份人物简介换回 37 句国服实录台词。","《想要成为影之实力者！》进一步区分希德在不同场合的口吻。《无职转生》调整了 11 位角色与玩家逐渐熟悉的过程。"],"问题修复":["修正《白银之城》四处可能提前透露后续案情的资料。","避免小手机把写作规则当成角色资料或剧情摘要。"]}},{"version":"0.5.21","date":"2026-12-29","title":"长对话里，发完消息跟住最新回复","highlights":["改善手机发送消息后画面突然往上跳、过一会儿又滑回来的问题。","回复还在生成时，想回看上文，直接往上翻就能停在阅读的位置。"],"sections":{"新增与优化":["最近四条状态栏提前排好，较早的记录滑到附近时再显示详情。","只有真正发出新消息才开始跟随回复。翻看旧消息不会触发自动滚底。"],"问题修复":["回复结束后才出现的状态栏也会计入页面高度，减少最后一段正文滑出视野的情况。"]}},{"version":"0.5.20","date":"2026-12-29","title":"打开长存档、切换页签和转账更顺手","highlights":["减少进入长对话、切换「角色」和「持有」时的卡顿。","小手机私聊和转账少了重复读取通讯录、保存聊天的等待。"],"sections":{"新增与优化":["先显示概览。点开人物档案或背包时，优先显示头像、基本信息和常用操作。","折叠的技能图第一次展开时再绘制，发送消息时也减少了旧状态栏的反复刷新。"],"问题修复":["打开转账核对单后切换回复，原来的操作不会再记到新分支。"]}},{"version":"0.5.19","date":"2026-12-29","title":"稳住发送消息前后的状态栏","highlights":["发送消息和逐段接收回复时，上一条状态栏尽量保持原来的高度和位置。","旧消息的状态栏会标明「只读」，仍能翻页查看当时的人物和物品。"],"sections":{"新增与优化":["状态栏转为只读时保留已打开的内容，停用微调、战前操作和旧选项。","缺少当时的存档会显示提示，避免把后来的人物状态算到之前的消息里。"],"问题修复":["修正较矮窗口里旧状态栏突然变高，以及翻页箭头移动时把聊天正文一起往上带的问题。"]}},{"version":"0.5.18","date":"2026-12-29","title":"两套抽卡演出与十连总览","highlights":["角色池点亮星门罗盘，武装与秘典池转动锻造星环，星轨颜色随抽到的奖励变化。","十连先结算再播放，可以随时跳过看总览，跳过不会重抽。"],"sections":{"新增与优化":["十连抽到 SSR 时可按顺序逐张看，没抽到时直接看十项奖励。手机总览分两列。","动效和提示音可分开设置。默认开启动效、关闭声音。"],"问题修复":["把新角色所需的世界书分开放到过场后加载，减少十连时的长时间卡顿。","切换聊天时隐藏上一档的抽卡结果，避免误操作。"]}},{"version":"0.5.17","date":"2026-12-29","title":"在线卡自动补齐旧存档的世界书","highlights":["重新导入在线卡后，进入旧对话会按当前作品和跨界角色补齐缺少的世界书。","进入或切换对话时，有更新才提醒。选「暂不更新」可以继续玩。"],"sections":{"新增与优化":["补齐资料后，按存档进度重新开启对应章节。下载失败可以重试。","《白银之城》第一章细化了角色在不同场景能亲眼看到的线索。"],"问题修复":["最后一条消息还没有状态时，会回看之前的有效记录。切换存档后，上一档的加载任务不会改动新档章节。"]}},{"version":"0.5.16","date":"2026-12-29","title":"双卡池、共鸣礼匣与技能工坊","highlights":["跨界角色与武装秘典分池抽取。抽到重复角色会得到共鸣礼匣，可选招、强化、领专武或换回抽卡券。","解锁新主线节点、完成角色事件、好感或信任首次达到指定数值、打赢正式战斗或领取委托奖励，都能获得跨界信标。"],"sections":{"新增与优化":["装备、技能和卷轴分为普通到传说五档。工坊会提示超出多少预算，也可开启自由编辑。","一次性卷轴在战斗中发动后消耗。永久秘典可以教给自己、在场角色或同行者。","抽卡页点「+ 获取」可查领券途径和记录。跨界信标单独列出，不再参与钱包换汇。","补充《白银之城》第一章线索，随调查进展逐步揭开。"],"问题修复":["学习目标已经会这招或已离开可选名单时，不会白白扣掉秘典。"]}},{"version":"0.5.15","date":"2026-12-29","title":"从角色页看钱包和关系变化","highlights":["点角色的钱包即可查看本人的现金、固定资产和总身家，抽卡券单独列出。","好感、信任和情欲会标出与上次记录相比涨了多少、降了多少。"],"sections":{"新增与优化":["首次见面或数值没变时不显示增减标记。手动微调后，差值也会跟着变。","头像栏换上独立底色。底栏依次为「概览、角色、持有、选项、剧情」，手机两侧给翻页箭头留出空间。"],"问题修复":["减少手机键盘弹出时状态栏被压矮的问题。","角色身份尚未揭晓时，钱包和搜索不会通过旧档代号泄露身份。"]}},{"version":"0.5.14","date":"2026-12-29","title":"装备效果、抽卡筛选与剧情来信","highlights":["装备穿上后生效，卸下或损坏后失效。技能和装备的效果可以在横向图里展开查看和编辑。","小手机来信会参考近期剧情和角色关系，每段会话都能单独设置背景。"],"sections":{"新增与优化":["点主角等级可以微调。查看持有物或选择技能归属时，可以按姓名、公开代号或作品搜索角色。","抽卡时可以把候选角色限定为女性，也可以单独屏蔽角色。所有角色都被屏蔽时不会扣券。","聊天背景可选角色立绘、图片链接或本地图片，也能调暗或恢复默认。"],"问题修复":["同步或重推聊天时保留完整消息，切换剧情分支后不再混入上一条分支迟到的来信。","修正部分衣物因描述里提到武器而被当成武器的问题。"]}}]};
   const CONSOLE_INSTANCE_ID = `ks-console-${KS_CONSOLE_VERSION}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const STAGE_MOBILE_VIEWPORT_BREAKPOINT = 720;
   const STAGE_WIDE_MIN_CONTAINER = 480;
@@ -11187,7 +11195,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return {
       meta: {
         cardName: 'KinderSurprise',
-        version: '0.7.14',
+        version: '0.7.15',
         worldbookName: 'KinderSurprise',
         namespace: 'ks',
         defaultWorldId: 'silver-palace',
@@ -12725,6 +12733,94 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     settledSet.add(roleId);
   }
 
+  function parseAffinityGradeForScale(affTextRaw) {
+    const affText = safeText(affTextRaw || '').trim();
+    if (!affText || /^不适用$/.test(affText)) return '';
+    if (/^(?:无链接|无契合度|无羁绊链接|断连|断开共鸣)$/.test(affText)) return 'NO_AFFINITY';
+    const compactM = affText.match(/([SABCDE])\s*级\s*[（(]\s*(?:当前\s*)?(\d{1,3})\s*[)）]/i);
+    const scoreM = compactM || affText.match(/(?:当前|契合度|共鸣度|信赖度)\s*[：:]?\s*(\d{1,3})/);
+    const claimedG = compactM?.[1]?.toUpperCase()
+      || affText.match(/(?:^|[；;\s])([SABCDE])\s*级(?=\s|（|\()/i)?.[1]?.toUpperCase()
+      || '';
+    if (scoreM) {
+      const sc = Math.max(0, Math.min(100, Math.trunc(Number(scoreM[compactM ? 2 : 1]))));
+      return sc >= 90 ? 'S' : sc >= 75 ? 'A' : sc >= 60 ? 'B' : sc >= 40 ? 'C' : sc >= 20 ? 'D' : 'E';
+    }
+    return claimedG;
+  }
+
+  function syncRoleCombatScalesInPlace(targetStat, prevStat = null) {
+    const roles = targetStat?.角色状态;
+    if (!roles || typeof roles !== 'object' || Array.isArray(roles)) return [];
+    const prevRoles = prevStat?.角色状态 && typeof prevStat.角色状态 === 'object' && !Array.isArray(prevStat.角色状态)
+      ? prevStat.角色状态
+      : null;
+    const changedRoleIds = [];
+    Object.entries(roles).forEach(([roleId, rec]) => {
+      if (!isSafeKey(roleId) || roleId === '__player__' || roleId.startsWith('$')) return;
+      if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+      const prevBase = safeText(rec.战力基准);
+      const prevPower = safeText(rec._战斗力);
+      const affGrade = parseAffinityGradeForScale(rec.羁绊契合度);
+      if (typeof KSScale?.migrate === 'function') {
+        KSScale.migrate(roleId, rec, targetStat, REG, affGrade);
+      }
+      let roleChanged = safeText(rec.战力基准) !== prevBase || safeText(rec._战斗力) !== prevPower;
+
+      // If AI switched 当前形态 in this turn without patching unmodified canon outfit slots, refresh those slots to the new form default
+      const prevRec = prevRoles?.[roleId];
+      const prevForm = safeText(prevRec?.当前形态 || '').trim();
+      const nextForm = safeText(rec.当前形态 || '').trim();
+      if (prevRec && prevForm && nextForm && prevForm !== nextForm && !hasNonEmptyOutfitOverride(rec.衣着覆写)) {
+        const profile = getParsedCharacter(roleId);
+        const regChar = REG.characters?.[roleId] || null;
+        const prevCanon = resolveRoleAppearanceForDisplay(
+          roleId,
+          null,
+          profile,
+          regChar,
+          prevForm,
+          { ignoreRuntimeOverride: true, ignoreRecordAppearance: true },
+        );
+        const nextCanon = resolveRoleAppearanceForDisplay(
+          roleId,
+          null,
+          profile,
+          regChar,
+          nextForm,
+          { ignoreRuntimeOverride: true, ignoreRecordAppearance: true },
+        );
+        if (nextCanon?.hasAny) {
+          const curApp = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object' && !Array.isArray(rec.外观与衣着))
+            ? rec.外观与衣着
+            : null;
+          const prevApp = (prevRec.外观与衣着 && typeof prevRec.外观与衣着 === 'object' && !Array.isArray(prevRec.外观与衣着))
+            ? prevRec.外观与衣着
+            : {};
+          if (curApp) {
+            let outfitSynced = false;
+            OUTFIT_FIELD_KEYS.forEach(k => {
+              const curNorm = normalizeOutfitCompareText(curApp[k]);
+              const prevNorm = normalizeOutfitCompareText(prevApp[k]);
+              const prevCanonNorm = normalizeOutfitCompareText(prevCanon?.[k]);
+              const nextVal = safeText(nextCanon[k]).trim();
+              const unchangedFromPrev = curNorm === prevNorm;
+              const wasOldFormCanonOrEmpty = !curNorm || (prevCanonNorm && curNorm === prevCanonNorm);
+              if (unchangedFromPrev && wasOldFormCanonOrEmpty && normalizeOutfitCompareText(nextVal) !== curNorm) {
+                curApp[k] = nextVal;
+                outfitSynced = true;
+              }
+            });
+            if (outfitSynced) roleChanged = true;
+          }
+        }
+      }
+
+      if (roleChanged) changedRoleIds.push(roleId);
+    });
+    return changedRoleIds;
+  }
+
   function reconcileLiveHostStatDataInPlace(statData, options = {}) {
     const targetStat = statData && typeof statData === 'object' ? statData : currentState();
     if (!targetStat || typeof targetStat !== 'object') {
@@ -12963,6 +13059,11 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       }
     }
 
+    const syncedScaleRoleIds = syncRoleCombatScalesInPlace(targetStat, prevStat);
+    if (syncedScaleRoleIds.length > 0) {
+      changed = true;
+    }
+
     return {
       changed,
       settledClimaxIds: [...settledClimaxSet],
@@ -12972,6 +13073,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       restoredDesireIds,
       prunedKeys,
       reentryAnchorConsumed,
+      syncedScaleRoleIds,
       statData: targetStat,
     };
   }
@@ -13311,19 +13413,36 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     return /^(?:未记录|未知|无|暂无|没有|无。|暂无。|—|-|–|n\/a|none|null)$/i.test(s);
   }
 
-  function sanitizeOutfitFieldsObject(obj) {
+  function isOutfitPlaceholderValue(raw) {
+    const s = cleanProfileDisplayText(raw);
+    if (!s) return true;
+    return /^(?:未记录|未知|待补充|暂无|暂无。|—|-|–|n\/a|null)$/i.test(s);
+  }
+
+  function isOutfitDynamicFieldPresent(key, raw) {
+    const s = cleanProfileDisplayText(raw);
+    if (!s || isOutfitPlaceholderValue(s)) return false;
+    if (key === '其他' && /^(?:无|没有|无。|none)$/i.test(s)) return false;
+    return true;
+  }
+
+  function sanitizeOutfitFieldsObject(obj, { preserveExplicitNone = false } = {}) {
     const out = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
     if (!obj || typeof obj !== 'object') return out;
     OUTFIT_FIELD_KEYS.forEach(k => {
       const cleaned = cleanProfileDisplayText(obj[k]);
-      out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+      if (preserveExplicitNone) {
+        out[k] = isOutfitDynamicFieldPresent(k, cleaned) ? cleaned : '';
+      } else {
+        out[k] = isOutfitBlankValue(cleaned) ? '' : cleaned;
+      }
     });
     return out;
   }
 
   function hasNonEmptyOutfitOverride(overrideObj) {
     if (!overrideObj || typeof overrideObj !== 'object') return false;
-    return OUTFIT_FIELD_KEYS.some(k => !isOutfitBlankValue(overrideObj[k]));
+    return OUTFIT_FIELD_KEYS.some(k => isOutfitDynamicFieldPresent(k, overrideObj[k]));
   }
 
   function matchFormKeyInMap(mapObj, activeForm) {
@@ -13535,32 +13654,25 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       : '';
     if (isOutfitBlankValue(fallbackOutfit)) fallbackOutfit = '';
     const isOverridden = Boolean(resolved.isOverridden || hasNonEmptyOutfitOverride(runtimeOverride));
-    const hasCanonProfileData = Boolean(out.外貌 || hasSubItems || fallbackOutfit);
 
+    // Priority 2: AI dynamic rec.外观与衣着 (non-empty & non-placeholder overrides canon/registry defaults, including explicit 「无」「赤裸」「已摘除」)
     if (opts.ignoreRecordAppearance !== true && rec && typeof rec === 'object') {
       const recSrc = (rec.外观与衣着 && typeof rec.外观与衣着 === 'object')
         ? rec.外观与衣着
         : (rec.外貌与衣着 && typeof rec.外貌与衣着 === 'object' ? rec.外貌与衣着 : null);
       if (recSrc) {
-        const cleanRec = sanitizeOutfitFieldsObject(recSrc);
-        if (!hasCanonProfileData) {
-          OUTFIT_FIELD_KEYS.forEach(k => {
-            if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
-          });
-        } else {
-          if (!out.外貌 && cleanRec.外貌) out.外貌 = cleanRec.外貌;
-          if (!hasSubItems && !fallbackOutfit) {
-            ['上装', '下装', '饰品', '其他'].forEach(k => {
-              if (!out[k] && cleanRec[k]) out[k] = cleanRec[k];
-            });
-          }
-        }
+        const cleanRec = sanitizeOutfitFieldsObject(recSrc, { preserveExplicitNone: true });
+        OUTFIT_FIELD_KEYS.forEach(k => {
+          if (!cleanRec[k]) return;
+          if (out[k] && isKnownRetiredOutfitValue(charId, k, normalizeOutfitCompareText(cleanRec[k]))) return;
+          out[k] = cleanRec[k];
+        });
       }
     }
 
-    // Re-apply runtime override last as strict top priority
+    // Priority 1: Player manual rec.衣着覆写 (strict top priority)
     if (isOverridden && runtimeOverride) {
-      const cleanOv = sanitizeOutfitFieldsObject(runtimeOverride);
+      const cleanOv = sanitizeOutfitFieldsObject(runtimeOverride, { preserveExplicitNone: true });
       OUTFIT_FIELD_KEYS.forEach(k => {
         if (cleanOv[k]) out[k] = cleanOv[k];
       });
@@ -14211,7 +14323,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
             || (oldFormRefNorm && curNorm === oldFormRefNorm),
           );
           const matchesRetiredLegacy = isKnownRetiredOutfitValue(charId, field, curNorm);
-          const isBlankReplaceable = Boolean(!curNorm && newNorm && allowBlankFill);
+          const isExplicitDynamic = isOutfitDynamicFieldPresent(field, curRaw);
+          const isBlankReplaceable = Boolean(!curNorm && !isExplicitDynamic && newNorm && allowBlankFill);
 
           if (matchesOldCanon || matchesRetiredLegacy || isBlankReplaceable) {
             nextObj[field] = newVal;
@@ -17977,28 +18090,10 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       }
       const targetRec = stat.角色状态[charId];
       if (typeof KSScale?.migrate === 'function') {
-        const affText = safeText(targetRec.羁绊契合度 || '').trim();
-        let affGrade = '';
-        if (affText && !/^不适用$/.test(affText)) {
-          if (/^(?:无链接|无契合度|无羁绊链接|断连|断开共鸣)$/.test(affText)) {
-            affGrade = 'NO_AFFINITY';
-          } else {
-            const compactM = affText.match(/([SABCDE])\s*级\s*[（(]\s*(?:当前\s*)?(\d{1,3})\s*[)）]/i);
-            const scoreM = compactM || affText.match(/(?:当前|契合度|共鸣度|信赖度)\s*[：:]?\s*(\d{1,3})/);
-            const claimedG = compactM?.[1]?.toUpperCase()
-              || affText.match(/(?:^|[；;\s])([SABCDE])\s*级(?=\s|（|\()/i)?.[1]?.toUpperCase()
-              || '';
-            if (scoreM) {
-              const sc = Math.max(0, Math.min(100, Math.trunc(Number(scoreM[compactM ? 2 : 1]))));
-              affGrade = sc >= 90 ? 'S' : sc >= 75 ? 'A' : sc >= 60 ? 'B' : sc >= 40 ? 'C' : sc >= 20 ? 'D' : 'E';
-            } else if (claimedG) {
-              affGrade = claimedG;
-            }
-          }
-        }
+        const affGrade = parseAffinityGradeForScale(targetRec.羁绊契合度);
         KSScale.migrate(charId, targetRec, stat, REG, affGrade);
       }
-      const curOv = sanitizeOutfitFieldsObject(targetRec.衣着覆写);
+      const curOv = sanitizeOutfitFieldsObject(targetRec.衣着覆写, { preserveExplicitNone: true });
       if (resolvedNextFormApp.hasAny) {
         targetRec.外观与衣着 = {
           外貌: curOv.外貌 || resolvedNextFormApp.外貌 || '',
@@ -18075,7 +18170,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         activeForm,
         { ignoreRecordAppearance: true, ignoreRuntimeOverride: true },
       );
-      const prevOverride = sanitizeOutfitFieldsObject(rec.衣着覆写);
+      const prevOverride = sanitizeOutfitFieldsObject(rec.衣着覆写, { preserveExplicitNone: true });
       const prevDisplay = resolveRoleAppearanceForDisplay(charId, rec, profile, regChar, activeForm);
       const nextOverride = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
       const nextAppearance = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
@@ -18083,12 +18178,12 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       OUTFIT_FIELD_KEYS.forEach(k => {
         const hasInput = Object.prototype.hasOwnProperty.call(nextFields, k);
         const rawVal = hasInput ? cleanProfileDisplayText(nextFields[k]) : prevDisplay[k];
-        const cleanVal = isOutfitBlankValue(rawVal) ? '' : rawVal;
+        const cleanVal = isOutfitDynamicFieldPresent(k, rawVal) ? rawVal : '';
         const baseVal = isOutfitBlankValue(canonBase[k]) ? '' : canonBase[k];
 
         if (!hasInput) {
           nextOverride[k] = prevOverride[k];
-          nextAppearance[k] = prevOverride[k] || baseVal || (isOutfitBlankValue(prevDisplay[k]) ? '' : prevDisplay[k]);
+          nextAppearance[k] = prevOverride[k] || (isOutfitDynamicFieldPresent(k, prevDisplay[k]) ? prevDisplay[k] : '') || baseVal;
           return;
         }
         if (cleanVal && cleanVal !== baseVal) {
@@ -18147,6 +18242,8 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           饰品: canonBase.饰品 || '',
           其他: canonBase.其他 || '',
         };
+      } else {
+        rec.外观与衣着 = { 外貌: '', 上装: '', 下装: '', 饰品: '', 其他: '' };
       }
       restoredAppearance = { ...(rec.外观与衣着 || {}) };
       return true;
@@ -19292,6 +19389,10 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     });
     queryAll(root, '[data-field="safeModeLabel"]').forEach(lbl => {
       lbl.textContent = enabled ? '安全模式·开' : '安全模式';
+    });
+    queryAll(root, '[data-ks-section="privateProfile"], [data-ks-section="sexLogs"]').forEach(sec => {
+      const hasData = readDataAttr(sec, 'data-ks-has-intimate-data', 'ksHasIntimateData') === 'true';
+      sec.hidden = enabled || !hasData;
     });
   }
 
@@ -26210,6 +26311,14 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       queryAll(root, '[data-field="roleOutfitOverrideBadge"]').forEach(node => {
         node.hidden = true;
       });
+      queryAll(root, '[data-field="powerRestrictionBadge"]').forEach(node => {
+        node.textContent = '';
+        node.hidden = true;
+      });
+      queryAll(root, '[data-ks-section="privateProfile"], [data-ks-section="sexLogs"]').forEach(sec => {
+        writeDataAttr(sec, 'data-ks-has-intimate-data', 'ksHasIntimateData', 'false');
+        sec.hidden = true;
+      });
       syncStatusRootBackdrop(root, state);
       return;
     }
@@ -26491,6 +26600,54 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     const rawInnerThought = safeText(activeRole.innerThought || '').trim();
     const maskedInnerThought = rawInnerThought ? maskFieldText(rawInnerThought) : '本轮心里话尚未更新';
 
+    const POWER_LIMIT_MUNDANE_TAG_RE = /^(?:物理|专长|医术|工具|文职|训练|交涉|支援|家务|厨艺|潜行|观察|侦查|话术|格斗|体术|剑术|刀术|枪术|箭术|骑术)$/;
+    const POWER_LIMIT_SUPERNATURAL_RE = /魔术|魔法|魔力|魔导|元素|源石|技艺|重力|异变|权能|圣剑|风潮|共鸣|显化|星辉|斗气|外像|灵能|神性|神权|异权|声痕|荆棘冠|加冕|剑影|风蚀|冰霜|火焰|雷电|空间|时间|契约|咒|阵|灵魂|结界|召唤|领域|变身|形态|超凡|尘晶|灵气|光棱|斩舰|龙气/;
+    const normalizePowerRestriction = rec => {
+      const raw = rec?.力量受限;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { state: '', penalty: 0, bannedSkills: [], reason: '', active: false };
+      }
+      const st = safeText(raw.状态).trim();
+      const pen = Math.max(0, Math.min(30, Math.trunc(Number(raw.折损等级) || 0)));
+      const rawList = Array.isArray(raw.封禁技能)
+        ? raw.封禁技能
+        : (typeof raw.封禁技能 === 'string' && raw.封禁技能.trim()
+          ? raw.封禁技能.trim().split(/[、,，;；\n]+/)
+          : []);
+      const banned = [...new Set(rawList.map(item => safeText(item).trim()).filter(Boolean))];
+      const rsn = safeText(raw.原因).trim();
+      return { state: st, penalty: pen, bannedSkills: banned, reason: rsn, active: Boolean(st || pen > 0 || banned.length > 0) };
+    };
+    const isSkillBannedByRestriction = (skillName, meta, restriction) => {
+      if (!restriction?.active || !restriction.bannedSkills.length) return false;
+      const cleanName = cleanProfileDisplayText(skillName || meta?.name || '').trim();
+      const normName = cleanName.toLowerCase();
+      for (const ban of restriction.bannedSkills) {
+        if (ban === '全部技能') return true;
+        if (ban === '禁止变形') continue;
+        if (ban === '全部超凡') {
+          const tags = Array.isArray(meta?.tags) ? meta.tags.map(tg => safeText(tg).trim()).filter(Boolean) : [];
+          const textBlob = `${cleanName} ${safeText(meta?.desc || meta?.description || '')} ${tags.join(' ')}`;
+          if (POWER_LIMIT_SUPERNATURAL_RE.test(textBlob)) return true;
+          if (tags.length > 0 && tags.every(tg => POWER_LIMIT_MUNDANE_TAG_RE.test(tg))) return false;
+          if (meta?.isStructuredSkill && tags.includes('物理') && !tags.some(tg => !POWER_LIMIT_MUNDANE_TAG_RE.test(tg))) return false;
+          return true;
+        }
+        const normBan = cleanProfileDisplayText(ban).trim().toLowerCase();
+        if (normBan && (normName === normBan || normName.includes(normBan) || normBan.includes(normName))) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const isFormSwitchBlockedByRestriction = restriction => Boolean(
+      restriction?.active
+      && (restriction.state === '权能剥离' || restriction.bannedSkills.some(b => b === '禁止变形' || b === '全部超凡' || b === '全部技能')),
+    );
+    const powerRestriction = normalizePowerRestriction(activeRole.record);
+    const formSwitchBlocked = isFormSwitchBlockedByRestriction(powerRestriction);
+    const powerLimitLabel = powerRestriction.state || '力量受限';
+
     {
       const t = KSTactics.get(state);
       const v = KSTactics.inspect(state, t, activeRole.id, REG);
@@ -26536,6 +26693,19 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           ? `接管 Lv.${tempLv} · ${KSScale.caption(KSScale.label(tempLv))}（原身 ${basePowerText}）`
           : basePowerText,
       );
+      queryAll(root, '[data-field="powerRestrictionBadge"]').forEach(badge => {
+        if (powerRestriction.active) {
+          const parts = [powerLimitLabel];
+          if (powerRestriction.penalty > 0) parts.push(`折损 -${powerRestriction.penalty}`);
+          const headText = parts.join(' · ');
+          const reasonSuffix = powerRestriction.reason ? `（${maskFieldText(powerRestriction.reason)}）` : '';
+          badge.textContent = `${headText}${reasonSuffix}`;
+          badge.hidden = false;
+        } else {
+          badge.textContent = '';
+          badge.hidden = true;
+        }
+      });
 
       // Render temporary consciousness / possession / empty-shell status strip without mutating permanent role attributes
       const bindHost = queryOne(root, '[data-field="roleFormBar"], [data-field="formSwitchSlot"]')?.parentNode
@@ -26625,7 +26795,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       box.hidden = isBlankDisplayValue(markDisplay);
     });
 
-    // Dual-Form / Alias Switcher (D-07 canonical display names!)
+    // Dual-Form / Alias Switcher (D-07 canonical display names + v0.7.15 power-restriction lock)
     const formBars = queryAll(root, '[data-field="roleFormBar"], [data-field="formSwitchSlot"]');
     formBars.forEach(bar => {
       clearNode(bar);
@@ -26634,15 +26804,21 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         bar.appendChild(el('span', { className: 'ks-form-label', text: '形态：' }));
         activeRole.forms.forEach(formName => {
           const isCurrent = formName === activeRole.currentForm;
+          const isLockedByRestriction = formSwitchBlocked && !isCurrent;
+          const isBtnDisabled = roleReadOnly || isLockedByRestriction;
+          const blockedTip = isLockedByRestriction
+            ? `当前处于「${powerLimitLabel}」状态，无法切换形态${powerRestriction.reason ? `（${powerRestriction.reason}）` : ''}`
+            : '';
           const formBtn = el('button', {
             type: 'button',
-            className: `ks-form-btn${isCurrent ? ' is-active' : ''}`,
+            className: `ks-form-btn${isCurrent ? ' is-active' : ''}${isLockedByRestriction ? ' is-disabled' : ''}`,
             text: formName,
-            disabled: roleReadOnly,
-            dataset: { ksFormTarget: formName, ksRoleId: activeRole.id },
+            disabled: isBtnDisabled,
+            title: blockedTip || undefined,
+            dataset: { ksFormTarget: formName, ksRoleId: activeRole.id, ksFormBlocked: isLockedByRestriction ? 'true' : 'false' },
             attrs: {
               'aria-pressed': isCurrent ? 'true' : 'false',
-              'aria-disabled': roleReadOnly ? 'true' : 'false',
+              'aria-disabled': isBtnDisabled ? 'true' : 'false',
             },
           });
           formBtn.addEventListener('click', withButtonLock(formBtn, async ev => {
@@ -26652,10 +26828,21 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
               showToast('info', '历史楼层为只读快照，无法切换形态。');
               return;
             }
+            if (isLockedByRestriction) {
+              showToast('info', blockedTip || `当前处于「${powerLimitLabel}」状态，无法切换形态。`);
+              return;
+            }
             await switchCharacterForm(activeRole.id, formName);
           }));
           bar.appendChild(formBtn);
         });
+        if (formSwitchBlocked) {
+          bar.appendChild(el('span', {
+            className: 'ks-form-blocked-hint',
+            text: `禁止变形（${powerLimitLabel}）`,
+            dataset: { field: 'roleFormBlockedHint' },
+          }));
+        }
       } else {
         bar.hidden = true;
       }
@@ -26703,7 +26890,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       sec.hidden = !hasVisibleExtraTraits;
     });
 
-    // Stage v0.4.2 Option A Appearance & Outfit (0% duplication, smart empty hide, odd span2, multi-form + override + Task 2 defense-in-depth wash!)
+    // Stage v0.4.2 Option A Appearance & Outfit (v0.7.15: preserve explicit dynamic 「无」「赤裸」「已摘除」 on top/bottom/accessory/appearance!)
     const resolvedApp = activeRole.resolvedAppearance || resolveRoleAppearanceForDisplay(
       activeRole.id,
       activeRole.record,
@@ -26711,23 +26898,23 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       REG.characters?.[activeRole.id] || null,
       activeRole.currentForm,
     );
-    const maskAndCleanOutfitSlot = raw => {
+    const maskAndCleanOutfitSlot = (raw, fieldKey = '') => {
       const cleaned = cleanProfileDisplayText(raw);
-      if (isOutfitBlankValue(cleaned)) return '';
+      if (!isOutfitDynamicFieldPresent(fieldKey, cleaned)) return '';
       const masked = maskFieldText(cleaned);
       const finalStr = cleanProfileDisplayText(masked);
-      return isOutfitBlankValue(finalStr) ? '' : finalStr;
+      return isOutfitDynamicFieldPresent(fieldKey, finalStr) ? finalStr : '';
     };
-    const displayAppearance = maskAndCleanOutfitSlot(resolvedApp.外貌) || '未记录';
+    const displayAppearance = maskAndCleanOutfitSlot(resolvedApp.外貌, '外貌') || '未记录';
     const subCellDefs = [
-      { key: 'top', field: 'outfitTop', value: maskAndCleanOutfitSlot(resolvedApp.上装) },
-      { key: 'bottom', field: 'outfitBottom', value: maskAndCleanOutfitSlot(resolvedApp.下装) },
-      { key: 'accessory', field: 'outfitAccessory', value: maskAndCleanOutfitSlot(resolvedApp.饰品) },
-      { key: 'other', field: 'outfitOther', value: maskAndCleanOutfitSlot(resolvedApp.其他) },
+      { key: 'top', field: 'outfitTop', value: maskAndCleanOutfitSlot(resolvedApp.上装, '上装') },
+      { key: 'bottom', field: 'outfitBottom', value: maskAndCleanOutfitSlot(resolvedApp.下装, '下装') },
+      { key: 'accessory', field: 'outfitAccessory', value: maskAndCleanOutfitSlot(resolvedApp.饰品, '饰品') },
+      { key: 'other', field: 'outfitOther', value: maskAndCleanOutfitSlot(resolvedApp.其他, '其他') },
     ];
     const visibleSubCells = subCellDefs.filter(c => Boolean(c.value));
     const displayFallbackOutfit = visibleSubCells.length === 0
-      ? maskAndCleanOutfitSlot(resolvedApp.fallbackOutfit || joinCleanDisplayClauses(activeRole.outfitLines || []))
+      ? maskAndCleanOutfitSlot(resolvedApp.fallbackOutfit || joinCleanDisplayClauses(activeRole.outfitLines || []), '其他')
       : '';
     const showFallbackOutfit = visibleSubCells.length === 0 && Boolean(displayFallbackOutfit);
 
@@ -26764,13 +26951,31 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       badge.hidden = !isOutfitOverridden;
     });
 
-    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw ** + v0.4.2 Task 2 clean)
+    // Abilities (V022-UI-01 pure DOM masking + V023-UI-04 deduplicate 说明/现实作用 + V023-UI-05 strip raw ** + v0.7.15 power-restriction greyout)
     queryAll(root, '[data-field="roleAbilities"], [data-field="abilityList"]').forEach(box => {
       clearNode(box);
       const skills=spoilerMasked?[]:KSTactics.library(state,KSTactics.get(state),activeRole.id,REG);
       for(const skill of skills){
-        const preview=el('details',{className:'ks-role-skill'},[el('summary',{},[el('span',{text:skill.name}),qualityBadge(state,KSKit.assess(skill))])]);
+        const banned = isSkillBannedByRestriction(skill.name, {
+          name: skill.name,
+          tags: Array.isArray(skill.tags) ? skill.tags : (typeof skill.tags === 'string' ? skill.tags.split(/[、,，\s]+/) : []),
+          description: skill.description || '',
+          isStructuredSkill: true,
+        }, powerRestriction);
+        const summaryChildren = [el('span',{text:skill.name}), qualityBadge(state,KSKit.assess(skill))];
+        if (banned) {
+          summaryChildren.push(el('span', { className: 'ks-skill-disabled-tag', text: `已失效（${powerLimitLabel}）` }));
+        }
+        const preview=el('details',{
+          className:`ks-role-skill${banned ? ' ks-skill-disabled' : ''}`,
+          dataset: { ksSkillDisabled: banned ? 'true' : 'false' },
+          attrs: banned ? { 'aria-disabled': 'true' } : undefined,
+        },[el('summary',{},summaryChildren)]);
         const showSkill = () => {
+          if (banned) {
+            preview.open = false;
+            return;
+          }
           if (!preview.open) return;
           preview.removeEventListener('toggle',showSkill);
           preview.appendChild(KSSkills.mini(skill));
@@ -26804,8 +27009,17 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
           maskedAbilities += 1;
           return;
         }
-        box.appendChild(el('div', { className: 'ks-list-row' }, [
-          el('strong', { text: cleanAbName || stripDisplayMarkdown(abName) }),
+        const banned = isSkillBannedByRestriction(cleanAbName || abName, { desc }, powerRestriction);
+        const headChildren = [el('strong', { text: cleanAbName || stripDisplayMarkdown(abName) })];
+        if (banned) {
+          headChildren.push(el('span', { className: 'ks-skill-disabled-tag', text: `已失效（${powerLimitLabel}）` }));
+        }
+        box.appendChild(el('div', {
+          className: `ks-list-row${banned ? ' ks-skill-disabled' : ''}`,
+          dataset: { ksSkillDisabled: banned ? 'true' : 'false' },
+          attrs: banned ? { 'aria-disabled': 'true' } : undefined,
+        }, [
+          banned ? el('div', { className: 'ks-list-row-head' }, headChildren) : headChildren[0],
           desc ? el('div', { className: 'ks-list-row-desc', text: desc }) : null,
         ]));
       });
@@ -26874,16 +27088,88 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
       if (maskedClues > 0) appendSpoilerLockedRow(box);
     });
 
+    // v0.7.15: Private Profile & Sex Logs (XenobladeWorld-style, clean-hidden when empty/non-intimate, force-hidden in safe mode)
+    {
+      const priv = activeRole.record?.私密档案 && typeof activeRole.record.私密档案 === 'object' && !Array.isArray(activeRole.record.私密档案)
+        ? activeRole.record.私密档案
+        : {};
+      const rawSexLogs = activeRole.record?.性爱日志 && typeof activeRole.record.性爱日志 === 'object' && !Array.isArray(activeRole.record.性爱日志)
+        ? activeRole.record.性爱日志
+        : {};
+      const logEntries = Object.entries(rawSexLogs)
+        .filter(([, item]) => item && typeof item === 'object' && !Array.isArray(item))
+        .reverse();
+      const logClimaxSum = logEntries.reduce((sum, [, item]) => sum + Math.max(0, Math.trunc(Number(item.高潮次数) || 0)), 0);
+      const totalClimaxes = Math.max(0, Math.trunc(Number(priv._总高潮次数) || 0), logClimaxSum);
+      const rawSexExp = cleanProfileDisplayText(priv.性爱经验);
+      const sexExpDisplay = !isOutfitPlaceholderValue(rawSexExp) ? maskFieldText(rawSexExp) : '';
+      const rawMarks = cleanProfileDisplayText(priv.持久痕迹);
+      const marksDisplay = !isOutfitBlankValue(rawMarks) ? maskFieldText(rawMarks) : '';
+      const isIntimateActive = Boolean(
+        activeRole.desire >= 40
+        || activeRole.record?.即时状态?.性爱进行中 === true
+        || (activeRole.intimacy && activeRole.intimacy !== '非性爱状态')
+        || state?.世界?.模式 === '性爱场景',
+      );
+      const hasPrivateData = Boolean(sexExpDisplay || marksDisplay || totalClimaxes > 0 || logEntries.length > 0 || isIntimateActive);
+      const hasSexLogData = Boolean(logEntries.length > 0 || totalClimaxes > 0 || isIntimateActive);
+      const safeModeOn = getSafeMode();
+
+      setFieldText(root, 'sexExperience', sexExpDisplay || '未记录');
+      setFieldText(root, 'persistentMarks', marksDisplay || '无');
+      setFieldText(root, 'climaxTotal', `${totalClimaxes} 次`);
+      queryAll(root, '[data-ks-section="privateProfile"]').forEach(sec => {
+        writeDataAttr(sec, 'data-ks-has-intimate-data', 'ksHasIntimateData', hasPrivateData ? 'true' : 'false');
+        sec.hidden = safeModeOn || !hasPrivateData;
+      });
+
+      setFieldText(root, 'sexLogSummary', `共 ${logEntries.length} 场 · 累计高潮 ${totalClimaxes} 次`);
+      queryAll(root, '[data-field="sexLogDetails"]').forEach(detailsEl => {
+        detailsEl.hidden = logEntries.length === 0;
+        const sumEl = queryOne(detailsEl, 'summary');
+        if (sumEl) {
+          sumEl.textContent = logEntries.length > 0 ? `展开场次记录（${logEntries.length}）` : '暂无场次记录';
+        }
+      });
+      queryAll(root, '[data-field="sexLogs"]').forEach(logBox => {
+        clearNode(logBox);
+        if (!logEntries.length) {
+          logBox.appendChild(el('div', { className: 'ks-empty', text: '暂无性爱日志' }));
+          return;
+        }
+        logEntries.forEach(([logKey, item], idx) => {
+          const timeText = safeText(item.时间).trim() || `第 ${logEntries.length - idx} 场`;
+          const contentText = maskFieldText(cleanProfileDisplayText(item.内容) || safeText(logKey));
+          const resultText = maskFieldText(cleanProfileDisplayText(item.结果));
+          const climaxCount = Math.max(0, Math.trunc(Number(item.高潮次数) || 0));
+          logBox.appendChild(el('div', { className: 'ks-status-log-item' }, [
+            el('div', { className: 'ks-status-log-head' }, [
+              el('span', { className: 'ks-status-log-time', text: timeText }),
+              el('span', { className: 'ks-status-log-climax', text: `高潮 ${climaxCount} 次` }),
+            ]),
+            contentText ? el('div', { className: 'ks-status-log-body', text: contentText }) : null,
+            resultText ? el('div', { className: 'ks-status-log-result', text: `结果：${resultText}` }) : null,
+          ]));
+        });
+      });
+      queryAll(root, '[data-ks-section="sexLogs"]').forEach(sec => {
+        writeDataAttr(sec, 'data-ks-has-intimate-data', 'ksHasIntimateData', hasSexLogData ? 'true' : 'false');
+        sec.hidden = safeModeOn || !hasSexLogData;
+      });
+    }
+
     queryAll(root,'[data-field="roleLink"]').forEach(box=>{
       clearNode(box);
       box.appendChild(el('button',{type:'button',className:'ks-owner-link',text:'查看技能与随身物品 →',
         on:{click:()=>switchInventoryOwner(root,activeRole.id)}}));
     });
 
-    // Dual-form buttons read-only guard on historical floors
+    // Dual-form buttons read-only guard on historical floors (preserve power-restriction lock!)
     queryAll(root, '[data-ks-form-target]').forEach(btn => {
-      btn.disabled = roleReadOnly;
-      btn.setAttribute?.('aria-disabled', roleReadOnly ? 'true' : 'false');
+      const blocked = readDataAttr(btn, 'data-ks-form-blocked', 'ksFormBlocked') === 'true';
+      const shouldDisable = roleReadOnly || blocked;
+      btn.disabled = shouldDisable;
+      btn.setAttribute?.('aria-disabled', shouldDisable ? 'true' : 'false');
     });
 
     // Bind inline micro-edit buttons for selected character (incl. v0.4.2 Option A outfit button)
@@ -27548,6 +27834,65 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
         sel,
       ]);
       prefBox.appendChild(row);
+    }
+    if (!find('powerRestrictionBadge')) {
+      const cpCell = queryOne(root, '[data-ks-detail="combatPower"]');
+      if (cpCell) {
+        cpCell.appendChild(el('div', {
+          className: 'ks-power-limit-badge',
+          dataset: { field: 'powerRestrictionBadge' },
+          hidden: true,
+        }));
+      }
+    }
+    const roleHost = find('roleContent') || queryOne(root, '[data-ks-pane="roles"]');
+    const roleLinkAnchor = find('roleLink');
+    if (roleHost && !queryOne(root, '[data-ks-section="privateProfile"]')) {
+      const privSec = el('section', {
+        className: 'ks-status-section',
+        dataset: { ksSection: 'privateProfile', ksSafe: 'false' },
+        hidden: true,
+      }, [
+        el('h4', { text: '私密档案' }),
+        el('div', { className: 'ks-status-detail-grid' }, [
+          el('div', { className: 'ks-status-detail ks-status-detail--wide', dataset: { ksDetail: 'sexExperience' } }, [
+            el('span', { text: '性爱经验' }),
+            el('strong', { dataset: { field: 'sexExperience' }, text: '未记录' }),
+          ]),
+          el('div', { className: 'ks-status-detail', dataset: { ksDetail: 'persistentMarks' } }, [
+            el('span', { text: '持久痕迹' }),
+            el('strong', { dataset: { field: 'persistentMarks' }, text: '无' }),
+          ]),
+          el('div', { className: 'ks-status-detail', dataset: { ksDetail: 'climaxTotal' } }, [
+            el('span', { text: '累计高潮' }),
+            el('strong', { dataset: { field: 'climaxTotal' }, text: '0 次' }),
+          ]),
+        ]),
+      ]);
+      if (roleLinkAnchor && roleLinkAnchor.parentNode === roleHost) {
+        roleHost.insertBefore(privSec, roleLinkAnchor);
+      } else {
+        roleHost.appendChild(privSec);
+      }
+    }
+    if (roleHost && !queryOne(root, '[data-ks-section="sexLogs"]')) {
+      const logSec = el('section', {
+        className: 'ks-status-section',
+        dataset: { ksSection: 'sexLogs', ksSafe: 'false' },
+        hidden: true,
+      }, [
+        el('h4', { text: '性爱日志' }),
+        el('div', { className: 'ks-status-log-summary', dataset: { field: 'sexLogSummary' }, text: '共 0 场 · 累计高潮 0 次' }),
+        el('details', { className: 'ks-sex-log-details', dataset: { field: 'sexLogDetails' } }, [
+          el('summary', { className: 'ks-sex-log-toggle', text: '展开场次记录' }),
+          el('div', { className: 'ks-status-log', dataset: { field: 'sexLogs' } }),
+        ]),
+      ]);
+      if (roleLinkAnchor && roleLinkAnchor.parentNode === roleHost) {
+        roleHost.insertBefore(logSec, roleLinkAnchor);
+      } else {
+        roleHost.appendChild(logSec);
+      }
     }
     const inv=find('inventoryContent');
     if(!inv||find('inventorySkills'))return;
@@ -31573,6 +31918,23 @@ select.custom-ks-input,select.custom-ks-select,select.ks-input,select.ks-select{
 .custom-ks-dot-present,.ks-dot-present{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block}
 .custom-ks-form-btn,.ks-form-btn{padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,.3);background:rgba(30,41,59,.7);color:#cbd5e1;font-size:11px;cursor:pointer}
 .custom-ks-form-btn.is-active,.ks-form-btn.is-active{border-color:#f59e0b;background:rgba(245,158,11,.22);color:#fde68a;font-weight:600}
+.custom-ks-form-btn.is-disabled,.ks-form-btn.is-disabled,.custom-ks-form-btn:disabled,.ks-form-btn:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(.6)}
+.custom-ks-form-blocked-hint,.ks-form-blocked-hint{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;border:1px solid rgba(248,113,113,.48);background:rgba(127,29,29,.42);color:#fecaca;font-size:10.5px;line-height:1.25;white-space:nowrap}
+.custom-ks-power-limit-badge,.ks-power-limit-badge{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:4px;padding:2px 7px;border-radius:6px;border:1px solid rgba(248,113,113,.52);background:rgba(127,29,29,.42);color:#fecaca;font-size:11px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.custom-ks-skill-disabled,.ks-skill-disabled{opacity:.48;filter:grayscale(.65)}
+.custom-ks-skill-disabled>summary,.ks-skill-disabled>summary{cursor:not-allowed;text-decoration:line-through;text-decoration-color:rgba(248,113,113,.65)}
+.custom-ks-skill-disabled strong,.ks-skill-disabled strong{text-decoration:line-through;text-decoration-color:rgba(248,113,113,.65)}
+.custom-ks-skill-disabled-tag,.ks-skill-disabled-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;border:1px solid rgba(248,113,113,.46);background:rgba(127,29,29,.46);color:#fecaca;font-size:10px;font-weight:600;line-height:1.25;text-decoration:none;white-space:nowrap;margin-left:auto}
+.custom-ks-status-log-summary,.ks-status-log-summary{font-size:12px;color:#fda4af;font-weight:600;margin-bottom:6px;padding:4px 8px;border-radius:7px;background:rgba(131,24,67,.22);border:1px solid rgba(244,114,182,.26)}
+.custom-ks-sex-log-details,.ks-sex-log-details{margin-top:4px}
+.custom-ks-sex-log-toggle,.ks-sex-log-toggle{cursor:pointer;font-size:12px;color:#cbd5e1;padding:3px 0;user-select:none}
+.custom-ks-status-log,.ks-status-log{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:220px;overflow-y:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.3) transparent}
+.custom-ks-status-log-item,.ks-status-log-item{display:flex;flex-direction:column;gap:3px;padding:7px 9px;border-radius:8px;background:rgba(15,23,42,.56);border:1px solid rgba(244,114,182,.22);font-size:12px;line-height:1.45}
+.custom-ks-status-log-head,.ks-status-log-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#cbd5e1}
+.custom-ks-status-log-time,.ks-status-log-time{color:#94a3b8;font-variant-numeric:tabular-nums}
+.custom-ks-status-log-climax,.ks-status-log-climax{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:rgba(157,23,77,.38);border:1px solid rgba(244,114,182,.42);color:#fbcfe8;font-size:10.5px;font-weight:600}
+.custom-ks-status-log-body,.ks-status-log-body{color:#f1f5f9;overflow-wrap:anywhere;word-break:break-word}
+.custom-ks-status-log-result,.ks-status-log-result{font-size:11.5px;color:#fda4af;overflow-wrap:anywhere;word-break:break-word}
 .custom-ks-ext-chip,.ks-ext-chip{display:inline-flex;align-items:center;gap:2px;padding:3px 8px;border-radius:8px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.24);font-size:11px;color:#e0f2fe}
 .ks-currency-pill,.custom-ks-currency-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;background:rgba(30,41,59,.72);border:1px solid rgba(148,163,184,.2);font-size:12px}
 .ks-currency-ref,.custom-ks-currency-ref{font-size:11px;color:#94a3b8;font-weight:400}
@@ -36139,7 +36501,23 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       liveStat.世界?.作品ID===incomingStat.世界?.作品ID && liveStat.世界?._纪年?.已过整年!==incomingStat.世界?._纪年?.已过整年 &&
       liveStat.世界?._纪年?.已过整年===report.ageBase.世界?._纪年?.已过整年;
     const needsReentryMirror = Boolean(report.reentryAnchorConsumed && hasStaleReentryAnchor(liveStat, resolveLatestAiFloorIndex()));
-    if (!needsAgeMirror && !needsClimaxMirror && !needsEventMirror && !needsDesireMirror && !needsAssetMirror && !needsReentryMirror) {
+    const persistedTargetStat = pending.floorId >= 0 ? readFloorStatData(pending.floorId) : liveStat;
+    const needsScaleMirror = Boolean(
+      persistedTargetStat
+      && safeText(persistedTargetStat.世界?.时间点) === safeText(incomingStat.世界?.时间点)
+      && (report.syncedScaleRoleIds || []).some(rid => {
+        const srcRec = incomingStat?.角色状态?.[rid];
+        const dstRec = persistedTargetStat?.角色状态?.[rid];
+        if (!srcRec || !dstRec) return false;
+        if (safeText(dstRec.当前形态) !== safeText(srcRec.当前形态)) return false;
+        const powerDiff = safeText(dstRec.战力基准) !== safeText(srcRec.战力基准)
+          || safeText(dstRec._战斗力) !== safeText(srcRec._战斗力);
+        const appDiff = srcRec.外观与衣着 && dstRec.外观与衣着
+          && OUTFIT_FIELD_KEYS.some(k => safeText(dstRec.外观与衣着[k]) !== safeText(srcRec.外观与衣着[k]));
+        return Boolean(powerDiff || appDiff);
+      }),
+    );
+    if (!needsAgeMirror && !needsClimaxMirror && !needsEventMirror && !needsDesireMirror && !needsAssetMirror && !needsReentryMirror && !needsScaleMirror) {
       // If persisted store already matches settled state, clear pending mirror
       const alreadySynced = (report.settledClimaxIds || []).every(rid => (
         Number(liveStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0) >= Number(incomingStat?.角色状态?.[rid]?.私密档案?._总高潮次数 || 0)
@@ -36213,6 +36591,23 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
       }
       if (needsReentryMirror && consumeStaleReentryAnchorInPlace(stat, resolveLatestAiFloorIndex())) {
         patched = true;
+      }
+      if (needsScaleMirror) {
+        if (syncRoleCombatScalesInPlace(stat).length > 0) patched = true;
+        (report.syncedScaleRoleIds || []).forEach(rid => {
+          const srcRec = incomingStat?.角色状态?.[rid];
+          const dstRec = stat?.角色状态?.[rid];
+          if (!srcRec || !dstRec) return;
+          if (srcRec.外观与衣着 && typeof srcRec.外观与衣着 === 'object') {
+            dstRec.外观与衣着 = dstRec.外观与衣着 && typeof dstRec.外观与衣着 === 'object' ? dstRec.外观与衣着 : {};
+            OUTFIT_FIELD_KEYS.forEach(k => {
+              if (safeText(dstRec.外观与衣着[k]) !== safeText(srcRec.外观与衣着[k])) {
+                dstRec.外观与衣着[k] = srcRec.外观与衣着[k];
+                patched = true;
+              }
+            });
+          }
+        });
       }
       // 一楼内的模型原始更新和补写事件属于同一次推进，都从回合前的快照计算。
       if(turn&&KSBeacons.settle(stat,turn.before,liveContext(),beaconName,turn.roundId).length)patched=true;
@@ -36427,15 +36822,35 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
         const yearsChanged=incomingStat?syncTimeAges(incomingStat,ageBase):0;
         // P1-25: Decouple idempotent reentry-anchor cleanup from settledMessageIds financial dedup so same-floor reprocessing never resurrects a consumed anchor!
         let alreadySettledAnchorConsumed = false;
-        if (incomingStat && alreadySettled && consumeStaleReentryAnchorInPlace(incomingStat, aiFloorId)) {
-          alreadySettledAnchorConsumed = true;
-          pendingMirrorSettlement = {
-            incomingStat: cloneJson(incomingStat),
-            report: { reentryAnchorConsumed: true, settledClimaxIds: [], settledRoleEvents: [], restoredDesireIds: [] },
-            assetReport: null,
-            floorId: aiFloorId,
-            beaconTurn,
-          };
+        let alreadySettledScaleIds = [];
+        if (incomingStat && alreadySettled) {
+          if (consumeStaleReentryAnchorInPlace(incomingStat, aiFloorId)) {
+            alreadySettledAnchorConsumed = true;
+          }
+          alreadySettledScaleIds = syncRoleCombatScalesInPlace(incomingStat, prevStat);
+          if (alreadySettledAnchorConsumed || alreadySettledScaleIds.length > 0) {
+            const existingPending = pendingMirrorSettlement && pendingMirrorSettlement.floorId === aiFloorId
+              ? pendingMirrorSettlement
+              : null;
+            const prevReport = existingPending?.report || {};
+            const mergedScaleIds = [...new Set([...(prevReport.syncedScaleRoleIds || []), ...alreadySettledScaleIds])];
+            pendingMirrorSettlement = {
+              incomingStat: existingPending?.incomingStat && prevReport.ageBase
+                ? existingPending.incomingStat
+                : cloneJson(incomingStat),
+              report: {
+                ...prevReport,
+                reentryAnchorConsumed: Boolean(prevReport.reentryAnchorConsumed || alreadySettledAnchorConsumed),
+                syncedScaleRoleIds: mergedScaleIds,
+                settledClimaxIds: prevReport.settledClimaxIds || [],
+                settledRoleEvents: prevReport.settledRoleEvents || [],
+                restoredDesireIds: prevReport.restoredDesireIds || [],
+              },
+              assetReport: existingPending?.assetReport || null,
+              floorId: aiFloorId,
+              beaconTurn: existingPending?.beaconTurn || beaconTurn,
+            };
+          }
         }
         if (incomingStat && !alreadySettled) {
           syncReport = reconcileLiveHostStatDataInPlace(incomingStat, {
@@ -36496,7 +36911,7 @@ const KSRewards = createResonance(KSTactics, KSBeacons);
             prevStatRef: prevStat,
             scheduledEpoch,
             beaconTurn,
-            runMirror: alreadySettledAnchorConsumed,
+            runMirror: Boolean(alreadySettledAnchorConsumed || alreadySettledScaleIds.length > 0 || (pendingMirrorSettlement && pendingMirrorSettlement.floorId === aiFloorId)),
           });
           return;
         }

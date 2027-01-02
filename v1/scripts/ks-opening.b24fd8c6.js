@@ -46,7 +46,8 @@ const KSScale = (() => {
     const n = info.跟随档案 && spec ? role(id,rec,state,reg) : level(raw);
     rec.战力基准 = info.上次 = label(n);
     const offset = ({A:1,B:2,C:3,D:4,E:5,NO_AFFINITY:6})[grade] || 0;
-    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
+    const limitPenalty = clamp(rec?.力量受限?.折损等级);
+    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0) - limitPenalty));
   }
   // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
   const UNAVAILABLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
@@ -6489,7 +6490,7 @@ function parseCloudStampEntry(entryOrEntries) {
   // KinderSurprise 云端世界书分片动态挂载与同步引擎（v0.4.1 方案 A 第二期）
 // 兼容 Node >=22 ESM 直接导入与构建期 stripExportKeywords() 剥离内联（零第三方依赖、纯 DOM 模态确认）。
 
-const KS_CLOUD_WB_VERSION = '0.7.14';
+const KS_CLOUD_WB_VERSION = '0.7.15';
 
 const _ksCwbDefaultStampUid = 16;
 const _ksCwbDefaultStampComment = '[系统]云端世界书分片印章';
@@ -9199,16 +9200,23 @@ const KSKit = (() => {
     const ch=own(reg?.characters,id), rec=role(s,id), p=profile(t,id);
     const recovered=t.statuses.filter(e=>e.owner===id && expired(s,e)).reduce((n,e)=>n+(e.loss||0),0);
     const loss=Math.max(0,(rec?.战力折损||0)-recovered);
-    if (p.real!=null) return scale.clamp(p.real-loss);
+    const limitPenalty=scale.clamp(rec?.力量受限?.折损等级);
+    if (p.real!=null) return scale.clamp(p.real-loss-limitPenalty);
     const form=publicForm(s,id,ch);
     if (!ch?.combat?.hidden && mainline(s,ch) && form!==rec?.当前形态 && ch?.combat?.forms?.[form]!=null) {
-      return scale.clamp(ch.combat.forms[form]-loss);
+      return scale.clamp(ch.combat.forms[form]-loss-limitPenalty);
     }
     if (ch?.combat?.hidden && (!rec?.当前形态 || rec.当前形态===ch.defaultForm)) {
-      return scale.clamp(ch.combat.hidden-loss);
+      return scale.clamp(ch.combat.hidden-loss-limitPenalty);
     }
-    const active=scale.level(rec?._战斗力 || rec?.战力基准 || ch?.tier);
-    return recovered?Math.min(scale.level(rec?.战力基准),active+recovered):active;
+    const hasActive=!!String(rec?._战斗力 || '').trim();
+    const active=hasActive
+      ? scale.level(rec._战斗力)
+      : scale.clamp(scale.level(rec?.战力基准 || ch?.tier) - loss - limitPenalty);
+    const hasBase=!!String(rec?.战力基准 || '').trim();
+    const maxCap=hasBase ? Math.max(0,scale.level(rec.战力基准)-limitPenalty) : active;
+    if (recovered) return Math.min(maxCap,active+recovered);
+    return hasBase && limitPenalty ? Math.min(maxCap,active) : active;
   }
   function veil(s,t,id,reg,scale,lethal=false) {
     const r=role(s,id), ch=own(reg?.characters,id);
@@ -15138,7 +15146,7 @@ const KSSkills = (() => {
 })();
   installUnifiedPlug(HOST);
 
-  const KS_OPENING_VERSION = '0.7.14';
+  const KS_OPENING_VERSION = '0.7.15';
   const FROZEN_WORLDS_STORAGE_KEY = 'kinder-surprise:frozen-worlds:v1';
   const MAX_SAFE_MONEY = Number.MAX_SAFE_INTEGER;
 

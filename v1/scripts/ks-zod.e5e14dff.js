@@ -46,7 +46,8 @@ const KSScale = (() => {
     const n = info.跟随档案 && spec ? role(id,rec,state,reg) : level(raw);
     rec.战力基准 = info.上次 = label(n);
     const offset = ({A:1,B:2,C:3,D:4,E:5,NO_AFFINITY:6})[grade] || 0;
-    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0)));
+    const limitPenalty = clamp(rec?.力量受限?.折损等级);
+    rec._战斗力 = label(Math.max(0,n - offset - (rec.战力折损 || 0) - limitPenalty));
   }
   // 存档参与资格与秘典学习名单共用既有状态判断，旧同行标志不能盖过失效状态。
   const UNAVAILABLE_RE = /死亡|已死|已故|阵亡|消亡|消逝|沉睡|昏迷|封印|囚禁|失联|失踪|下落不明|原身空壳|离魂空壳|意识空壳|空壳静止/;
@@ -130,7 +131,7 @@ const KSScale = (() => {
   return {level,clamp,caption,label,role,migrate,equipment,rolePresence,isUnavailableRole};
 })();
 
-const KS_SCHEMA_VERSION = '0.7.14';
+const KS_SCHEMA_VERSION = '0.7.15';
 
 const MVU_ZOD_SOURCES = Object.freeze([
   'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource@0.3.451/dist/util/mvu_zod.js',
@@ -692,6 +693,27 @@ const 性爱日志条目 = z.object({
   高潮次数: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 999)).prefault(0),
 }).prefault({});
 
+const 力量受限封禁列表 = z.preprocess(value => {
+  if (Array.isArray(value)) {
+    return value.map(item => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? trimmed.split(/[、,，;；\n]+/).map(s => s.trim()).filter(Boolean) : [];
+  }
+  return [];
+}, z.array(z.string())).prefault([]);
+
+const 力量受限 = z.preprocess(
+  value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
+  z.object({
+    状态: 可选文本值.prefault(''),
+    折损等级: z.coerce.number().transform(v => clampNumber(Math.trunc(Number.isFinite(Number(v)) ? Number(v) : 0), 0, 30)).prefault(0),
+    封禁技能: 力量受限封禁列表,
+    原因: 可选文本值.prefault(''),
+  }),
+).prefault({});
+
 const 角色状态Schema = z.object({
   显示名: z.string().prefault(''),
   代号: z.string().prefault(''),
@@ -707,6 +729,7 @@ const 角色状态Schema = z.object({
   战力基准: z.string().prefault(''),
   战力迁移: z.record(z.string(),z.union([z.string(),z.boolean()])).optional(),
   战力折损: z.coerce.number().transform(value => clampNumber(Math.trunc(Number.isFinite(Number(value)) ? Number(value) : 0), 0, 31)).prefault(0),
+  力量受限,
   _战斗力: z.string().prefault(''),
   羁绊契合度: z.string().transform(value => normalizeAffinityStatus(value)).prefault('不适用'),
   心里话: z.string().prefault(''),
@@ -826,7 +849,7 @@ const buildBaseSchema = (reg = getRegistry()) => {
     元数据: z.object({
       schema版本: z.coerce.number().prefault(1),
       框架: z.string().prefault('kinder-surprise'),
-      卡版本: z.string().prefault('0.7.14'),
+      卡版本: z.string().prefault('0.7.15'),
       身份锁定: z.boolean().prefault(false),
       最后更新: z.string().prefault(''),
       跨界嘉宾配置: z.record(z.string(), z.any()).prefault({}),
