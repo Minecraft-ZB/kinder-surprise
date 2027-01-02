@@ -1,54 +1,54 @@
 {
-  "version": "0.7.21",
+  "version": "0.7.22",
   "schemaVersion": 1,
-  "generatedAt": "v0.7.21+74ad8c1b3171",
+  "generatedAt": "v0.7.22+556b918c250d",
   "changelog": {
-    "file": "changelog.43acf788.json",
-    "sha256": "43acf788372031b16c645c0f514bd08097a7c98f40b67e4782c4637b5e182c9d",
-    "bytes": 63855,
-    "latestVersion": "0.7.21",
-    "latestTitle": "手机端立绘防遮脸、纯赏自适应图幅、全屏灯箱相册化与全局右上角退出统一"
+    "file": "changelog.925e1792.json",
+    "sha256": "925e1792aba5f8cf16d1f3504c4a37993e9e9be227eaa04f8e5ced9b531b77b9",
+    "bytes": 65789,
+    "latestVersion": "0.7.22",
+    "latestTitle": "根治手机端小手机软键盘弹不出 Bug + 换装抽屉与手机立绘条精修"
   },
   "latestNotes": [
-    "手机端角色页立绘「100% 零遮脸」：把切图胶囊、面具、纯赏与全屏按钮从立绘取景窗内部全部迁出，改为紧贴立绘下方、角色档案正上方的独立 1 行纤细控制条，取景窗高度舒展至 228px（<=400px 为 212px、<=380px 为 196px），旧楼层与老卡壳免重导自动迁出即刻生效，同时隐藏手机端小头像常驻放大镜角标。",
-    "「纯赏模式」动态贴合真实图幅并统一右上角退出：放弃写死的 380px 高度，按当前立绘/横版 CG 真实宽高比实时刷新 `--ks-pure-aspect` 自动展开或收紧；退出按钮固定到右上角大触控区「✕ 返回」，底部悬浮条收拢切图胶囊、面具与「⤢ 全屏」按钮；轻点纯赏画面切换沉浸零遮挡态（不再误触套娃跳灯箱），并支持手机左右滑动直接切图。",
-    "「全屏灯箱」原生相册级三段式重构 + 换装抽屉底部化：灯箱拆分为「顶栏单行标题 + 右上角 ✕ 关闭」「中部满屏无溢出画布（左右滑切图、单击显隐控件、双击 1×↔2× 缩放、点黑底关闭）」「底部大拇指操作条（上一张/下一张、横竖切换、面具、安全模式与胶片条）」；手机端换装分组选单改为底部弹出抽屉且点选换装后自动收起。"
+    "根治手机端打开通讯终端（小手机）点击私聊框、搜索框、发帖框或转账金额框时软键盘闪退/弹不出的 P0 Bug：现在视口高度变化（软键盘弹起/收起、浏览器地址栏显隐）只平滑贴合外框高度，绝不再重建页面销毁正在输入的文本框，底部输入框稳稳顶在键盘上方，草稿与焦点全程保留。",
+    "精修手机端底部换装抽屉（.ks-variant-popover）：升级为不透明深墨石实底（#121821，彻底消除透字杂影）、2 列紧凑换装网格与更克制的高度上限（min(52%, 280px)），一屏可看更多换装且完全不挡上方角色眉眼；已处于「自动匹配」时自动隐藏冗余的「恢复自动」按钮。",
+    "优化手机端立绘控制条换装短名显示：放宽弹性宽度与短名上限至 112px，390px 屏下「默认常服」「战损凛然」「晚宴礼服」等 4–6 字换装名完整显示不再被无谓截成「默认常…」。"
   ],
   "scripts": {
     "opening": {
-      "file": "scripts/ks-opening.afcd5ebb.js",
-      "sha256": "afcd5ebbe73fc1fa93e69fced4e3ceb901851680fab4bcc53eb0e5ab49799c7a",
-      "shortHash": "afcd5ebb",
+      "file": "scripts/ks-opening.cd66361c.js",
+      "sha256": "cd66361c2945c010f1f41441e0a429e2769e807af166bc64545e6c47e77a1e55",
+      "shortHash": "cd66361c",
       "bytes": 1423982,
       "verifyToken": "KS_OPENING_VERSION"
     },
     "console": {
-      "file": "scripts/ks-console.b8c77f93.js",
-      "sha256": "b8c77f93ec201c77c95abc41165299f4b918c95c189a6423b73f7f332b97f968",
-      "shortHash": "b8c77f93",
-      "bytes": 2185417,
+      "file": "scripts/ks-console.fbdb11c9.js",
+      "sha256": "fbdb11c92810502aa6621863f658b616f0f1bac1cea2e1ada4bdde7362350348",
+      "shortHash": "fbdb11c9",
+      "bytes": 2187458,
       "verifyToken": "KS_CONSOLE_VERSION"
     },
     "zod": {
-      "file": "scripts/ks-zod.eb551d62.js",
-      "sha256": "eb551d62652fa377a2afd449893f63ddd926750db0a42538701641069e78c7e0",
-      "shortHash": "eb551d62",
+      "file": "scripts/ks-zod.aac340ae.js",
+      "sha256": "aac340ae41a08fcf6c43e394ccb85b7b7348355cf176f4cc7a091dae1a53a9fb",
+      "shortHash": "aac340ae",
       "bytes": 63144,
       "verifyToken": "KS_SCHEMA_VERSION"
     },
     "phone": {
-      "file": "scripts/ks-phone.c25d0ec9.js",
-      "sha256": "c25d0ec9937f9ad7c2bbe778215be7e4ccdbf4acdc611787e2c9aa9d5779e68f",
-      "shortHash": "c25d0ec9",
-      "bytes": 1508497,
+      "file": "scripts/ks-phone.a3118704.js",
+      "sha256": "a3118704aa2af2bd787b5b16364970bcac2f6a43a2ca39190a7b54230d332898",
+      "shortHash": "a3118704",
+      "bytes": 1509565,
       "verifyToken": "KS_PHONE_VERSION"
     }
   },
   "registry": {
     "core": {
-      "file": "registry/core.163733e5.json",
-      "sha256": "163733e5b61c39b6835b22291ac43159ea0a16633db60dcec8aefd07a2e0cac3",
-      "shortHash": "163733e5",
+      "file": "registry/core.51aced22.json",
+      "sha256": "51aced22a520a4a70317ff8156f6b78e6769d06353209d10fcdae489f72609df",
+      "shortHash": "51aced22",
       "bytes": 160908,
       "verifyToken": "schemaVersion"
     },
@@ -100,9 +100,9 @@
   "worldbooks": {
     "stampUid": 16,
     "core": {
-      "file": "worldbooks/core.2e35e75a.json",
-      "sha256": "2e35e75a6fea2e150a9108f64b0257c78c594de19b4918ea8152c31794e5fd9d",
-      "shortHash": "2e35e75a",
+      "file": "worldbooks/core.ba38c58b.json",
+      "sha256": "ba38c58b18ae510ecbe42028c158111f4283b9da9e02ca55cf4746799e2da1e9",
+      "shortHash": "ba38c58b",
       "bytes": 174948,
       "entryCount": 17,
       "uids": [
@@ -128,9 +128,9 @@
     },
     "worlds": {
       "silver-palace": {
-        "file": "worldbooks/worlds/silver-palace.5eff91d4.json",
-        "sha256": "5eff91d42ea97b263edd06ed765ce49187227e99bb3264915f76ad99df559750",
-        "shortHash": "5eff91d4",
+        "file": "worldbooks/worlds/silver-palace.c08a1522.json",
+        "sha256": "c08a15226080873c20f0db142f136df32c5341b936490a9fbf11b79b020397c2",
+        "shortHash": "c08a1522",
         "bytes": 417160,
         "entryCount": 65,
         "uids": [
@@ -203,9 +203,9 @@
         "verifyToken": "\"worldId\":\"silver-palace\""
       },
       "eminence-in-shadow": {
-        "file": "worldbooks/worlds/eminence-in-shadow.3367afdd.json",
-        "sha256": "3367afdd51d96af9237bbe0c30d396cdf32dbfbbdb6f751dc0c8322981a98427",
-        "shortHash": "3367afdd",
+        "file": "worldbooks/worlds/eminence-in-shadow.4639346a.json",
+        "sha256": "4639346a28b1e8b2dc75c545af4af0615798dc7bc7fcea3a1b273c7cc9eb6873",
+        "shortHash": "4639346a",
         "bytes": 603145,
         "entryCount": 91,
         "uids": [
@@ -304,9 +304,9 @@
         "verifyToken": "\"worldId\":\"eminence-in-shadow\""
       },
       "arknights-endfield": {
-        "file": "worldbooks/worlds/arknights-endfield.cc05753a.json",
-        "sha256": "cc05753a98eaa92c58750082af0c131f9f94efe5afcb12e21ae3e9231a69bbc7",
-        "shortHash": "cc05753a",
+        "file": "worldbooks/worlds/arknights-endfield.37e37369.json",
+        "sha256": "37e37369fe979245b3da6694d33e85125f4fc8ab298f0ecdaa8ac56270252a3a",
+        "shortHash": "37e37369",
         "bytes": 763711,
         "entryCount": 114,
         "uids": [
@@ -428,9 +428,9 @@
         "verifyToken": "\"worldId\":\"arknights-endfield\""
       },
       "mushoku-tensei": {
-        "file": "worldbooks/worlds/mushoku-tensei.f1a9ec8f.json",
-        "sha256": "f1a9ec8f68fb1d43a00802bfbe3d7fd6182e2957224a820b6164624d70ce446c",
-        "shortHash": "f1a9ec8f",
+        "file": "worldbooks/worlds/mushoku-tensei.f44b5182.json",
+        "sha256": "f44b51825a521da124ca0b1d7f5da07f3dcbad2f8c9d335dfbf8ca162efb6b02",
+        "shortHash": "f44b5182",
         "bytes": 702010,
         "entryCount": 108,
         "uids": [
@@ -546,9 +546,9 @@
         "verifyToken": "\"worldId\":\"mushoku-tensei\""
       },
       "extras-academy-survival": {
-        "file": "worldbooks/worlds/extras-academy-survival.a3ee1fe0.json",
-        "sha256": "a3ee1fe0d8bdb1197d159384f540dbe9985d603555d0345c9af010522fdcd557",
-        "shortHash": "a3ee1fe0",
+        "file": "worldbooks/worlds/extras-academy-survival.93ec261b.json",
+        "sha256": "93ec261bebb6fb81f08a17e1b8863a3e9a588b165e71ffa2f0ce0677718f8d75",
+        "shortHash": "93ec261b",
         "bytes": 336877,
         "entryCount": 80,
         "uids": [
@@ -636,9 +636,9 @@
         "verifyToken": "\"worldId\":\"extras-academy-survival\""
       },
       "rwby": {
-        "file": "worldbooks/worlds/rwby.c35c2a5b.json",
-        "sha256": "c35c2a5bc621d6dba3263601257bce79e72bc1d7445115f52005ea43b5f333b4",
-        "shortHash": "c35c2a5b",
+        "file": "worldbooks/worlds/rwby.c2d09569.json",
+        "sha256": "c2d09569f4aae36a14c103193f9b99eae189527dc46db5558955b97dd8422d1c",
+        "shortHash": "c2d09569",
         "bytes": 363048,
         "entryCount": 80,
         "uids": [
@@ -726,9 +726,9 @@
         "verifyToken": "\"worldId\":\"rwby\""
       },
       "guest-stars": {
-        "file": "worldbooks/guest-stars.abd70485.json",
-        "sha256": "abd70485589db9f25f3763aa25f69a8a1e68cd46369f142dc12528212a45ce54",
-        "shortHash": "abd70485",
+        "file": "worldbooks/guest-stars.2a8490dc.json",
+        "sha256": "2a8490dcdccce1e947ec8a67d87683d02d0d8f02539aa2519bbda995692bbc36",
+        "shortHash": "2a8490dc",
         "bytes": 236271,
         "entryCount": 32,
         "uids": [

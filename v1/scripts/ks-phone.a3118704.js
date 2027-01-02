@@ -13877,7 +13877,7 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
   };
 }
 
-  const KS_PHONE_VERSION = '0.7.21';
+  const KS_PHONE_VERSION = '0.7.22';
   const VERSION = KS_PHONE_VERSION;
   const LONG_PRESS_MS = 500;
   const STARRED_MEMORY_CAP = 8;
@@ -28597,23 +28597,60 @@ function settleUnifiedEconomyInPlace(statData, currentTimePoint = '', worldCfg =
     overlay.appendChild(device);
     const vv=HOST.visualViewport;
     let active=null,frame=null,xy={x:0,y:0};
+    let lastWide=isWidePhone();
     function move(x,y) {
-      const w=vv?.width || HOST.innerWidth || 440, h=vv?.height || HOST.innerHeight || 800;
-      const left=vv?.offsetLeft || 0, top=vv?.offsetTop || 0;
+      const vvNow=HOST.visualViewport || vv;
+      const w=vvNow?.width || HOST.innerWidth || 440, h=vvNow?.height || HOST.innerHeight || 800;
+      const left=vvNow?.offsetLeft || 0, top=vvNow?.offsetTop || 0;
       const dw=device.offsetWidth || 440,dh=device.offsetHeight || 800;
       // 至少露出一块不含关闭按钮的可抓区域。
       xy={x:Math.round(Math.min(left+w-104,Math.max(left+Math.min(216,dw)-dw,Number.isFinite(x)?x:left+(w-dw)/2))),
         y:Math.round(Math.max(top,Math.min(top+h-72,Number.isFinite(y)?y:top+(h-dh)/2)))};
       device.style.transform='translate3d('+xy.x+'px,'+xy.y+'px,0)';
     }
-    const fit=()=>{device.dataset.ksWindowMode=isWidePhone()?'wide':'narrow';if((HOST.innerWidth||440)<760){device.style.transform='none';return;}move(prefs.x,prefs.y);};
-    const resize=()=>scheduleRenderPhone();
+    const fit=()=>{
+      const curWide=isWidePhone();
+      device.dataset.ksWindowMode=curWide?'wide':'narrow';
+      if((HOST.innerWidth||440)<760){
+        const vvNow=HOST.visualViewport || vv;
+        const vvH=Number(vvNow?.height);
+        const vvTop=Number(vvNow?.offsetTop);
+        if(Number.isFinite(vvH) && vvH>0){
+          const pxH=`${Math.round(vvH)}px`;
+          const pxTop=Number.isFinite(vvTop) && vvTop>0 ? `${Math.round(vvTop)}px` : '0px';
+          overlay.style.top=pxTop;
+          overlay.style.height=pxH;
+          device.style.height=pxH;
+          device.style.maxHeight=pxH;
+        } else {
+          overlay.style.top='';
+          overlay.style.height='';
+          device.style.height='';
+          device.style.maxHeight='';
+        }
+        device.style.transform='none';
+        return;
+      }
+      overlay.style.top='';
+      overlay.style.height='';
+      device.style.height='';
+      device.style.maxHeight='';
+      move(prefs.x,prefs.y);
+    };
+    const resize=()=>{
+      const nextWide=isWidePhone();
+      fit();
+      if(nextWide!==lastWide){
+        lastWide=nextWide;
+        scheduleRenderPhone();
+      }
+    };
     const backdrop=on=>{
       prefs.shade=!!on;
       if(on && !shade.parentNode) DOC.body.insertBefore(shade,overlay);
       if(!on && shade.parentNode) removeEl(shade);
     };
-    const reset=()=>{delete prefs.x;delete prefs.y;save();fit();};
+    const reset=()=>{delete prefs.x;delete prefs.y;save();lastWide=isWidePhone();fit();};
     const start=e=>{
       if((HOST.innerWidth||440)<760 || active || e.isPrimary===false || e.button>0 || e.target?.closest?.('button, input, select, textarea, a, [contenteditable]'))return;
       active={id:e.pointerId,x:e.clientX,y:e.clientY,start:xy};
